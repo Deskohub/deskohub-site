@@ -434,10 +434,20 @@ describe("workspace E2E workflow", () => {
     );
     const steps = gate?.steps ?? [];
     expect(steps[0]?.with?.ref).toBe(`\${{ github.workflow_sha }}`);
-    expect(steps[1]?.env?.VERCEL_TOKEN).toBe(
-      `\${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN }}`
-    );
-    expect(JSON.stringify(testJob)).not.toContain(
+    for (const key of [
+      "VERCEL_CLIENT_ID",
+      "VERCEL_CLIENT_SECRET",
+      "VERCEL_INSTALLATION_ID",
+    ]) {
+      const secret = `WORKSPACE_BACKEND_PREVIEW_${key}`;
+      expect(steps[1]?.env?.[key]).toBe(`\${{ secrets.${secret} }}`);
+      for (const [name, job] of Object.entries(doc.jobs)) {
+        if (name !== "resolve-backend-preview") {
+          expect(JSON.stringify(job)).not.toContain(secret);
+        }
+      }
+    }
+    expect(JSON.stringify(doc)).not.toContain(
       "WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN"
     );
     expect(JSON.stringify(gate)).not.toContain("WORKSPACE_E2E_BASE_URL");
