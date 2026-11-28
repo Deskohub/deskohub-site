@@ -50,19 +50,9 @@ Before planning an OTA, check that some build can receive it:
   build of that commit before the publish; it then takes the update as a
   customer's app would.
 
-The `ota-update` job of `mobile-release.yml` publishes the tagged commit to
-production after its release is published. It first runs the app's
-`eas-build-post-install` script, the hook in which EAS generated the APK
-build's untracked sources (the Paraglide catalogs); without them `expo export`
-fails to resolve `./paraglide/messages.js`. Keep the job's generation steps
-equal to that hook. It then checks that the APK's `assets/fingerprint` equals
-the runtime version the commit resolves, and fails instead of publishing an
-update no build can receive. A failed publish leaves the release alone; rerun
-only that job. A JavaScript-only fix therefore ships as a new patch release.
-Expo's default fingerprint preset ignores the version fields, so installed apps
-of earlier releases get that update whenever nothing native changed between
-them; after a native change they keep their old runtime until the customer
-installs the new APK, which the update banner offers.
+`.github/workflows/mobile-ota.yml` is the single production OTA publisher. On pushes to `main` touching mobile runtime files, `bun.lock`, root `package.json`, or `patches/**`, a `decide` job checks out explicit `refs/heads/main` with full history and runs `apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts` to reject stale reruns and skip docs, tests, web-only platform files (`*.web.*`, `web-sign-in*.ts`), unrelated patches, and lockfile changes that do not affect `apps/deskohub-mobile`'s resolved production dependency closure. Only when `decide` returns `should-publish=true` does `publish` enter the `mobile-ota-main` concurrency group (so skipped lockfile runs never evict a queued mobile publish). Inside `publish`, the job also checks out live `refs/heads/main`, verifies the event commit is on `main`, runs `eas-build-post-install`, and publishes the live `main` tip using the `main`-only `mobile-ota` GitHub environment (`MOBILE_UPDATES_PUBLISH_TOKEN` and `BLOB_READ_WRITE_TOKEN`, without the Android release keystore), so a delayed queued job or a `publish` rerun can never drop or revert a newer `main` OTA. `mobile-ota-workflow.test.ts` and `mobile-ota-trigger.test.ts` pin these invariants.
+
+`mobile-release.yml` runs a `verify-runtime` job before publishing the GitHub Release to check that the APK's embedded `assets/fingerprint` matches `expo-updates runtimeversion:resolve`, and does not publish an OTA itself so a slow tag build can never overwrite a newer `main` OTA with an older commit's JavaScript. A JavaScript-only fix on `main` reaches installed apps automatically through `mobile-ota.yml` whenever nothing native changed since their APK; after a native change they keep their old runtime until the customer installs the new APK, which the update banner offers.
 
 A manual publish runs from `apps/deskohub-workspace`:
 
