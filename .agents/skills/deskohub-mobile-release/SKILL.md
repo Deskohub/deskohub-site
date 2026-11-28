@@ -5,7 +5,7 @@ description: Mobile release, Android APK, mobile-v tag, mobile-release.yml, vers
 
 # Deskohub mobile release
 
-`.github/workflows/mobile-release.yml` builds the release-signed APK with `eas build --local` and publishes it as the GitHub Release `mobile: vX.Y.Z` with the asset `deskohub-X.Y.Z.apk`. CI and local builds both run `apps/deskohub-mobile/scripts/release/mobile-release.ts`; change the build there, not in the workflow. OTA publishing and rollback are in [OTA updates](references/ota-updates.md). App layout, dev clients, the emulator, `/app/`, auth and analytics are in the `deskohub-mobile` skill.
+`.github/workflows/mobile-release.yml` builds the release-signed APK with `eas build --local` and publishes it as the GitHub Release `mobile: vX.Y.Z` with the asset `deskohub-X.Y.Z.apk`. `.github/workflows/mobile-ota.yml` automatically publishes over-the-air JS/asset updates on pushes to `main` that touch files shipped in the mobile bundle (using the `main`-only `mobile-ota` GitHub environment, separate from `mobile-release`). CI and local builds both run `apps/deskohub-mobile/scripts/release/mobile-release.ts`; change the build there, not in the workflow. OTA publishing and rollback are in [OTA updates](references/ota-updates.md). App layout, dev clients, the emulator, `/app/`, auth and analytics are in the `deskohub-mobile` skill.
 
 ## Versions
 
@@ -91,7 +91,7 @@ list to the user when an agent can't:
 
 ## Update code signing and development clients
 
-`app.config.ts` embeds the update code-signing certificate (`code-signing/code-signing-certificate.pem`, keyid `main`) only when `MOBILE_UPDATES_CODE_SIGNING=required`; unset or empty leaves it out, and any other value fails the config. The `production` profile in `eas.json` sets it, so every release, dry-run and `release:apk` build verifies update signatures. The `ota-update` job sets it as job env for the runtime-version check and the publish: the signing fields feed the fingerprint runtime version, so a publish without the variable resolves a runtime no release has. Set it for a manual `publish-mobile-update.ts` run too. `app.config.test.ts` pins both config shapes and the two `eas.json` profiles; `mobile-release-workflow.test.ts` pins the `ota-update` job env to the production profile's env.
+`app.config.ts` embeds the update code-signing certificate (`code-signing/code-signing-certificate.pem`, keyid `main`) only when `MOBILE_UPDATES_CODE_SIGNING=required`; unset or empty leaves it out, and any other value fails the config. The `production` profile in `eas.json` sets it, so every release, dry-run and `release:apk` build verifies update signatures. `mobile-release.yml`'s `verify-runtime` job and `mobile-ota.yml`'s `publish` job both set it as job env: the signing fields feed the fingerprint runtime version, so a publish without the variable resolves a runtime no release has. Set it for a manual `publish-mobile-update.ts` run too. `app.config.test.ts` pins both config shapes and the two `eas.json` profiles; `mobile-release-workflow.test.ts` and `mobile-ota-workflow.test.ts` pin both workflows' job envs to the production profile's env.
 
 Development clients and Metro run without it. A build that embeds the certificate asks Metro for a signed development manifest, and Metro refuses with "Must specify --private-key-path argument to sign development manifest" unless started with the private key; never point Metro at the key. Build dev clients with the variable unset (`deskohub-mobile` skill, `references/dev-build-and-emulator.md`).
 
