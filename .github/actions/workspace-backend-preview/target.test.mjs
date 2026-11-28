@@ -40,7 +40,9 @@ const env = {
   GIT_SHA: sha,
   VERCEL_DEPLOYMENT_ID: deploymentId,
   GH_TOKEN: "stub-github-token",
-  VERCEL_TOKEN: "stub-vercel-token",
+  VERCEL_CLIENT_ID: "stub-client-id",
+  VERCEL_CLIENT_SECRET: "stub-client-secret",
+  VERCEL_INSTALLATION_ID: "stub-installation+id",
 };
 
 const target = dispatchTarget(env);
@@ -317,6 +319,8 @@ const project = {
 };
 const deploymentEnvironment = "Preview – deskohub-workspace-site";
 
+const mintedToken = "stub-minted-token";
+
 function vercel({
   record = deployment,
   settings = project,
@@ -329,8 +333,25 @@ function vercel({
   return async (input, options) => {
     const url = new URL(input);
     if (url.origin === "https://api.vercel.com") {
+      if (url.pathname === "/v2/oauth/access_token") {
+        assert.equal(url.search, "");
+        assert.equal(options.method, "POST");
+        assert.equal(options.redirect, "error");
+        assert.ok(options.signal instanceof AbortSignal);
+        assert.equal(
+          options.headers.Authorization,
+          `Basic ${Buffer.from(`${env.VERCEL_CLIENT_ID}:${env.VERCEL_CLIENT_SECRET}`).toString("base64")}`,
+        );
+        assert.equal(options.headers["Content-Type"], "application/x-www-form-urlencoded");
+        assert.ok(options.body instanceof URLSearchParams);
+        assert.deepEqual([...options.body], [
+          ["grant_type", "client_credentials"],
+          ["installation_id", env.VERCEL_INSTALLATION_ID],
+        ]);
+        return Response.json({ access_token: mintedToken, token_type: "bEaReR", expires_in: 3600 });
+      }
       assert.equal(url.searchParams.get("teamId"), teamId);
-      assert.equal(options.headers.Authorization, `Bearer ${env.VERCEL_TOKEN}`);
+      assert.equal(options.headers.Authorization, `Bearer ${mintedToken}`);
       if (url.pathname === `/v13/deployments/${deploymentId}` || url.pathname === `/v13/deployments/${host}`) {
         assert.equal(url.searchParams.get("withGitRepoInfo"), "true");
         return Response.json(record);
@@ -385,6 +406,65 @@ function vercel({
     );
   };
 }
+
+test("mints one token per verification and uses it across Vercel metadata calls", async () => {
+  const paths = [];
+  const stub = vercel();
+  const request = (url, options) => {
+    if (url.origin === "https://api.vercel.com") paths.push(url.pathname);
+    return stub(url, options);
+  };
+  for (let invocation = 0; invocation < 2; invocation++) {
+    await verifyVercel(target, { ...env, GIT_REF: ref }, request);
+    assert.deepEqual(paths, [
+      "/v2/oauth/access_token",
+      `/v13/deployments/${deploymentId}`,
+      `/v9/projects/${projectId}`,
+      `/v4/aliases/${host}`,
+    ]);
+    paths.length = 0;
+  }
+});
+
+test("requires every integration credential even with a static token present", async () => {
+  const request = () => assert.fail("Credentials must be checked before any request");
+  for (const key of ["VERCEL_CLIENT_ID", "VERCEL_CLIENT_SECRET", "VERCEL_INSTALLATION_ID"]) {
+    for (const value of [undefined, "   "]) {
+      await assert.rejects(
+        verifyVercel(target, { ...env, [key]: value, VERCEL_TOKEN: "stub-static-token" }, request),
+        { message: "Preview metadata credentials are missing." },
+      );
+    }
+  }
+  await assert.rejects(
+    verifyVercel(target, { GH_TOKEN: env.GH_TOKEN, VERCEL_TOKEN: "stub-static-token" }, request),
+    { message: "Preview metadata credentials are missing." },
+  );
+});
+
+test("rejects OAuth failures without exposing credentials or response contents", async () => {
+  const privateBody = `${env.VERCEL_CLIENT_SECRET} ${mintedToken}`;
+  for (const [respond, message] of [
+    [() => new Response(privateBody, { status: 401 }), "Vercel OAuth token request was rejected."],
+    [() => new Response(privateBody), "Vercel OAuth token response was not valid JSON."],
+    [() => Response.json({ token_type: "Bearer" }), "Vercel OAuth token response did not contain a Bearer token."],
+    [() => Response.json({ token_type: "Bearer", access_token: " " }), "Vercel OAuth token response did not contain a Bearer token."],
+    [() => Response.json({ token_type: "Basic", access_token: mintedToken }), "Vercel OAuth token response did not contain a Bearer token."],
+    [() => { throw new Error(privateBody); }, "Vercel OAuth token request failed."],
+  ]) {
+    const calls = [];
+    await assert.rejects(verifyVercel(target, env, (url) => {
+      calls.push(url.pathname);
+      return respond();
+    }), (error) => {
+      assert.equal(error.message, message);
+      assert.ok(!error.message.includes(env.VERCEL_CLIENT_SECRET));
+      assert.ok(!error.message.includes(mintedToken));
+      return true;
+    });
+    assert.deepEqual(calls, ["/v2/oauth/access_token"]);
+  }
+});
 
 test("matches the exact READY, protected Vercel Git preview by ID, project, repo, ref and SHA", async () => {
   const previewEnv = { ...env, GIT_REF: ref };

@@ -43,6 +43,8 @@ jobs:
           PILOT_SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           PILOT_SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           PREVIEW_ENVIRONMENT: 'Preview – deskohub-workspace-site'
-          VERCEL_TOKEN: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN }}
+          VERCEL_CLIENT_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_ID }}
+          VERCEL_CLIENT_SECRET: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_SECRET }}
+          VERCEL_INSTALLATION_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_INSTALLATION_ID }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: node "$FLOWS_PUBLISH" publish-completed-pilot
