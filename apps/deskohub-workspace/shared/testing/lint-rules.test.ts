@@ -969,15 +969,15 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects Workspace top-level module assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/probe.config.ts"],
       ["permits Workspace as const", "export const codes = [0, 2] as const;\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.ts"],
       ["permits Workspace const angle-bracket assertions", "export const codes = <const>[0, 2];\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.ts"],
-      ["permits Workspace large-feature tests", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/backend/probe.postgres.test.ts"],
-      ["permits Workspace large-feature specs", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/probe.spec.ts"],
-      ["permits Workspace large-feature Playwright tests", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/probe.pw.ts"],
-      ["permits Workspace large-feature test utilities", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/probe.test-utils.ts"],
-      ["permits Workspace large-feature browser harnesses", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/probe.browser-harness.tsx"],
-      ["permits Workspace large-feature fixtures", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/probe-fixture.ts"],
-      ["permits Workspace large-feature dotted fixtures", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/probe.fixture.ts"],
-      ["permits Workspace large-feature testing modules", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/testing/probe.ts"],
-      ["permits Workspace large-feature nested testing modules", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/checkout/backend/testing/probe.ts"],
+      ["rejects Workspace email campaign backend tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/backend/probe.postgres.test.ts"],
+      ["rejects Workspace email campaign specs", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.spec.ts"],
+      ["rejects Workspace email campaign Playwright tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.pw.ts"],
+      ["rejects Workspace email campaign test utilities", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.test-utils.ts"],
+      ["rejects Workspace email campaign browser harnesses", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.browser-harness.tsx"],
+      ["rejects Workspace email campaign fixtures", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe-fixture.ts"],
+      ["rejects Workspace email campaign dotted fixtures", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.fixture.ts"],
+      ["rejects Workspace email campaign testing modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/testing/probe.ts"],
+      ["rejects Workspace email campaign automation testing modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/automation/testing/probe.ts"],
       ["rejects Workspace shared testing modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/shared/testing/probe.ts"],
       ["rejects Workspace shared tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/shared/utils/probe.test.ts"],
       ["rejects Workspace app tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/app/probe.test.tsx"],
@@ -987,7 +987,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects Workspace future-directory tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/lib/future.test.ts"],
       ["rejects Workspace small-feature tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/emails/probe.test.ts"],
       ["rejects Workspace large-feature production modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/checkout/product-catalog.ts"],
-      ["permits Workspace E2E", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/e2e/probe.ts"],
+      ["rejects Workspace E2E assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/e2e/probe.ts"],
       ["permits Workspace generated modules", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/generated/probe.ts"],
       ["permits Workspace Paraglide output", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/i18n/paraglide/probe.ts"],
     ],
@@ -1005,8 +1005,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects Workspace unlisted-directory test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/types/probe.test.ts"],
       ["rejects Workspace future-directory test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/lib/future.test.ts"],
       ["rejects Workspace small-feature test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/features/emails/probe.test.ts"],
-      ["permits Workspace E2E non-null assertions", "export const first = values[0]!;\n", false, "apps/deskohub-workspace/e2e/probe.ts"],
-      ["permits Workspace large-feature test non-null assertions", "export const first = values[0]!;\n", false, "apps/deskohub-workspace/features/checkout/probe.test.ts"],
+      ["rejects Workspace E2E non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/e2e/probe.ts"],
+      ["rejects Workspace email campaign test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.test.ts"],
     ],
   },
   {
@@ -1179,6 +1179,29 @@ const productionProbes = [
   "packages/standard-schema/src/probe.cts",
 ];
 const workspaceProductionProbes = [
+  "apps/deskohub-workspace/e2e/probe.ts",
+  "apps/deskohub-workspace/e2e/probe.test.ts",
+  "apps/deskohub-workspace/e2e/probe.mts",
+  "apps/deskohub-workspace/e2e/access-codes/probe.test.ts",
+  "apps/deskohub-workspace/e2e/accessibility/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/administrators/probe.postgres.test.ts",
+  "apps/deskohub-workspace/e2e/agent-evals/probe.ts",
+  "apps/deskohub-workspace/e2e/coordination/probe.test.ts",
+  "apps/deskohub-workspace/e2e/email-campaigns/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/instant-navigation/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/integrations/probe.ts",
+  "apps/deskohub-workspace/e2e/account/probe.ts",
+  "apps/deskohub-workspace/e2e/account/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/account/probe.test.ts",
+  "apps/deskohub-workspace/e2e/cases/probe.ts",
+  "apps/deskohub-workspace/e2e/cases/probe.browser-acceptance.test.ts",
+  "apps/deskohub-workspace/e2e/checkout/probe.ts",
+  "apps/deskohub-workspace/e2e/checkout/probe.browser-acceptance.test.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/probe.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/probe.test.ts",
+  "apps/deskohub-workspace/e2e/referrals/probe.ts",
+  "apps/deskohub-workspace/e2e/referrals/probe.test.ts",
   "apps/deskohub-workspace/app/api/probe/route.ts",
   "apps/deskohub-workspace/db/probe.ts",
   "apps/deskohub-workspace/emails/probe.tsx",
@@ -1191,8 +1214,7 @@ const workspaceProductionProbes = [
   "apps/deskohub-workspace/probe.tsx",
   "apps/deskohub-workspace/probe.mts",
   "apps/deskohub-workspace/probe.cts",
-  // Only the listed suffixes right before the extension, and only testing,
-  // generated, and Paraglide directories, are exempt.
+  // Names containing e2e or test still get checked outside the exempt paths.
   "apps/deskohub-workspace/features/e2e/loader.mts",
   "apps/deskohub-workspace/shared/probe.test.config.cts",
   "apps/deskohub-workspace/probe with spaces.tsx",
@@ -1218,29 +1240,55 @@ const workspaceProductionProbes = [
   "apps/deskohub-workspace/features/administration/testing/probe.ts",
   "apps/deskohub-workspace/features/reservation/backend/testing/probe.ts",
   "apps/deskohub-workspace/features/account/backend/probe.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.test.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.test-utils.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.fixture.ts",
+  "apps/deskohub-workspace/features/account/backend/auth/probe.test.ts",
+  "apps/deskohub-workspace/features/account/backend/auth/probe.fixture.ts",
+  "apps/deskohub-workspace/features/account/backend/auth/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/account/probe.test.ts",
+  "apps/deskohub-workspace/features/account/probe.fixture.ts",
+  "apps/deskohub-workspace/features/account/components/probe.test.tsx",
+  "apps/deskohub-workspace/features/account/components/passkeys/testing/probe.fixture.mts",
   "apps/deskohub-workspace/features/email-campaigns/automation/probe.ts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/probe.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/admin/probe.test.tsx",
+  "apps/deskohub-workspace/features/email-campaigns/admin/automation/builder/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/backend/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/backend/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/backend/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.spec.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.pw.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.test-utils.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.browser-harness.tsx",
+  "apps/deskohub-workspace/features/email-campaigns/probe-fixture.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.fixture.ts",
+  "apps/deskohub-workspace/features/email-campaigns/testing/probe.ts",
   "apps/deskohub-workspace/features/checkout/product-catalog.ts",
   "apps/deskohub-workspace/features/checkout/actions/probe.test.ts",
   "apps/deskohub-workspace/features/checkout/backend/analytics/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/checkout/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/checkout/testing/probe.fixture.ts",
   "apps/deskohub-workspace/features/checkout/backend/fio/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/fulfillment/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/fulfillment/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/backend/holds/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/holds/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/backend/payment/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/payment/testing/probe.fixture.ts",
   "apps/deskohub-workspace/features/checkout/backend/repositories/probe.test-utils.ts",
   "apps/deskohub-workspace/features/checkout/backend/repositories/testing/probe.ts",
   "apps/deskohub-workspace/features/checkout/backend/reservation/probe.test.ts",
   "apps/deskohub-workspace/features/checkout/backend/reservation/testing/probe.fixture.ts",
   "apps/deskohub-workspace/features/checkout/checkout-quote.test.ts",
+  "apps/deskohub-workspace/features/checkout/components/probe.browser.test.tsx",
+  "apps/deskohub-workspace/features/checkout/components/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/schemas/probe.test.ts",
   "apps/deskohub-workspace/features/checkout/workspace-table-map.test.ts",
-];
-const generatedProbes = [
-  "packages/standard-schema/generated/probe.mts",
-  "packages/standard-schema/generated/probe.cts",
-];
-// Remaining large-feature tests, fixtures, testing helpers, generated files, and E2E may still assert.
-const workspaceExemptProbes = [
-  "apps/deskohub-workspace/e2e/probe.ts",
   "apps/deskohub-workspace/features/checkout/probe.test.ts",
-  "apps/deskohub-workspace/features/checkout/components/probe.test.tsx",
-  "apps/deskohub-workspace/features/checkout/backend/payment/probe.postgres.test.ts",
-  "apps/deskohub-workspace/features/checkout/backend/repositories/generated/probe.ts",
   "apps/deskohub-workspace/features/checkout/probe.postgres.test.ts",
   "apps/deskohub-workspace/features/checkout/probe.spec.ts",
   "apps/deskohub-workspace/features/checkout/probe.pw.ts",
@@ -1250,8 +1298,29 @@ const workspaceExemptProbes = [
   "apps/deskohub-workspace/features/checkout/probe.fixture.ts",
   "apps/deskohub-workspace/features/checkout/testing/probe.ts",
   "apps/deskohub-workspace/features/checkout/backend/testing/probe.ts",
+];
+const generatedProbes = [
+  "packages/standard-schema/generated/probe.mts",
+  "packages/standard-schema/generated/probe.cts",
+];
+const workspaceExemptProbes = [
+  "apps/deskohub-workspace/e2e/generated/probe.mts",
+  "apps/deskohub-workspace/e2e/paraglide/probe.ts",
+  "apps/deskohub-workspace/e2e/account/generated/probe.ts",
+  "apps/deskohub-workspace/e2e/account/paraglide/probe.ts",
+  "apps/deskohub-workspace/features/checkout/backend/repositories/generated/probe.ts",
   "apps/deskohub-workspace/features/generated/probe.ts",
   "apps/deskohub-workspace/features/i18n/paraglide/probe.ts",
+  "apps/deskohub-workspace/features/administration/i18n/paraglide/probe.ts",
+];
+const workspaceE2eAllowedProbes = [
+  "apps/deskohub-workspace/e2e/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/integrations/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/account/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/cases/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/checkout/allowed.browser-acceptance.test.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/allowed.pw.ts",
+  "apps/deskohub-workspace/e2e/referrals/allowed.test.ts",
 ];
 
 const LintReport = Schema.Struct({
@@ -1351,6 +1420,18 @@ test.each([
     ]) {
       writeCase(productionFixture, probe, assertionProbe);
     }
+    for (const probe of workspaceE2eAllowedProbes) {
+      writeCase(
+        productionFixture,
+        probe,
+        [
+          'const defaults = ["fallback"] as const;',
+          "export const config = <const>{ enabled: true };",
+          "export const probe = (input?: string) => input ?? defaults[0];",
+          "",
+        ].join("\n")
+      );
+    }
     // The Workspace lint script resolves the root config through git.
     await runCommand(["git", "init", "--quiet"], { cwd: productionRoot });
     const packageManifest = readJsonFile(
@@ -1371,10 +1452,14 @@ test.each([
       productionRoot,
       await lintProduction(
         productionRoot,
-        "biome lint packages apps/deskohub-workspace"
+        "biome check packages apps/deskohub-workspace"
       ),
       [...productionProbes, ...workspaceProductionProbes],
-      [...generatedProbes, ...workspaceExemptProbes]
+      [
+        ...generatedProbes,
+        ...workspaceExemptProbes,
+        ...workspaceE2eAllowedProbes,
+      ]
     );
     expectAssertionDiagnostics(
       productionRoot,
@@ -1392,7 +1477,7 @@ test.each([
         workspaceManifest.scripts["lint:biome"]
       ),
       workspaceProductionProbes,
-      workspaceExemptProbes
+      [...workspaceExemptProbes, ...workspaceE2eAllowedProbes]
     );
   }
 );

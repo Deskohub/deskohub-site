@@ -47,7 +47,6 @@ test("the actual ownership reader requires complete case, owner, run and pre-cre
     await mkdir(join(directory, "account-journals"));
     await write("run-plan.json", {
       version: 2,
-      preparation: {},
       runContext: context,
     });
     for (const id of workspaceE2ECaseIds)
@@ -75,7 +74,8 @@ test("the actual ownership reader requires complete case, owner, run and pre-cre
     await write("account-journals/account-lane.json", accountJournal);
     const booker = workspaceE2ECheckoutJournalOwners.find(
       (owner) => owner.caseId === caseId
-    )!;
+    );
+    if (!booker) throw new Error("Missing configured journal owner");
     for (const ownerId of [booker.ownerId, "referral-share-link-checkout"]) {
       await rm(join(directory, `account-journals/${ownerId}.json`));
       await rejected();
@@ -84,11 +84,12 @@ test("the actual ownership reader requires complete case, owner, run and pre-cre
         laneId: ownerId,
       });
     }
-    // These cases are not admitted by this ordinary run without office slots.
+    // These cases are not admitted by this ordinary run without office or Team Table slots.
     for (const owner of workspaceE2ECheckoutJournalOwners) {
       if (
         (owner.caseId ?? owner.ownerId) === "automation-reservation-booked" ||
-        (owner.caseId ?? owner.ownerId).startsWith("checkout-office-")
+        (owner.caseId ?? owner.ownerId).startsWith("checkout-office-") ||
+        (owner.caseId ?? owner.ownerId).startsWith("checkout-table-")
       )
         await rm(join(directory, `account-journals/${owner.ownerId}.json`));
     }

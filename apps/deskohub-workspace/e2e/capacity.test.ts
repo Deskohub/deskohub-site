@@ -1,7 +1,13 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import type { Reservation } from "@deskohub/dotypos";
-import type { Table } from "@deskohub/dotypos/generated";
-import { Effect, Layer } from "effect";
+import assert from "node:assert/strict";
+import {
+  DotyposDiscountGroupIdSchema,
+  type DotyposReservation,
+  DotyposReservationSchema,
+  type DotyposTable,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
+import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   workspaceProductMonitorOptions,
@@ -26,12 +32,18 @@ import {
   prepareDiscountAvailabilityE2E,
 } from "./cases/discounts";
 import { meetingRoomE2EDurations } from "./cases/meeting-room";
-import type { DatasourceConfig, WorkspaceE2EConfig } from "./config";
-import type { E2EDotyposDiscountGroup } from "./integrations/dotypos";
+import { getDatasourceConfig, type WorkspaceE2EConfig } from "./config";
+import { makeTestE2EEnvironment } from "./e2e-env.test-fixture";
 import { workspaceE2EReferralCheckoutCaseIds } from "./referrals/plan";
+import { makeE2ETelemetryMock } from "./services/telemetry.mock";
 import { workspaceE2ETimeouts } from "./timeouts";
 
 afterEach(() => setSystemTime());
+
+const customerDiscountGroup = {
+  basisPoints: 1000,
+  id: DotyposDiscountGroupIdSchema.make("e2e-discount-group"),
+};
 
 test("covers whole Prague dates at both candidate-range boundaries", () => {
   expect(
@@ -71,10 +83,7 @@ test("wires the case-plan per-date maximums through the real case builders", asy
   const reservedDeskDates = ["2099-08-24", "2099-08-25"];
   const reservedDeskDateSet = new Set(reservedDeskDates);
   const preparation: WorkspaceE2EPreparation = {
-    customerDiscountGroup: {
-      basisPoints: 1000,
-      id: "e2e-discount-group",
-    } as E2EDotyposDiscountGroup,
+    customerDiscountGroup,
     discounts: {
       availableBasicDates: openSpaceDates,
       availablePlusDates: [
@@ -87,14 +96,16 @@ test("wires the case-plan per-date maximums through the real case builders", asy
     },
     meetingRoom: { slots: makeTestMeetingRoomSlots() },
     office: undefined,
+    table: undefined,
   };
+  const rejectProviderRequest = () => {
+    throw new Error("provider HTTP must not run in a construction test");
+  };
+  const rejectFetch = Object.assign(async () => rejectProviderRequest(), {
+    preconnect: rejectProviderRequest,
+  });
   const httpClientLayer = FetchHttpClient.layer.pipe(
-    Layer.provide(
-      Layer.succeed(FetchHttpClient.Fetch, (() =>
-        Promise.reject(
-          new Error("provider HTTP must not run in a construction test")
-        )) as typeof globalThis.fetch)
-    )
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, rejectFetch))
   );
 
   const cases = await Effect.runPromise(
@@ -106,17 +117,19 @@ test("wires the case-plan per-date maximums through the real case builders", asy
         toOffsetDays: 0,
       },
       config: makeConstructionTestConfig(),
-      datasourceConfig: {} as DatasourceConfig,
+      datasourceConfig: getDatasourceConfig(makeTestE2EEnvironment()),
       flowStates: [],
       preparation,
       traceConstruction: false,
-    }).pipe(Effect.provide(httpClientLayer))
+    }).pipe(
+      Effect.provide(Layer.mergeAll(httpClientLayer, makeE2ETelemetryMock([])))
+    )
   );
 
   expect(cases.length).toBeGreaterThan(0);
   expect(cases.some(({ id }) => id === "checkout-discount-code")).toBe(true);
   const referralCheckouts = cases.filter(({ id }) =>
-    (workspaceE2EReferralCheckoutCaseIds as readonly string[]).includes(id)
+    workspaceE2EReferralCheckoutCaseIds.some((caseId) => caseId === id)
   );
   expect(
     referralCheckouts.map(({ checkoutStates }) => checkoutStates.length)
@@ -153,14 +166,10 @@ test("prepares the transient calendar pool with the bare reserved-desk product",
   // The bulk open-space selection packs 20 dates at 4/date and the calendar
   // sale takes the next 4 at 1/date, so the transient selections land on
   // these later weekdays.
-  const bareReservedDeskDates = [
-    allocatedWeekdays[9],
-    allocatedWeekdays[10],
-  ] as const;
-  const monitorTaggedDates = [
-    allocatedWeekdays[11],
-    allocatedWeekdays[12],
-  ] as const;
+  const bareReservedDeskDates = allocatedWeekdays.slice(9, 11);
+  const monitorTaggedDates = allocatedWeekdays.slice(11, 13);
+  assert.equal(bareReservedDeskDates.length, 2);
+  assert.equal(monitorTaggedDates.length, 2);
   const requests: URL[] = [];
   const availableDatesFor = (url: URL): readonly string[] => {
     if (url.searchParams.has("monitorOption")) return monitorTaggedDates;
@@ -169,17 +178,24 @@ test("prepares the transient calendar pool with the bare reserved-desk product",
     }
     return allocatedWeekdays;
   };
-  const fetchMock: typeof globalThis.fetch = async (input) => {
-    const request = input instanceof Request ? input : new Request(input);
-    const url = new URL(request.url);
-    requests.push(url);
-    const wantedDates = availableDatesFor(url);
-    return Response.json({
-      unavailableDates: allocatedWeekdays.filter(
-        (date) => !wantedDates.includes(date)
-      ),
-    });
-  };
+  const fetchMock = Object.assign(
+    async (input: URL | RequestInfo) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const url = new URL(request.url);
+      requests.push(url);
+      const wantedDates = availableDatesFor(url);
+      return Response.json({
+        unavailableDates: allocatedWeekdays.filter(
+          (date) => !wantedDates.includes(date)
+        ),
+      });
+    },
+    {
+      preconnect: () => {
+        throw new Error("Unexpected availability preconnect");
+      },
+    }
+  );
   const httpClientLayer = FetchHttpClient.layer.pipe(
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchMock))
   );
@@ -207,15 +223,12 @@ test("prepares the transient calendar pool with the bare reserved-desk product",
     makeDiscountE2ECases({
       allocation,
       config,
-      datasourceConfig: {} as DatasourceConfig,
+      datasourceConfig: getDatasourceConfig(makeTestE2EEnvironment()),
       excludedDates: new Set<string>(),
       flowStates: [],
       preparation: {
         ...preparation,
-        customerDiscountGroup: {
-          basisPoints: 1000,
-          id: "e2e-discount-group",
-        } as E2EDotyposDiscountGroup,
+        customerDiscountGroup,
       },
     }).pipe(Effect.provide(httpClientLayer))
   );
@@ -242,7 +255,7 @@ test("reports only aggregate capacity for every saleable offer pool", () => {
     workspaceE2EMaximumSameDateCoworkReservations["open-space"];
   const reservedDeskMaximum =
     workspaceE2EMaximumSameDateCoworkReservations["reserved-desk"];
-  const tables: Table[] = [
+  const tables: DotyposTable[] = [
     makeTable("open-space-table", ["cowork:open-space"], openSpaceMaximum * 8),
     ...Object.entries(workspaceProductMonitorOptionTableTags).map(
       ([monitorOption, tags], index) =>
@@ -258,14 +271,21 @@ test("reports only aggregate capacity for every saleable offer pool", () => {
     makeTable("provider-room-3", ["reservation:meeting-room"], 1),
     makeTable("provider-room-headroom", ["reservation:meeting-room"], 1),
     makeTable("provider-office", ["reservation:office"], 8),
+    makeTable(
+      "provider-team-table",
+      ["cowork:open-space", "reservation:table"],
+      4
+    ),
     makeTable("hidden-open-space", ["cowork:open-space"], 100, {
       display: false,
     }),
   ];
-  const reservations: Reservation[] = [
-    makeReservation("open-space-table", 2),
-    makeReservation("provider-room-id", 1),
-    makeReservation("reserved-desk-table", 1, { status: "CANCELLED" }),
+  const reservations: DotyposReservation[] = [
+    makeReservation("open-space-booking", "open-space-table", 2),
+    makeReservation("meeting-room-booking", "provider-room-id", 1),
+    makeReservation("reserved-desk-booking", "reserved-desk-table", 1, {
+      status: "CANCELLED",
+    }),
   ];
   const report = makeWorkspaceE2ECapacityReport({
     from: new Date("2099-08-01T00:00:00.000Z"),
@@ -287,16 +307,17 @@ test("reports only aggregate capacity for every saleable offer pool", () => {
       ),
       "reservation:meeting-room",
       "reservation:office",
+      "reservation:table",
     ].toSorted((left, right) => left.localeCompare(right))
   );
   expect(report.meetsRequiredCapacity).toBe(true);
   expect(report.groups.find(({ id }) => id === "open-space")).toEqual({
     activeReservationCount: 1,
     activeReservationSeatCount: 2,
-    activeVisibleTableCount: 1,
-    assignableTableCount: 1,
-    availableSeatCount: openSpaceMaximum * 8 - 2,
-    availableTableCount: 0,
+    activeVisibleTableCount: 2,
+    assignableTableCount: 2,
+    availableSeatCount: openSpaceMaximum * 8 + 4 - 2,
+    availableTableCount: 1,
     id: "open-space",
     meetsRequiredCapacity: true,
     peakActiveReservationSeatCount: 2,
@@ -304,8 +325,8 @@ test("reports only aggregate capacity for every saleable offer pool", () => {
     requiredAvailableSeatCount: openSpaceMaximum * 2,
     requiredSeatCount: openSpaceMaximum * 4,
     requiredTags: ["cowork:open-space"],
-    seatCounts: [openSpaceMaximum * 8],
-    totalSeatCount: openSpaceMaximum * 8,
+    seatCounts: [4, openSpaceMaximum * 8],
+    totalSeatCount: openSpaceMaximum * 8 + 4,
   });
   expect(report.groups.find(({ id }) => id === "reserved-desk")).toMatchObject({
     activeVisibleTableCount: 1,
@@ -340,6 +361,17 @@ test("reports only aggregate capacity for every saleable offer pool", () => {
     requiredTableCount: 1,
     seatCounts: [8],
   });
+  expect(
+    report.groups.find(({ id }) => id === "reservation:table")
+  ).toMatchObject({
+    assignableTableCount: 1,
+    meetsRequiredCapacity: true,
+    requiredMinimumSeatsPerTable: 2,
+    requiredSeatCount: 2,
+    requiredTableCount: 1,
+    requiredTags: ["cowork:open-space", "reservation:table"],
+    seatCounts: [4],
+  });
   const serialized = JSON.stringify(report);
   expect(serialized).not.toContain("open-space-table");
   expect(serialized).not.toContain("reserved-desk-table");
@@ -348,6 +380,7 @@ test("reports only aggregate capacity for every saleable offer pool", () => {
   expect(serialized).not.toContain("provider-room-3");
   expect(serialized).not.toContain("provider-room-headroom");
   expect(serialized).not.toContain("provider-office");
+  expect(serialized).not.toContain("provider-team-table");
 });
 
 test("fails closed when tables carry only legacy tier tags", () => {
@@ -453,8 +486,8 @@ test("does not add reservation usage from non-overlapping dates", () => {
   const report = makeWorkspaceE2ECapacityReport({
     from: new Date("2099-08-01T00:00:00.000Z"),
     reservations: [
-      makeReservation("open-space-table", 5),
-      makeReservation("open-space-table", 5, {
+      makeReservation("first-day-booking", "open-space-table", 5),
+      makeReservation("second-day-booking", "open-space-table", 5, {
         endDate: "2099-08-05T18:00:00+00:00",
         startDate: "2099-08-05T08:00:00+00:00",
       }),
@@ -477,8 +510,8 @@ test("fails when overlapping reservations jointly exhaust run and cleanup headro
   const report = makeWorkspaceE2ECapacityReport({
     from: new Date("2099-08-01T00:00:00.000Z"),
     reservations: [
-      makeReservation("open-space-table", 8),
-      makeReservation("open-space-table", 8, {
+      makeReservation("all-day-booking", "open-space-table", 8),
+      makeReservation("overlapping-booking", "open-space-table", 8, {
         endDate: "2099-08-03T17:00:00+00:00",
         startDate: "2099-08-03T09:00:00+00:00",
       }),
@@ -506,15 +539,15 @@ test("adds no occupancy for out-of-interval and boundary-touching reservations",
   const report = makeWorkspaceE2ECapacityReport({
     from: new Date("2099-08-01T00:00:00.000Z"),
     reservations: [
-      makeReservation("open-space-table", 32, {
+      makeReservation("before-interval-booking", "open-space-table", 32, {
         endDate: "2099-07-28T18:00:00+00:00",
         startDate: "2099-07-28T08:00:00+00:00",
       }),
-      makeReservation("open-space-table", 32, {
+      makeReservation("ending-at-start-booking", "open-space-table", 32, {
         endDate: "2099-08-01T00:00:00+00:00",
         startDate: "2099-07-31T08:00:00+00:00",
       }),
-      makeReservation("open-space-table", 32, {
+      makeReservation("starting-at-end-booking", "open-space-table", 32, {
         endDate: "2099-09-02T08:00:00+00:00",
         startDate: "2099-09-01T00:00:00+00:00",
       }),
@@ -536,7 +569,9 @@ test("ignores cancelled reservations in capacity accounting", () => {
   const report = makeWorkspaceE2ECapacityReport({
     from: new Date("2099-08-01T00:00:00.000Z"),
     reservations: [
-      makeReservation("open-space-table", 32, { status: "CANCELLED" }),
+      makeReservation("cancelled-booking", "open-space-table", 32, {
+        status: "CANCELLED",
+      }),
     ],
     tables: [makeTable("open-space-table", ["cowork:open-space"], 32)],
     to: new Date("2099-09-01T00:00:00.000Z"),
@@ -547,6 +582,51 @@ test("ignores cancelled reservations in capacity accounting", () => {
     availableSeatCount: 32,
     meetsRequiredCapacity: true,
     peakActiveReservationSeatCount: 0,
+  });
+});
+
+test("fails reservation:table capacity when no single table has at least 2 seats", () => {
+  const twoOneSeatTables = makeWorkspaceE2ECapacityReport({
+    from: new Date("2099-08-01T00:00:00.000Z"),
+    reservations: [],
+    tables: [
+      makeTable("solo-table-1", ["cowork:open-space", "reservation:table"], 1),
+      makeTable("solo-table-2", ["cowork:open-space", "reservation:table"], 1),
+    ],
+    to: new Date("2099-09-01T00:00:00.000Z"),
+  });
+
+  expect(
+    twoOneSeatTables.groups.find(({ id }) => id === "reservation:table")
+  ).toMatchObject({
+    assignableTableCount: 2,
+    meetsRequiredCapacity: false,
+    requiredMinimumSeatsPerTable: 2,
+    seatCounts: [1, 1],
+    totalSeatCount: 2,
+  });
+
+  const oneTwoSeatTable = makeWorkspaceE2ECapacityReport({
+    from: new Date("2099-08-01T00:00:00.000Z"),
+    reservations: [],
+    tables: [
+      makeTable(
+        "two-seat-table",
+        ["cowork:open-space", "reservation:table"],
+        2
+      ),
+    ],
+    to: new Date("2099-09-01T00:00:00.000Z"),
+  });
+
+  expect(
+    oneTwoSeatTable.groups.find(({ id }) => id === "reservation:table")
+  ).toMatchObject({
+    assignableTableCount: 1,
+    meetsRequiredCapacity: true,
+    requiredMinimumSeatsPerTable: 2,
+    seatCounts: [2],
+    totalSeatCount: 2,
   });
 });
 
@@ -591,29 +671,33 @@ const makeTable = (
   id: string,
   tags: readonly string[],
   seats: number,
-  overrides: Partial<Table> = {}
-): Table => ({
-  _cloudId: "testing-cloud",
-  display: true,
-  enabled: true,
-  id,
-  name: "Aggregate-only test table",
-  seats: String(seats),
-  tags,
-  ...overrides,
-});
+  overrides: Partial<typeof DotyposTableSchema.Encoded> = {}
+): DotyposTable =>
+  Schema.decodeSync(DotyposTableSchema)({
+    _cloudId: "testing-cloud",
+    display: true,
+    enabled: true,
+    id,
+    name: "Aggregate-only test table",
+    seats: String(seats),
+    tags,
+    ...overrides,
+  });
 
 const makeReservation = (
+  id: string,
   tableId: string,
   seats: number,
-  overrides: Partial<Reservation> = {}
-): Reservation => ({
-  _branchId: "testing-branch",
-  _cloudId: "testing-cloud",
-  _tableId: tableId,
-  endDate: "2099-08-03T18:00:00+00:00",
-  seats: String(seats),
-  startDate: "2099-08-03T08:00:00+00:00",
-  status: "CONFIRMED",
-  ...overrides,
-});
+  overrides: Partial<typeof DotyposReservationSchema.Encoded> = {}
+): DotyposReservation =>
+  Schema.decodeSync(DotyposReservationSchema)({
+    _branchId: "testing-branch",
+    _cloudId: "testing-cloud",
+    _tableId: tableId,
+    endDate: "2099-08-03T18:00:00+00:00",
+    seats: String(seats),
+    startDate: "2099-08-03T08:00:00+00:00",
+    status: "CONFIRMED",
+    ...overrides,
+    id,
+  });

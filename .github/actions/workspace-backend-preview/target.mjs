@@ -314,9 +314,49 @@ function vercel(path, token, request) {
   });
 }
 
+async function mintVercelToken(env, request) {
+  const { VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID } = env;
+  const credentials = Buffer.from(
+    `${VERCEL_CLIENT_ID}:${VERCEL_CLIENT_SECRET}`,
+  ).toString("base64");
+  let response;
+  try {
+    response = await request(new URL("https://api.vercel.com/v2/oauth/access_token"), {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${credentials}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        installation_id: VERCEL_INSTALLATION_ID,
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new Error("Vercel OAuth token request failed.");
+  }
+  requireCondition(response.ok, "Vercel OAuth token request was rejected.");
+  const token = await response.json().catch(() => {
+    throw new Error("Vercel OAuth token response was not valid JSON.");
+  });
+  requireCondition(
+    typeof token?.token_type === "string" &&
+      token.token_type.toLowerCase() === "bearer" &&
+      typeof token.access_token === "string" &&
+      token.access_token.trim().length > 0,
+    "Vercel OAuth token response did not contain a Bearer token.",
+  );
+  return token.access_token;
+}
+
 export async function verifyVercel(target, env, request = fetch) {
   requireCondition(
-    env.VERCEL_TOKEN && env.GH_TOKEN,
+    env.GH_TOKEN?.trim() &&
+      env.VERCEL_CLIENT_ID?.trim() &&
+      env.VERCEL_CLIENT_SECRET?.trim() &&
+      env.VERCEL_INSTALLATION_ID?.trim(),
     "Preview metadata credentials are missing.",
   );
   const expectedOrigin = URL.canParse(target.expectedOrigin ?? "")
@@ -333,13 +373,14 @@ export async function verifyVercel(target, env, request = fetch) {
     "Expected an immutable Vercel deployment ID or origin.",
   );
   const deploymentLookup = target.deploymentId ?? expectedOrigin.hostname;
+  const token = await mintVercelToken(env, request);
   const [deployment, project] = await Promise.all([
     vercel(
       `/v13/deployments/${deploymentLookup}?withGitRepoInfo=true`,
-      env.VERCEL_TOKEN,
+      token,
       request,
     ).then((response) => readJson(response, "Vercel")),
-    vercel(`/v9/projects/${projectId}`, env.VERCEL_TOKEN, request).then(
+    vercel(`/v9/projects/${projectId}`, token, request).then(
       (response) => readJson(response, "Vercel"),
     ),
   ]);
@@ -376,7 +417,7 @@ export async function verifyVercel(target, env, request = fetch) {
   );
   const aliasResponse = await vercel(
     `/v4/aliases/${deployment.url}`,
-    env.VERCEL_TOKEN,
+    token,
     request,
   );
   if (aliasResponse.status !== 404) {

@@ -33,6 +33,7 @@ export const workspaceE2ENonPaymentCaseIds = [
   "reservation-url-state-office-starts-on-link",
   "referral-profile-completion-unusable-link",
   "reservation-url-state-office",
+  "reservation-url-state-table",
   "reservation-url-state-meeting-room",
   "contact-form",
 ] as const;
@@ -50,6 +51,7 @@ const workspaceE2EPaidCaseIds = [
   "checkout-cowork-basic",
   "checkout-all-discounts",
   "checkout-office-paid-multi-day",
+  "checkout-table-paid",
   "payment-late-recovery-refund-required",
   "checkout-voucher-full-usage",
   "checkout-discount-code",
@@ -78,7 +80,7 @@ export type WorkspaceE2EReferralCaseId =
 export const isWorkspaceE2EReferralCaseId = (
   value: string
 ): value is WorkspaceE2EReferralCaseId =>
-  (workspaceE2EReferralCaseIds as readonly string[]).includes(value);
+  workspaceE2EReferralCaseIds.some((caseId) => caseId === value);
 
 /**
  * Cases that need the office page. A preview with the office page disabled
@@ -91,7 +93,19 @@ const workspaceE2EOfficeCaseIds = [
 ] as const satisfies readonly WorkspaceE2ECaseId[];
 
 export const isWorkspaceE2EOfficeCaseId = (value: string) =>
-  (workspaceE2EOfficeCaseIds as readonly string[]).includes(value);
+  workspaceE2EOfficeCaseIds.some((caseId) => caseId === value);
+
+/**
+ * Cases that need the Team Table page. A preview with `team_table_page`
+ * disabled plans none of them.
+ */
+const workspaceE2ETableCaseIds = [
+  "checkout-table-paid",
+  "reservation-url-state-table",
+] as const satisfies readonly WorkspaceE2ECaseId[];
+
+export const isWorkspaceE2ETableCaseId = (value: string) =>
+  workspaceE2ETableCaseIds.some((caseId) => caseId === value);
 
 /**
  * Cases too slow for the per-PR gate. They run only when the run opts into
@@ -102,7 +116,7 @@ const workspaceE2ENightlyCaseIds = [
 ] as const satisfies readonly WorkspaceE2ECaseId[];
 
 export const isWorkspaceE2ENightlyCaseId = (value: string) =>
-  (workspaceE2ENightlyCaseIds as readonly string[]).includes(value);
+  workspaceE2ENightlyCaseIds.some((caseId) => caseId === value);
 
 export const workspaceE2ECaseIds = [
   ...workspaceE2ENonPaymentCaseIds,
@@ -133,4 +147,4 @@ export const workspaceE2ECasePoolOrder: readonly WorkspaceE2ECaseId[] =
 export const isWorkspaceE2ECaseId = (
   value: string
 ): value is WorkspaceE2ECaseId =>
-  (workspaceE2ECaseIds as readonly string[]).includes(value);
+  workspaceE2ECaseIds.some((caseId) => caseId === value);

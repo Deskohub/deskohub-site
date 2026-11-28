@@ -1,8 +1,9 @@
 import "@/shared/polyfills/temporal";
 
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checkout";
@@ -11,6 +12,7 @@ import type { OrderKind } from "@/features/order";
 import { orderIdSchema } from "@/features/order";
 import type { EntryPackStatus } from "@/features/passes/backend/entry-pack-status";
 import { getReservationAccessCookieName } from "@/features/reservation/backend/reservation-access-cookie";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
 import { maskEmailAddress } from "@/shared/utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -167,14 +169,23 @@ mock.module("@/features/withdrawal/backend/withdrawal-entry.server", () => ({
 const { resendReservationInvitation } = await import(
   "@/features/reservation/actions/resend-reservation-invitation"
 );
+const addReservationInvitees = mock(async () => ({
+  status: "added" as const,
+  added: 1,
+}));
+mock.module("@/features/reservation/actions/add-reservation-invitees", () => ({
+  addReservationInvitees,
+}));
 mock.module("@/features/checkout/components/checkout-status-page", () => ({
   CheckoutStatusPage: ({
+    addInvitees,
     locale,
     presentation,
     resendInvitation,
     status,
     withdrawal,
   }: {
+    readonly addInvitees?: typeof addReservationInvitees;
     readonly locale: string;
     readonly presentation: string;
     readonly resendInvitation?: typeof resendReservationInvitation;
@@ -182,6 +193,9 @@ mock.module("@/features/checkout/components/checkout-status-page", () => ({
     readonly withdrawal?: ContractWithdrawalEntry;
   }) => (
     <article
+      data-add-invitees-action={
+        addInvitees === addReservationInvitees ? "connected" : undefined
+      }
       data-locale={locale}
       data-order={status.orderId}
       data-presentation={presentation}
@@ -196,8 +210,14 @@ mock.module("@/features/checkout/components/checkout-status-page", () => ({
   ),
 }));
 mock.module("@/shared/components/route-auto-refresh", () => ({
-  RouteAutoRefresh: ({ enabled }: { readonly enabled: boolean }) => (
-    <meta data-auto-refresh={String(enabled)} />
+  RouteAutoRefresh: ({
+    enabled,
+    refreshAt,
+  }: {
+    readonly enabled: boolean;
+    readonly refreshAt?: string;
+  }) => (
+    <meta data-auto-refresh={String(enabled)} data-refresh-at={refreshAt} />
   ),
 }));
 const referralSettlement = await import(
@@ -287,12 +307,14 @@ mock.module("@/features/withdrawal/components/withdrawal-link", () => ({
 const { CheckoutStatusRoute } = await import("./checkout-status-route");
 const { getReservationStatusSignInPath } = signIn;
 
-const orderId = "reservation-route";
+const orderId = Schema.decodeSync(workspaceReservationIdSchema)(
+  "reservation-route"
+);
 
 const statusOf = (
   status: CheckoutStatusViewModel["status"]
 ): CheckoutStatusViewModel =>
-  (status === "not_found"
+  status === "not_found"
     ? { orderId, returnOutcome: "unknown", status }
     : {
         kind: "cowork",
@@ -301,7 +323,7 @@ const statusOf = (
         status,
         paymentStatus: "paid",
         fulfillmentStatus: "fulfilled",
-      }) as CheckoutStatusViewModel;
+      };
 
 const renderRoute = async ({
   order = orderId,
@@ -371,11 +393,7 @@ describe("CheckoutStatusRoute", () => {
 
     expect(errors).toEqual([]);
     expect(connections).toBe(1);
-    expect(readCookieNames).toEqual([
-      getReservationAccessCookieName(
-        orderId as Parameters<typeof getReservationAccessCookieName>[0]
-      ),
-    ]);
+    expect(readCookieNames).toEqual([getReservationAccessCookieName(orderId)]);
     expect(loadCalls).toEqual([
       {
         service: statusService,
@@ -425,6 +443,26 @@ describe("CheckoutStatusRoute", () => {
     expect(html).toContain('data-resend-action="connected"');
   });
 
+  test("connects Team Table additions and refreshes eligibility at the booking end", async () => {
+    const endsAt = Temporal.Instant.from("2026-11-18T09:45:00Z");
+    loadResult = Effect.succeed({
+      kind: "table",
+      orderId,
+      returnOutcome: "success",
+      status: "fulfilled",
+      paymentStatus: "paid",
+      fulfillmentStatus: "fulfilled",
+      inviteeAdditionEndsAt: endsAt,
+    });
+
+    const { errors, html } = await renderRoute();
+
+    expect(errors).toEqual([]);
+    expect(html).toContain('data-add-invitees-action="connected"');
+    expect(html).toContain(`data-refresh-at="${endsAt.toString()}"`);
+    expect(html).toContain('data-auto-refresh="false"');
+  });
+
   test("sends a signed-out visitor of an unknown order to sign in and back", async () => {
     loadResult = Effect.succeed(statusOf("not_found"));
     signedOut = true;
@@ -435,13 +473,11 @@ describe("CheckoutStatusRoute", () => {
 
     expect(signedOutReads).toBe(1);
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toBeInstanceOf(RedirectSignal);
-    expect((errors[0] as RedirectSignal).location).toBe(
-      getReservationStatusSignInPath(
-        "en-US",
-        orderId as Parameters<typeof getReservationStatusSignInPath>[1],
-        "cancelled"
-      )
+    const [redirect] = errors;
+    expect(redirect).toBeInstanceOf(RedirectSignal);
+    assert(redirect instanceof RedirectSignal, "Expected the redirect signal");
+    expect(redirect.location).toBe(
+      getReservationStatusSignInPath("en-US", orderId, "cancelled")
     );
     expect(html).not.toContain("data-status=");
   });
@@ -506,9 +542,9 @@ describe("CheckoutStatusRoute", () => {
 
       expect(errors).toEqual([]);
       expect(html).toContain('data-entry-pack-status="granted"');
-      expect(html).toContain("Complimentary pass granted");
+      expect(html).toContain("Complimentary access granted");
       expect(html).toContain(
-        entryCount === null ? "Unlimited pass" : "Entry pack"
+        entryCount === null ? "Unlimited membership" : "Entry pack"
       );
       expect(html).toContain('data-auto-refresh="false"');
       expect(html).not.toContain("Paid on");
@@ -542,7 +578,7 @@ describe("CheckoutStatusRoute", () => {
 
       expect(errors).toEqual([]);
       expect(html).toContain('data-entry-pack-status="grant_cancelled"');
-      expect(html).toContain("Complimentary pass cancelled");
+      expect(html).toContain("Complimentary access cancelled");
       expect(html).not.toContain("Payment was cancelled");
       expect(html).not.toContain("Try again");
       expect(html).toContain('data-auto-refresh="false"');
@@ -659,10 +695,10 @@ describe("CheckoutStatusRoute", () => {
         entryCount,
         status: "paid",
         paidAt: Temporal.Instant.from("2027-01-01T10:00:00Z"),
-        validFrom: "2027-01-01",
-        validUntil: "2027-03-01",
+        validFrom: plainDateStringSchema.make("2027-01-01"),
+        validUntil: plainDateStringSchema.make("2027-03-01"),
         gift: false,
-      } as EntryPackStatus;
+      };
       passWithdrawal = { status: "offered" };
       const { errors, html } = await renderRoute({ order: passOrderId });
 
@@ -726,8 +762,10 @@ describe("CheckoutStatusRoute", () => {
 
     expect(loadCalls).toEqual([]);
     expect(errors).toHaveLength(1);
+    const [redirect] = errors;
+    assert(redirect instanceof RedirectSignal, "Expected the redirect signal");
     const location = new URL(
-      (errors[0] as RedirectSignal).location,
+      redirect.location,
       "https://workspace.example.invalid"
     );
     expect(location.pathname).toBe("/en-US/auth/sign-in");

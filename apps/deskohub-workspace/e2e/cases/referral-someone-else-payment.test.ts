@@ -11,6 +11,7 @@ import {
 } from "../integrations/database";
 import { workspaceE2ETimeouts } from "../timeouts";
 import type { CheckoutFlowState } from "../types";
+import { unboundCaseServices } from "./e2e-fixtures.test-utils";
 import {
   assertReferralSomeoneElsePayment,
   getReferralSomeoneElseDiscounts,
@@ -87,7 +88,6 @@ const discountRow = (
   subtotal_after_value: row.subtotal_before_value - row.applied_amount_value,
   subtotal_before_currency: "CZK",
   subtotal_before_exponent: 2,
-  subtotal_before_value: row.subtotal_before_value,
   ...row,
 });
 
@@ -252,11 +252,13 @@ test("plans the someone-else referral payment on its own date and requires bindi
   );
   const error = await Effect.runPromise(
     Effect.flip(
-      planned.execute({
-        openSeparateSession: () => unopenedBrowserSession,
-        openSession: unopenedBrowserSession,
-        runStep: (step) => step.execute,
-      }) as Effect.Effect<void, unknown>
+      planned
+        .execute({
+          openSeparateSession: () => unopenedBrowserSession,
+          openSession: unopenedBrowserSession,
+          runStep: (step) => step.execute,
+        })
+        .pipe(Effect.provide(unboundCaseServices))
     )
   );
   expect(error).toBeInstanceOf(WorkspaceE2EError);

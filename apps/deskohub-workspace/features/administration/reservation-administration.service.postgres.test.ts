@@ -25,13 +25,13 @@ import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repo
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
+import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { workspaceReservationDetailsFixture } from "./administration-database.test-utils";
 import {
   ReservationAdministrationService,
   type ReservationCancellationInput,
@@ -153,14 +153,22 @@ const makeCancellation = (
         }),
         Layer.mock(WorkspaceReservationService, {
           getReservation: (id: WorkspaceReservationId) =>
-            Effect.succeed(
-              workspaceReservationDetailsFixture({
+            Effect.promise(async () => {
+              const [row] = await requireKit().query<{
+                dotypos_reservation_id: string;
+              }>(
+                "select dotypos_reservation_id from workspace_reservations where id = $1",
+                [id]
+              );
+              if (!row) throw new Error("Expected a booked reservation");
+              return workspaceReservationDetailsFixture({
                 id,
-                dotyposReservationId:
-                  DotyposReservationIdSchema.make("synthetic-dotypos"),
+                dotyposReservationId: DotyposReservationIdSchema.make(
+                  row.dotypos_reservation_id
+                ),
                 providerStatus: "CONFIRMED",
-              })
-            ),
+              });
+            }),
         })
       )
     )

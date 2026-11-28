@@ -150,7 +150,9 @@ jobs:
         if: inputs.operation == 'deploy'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERCEL_TOKEN: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN }}
+          VERCEL_CLIENT_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_ID }}
+          VERCEL_CLIENT_SECRET: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_SECRET }}
+          VERCEL_INSTALLATION_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_INSTALLATION_ID }}
         run: node .github/actions/workspace-backend-preview/target.mjs vercel
       - name: Verify and stage the same-attempt artifact
         if: inputs.operation == 'deploy'
@@ -225,7 +227,9 @@ jobs:
         if: inputs.operation == 'deploy'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERCEL_TOKEN: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN }}
+          VERCEL_CLIENT_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_ID }}
+          VERCEL_CLIENT_SECRET: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_SECRET }}
+          VERCEL_INSTALLATION_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_INSTALLATION_ID }}
         run: node .github/actions/workspace-backend-preview/target.mjs vercel
       - name: Resolve the approved Neon branch and mask its pooled URI
         if: inputs.operation == 'deploy'
