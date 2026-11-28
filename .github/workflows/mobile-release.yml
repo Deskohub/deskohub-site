@@ -200,9 +200,70 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
 
-  release:
+  # Verifies that the APK embeds the same fingerprint runtime version that
+  # main's OTA workflow resolves for this commit, before publishing the
+  # immutable GitHub Release. Production OTA publishing itself happens solely in
+  # mobile-ota.yml on main so a slow tag build can never overwrite a newer main
+  # OTA with an older commit's JavaScript.
+  verify-runtime:
     if: github.event_name == 'push'
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The APK build gets the production profile's env from eas.json; the
+    # runtime check resolves the app config with the same values, or the
+    # fingerprint differs.
+    env:
+      MOBILE_UPDATES_CODE_SIGNING: required
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+
+      - run: bun install --frozen-lockfile
+
+      # The APK build generates the app's untracked sources (the Paraglide
+      # message catalogs) in EAS's post-install hook. Run the same hook before
+      # resolving the runtime version.
+      - name: Generate the app sources the APK build generated
+        working-directory: apps/deskohub-mobile
+        run: bun run eas-build-post-install
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deskohub-mobile-apk
+          path: ${{ runner.temp }}/release
+
+      # An update reaches only apps whose embedded runtime version (the
+      # fingerprint the APK build wrote to assets/fingerprint) matches the one
+      # mobile-ota.yml resolves. Fail before releasing if they differ.
+      - name: Match the APK's runtime version
+        working-directory: apps/deskohub-mobile
+        env:
+          APK: ${{ runner.temp }}/release/${{ needs.build.outputs.apk-name }}
+          EXPO_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_TOKEN }}
+          EXPO_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+        run: |
+          set -euo pipefail
+          embedded="$(unzip -p "$APK" assets/fingerprint)"
+          resolved="$(bun x --no-install expo-updates runtimeversion:resolve --platform android | jq -r .runtimeVersion)"
+          if [ "$embedded" != "$resolved" ]; then
+            echo "The APK embeds runtime version $embedded, but this commit resolves $resolved." >&2
+            exit 1
+          fi
+          echo "Runtime version $resolved"
+
+  release:
+    if: github.event_name == 'push'
+    needs: [build, verify-runtime]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -249,78 +310,3 @@ jobs:
           gh release upload "$TAG" "$APK" --clobber
           gh release edit "$TAG" --draft=false --latest=false \
             --title "mobile: v$VERSION" --notes-file release-notes.md
-
-  # The tagged commit's JavaScript goes to the production update server once
-  # its release is published, for every installed app whose native runtime
-  # (fingerprint) matches. It is a separate job, so a failed publish leaves the
-  # release as it is and a rerun of this job retries only the publish.
-  ota-update:
-    if: github.event_name == 'push'
-    needs: [build, release]
-    # The publish and Blob tokens live in this environment, which only tag
-    # pushes may use.
-    environment: mobile-release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # The APK build gets the production profile's env from eas.json; the
-    # runtime check and the export resolve the app config with the same
-    # values, or the fingerprint differs.
-    env:
-      MOBILE_UPDATES_CODE_SIGNING: required
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.23.2
-
-      - run: bun install --frozen-lockfile
-
-      # The APK build generates the app's untracked sources (the Paraglide
-      # message catalogs) in EAS's post-install hook. The export bundles the
-      # same sources, so it runs that hook too.
-      - name: Generate the app sources the APK build generated
-        working-directory: apps/deskohub-mobile
-        run: bun run eas-build-post-install
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: deskohub-mobile-apk
-          path: ${{ runner.temp }}/release
-
-      # An update reaches only apps whose embedded runtime version (the
-      # fingerprint the APK build wrote to assets/fingerprint) matches the one
-      # the publish resolves. A mismatch would publish an update this release
-      # never receives, so it fails here instead.
-      - name: Match the APK's runtime version
-        working-directory: apps/deskohub-mobile
-        env:
-          APK: ${{ runner.temp }}/release/${{ needs.build.outputs.apk-name }}
-          EXPO_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_TOKEN }}
-          EXPO_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
-        run: |
-          set -euo pipefail
-          embedded="$(unzip -p "$APK" assets/fingerprint)"
-          resolved="$(bun x --no-install expo-updates runtimeversion:resolve --platform android | jq -r .runtimeVersion)"
-          if [ "$embedded" != "$resolved" ]; then
-            echo "The APK embeds runtime version $embedded, but this commit resolves $resolved." >&2
-            exit 1
-          fi
-          echo "Runtime version $resolved"
-
-      # The export must see the same app config the APK build saw, so the
-      # resolved runtime version matches the one the APK embeds.
-      - name: Publish the over-the-air update
-        working-directory: apps/deskohub-workspace
-        env:
-          MOBILE_UPDATES_PUBLISH_TOKEN: ${{ secrets.MOBILE_UPDATES_PUBLISH_TOKEN }}
-          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
-          EXPO_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_TOKEN }}
-          EXPO_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
-        run: bun scripts/publish-mobile-update.ts --project ../deskohub-mobile --target https://workspace.deskohub.cz
