@@ -255,7 +255,6 @@ describe("repository bun.lock mobile closure", () => {
     ).filter(([spec]) =>
       nonMobilePatchPrefixes.some((prefix) => spec.startsWith(prefix))
     );
-    expect(nonMobilePatches.length).toBeGreaterThan(0);
 
     for (const [, patchPath] of nonMobilePatches) {
       const decision = evaluateMobileOtaChange({
@@ -268,6 +267,19 @@ describe("repository bun.lock mobile closure", () => {
         shouldPublish: false,
       });
     }
+
+    const nextSpec = realLock.packages.next?.specifier;
+    expect(nextSpec).toBeDefined();
+    if (nextSpec === undefined) return;
+    const unrelatedPatchPath = "patches/next-server-only.patch";
+    const unrelatedPatchDecision = evaluateMobileOtaChange({
+      changedFiles: [unrelatedPatchPath],
+      beforeLockfile: realLockText,
+      afterLockfile: realLockText,
+      beforePatchedDependencies: { [nextSpec]: unrelatedPatchPath },
+      afterPatchedDependencies: { [nextSpec]: unrelatedPatchPath },
+    });
+    expect(unrelatedPatchDecision.shouldPublish).toBe(false);
 
     const interpolateSpec = closure.get("@doist/react-interpolate")?.specifier;
     expect(interpolateSpec).toBeDefined();
@@ -493,6 +505,19 @@ describe("mobile-ota-trigger CLI staleness, renames, and surviving-job verificat
         "export const screen = 2;\n",
         "side branch change"
       );
+      expect(
+        runTrigger(repo, [
+          "decide",
+          "--event",
+          "push",
+          "--before",
+          base,
+          "--head",
+          sideCommit,
+          "--main",
+          "main",
+        ]).shouldPublish
+      ).toBe(false);
       expect(
         runTrigger(repo, [
           "verify-on-main",
