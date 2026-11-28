@@ -4,8 +4,8 @@
 // Usage (from repo root):
 //   bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts decide \
 //     --event push|workflow_dispatch [--before <sha>] --head <sha> --main <ref>
-//   bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts check-current \
-//     --head <sha> --main <ref>
+//   bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts verify-on-main \
+//     --event-head <sha> --main <ref>
 //
 // Prints GitHub Actions output lines (`should-publish=true|false` and
 // `reason=...`) to stdout.
@@ -502,16 +502,23 @@ const readChangedFiles = (
   fromRef: string,
   toRef: string
 ): readonly string[] => {
-  const result = runGit(["diff", "--name-only", fromRef, toRef]);
+  // `--no-renames` reports both the deleted source and added destination when a
+  // file is renamed (e.g. moving `widget.native.tsx` to `widget.web.tsx`), and
+  // `-z` avoids path quoting.
+  const result = runGit([
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    fromRef,
+    toRef,
+  ]);
   if (!result.ok) {
     throw new Error(
-      `git diff --name-only ${fromRef} ${toRef} failed: ${result.stderr.trim()}`
+      `git diff --no-renames --name-only -z ${fromRef} ${toRef} failed: ${result.stderr.trim()}`
     );
   }
-  return result.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  return result.stdout.split("\0").filter((line) => line !== "");
 };
 
 const resolveCommit = (ref: string): string => {
@@ -578,6 +585,30 @@ export const checkHeadCurrentOnMain = (
   };
 };
 
+export const verifyEventCommitOnMain = (
+  eventHeadRef: string,
+  mainRef: string
+): MobileOtaDecision => {
+  const eventSha = resolveCommit(eventHeadRef);
+  const mainSha = resolveCommit(mainRef);
+  if (!isAncestor(eventSha, mainSha)) {
+    return {
+      shouldPublish: false,
+      reason: `event commit ${eventSha.slice(0, 12)} is not an ancestor of ${mainRef} (${mainSha.slice(0, 12)})`,
+    };
+  }
+  if (eventSha === mainSha) {
+    return {
+      shouldPublish: true,
+      reason: `publishing current ${mainRef} (${mainSha.slice(0, 12)})`,
+    };
+  }
+  return {
+    shouldPublish: true,
+    reason: `publishing live ${mainRef} (${mainSha.slice(0, 12)}), which supersedes event commit ${eventSha.slice(0, 12)}`,
+  };
+};
+
 const isZeroSha = (sha: string | undefined): boolean =>
   sha === undefined || sha === "" || /^0+$/.test(sha);
 
@@ -595,9 +626,16 @@ if (import.meta.main) {
       event: { type: "string" },
       before: { type: "string" },
       head: { type: "string", default: "HEAD" },
+      "event-head": { type: "string" },
       main: { type: "string", default: "origin/main" },
     },
   });
+
+  if (command === "verify-on-main") {
+    const eventHead = values["event-head"] ?? values.head;
+    writeDecision(verifyEventCommitOnMain(eventHead, values.main));
+    process.exit(0);
+  }
 
   if (command === "check-current") {
     writeDecision(checkHeadCurrentOnMain(values.head, values.main));
@@ -640,7 +678,7 @@ if (import.meta.main) {
   }
 
   process.stderr.write(
-    "Usage: mobile-ota-trigger.ts decide|check-current [--event push|workflow_dispatch] [--before <sha>] [--head <ref>] [--main <ref>]\n"
+    "Usage: mobile-ota-trigger.ts decide|check-current|verify-on-main [--event push|workflow_dispatch] [--before <sha>] [--head <ref>] [--event-head <sha>] [--main <ref>]\n"
   );
   process.exit(1);
 }

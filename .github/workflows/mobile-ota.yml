@@ -6,10 +6,14 @@ name: Mobile OTA update
 # platform files, unrelated patches, and website-only changes do not publish.
 #
 # This workflow is the single production OTA publisher. A separate `decide` job
-# filters lockfile and patch changes before entering the `publish` job's
-# concurrency group so unrelated lockfile bumps never evict a queued mobile OTA,
-# and `publish` rechecks origin/main so a stale rerun cannot overwrite a newer
-# mobile commit.
+# checks out the authoritative live `refs/heads/main` tip to filter lockfile and
+# patch changes and reject stale reruns before entering the `publish` job's
+# concurrency group (so unrelated lockfile bumps never evict a queued mobile
+# OTA). When `publish` acquires the `mobile-ota-main` concurrency lock, it also
+# checks out live `refs/heads/main`, so even if a delayed earlier job replaces a
+# newer run in the single pending slot, or a failed `publish` job is rerun
+# later, it always publishes the live tip of `main` and never drops or reverts a
+# newer compatible publication.
 #
 # Installed builds only receive an update when their embedded native runtime
 # fingerprint matches main's resolved fingerprint; native config or native
@@ -84,8 +88,12 @@ jobs:
       should-publish: ${{ steps.check.outputs.should-publish }}
       reason: ${{ steps.check.outputs.reason }}
     steps:
+      # Explicit `ref: refs/heads/main` clears actions/checkout's event-SHA
+      # commit pin so `origin/main` reflects the live tip of main, even on stale
+      # reruns.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
@@ -112,7 +120,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && needs.decide.outputs.should-publish == 'true'
     # Job-level concurrency ensures skipped runs (unrelated bun.lock or patch
     # edits) never evict a queued mobile publish, while real publishes serialize
-    # in order.
+    # in order. Checking out live `refs/heads/main` guarantees the surviving job
+    # publishes the latest main revision even if queue arrival order reverses.
     concurrency:
       group: mobile-ota-main
       cancel-in-progress: false
@@ -127,8 +136,12 @@ jobs:
     env:
       MOBILE_UPDATES_CODE_SIGNING: required
     steps:
+      # Always checks out the authoritative live `refs/heads/main` tip after
+      # acquiring `mobile-ota-main`, so neither a late-arriving queued job nor a
+      # rerun of `publish` can ever revert a newer main OTA.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
@@ -136,18 +149,15 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      # Rechecks against the latest origin/main after acquiring the concurrency
-      # lock so a stale rerun or superseded commit cannot overwrite a newer
-      # compatible publication.
-      - name: Verify this commit is still current on main
+      - name: Verify the event commit is on live main
         id: current
         env:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts check-current \
-            --head "$HEAD_SHA" \
-            --main origin/main | tee -a "$GITHUB_OUTPUT"
+          bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts verify-on-main \
+            --event-head "$HEAD_SHA" \
+            --main HEAD | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.current.outputs.should-publish == 'true'

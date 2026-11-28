@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { testEmailAddress } from "@deskohub/test-email";
 import {
   evaluateMobileOtaChange,
   parseBunLock,
@@ -20,10 +21,8 @@ const sampleLock = ({
   nextVersion = "16.4.3",
   nextIntegrity = "sha512-next-a",
   patchedDependencies = {
-    "@effect/openapi-generator@4.1.4":
-      "patches/@effect%2Fopenapi-generator@4.1.4.patch",
-    "@better-auth/oauth-provider@1.7.2":
-      "patches/@better-auth%2Foauth-provider@1.7.2.patch",
+    "@effect/openapi-generator@4.1.4": "patches/openapi-generator.patch",
+    "@better-auth/oauth-provider@1.7.2": "patches/oauth-provider.patch",
   },
 }: {
   readonly interpolateVersion?: string;
@@ -206,7 +205,7 @@ describe("evaluateMobileOtaChange", () => {
   test("skips patches for non-mobile packages and publishes patches for mobile production dependencies", () => {
     const lock = sampleLock();
     const unrelatedPatch = evaluateMobileOtaChange({
-      changedFiles: ["patches/@effect%2Fopenapi-generator@4.1.4.patch"],
+      changedFiles: ["patches/openapi-generator.patch"],
       beforeLockfile: lock,
       afterLockfile: lock,
     });
@@ -214,12 +213,11 @@ describe("evaluateMobileOtaChange", () => {
 
     const mobilePatchLock = sampleLock({
       patchedDependencies: {
-        "@doist/react-interpolate@2.2.4":
-          "patches/@doist%2Freact-interpolate@2.2.4.patch",
+        "@doist/react-interpolate@2.2.4": "patches/react-interpolate.patch",
       },
     });
     const mobilePatch = evaluateMobileOtaChange({
-      changedFiles: ["patches/@doist%2Freact-interpolate@2.2.4.patch"],
+      changedFiles: ["patches/react-interpolate.patch"],
       beforeLockfile: mobilePatchLock,
       afterLockfile: mobilePatchLock,
     });
@@ -246,8 +244,20 @@ describe("repository bun.lock mobile closure", () => {
     expect(closure.has("@effect/openapi-generator")).toBe(false);
   });
 
-  test("does not trigger on unrelated OpenAPI generator or server-only Better Auth patches in this repo", () => {
-    for (const patchPath of Object.values(realLock.patchedDependencies)) {
+  test("skips known non-mobile patches in bun.lock and publishes when a mobile dependency in bun.lock is patched", () => {
+    const nonMobilePatchPrefixes = [
+      "@effect/openapi-generator@",
+      "@better-auth/oauth-provider@",
+      "@better-auth/cimd@",
+    ];
+    const nonMobilePatches = Object.entries(
+      realLock.patchedDependencies
+    ).filter(([spec]) =>
+      nonMobilePatchPrefixes.some((prefix) => spec.startsWith(prefix))
+    );
+    expect(nonMobilePatches.length).toBeGreaterThan(0);
+
+    for (const [, patchPath] of nonMobilePatches) {
       const decision = evaluateMobileOtaChange({
         changedFiles: [patchPath],
         beforeLockfile: realLockText,
@@ -258,10 +268,24 @@ describe("repository bun.lock mobile closure", () => {
         shouldPublish: false,
       });
     }
+
+    const interpolateSpec = closure.get("@doist/react-interpolate")?.specifier;
+    expect(interpolateSpec).toBeDefined();
+    if (interpolateSpec === undefined) return;
+    const mobilePatchPath = "patches/react-interpolate.patch";
+    const mobilePatchDecision = evaluateMobileOtaChange({
+      changedFiles: [mobilePatchPath],
+      beforeLockfile: realLockText,
+      afterLockfile: realLockText,
+      beforePatchedDependencies: { [interpolateSpec]: mobilePatchPath },
+      afterPatchedDependencies: { [interpolateSpec]: mobilePatchPath },
+    });
+    expect(mobilePatchDecision.shouldPublish).toBe(true);
+    expect(mobilePatchDecision.reason).toContain(interpolateSpec);
   });
 });
 
-describe("mobile-ota-trigger CLI staleness and git-range checks", () => {
+describe("mobile-ota-trigger CLI staleness, renames, and surviving-job verification", () => {
   const triggerScript = resolve(import.meta.dir, "mobile-ota-trigger.ts");
 
   const runIn = (cwd: string, cmd: readonly string[]) => {
@@ -309,19 +333,24 @@ describe("mobile-ota-trigger CLI staleness and git-range checks", () => {
     };
   };
 
-  test("blocks stale reruns once a newer mobile source or mobile lockfile commit lands on main, while allowing docs-only follow-ups", () => {
+  test("handles stale reruns, reversed queue survival, lockfile diffs, and native-to-web file renames", () => {
     const repo = mkdtempSync(join(tmpdir(), "mobile-ota-trigger-"));
     try {
       runIn(repo, ["git", "init", "-b", "main"]);
-      runIn(repo, ["git", "config", "user.email", "test@example.com"]);
+      runIn(repo, [
+        "git",
+        "config",
+        "user.email",
+        testEmailAddress("mobile-ota-trigger"),
+      ]);
       runIn(repo, ["git", "config", "user.name", "Test"]);
 
       const base = commitFile(repo, "bun.lock", sampleLock(), "base");
       const mobileCommit = commitFile(
         repo,
-        "apps/deskohub-mobile/src/booking/screen.tsx",
-        "export const screen = 1;\n",
-        "feat(mobile): update booking screen"
+        "apps/deskohub-mobile/src/booking/widget.native.tsx",
+        "export const widget = 'native';\n",
+        "feat(mobile): add native widget override"
       );
 
       // Current on main: allowed.
@@ -377,6 +406,30 @@ describe("mobile-ota-trigger CLI staleness and git-range checks", () => {
         ]).shouldPublish
       ).toBe(true);
 
+      // Moving a native override to a web-only filename changes the native bundle
+      // (native falls back to widget.tsx), so decide must still publish.
+      runIn(repo, [
+        "git",
+        "mv",
+        "apps/deskohub-mobile/src/booking/widget.native.tsx",
+        "apps/deskohub-mobile/src/booking/widget.web.tsx",
+      ]);
+      runIn(repo, ["git", "commit", "-m", "refactor(mobile): move widget"]);
+      const renameCommit = runIn(repo, ["git", "rev-parse", "HEAD"]);
+      const renameDecision = runTrigger(repo, [
+        "decide",
+        "--event",
+        "push",
+        "--before",
+        unrelatedLockCommit,
+        "--head",
+        renameCommit,
+        "--main",
+        "main",
+      ]);
+      expect(renameDecision.shouldPublish).toBe(true);
+      expect(renameDecision.reason).toContain("widget.native.tsx");
+
       // Mobile lockfile update lands: decide publishes it, and older mobileCommit is now superseded.
       const mobileLockCommit = commitFile(
         repo,
@@ -395,24 +448,44 @@ describe("mobile-ota-trigger CLI staleness and git-range checks", () => {
           "--event",
           "push",
           "--before",
-          unrelatedLockCommit,
+          renameCommit,
           "--head",
           mobileLockCommit,
           "--main",
           "main",
         ]).shouldPublish
       ).toBe(true);
-      const stale = runTrigger(repo, [
-        "check-current",
+
+      // A stale rerun of decide on mobileCommit against live main is rejected.
+      const staleDecide = runTrigger(repo, [
+        "decide",
+        "--event",
+        "push",
+        "--before",
+        base,
         "--head",
         mobileCommit,
         "--main",
         "main",
       ]);
-      expect(stale.shouldPublish).toBe(false);
-      expect(stale.reason).toContain("superseded");
+      expect(staleDecide.shouldPublish).toBe(false);
+      expect(staleDecide.reason).toContain("superseded");
 
-      // Commit off main is refused.
+      // Reversed queue order: when an earlier eligible job (renameCommit)
+      // survives in `publish` and checks out live `main` (mobileLockCommit),
+      // `verify-on-main` approves publishing live `main` so mobileLockCommit is
+      // never dropped or reverted.
+      const survivingPublish = runTrigger(repo, [
+        "verify-on-main",
+        "--event-head",
+        renameCommit,
+        "--main",
+        "main",
+      ]);
+      expect(survivingPublish.shouldPublish).toBe(true);
+      expect(survivingPublish.reason).toContain(mobileLockCommit.slice(0, 12));
+
+      // Commit off main is refused by both decide and verify-on-main.
       runIn(repo, ["git", "checkout", "-b", "side-branch", base]);
       const sideCommit = commitFile(
         repo,
@@ -422,8 +495,8 @@ describe("mobile-ota-trigger CLI staleness and git-range checks", () => {
       );
       expect(
         runTrigger(repo, [
-          "check-current",
-          "--head",
+          "verify-on-main",
+          "--event-head",
           sideCommit,
           "--main",
           "main",

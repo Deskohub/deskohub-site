@@ -9,6 +9,7 @@ type Step = {
   readonly name?: string;
   readonly run?: string;
   readonly uses?: string;
+  readonly with?: Readonly<Record<string, unknown>>;
   readonly "working-directory"?: string;
 };
 
@@ -146,8 +147,30 @@ describe("mobile-ota.yml path scoping", () => {
   });
 });
 
-describe("mobile-ota.yml publish order and staleness guard", () => {
-  test("resolves the app config with eas.json's production env, verifies freshness on main, generates catalogs, then publishes", async () => {
+describe("mobile-ota.yml publish order and authoritative main checkout", () => {
+  test("checks out explicit refs/heads/main with full history in both decide and publish so stale event SHAs cannot reset origin/main or overwrite newer OTAs", () => {
+    for (const [name, job] of [
+      ["decide", decideJob],
+      ["publish", publishJob],
+    ] as const) {
+      const checkout = job.steps.find((step) =>
+        step.uses?.startsWith("actions/checkout@")
+      );
+      expect({
+        name,
+        ref: checkout?.with?.ref,
+        fetchDepth: checkout?.with?.["fetch-depth"],
+        persistCredentials: checkout?.with?.["persist-credentials"],
+      }).toEqual({
+        name,
+        ref: "refs/heads/main",
+        fetchDepth: 0,
+        persistCredentials: false,
+      });
+    }
+  });
+
+  test("resolves the app config with eas.json's production env, verifies the event commit on live main, generates catalogs, then publishes", async () => {
     const eas = (await Bun.file(
       resolve(import.meta.dir, "../../eas.json")
     ).json()) as {
@@ -163,7 +186,7 @@ describe("mobile-ota.yml publish order and staleness guard", () => {
       return index;
     };
     const currentCheck = indexOf(
-      (step) => step.name === "Verify this commit is still current on main"
+      (step) => step.name === "Verify the event commit is on live main"
     );
     const install = indexOf(
       (step) => step.run === "bun install --frozen-lockfile"
@@ -180,6 +203,7 @@ describe("mobile-ota.yml publish order and staleness guard", () => {
     expect(install).toBeLessThan(generate);
     expect(generate).toBeLessThan(publish);
 
+    expect(publishJob.steps[currentCheck]?.run).toContain("verify-on-main");
     const guard = "steps.current.outputs.should-publish == 'true'";
     expect(publishJob.steps[install]?.if).toBe(guard);
     expect(publishJob.steps[generate]?.if).toBe(guard);
