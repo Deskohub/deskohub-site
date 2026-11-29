@@ -92,6 +92,7 @@
       "persistent": true
     },
     "generate": {
+      "dependsOn": ["^generate"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/generate-effect-openapi-client.ts",
