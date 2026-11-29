@@ -11,7 +11,6 @@ export {
   isWorkspaceCoworkCurrentProductTier,
   isWorkspaceProductMonitorOption,
   type WorkspaceCoworkCurrentTier,
-  type WorkspaceCoworkHistoricalTier,
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
   type WorkspaceProductMonitorResolution,

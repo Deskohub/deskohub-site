@@ -15,7 +15,7 @@ import { m } from "@/features/administration/i18n";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { orderIdSchema } from "@/features/order";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
@@ -44,7 +44,7 @@ const action = defineAdministrationAction(
       WorkspaceDatabase.Default,
       WorkspaceDatabaseAdvisoryLock.Default,
       WorkspaceDotyposLayer,
-      GoogleCalendarWorkspaceLimitationsService.Live,
+      GoogleCalendarWorkspaceLimitationsLive,
       WorkspaceReservationRepository.Live,
       ReservationAdministrationService.Live
     ),

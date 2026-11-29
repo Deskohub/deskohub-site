@@ -7,6 +7,7 @@ import {
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Effect, Layer, Schema } from "effect";
 import {
   type AccountingDocumentSnapshot,
@@ -20,7 +21,6 @@ import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import {
   getCoworkReservationInterval,
   normalizedCoworkReservationOrderSchema,

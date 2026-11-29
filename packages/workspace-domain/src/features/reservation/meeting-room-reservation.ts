@@ -10,3 +10,6 @@ export const workspaceMeetingRoomProductIdentitySchema = Schema.Struct({
 export const workspaceMeetingRoomProductTargetSchema = Schema.Struct({
   kind: workspaceMeetingRoomProductIdentitySchema.fields.kind,
 });
+
+export type WorkspaceMeetingRoomProductTarget =
+  typeof workspaceMeetingRoomProductTargetSchema.Type;

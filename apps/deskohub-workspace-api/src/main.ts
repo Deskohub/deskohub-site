@@ -3,6 +3,8 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   EdgeGatewayRpcHandlers,
+  ReservationAvailabilityRpcHandlers,
+  ReservationPricingRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -33,6 +35,8 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
         WorkspaceRpcHandlers,
         CapabilityRpcHandlers,
         EdgeGatewayRpcHandlers,
+        ReservationAvailabilityRpcHandlers,
+        ReservationPricingRpcHandlers,
         CallerContextLive,
         WorkspaceRpcSerialization
       )

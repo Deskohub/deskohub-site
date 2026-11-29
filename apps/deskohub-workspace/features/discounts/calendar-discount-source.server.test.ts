@@ -47,19 +47,17 @@ mock.module("next/cache", () => nextCache.module);
 mock.module("@/shared/backend/config/google-calendar.config", () => ({
   ...googleCalendarConfigModule,
   WorkspaceGoogleCalendarLayer: GoogleCalendarServiceMock({ listEvents }),
-  CalendarResourceConfig: class extends googleCalendarConfigModule.CalendarResourceConfig {
-    static override Default = Layer.succeed(
-      googleCalendarConfigModule.CalendarResourceConfig,
-      {
-        salesCalendarId: Schema.decodeUnknownSync(
-          googleCalendarConfigModule.salesCalendarIdSchema
-        )("sales-calendar"),
-        workspaceLimitationsCalendarId: Schema.decodeUnknownSync(
-          googleCalendarConfigModule.workspaceLimitationsCalendarIdSchema
-        )("workspace-limitations-calendar"),
-      }
-    );
-  },
+  CalendarResourceConfigLive: Layer.succeed(
+    googleCalendarConfigModule.CalendarResourceConfig,
+    {
+      salesCalendarId: Schema.decodeUnknownSync(
+        googleCalendarConfigModule.salesCalendarIdSchema
+      )("sales-calendar"),
+      workspaceLimitationsCalendarId: Schema.decodeUnknownSync(
+        googleCalendarConfigModule.workspaceLimitationsCalendarIdSchema
+      )("workspace-limitations-calendar"),
+    }
+  ),
 }));
 mock.module("./discount-definition.repository", () => ({
   ...discountDefinitionRepositoryModule,

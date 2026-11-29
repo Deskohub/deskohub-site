@@ -31,6 +31,7 @@
     "validator": "^13.15.35",
     "@deskohub/dotypos": "workspace:*",
     "@deskohub/email": "workspace:*",
+    "@deskohub/google-calendar": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "@deskohub/igloohome": "workspace:*",
     "@deskohub/nexi": "workspace:*",

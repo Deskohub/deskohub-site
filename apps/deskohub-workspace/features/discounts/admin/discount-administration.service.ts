@@ -40,7 +40,7 @@ import {
 } from "@/features/discounts/product-target";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { CalendarResourceConfig } from "@/shared/backend/config/calendar-resource.config";
+import { CalendarResourceConfigLive } from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
 import {
@@ -1236,7 +1236,7 @@ export class DiscountAdministration extends Context.Service<
         WorkspaceDatabase.Default,
         WorkspaceDotyposLayer,
         WorkspaceGoogleCalendarLayer,
-        CalendarResourceConfig.Default
+        CalendarResourceConfigLive
       )
     )
   );

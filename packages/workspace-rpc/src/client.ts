@@ -31,6 +31,19 @@ import {
   unsubscribeOneClick,
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
+import type {
+  ReservationAvailabilityQuery,
+  ReservationAvailabilityQueryRejected,
+  ReservationAvailabilityUnavailable,
+  ReservationMeetingDates,
+  ReservationMeetingStarts,
+  ReservationTableSlots,
+} from "./reservation-availability";
+import type {
+  ReservationAdvertisement,
+  ReservationPricingUnavailable,
+  ReservationPromotionPreview,
+} from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
 import { WorkspaceRpcs } from "./workspace-rpcs";
 
@@ -244,7 +257,10 @@ const withBackendFailures = <
   E extends
     | CampaignUnsubscribeRejected
     | CapabilityExchangeRejected
-    | GatewaySurfaceRejected,
+    | GatewaySurfaceRejected
+    | ReservationAvailabilityQueryRejected
+    | ReservationAvailabilityUnavailable
+    | ReservationPricingUnavailable,
   R,
 >(
   effect: Effect.Effect<
@@ -297,6 +313,54 @@ const withBackendFailures = <
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      reservationAvailability: (
+        payload: typeof ReservationAvailabilityQuery.Type
+      ) =>
+        withBackendFailures(client("ReservationAvailability.query", payload)),
+      meetingRoomStartTimes: (payload: typeof ReservationMeetingStarts.Type) =>
+        withBackendFailures(
+          client("ReservationAvailability.meetingStartTimes", payload)
+        ),
+      tableSlots: (payload: typeof ReservationTableSlots.Type) =>
+        withBackendFailures(
+          client("ReservationAvailability.tableSlots", payload)
+        ),
+      meetingRoomUnavailableDates: (
+        payload: typeof ReservationMeetingDates.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationAvailability.meetingDates", payload)
+        ),
+      reservationTables: () =>
+        withBackendFailures(
+          client("ReservationAvailability.tables", undefined)
+        ),
+      activeReservations: (payload: {
+        readonly startsAt: string;
+        readonly endsAt: string;
+      }) =>
+        withBackendFailures(
+          client("ReservationAvailability.activeReservations", payload)
+        ),
+      calendarLimitations: (payload: {
+        readonly from: string;
+        readonly to: string;
+      }) =>
+        withBackendFailures(
+          client("ReservationAvailability.calendarLimitations", payload)
+        ),
+      advertisedDiscountQuote: (
+        payload: typeof ReservationAdvertisement.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationPricing.advertisement", payload)
+        ),
+      previewDiscountCode: (payload: typeof ReservationPromotionPreview.Type) =>
+        withBackendFailures(client("ReservationPricing.previewCode", payload)),
+      calendarDiscounts: (payload: { readonly bookingDate: string }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarDiscounts", payload)
+        ),
       forward: (payload: typeof HttpExchangeRequest.Type) =>
         withBackendFailures(client("EdgeGateway.forward", payload)),
       exchange: (payload: typeof CapabilityExchange.Type) =>

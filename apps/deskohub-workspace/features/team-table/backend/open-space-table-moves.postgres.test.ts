@@ -9,17 +9,17 @@ import {
   DotyposUncertain,
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
+import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
-import { formatPassDayMarker } from "@/features/passes/pass-day-marker";
 import {
   getUnobservedOpenSpaceMoveBookings,
   isTeamTableCapacityClaim,
 } from "@/features/reservation/backend/open-space-move-capacity";
-import { toReservationRecord } from "@/features/reservation/backend/reservation-record";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";

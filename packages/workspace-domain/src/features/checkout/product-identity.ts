@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 import {
   entryPackProductSchema,
   unlimitedPassProductSchema,
@@ -16,3 +16,27 @@ export const workspaceProductIdentitySchema = Schema.Union([
   entryPackProductSchema,
   unlimitedPassProductSchema,
 ]);
+
+export type WorkspaceProductIdentity =
+  typeof workspaceProductIdentitySchema.Type;
+
+export const getCanonicalWorkspaceProductIdentity = (
+  product: WorkspaceProductIdentity
+): WorkspaceProductIdentity =>
+  Match.value(product).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      cowork: ({ kind, tier }) => ({ kind, tier }),
+      "meeting-room": ({ duration, kind }) => ({
+        kind,
+        duration,
+      }),
+      office: ({ dayCount, kind, seats }) => ({ kind, seats, dayCount }),
+      table: ({ durationMinutes, kind, seats }) => ({
+        kind,
+        seats,
+        durationMinutes,
+      }),
+      "entry-pack": ({ kind, size, tier }) => ({ kind, size, tier }),
+      unlimited: ({ kind, tier }) => ({ kind, tier }),
+    })
+  );

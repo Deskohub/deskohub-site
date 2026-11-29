@@ -5,7 +5,7 @@ import {
   type LocalDateTime,
   localDateTimeSchema,
   localDateTimeToTemporalInstantString,
-} from "@/shared/utils/temporal";
+} from "../../shared/utils/temporal";
 import {
   type ReservationInterval,
   ReservationIntervalValidationError,

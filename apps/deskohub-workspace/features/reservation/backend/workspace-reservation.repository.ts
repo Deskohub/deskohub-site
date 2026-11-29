@@ -1,8 +1,9 @@
 import type {
   DotyposCustomerId,
   DotyposReservationId,
-  DotyposTableId,
 } from "@deskohub/dotypos";
+import type { PendingPassDayCapacity } from "@deskohub/workspace-backend/features/passes/backend/pending-pass-day-capacity";
+import { makeAvailabilityClaims } from "@deskohub/workspace-backend/features/reservation/backend/availability-claims";
 import {
   and,
   asc,
@@ -10,7 +11,6 @@ import {
   eq,
   exists,
   gt,
-  gte,
   inArray,
   isNotNull,
   isNull,
@@ -35,15 +35,12 @@ import {
   fioPaymentSettlements,
   latePaymentRecoveries,
   openSpaceTableMoves,
-  orders,
   type PaymentAttemptRow,
   passEntryClaims,
-  passPurchases,
   paymentAttempts,
   type ReservationCancellationCause,
   reservationAccessGrants,
   reservationPaymentWindows,
-  unlimitedPassDayMoves,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "@/db/schema";
@@ -62,7 +59,7 @@ import type {
 import type { PaymentReturnTarget } from "@/features/checkout/payment-return-target";
 import type { DiscountClaimError } from "@/features/discounts/errors";
 import { PromotionClaims } from "@/features/discounts/promotion-claims";
-import { endedUnpaidPaymentStates, type OrderId } from "@/features/order";
+import { endedUnpaidPaymentStates } from "@/features/order";
 import {
   checkEntryPackClaim,
   type EntryPackRedemption,
@@ -75,13 +72,7 @@ import {
   reserveEntryPackClaim,
   reserveReleasedEntryPackClaim,
 } from "@/features/passes/backend/entry-pack-redemption";
-import { movablePassDay } from "@/features/passes/backend/movable-pass-day";
-import {
-  recordAmbiguousPassDayHolds,
-  type UnboundPassDayHold,
-} from "@/features/passes/backend/pass-day-hold-ownership";
-import { ambiguousPassDayHoldCode } from "@/features/passes/pass-day-marker";
-import type { PassTier } from "@/features/passes/pass-offer";
+import type { UnboundPassDayHold } from "@/features/passes/backend/pass-day-hold-ownership";
 import { ReferralInvitationLedger } from "@/features/referrals/referral-invitation-ledger";
 import type { AgentSelectionKey } from "@/features/reservation/backend/booking-agent";
 import {
@@ -100,14 +91,12 @@ import {
   recordOfficeInvitees,
   type SealedOfficePeople,
 } from "@/features/reservation-invitees/backend/reservation-invitees.service";
-import { loadTeamTableHoldCapacity } from "@/features/team-table/backend/team-table-hold-capacity";
 import { recordCustomerEvent } from "@/shared/backend/customer-events/customer-event-outbox";
 import {
   type ReadLimitExceededError,
   readLimitSentinel,
   requireWithinReadLimit,
 } from "@/shared/backend/read-limit";
-import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
 import { supersedableReservationPaymentStates } from "./reservation-supersession";
 import {
@@ -264,19 +253,7 @@ export interface ExpectedReservationHold {
   readonly reservationHoldExpiresAt: Temporal.Instant;
 }
 
-export type PendingPassDayCapacity = {
-  readonly passId: OrderId;
-  readonly serviceDate: PlainDate;
-  readonly tableId: DotyposTableId;
-  readonly customerId: DotyposCustomerId;
-  readonly tier: PassTier;
-  readonly holdRequestedAt: Temporal.Instant | null;
-  readonly holdAmbiguous: boolean;
-  readonly holdGeneration: string | null;
-  readonly providerReservationId: DotyposReservationId | null;
-  readonly movableReservationId?: WorkspaceReservationId;
-  readonly moveClaim?: true;
-};
+export type { PendingPassDayCapacity } from "@deskohub/workspace-backend/features/passes/backend/pending-pass-day-capacity";
 
 export interface IWorkspaceReservationRepository {
   /**
@@ -2420,33 +2397,6 @@ export class WorkspaceReservationRepository extends Context.Service<
           },
           (effect, input) => effect.pipe(Effect.annotateLogs(input))
         ),
-        selectExpiredHoldDotyposReservationIds: Effect.fn(
-          "workspaceReservations.selectExpiredHoldDotyposReservationIds"
-        )(function* (input) {
-          const rows = yield* db
-            .select({
-              dotyposReservationId: workspaceReservations.dotyposReservationId,
-            })
-            .from(workspaceReservations)
-            .where(
-              and(
-                isNull(workspaceReservations.passId),
-                eq(workspaceReservations.reservationState, "held"),
-                inArray(workspaceReservations.paymentState, [
-                  "not_started",
-                  "failed",
-                  "cancelled",
-                  "expired",
-                ]),
-                sql`${workspaceReservations.dotyposReservationId} is not null`,
-                lte(workspaceReservations.reservationHoldExpiresAt, input.now)
-              )
-            );
-
-          return rows.flatMap(({ dotyposReservationId }) =>
-            dotyposReservationId ? [dotyposReservationId] : []
-          );
-        }),
         selectTeamTableDotyposReservationIds: Effect.fn(
           "workspaceReservations.selectTeamTableDotyposReservationIds"
         )(function* (ids) {
@@ -2462,8 +2412,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             .pipe(retryDatabaseRead);
           return rows.flatMap(({ id }) => (id ? [id] : []));
         }),
-        recordAmbiguousPassDayHolds: (holds) =>
-          recordAmbiguousPassDayHolds(db, holds),
+        ...makeAvailabilityClaims(db),
         hasAttachedOpenSpaceMove: Effect.fn(
           "workspaceReservations.hasAttachedOpenSpaceMove"
         )(function* (id) {
@@ -2478,196 +2427,6 @@ export class WorkspaceReservationRepository extends Context.Service<
               )
             );
           return pending !== undefined;
-        }),
-        selectLocalTableCapacity: Effect.fn(
-          "workspaceReservations.selectLocalTableCapacity"
-        )(function* ({ first, last }) {
-          const rows = yield* db
-            .select({
-              generation: openSpaceTableMoves.generation,
-              attachedAt: openSpaceTableMoves.attachedAt,
-              sourceReservationId: openSpaceTableMoves.sourceReservationId,
-              sourceTableId: openSpaceTableMoves.sourceTableId,
-              targetReservationId: openSpaceTableMoves.targetReservationId,
-              targetTableId: openSpaceTableMoves.targetTableId,
-              startsAt: openSpaceTableMoves.startsAt,
-              endsAt: openSpaceTableMoves.endsAt,
-            })
-            .from(openSpaceTableMoves)
-            .where(
-              and(
-                isNull(openSpaceTableMoves.settledAt),
-                isNotNull(openSpaceTableMoves.attemptedAt),
-                gte(
-                  openSpaceTableMoves.serviceDate,
-                  plainDateStringSchema.make(first.toString())
-                ),
-                lte(
-                  openSpaceTableMoves.serviceDate,
-                  plainDateStringSchema.make(last.toString())
-                )
-              )
-            );
-          const teamTableClaims = yield* loadTeamTableHoldCapacity(db, {
-            first,
-            last,
-          });
-          return [
-            ...teamTableClaims,
-            ...rows.map((row) => ({
-              generation: row.attachedAt ? null : row.generation,
-              tableId: row.attachedAt ? row.sourceTableId : row.targetTableId,
-              reservationId: row.attachedAt
-                ? row.sourceReservationId
-                : row.targetReservationId,
-              startsAt: row.startsAt.epochMilliseconds,
-              endsAt: row.endsAt.epochMilliseconds,
-            })),
-          ];
-        }),
-        selectPendingPassDayCapacity: Effect.fn(
-          "workspaceReservations.selectPendingPassDayCapacity"
-        )(function* ({ first, last }) {
-          const dateRange = and(
-            gte(
-              workspaceReservations.serviceDate,
-              plainDateStringSchema.make(first.toString())
-            ),
-            lte(
-              workspaceReservations.serviceDate,
-              plainDateStringSchema.make(last.toString())
-            )
-          );
-          const pendingMove = db
-            .select({ id: unlimitedPassDayMoves.generation })
-            .from(unlimitedPassDayMoves)
-            .where(
-              and(
-                eq(
-                  unlimitedPassDayMoves.reservationId,
-                  workspaceReservations.id
-                ),
-                isNull(unlimitedPassDayMoves.settledAt)
-              )
-            );
-          const pendingOpenSpaceMove = db
-            .select({
-              id: openSpaceTableMoves.generation,
-            })
-            .from(openSpaceTableMoves)
-            .where(
-              and(
-                eq(openSpaceTableMoves.reservationId, workspaceReservations.id),
-                isNull(openSpaceTableMoves.settledAt)
-              )
-            );
-          const passDays = db
-            .select({
-              passId: passPurchases.id,
-              serviceDate: workspaceReservations.serviceDate,
-              tableId: workspaceReservations.passDayTableId,
-              customerId: workspaceReservations.dotyposCustomerId,
-              tier: passPurchases.tier,
-              holdRequestedAt: workspaceReservations.passDayHoldRequestedAt,
-              holdAmbiguous:
-                sql<boolean>`${workspaceReservations.failureCode} is not distinct from ${ambiguousPassDayHoldCode}`.as(
-                  "hold_ambiguous"
-                ),
-              holdGeneration: workspaceReservations.passDayHoldGeneration,
-              providerReservationId: workspaceReservations.dotyposReservationId,
-              movableReservationId: sql<WorkspaceReservationId | null>`case when
-                ${movablePassDay} and not exists (${pendingMove})
-                and not exists (${pendingOpenSpaceMove})
-                then ${workspaceReservations.id} end`.as(
-                "movable_reservation_id"
-              ),
-              moveClaim: sql<boolean>`false`.as("move_claim"),
-            })
-            .from(workspaceReservations)
-            .innerJoin(
-              passPurchases,
-              eq(passPurchases.id, workspaceReservations.passId)
-            )
-            .innerJoin(orders, eq(orders.id, passPurchases.id))
-            .where(
-              and(
-                inArray(workspaceReservations.reservationState, [
-                  "creating_hold",
-                  "held",
-                  "confirming",
-                  "confirmed",
-                  "cancelling",
-                  "cancellation_failed",
-                ]),
-                dateRange
-              )
-            );
-          // Before attachment the destination is reserved. After attachment,
-          // the old hold still owns capacity until its release is settled.
-          const { attachedAt } = unlimitedPassDayMoves;
-          const moveClaims = db
-            .select({
-              passId: passPurchases.id,
-              serviceDate: workspaceReservations.serviceDate,
-              tableId:
-                sql<DotyposTableId | null>`case when ${attachedAt} is null
-                then ${unlimitedPassDayMoves.targetTableId} else ${unlimitedPassDayMoves.sourceTableId} end`.as(
-                  "pass_day_table_id"
-                ),
-              customerId: unlimitedPassDayMoves.customerId,
-              tier: passPurchases.tier,
-              holdRequestedAt: unlimitedPassDayMoves.requestedAt,
-              holdAmbiguous:
-                sql<boolean>`${unlimitedPassDayMoves.ambiguousAt} is not null`.as(
-                  "hold_ambiguous"
-                ),
-              holdGeneration: sql<string | null>`case when ${attachedAt} is null
-                then ${unlimitedPassDayMoves.generation} else ${unlimitedPassDayMoves.sourceGeneration} end`.as(
-                "pass_day_hold_generation"
-              ),
-              providerReservationId:
-                sql<DotyposReservationId | null>`case when ${attachedAt} is null
-                then ${unlimitedPassDayMoves.targetReservationId} else ${unlimitedPassDayMoves.sourceReservationId} end`.as(
-                  "dotypos_reservation_id"
-                ),
-              movableReservationId:
-                sql<WorkspaceReservationId | null>`null::text`.as(
-                  "movable_reservation_id"
-                ),
-              moveClaim: sql<boolean>`true`.as("move_claim"),
-            })
-            .from(unlimitedPassDayMoves)
-            .innerJoin(
-              workspaceReservations,
-              eq(workspaceReservations.id, unlimitedPassDayMoves.reservationId)
-            )
-            .innerJoin(
-              passPurchases,
-              eq(passPurchases.id, workspaceReservations.passId)
-            )
-            .where(and(dateRange, isNull(unlimitedPassDayMoves.settledAt)));
-          const rows = yield* passDays.unionAll(moveClaims);
-
-          return rows.flatMap(
-            ({
-              serviceDate,
-              tableId,
-              movableReservationId,
-              moveClaim,
-              ...row
-            }) =>
-              serviceDate && tableId
-                ? [
-                    {
-                      ...row,
-                      serviceDate,
-                      tableId,
-                      ...(movableReservationId && { movableReservationId }),
-                      ...(moveClaim && { moveClaim: true as const }),
-                    },
-                  ]
-                : []
-          );
         }),
         listForCustomer: Effect.fn("workspaceReservations.listForCustomer")(
           function* (input) {

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
+import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { and, eq, isNull } from "drizzle-orm";
 import { Data, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -45,7 +46,6 @@ import {
   type PlainDate,
   plainDateStringSchema,
 } from "@/shared/utils/temporal";
-import { rejectedPassDayHoldCode } from "../pass-day-marker";
 import {
   getEntryPackLastUsableDate,
   getUnlimitedPassPrice,

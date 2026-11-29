@@ -1,13 +1,11 @@
-import { and, eq, exists, isNull, type SQLWrapper, sql } from "drizzle-orm";
+import { pendingPassChange } from "@deskohub/workspace-backend/features/passes/backend/pending-pass-change";
+import { and, eq, exists, type SQLWrapper, sql } from "drizzle-orm";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { passAdministrationChanges } from "@/db/schema";
 import type { OrderId } from "@/features/order";
 import type { PassChange } from "../admin/pass-change";
 
-export const pendingPassChange = and(
-  isNull(passAdministrationChanges.completedAt),
-  isNull(passAdministrationChanges.failedAt)
-);
+export { pendingPassChange } from "@deskohub/workspace-backend/features/passes/backend/pending-pass-change";
 
 export const hasPendingPassChange = (
   db: WorkspaceDatabaseClient,

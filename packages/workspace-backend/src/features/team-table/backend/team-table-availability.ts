@@ -1,24 +1,24 @@
 import type { DotyposTable } from "@deskohub/dotypos";
-import { tableReservationSlotMinutes } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
-import { Result } from "effect";
-import type { InvalidDotyposTableSeats } from "@/features/checkout/backend/reservation/workspace-table-selection";
-import { getOpenSpaceServiceDay } from "@/features/reservation/open-space-hours";
+import type { InvalidDotyposTableSeats } from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-selection";
+import { getOpenSpaceServiceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import {
   getTouchedWorkspaceDateBounds,
   getWorkspaceDate,
-} from "@/features/reservation/reservation-date";
-import type { ReservationInterval } from "@/features/reservation/reservation-interval";
+} from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { ReservationInterval } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
+import { tableReservationSlotMinutes } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import {
   getTableReservationInterval,
   isTableReservationBookable,
-} from "@/features/reservation/table-reservation-time";
-import type { TableSlotsAvailability } from "@/features/reservation/workspace-availability";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-time";
+import type { TableSlotsAvailability } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   getPlainDatesBetween,
   localTimeSchema,
   plainDateSpanToInstants,
-} from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Result } from "effect";
 import { decodeTeamTableCandidates } from "./team-table-capacity";
 import { planTeamTable, type TeamTableBooking } from "./team-table-plan";
 

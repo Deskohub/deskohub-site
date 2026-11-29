@@ -3,6 +3,8 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect-rpc-baseline";
 import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 
+import { readAvailabilityBaselineSchemas } from "./availability-query-baseline";
+
 const Request = Schema.Struct({ token: Schema.String });
 const CapabilityRequest = Schema.Struct({
   kind: Schema.Literals(["reservation-access", "invitation", "unlimited-pass"]),
@@ -69,6 +71,313 @@ const HttpExchangeResponse = Schema.Struct({
 const GatewayRejected = Schema.TaggedStruct("GatewaySurfaceRejected", {});
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 
+const Table = Schema.Struct({
+  id: Schema.NonEmptyString,
+  _branchId: Schema.optionalKey(Schema.NonEmptyString),
+  _cloudId: Schema.NonEmptyString,
+  _sellerId: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  _tableGroupId: Schema.optionalKey(Schema.NonEmptyString),
+  name: Schema.String,
+  seats: Schema.optionalKey(Schema.String),
+  display: Schema.optionalKey(Schema.Boolean),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  locationName: Schema.optionalKey(Schema.String),
+  positionX: Schema.optionalKey(Schema.String),
+  positionY: Schema.optionalKey(Schema.String),
+  rotation: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(
+    Schema.Literals([
+      "SQUARE",
+      "SQUARE6",
+      "CIRCLE2",
+      "CIRCLE4",
+      "DELIVERY",
+      "CHAIR_SINGLE",
+      "ROUND",
+      "DOOR",
+      "GENERIC",
+      "CAR1",
+      "CAR2",
+    ])
+  ),
+  tags: Schema.optionalKey(Schema.Array(Schema.String)),
+  versionDate: Schema.optionalKey(Schema.String),
+});
+
+const ActiveReservationsRequest = Schema.Struct({
+  startsAt: Schema.String,
+  endsAt: Schema.String,
+});
+
+const ActiveReservation = Schema.Struct({
+  id: Schema.NonEmptyString,
+  status: Schema.Literals(["NEW", "CONFIRMED", "CANCELLED"]),
+  _tableId: Schema.optionalKey(Schema.NonEmptyString),
+  startDate: Schema.String,
+  endDate: Schema.String,
+  seats: Schema.String,
+  unlimitedPassDay: Schema.optionalKey(Schema.Literal(true)),
+  openSpaceMoveReplacement: Schema.optionalKey(Schema.Literal(true)),
+});
+
+const LimitationsRequest = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+});
+const limitationFields = {
+  date: Schema.String,
+  sourceEventId: Schema.String,
+  summary: Schema.optionalKey(Schema.String),
+};
+const LimitationsSuccess = Schema.Array(
+  Schema.Union([
+    Schema.TaggedStruct("FullyOccupied", limitationFields),
+    Schema.TaggedStruct("PartiallyOccupied", {
+      ...limitationFields,
+      startsAt: Schema.String,
+      endsAt: Schema.String,
+    }),
+  ])
+);
+const AvailabilityUnavailable = Schema.TaggedStruct(
+  "ReservationAvailabilityUnavailable",
+  {}
+);
+
+const date = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+const passTier = Schema.Literals([
+  "open-space",
+  "reserved-desk",
+  "reserved-desk-workstation",
+]);
+const ProductTarget = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("cowork"),
+    tier: Schema.optional(Schema.Literals(["open-space", "reserved-desk"])),
+  }),
+  Schema.Struct({ kind: Schema.Literal("meeting-room") }),
+  Schema.Struct({ kind: Schema.Literal("office") }),
+  Schema.Struct({ kind: Schema.Literal("table") }),
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    tier: Schema.optionalKey(passTier),
+    size: Schema.optionalKey(Schema.Literals([5, 10])),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited"),
+    tier: Schema.optionalKey(passTier),
+  }),
+]);
+
+const DiscountAdjustment = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("percentage"),
+    basisPoints: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("fixed"),
+    amount: Schema.Struct({
+      value: Schema.Int,
+      exponent: Schema.Int,
+      currency: Schema.String,
+    }),
+  }),
+]);
+
+const DiscountDefinition = Schema.Struct({
+  id: Schema.NonEmptyString,
+  labels: Schema.Struct({ "cs-CZ": Schema.String, "en-US": Schema.String }),
+  adjustment: DiscountAdjustment,
+  products: Schema.Array(ProductTarget),
+});
+
+const CalendarSale = Schema.Struct({
+  calendarId: Schema.NonEmptyString,
+  eventReference: Schema.NonEmptyString,
+  occurrenceReference: Schema.NonEmptyString,
+  occurrenceDate: date,
+  discountId: Schema.NonEmptyString,
+  startsAt: Schema.String,
+  expiresAt: Schema.String,
+  countdownStartsAt: Schema.String,
+  lastDay: date,
+});
+
+const CalendarDiscountSource = Schema.Struct({
+  complete: Schema.Boolean,
+  sales: Schema.Array(
+    Schema.Struct({
+      sale: CalendarSale,
+      definition: DiscountDefinition,
+    })
+  ),
+});
+
+const CalendarDiscountRequest = Schema.Struct({ bookingDate: date });
+const CalendarDiscountUnavailable = Schema.TaggedStruct(
+  "ReservationPricingUnavailable",
+  {}
+);
+
+const Money = Schema.Struct({
+  value: Schema.Int,
+  exponent: Schema.Int,
+  currency: Schema.String,
+});
+
+const Product = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("cowork"),
+    tier: Schema.Literals([
+      "basic",
+      "plus",
+      "profi",
+      "open-space",
+      "reserved-desk",
+    ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("meeting-room"),
+    duration: Schema.Union([
+      Schema.Struct({ unit: Schema.Literal("day"), amount: Schema.Literal(1) }),
+      Schema.Struct({
+        unit: Schema.Literal("hour"),
+        amount: Schema.Literals([1, 4]),
+      }),
+    ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("office"),
+    seats: Schema.Int,
+    dayCount: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("table"),
+    seats: Schema.Int,
+    durationMinutes: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    tier: passTier,
+    size: Schema.Literals([5, 10]),
+  }),
+  Schema.Struct({ kind: Schema.Literal("unlimited"), tier: passTier }),
+]);
+
+const Discount = Schema.Struct({
+  id: Schema.NonEmptyString,
+  label: Schema.String,
+  staffLabel: Schema.optionalKey(Schema.String),
+  adjustment: DiscountAdjustment,
+  expiresAt: Schema.optionalKey(Schema.String),
+  countdownStartsAt: Schema.optionalKey(Schema.String),
+});
+
+const AppliedDiscount = Schema.Struct({
+  discount: Discount,
+  subtotalBefore: Money,
+  amount: Money,
+  subtotalAfter: Money,
+});
+
+const DiscountQuote = Schema.Struct({
+  product: Product,
+  discountableSubtotal: Money,
+  discounts: Schema.Array(AppliedDiscount),
+  totalDiscount: Money,
+  discountedSubtotal: Money,
+});
+
+const ReservationAdvertisement = Schema.Struct({
+  product: Product,
+  discountableSubtotal: Money,
+  lastServiceDate: date,
+  calendarSource: Schema.NullOr(CalendarDiscountSource),
+  bookedAt: Schema.String,
+});
+
+const ReservationPromotionPreview = Schema.Struct({
+  baseQuote: DiscountQuote,
+  firstServiceDate: date,
+  submittedCode: Schema.String,
+});
+
+const Advertisement = Schema.Struct({
+  quote: DiscountQuote,
+  complete: Schema.Boolean,
+});
+const PromotionPreview = Schema.NullOr(
+  Schema.Struct({
+    quote: DiscountQuote,
+    application: AppliedDiscount,
+  })
+);
+
+const baselineSchemas = (tag: string) => {
+  switch (tag) {
+    case "Capabilities.exchange":
+      return {
+        requestSchema: CapabilityRequest,
+        successSchema: CapabilitySuccess,
+        rejectedSchema: CapabilityRejected,
+      };
+    case "EdgeGateway.forward":
+      return {
+        requestSchema: HttpExchangeRequest,
+        successSchema: HttpExchangeResponse,
+        rejectedSchema: GatewayRejected,
+      };
+    case "ReservationAvailability.tables":
+      return {
+        requestSchema: Schema.Void,
+        successSchema: Schema.Array(Table),
+        rejectedSchema: AvailabilityUnavailable,
+      };
+    case "ReservationAvailability.activeReservations":
+      return {
+        requestSchema: ActiveReservationsRequest,
+        successSchema: Schema.Array(ActiveReservation),
+        rejectedSchema: AvailabilityUnavailable,
+      };
+    case "ReservationAvailability.calendarLimitations":
+      return {
+        requestSchema: LimitationsRequest,
+        successSchema: LimitationsSuccess,
+        rejectedSchema: AvailabilityUnavailable,
+      };
+    case "ReservationPricing.advertisement":
+      return {
+        requestSchema: ReservationAdvertisement,
+        successSchema: Advertisement,
+        rejectedSchema: CalendarDiscountUnavailable,
+      };
+    case "ReservationPricing.previewCode":
+      return {
+        requestSchema: ReservationPromotionPreview,
+        successSchema: PromotionPreview,
+        rejectedSchema: CalendarDiscountUnavailable,
+      };
+    case "ReservationPricing.calendarDiscounts":
+      return {
+        requestSchema: CalendarDiscountRequest,
+        successSchema: CalendarDiscountSource,
+        rejectedSchema: CalendarDiscountUnavailable,
+      };
+    case "EmailPreferences.openPreferences":
+      return {
+        requestSchema: Request,
+        successSchema: OpenSuccess,
+        rejectedSchema: Rejected,
+      };
+    default:
+      return {
+        requestSchema: Request,
+        successSchema: OneClickSuccess,
+        rejectedSchema: Rejected,
+      };
+  }
+};
+
 export const readBaseline = Effect.runSync(
   Effect.gen(function* () {
     const { codecFor, makeUnsafe } = yield* RpcSerialization.RpcSerialization;
@@ -90,18 +399,8 @@ export const readBaseline = Effect.runSync(
         schema: S
       ) => Schema.decodeUnknownSync(codecFor(schema));
 
-      const isCapability = tag === "Capabilities.exchange";
-      const isGateway = tag === "EdgeGateway.forward";
-      const request = isCapability ? CapabilityRequest : Request;
-      const rejected = isCapability ? CapabilityRejected : Rejected;
-      const emailSuccess =
-        tag === "EmailPreferences.openPreferences"
-          ? OpenSuccess
-          : OneClickSuccess;
-      const success = isCapability ? CapabilitySuccess : emailSuccess;
-      const requestSchema = isGateway ? HttpExchangeRequest : request;
-      const successSchema = isGateway ? HttpExchangeResponse : success;
-      const rejectedSchema = isGateway ? GatewayRejected : rejected;
+      const { requestSchema, successSchema, rejectedSchema } =
+        readAvailabilityBaselineSchemas(tag) ?? baselineSchemas(tag);
       const failure = Schema.Union([rejectedSchema, InvalidCaller]);
       switch (kind) {
         case "request-payload":

@@ -4,14 +4,14 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import {
+  type ReservationRecord,
+  toReservationRecord,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Array as Arr, Context, Effect, Layer } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import type { SharedSnapshotLoadFailure } from "@/shared/backend/shared-snapshot";
-import {
-  type ReservationRecord,
-  toReservationRecord,
-} from "./reservation-record";
 
 export type ReservationRecordsError =
   | DotyposReadFailure

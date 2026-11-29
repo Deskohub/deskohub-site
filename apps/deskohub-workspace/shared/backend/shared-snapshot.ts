@@ -1,6 +1,7 @@
 import "server-only";
 
-import { Data, Effect, Predicate } from "effect";
+import { SharedSnapshotLoadFailure } from "@deskohub/workspace-backend/shared/snapshot-load-failure";
+import { Effect, Predicate } from "effect";
 import { type CacheLifeProfiles, cacheLife, cacheTag } from "next/cache";
 import {
   runWorkspaceEffect,
@@ -16,6 +17,8 @@ export type SharedSnapshotLifetime =
       readonly revalidate?: number;
       readonly expire?: number;
     };
+
+export { SharedSnapshotLoadFailure } from "@deskohub/workspace-backend/shared/snapshot-load-failure";
 
 /** How long one outcome of a snapshot is shared, and what expires it early. */
 interface SnapshotShare {
@@ -120,15 +123,6 @@ const setLifetime = (lifetime: SharedSnapshotLifetime) =>
   Predicate.isString(lifetime)
     ? profileLifetimes[lifetime]()
     : cacheLife(lifetime);
-
-/** A `"use cache"` snapshot loader rejected instead of returning its value. */
-export class SharedSnapshotLoadFailure extends Data.TaggedError(
-  "SharedSnapshotLoadFailure"
-)<{
-  readonly service: string;
-  readonly operation: string;
-  readonly cause: unknown;
-}> {}
 
 /**
  * Reads a shared snapshot loader. Reference the loader only inside `load`:
