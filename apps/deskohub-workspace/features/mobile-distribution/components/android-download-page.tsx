@@ -1,8 +1,8 @@
+import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import Interpolate from "@doist/react-interpolate";
 import { Download } from "lucide-react";
 import Image from "next/image";
 import type { ReactNode } from "react";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
 import { type Locale, m } from "@/features/i18n";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { Container } from "@/shared/components/container";

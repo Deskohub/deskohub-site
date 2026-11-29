@@ -35,9 +35,31 @@ test("builds a production stack with pinned API secret references and no schedul
   expect(config).not.toContain("posthogOtlp");
 });
 
+test("binds a pinned review login secret only to the production API", async () => {
+  const config = await Effect.runPromise(
+    productionStackConfig({
+      ...inputs,
+      reviewAccountCredentialsVersion: "7",
+    })
+  );
+  expect(JSON.parse(config)).toMatchObject({
+    secrets: [
+      {
+        consumers: ["api"],
+        environmentVariable: "REVIEW_ACCOUNT_CREDENTIALS",
+        secretId: "workspace-review-account-credentials",
+        version: "7",
+      },
+      { environmentVariable: "DATABASE_URL" },
+      { environmentVariable: "BETTER_AUTH_SECRETS" },
+    ],
+  });
+});
+
 test("rejects unpinned secrets and invalid alert channel names", async () => {
   for (const input of [
     { ...inputs, databaseVersion: "latest" },
+    { ...inputs, reviewAccountCredentialsVersion: "latest" },
     { ...inputs, alertChannels: ["invalid"] },
   ]) {
     await expect(

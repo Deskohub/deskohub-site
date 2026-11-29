@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { Option } from "effect";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
 import {
   type GitHubRelease,
   selectLatestAndroidRelease,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { getWorkspacePageUrl } from "@/features/i18n";
 import { androidApkPath, latestAndroidApkPath } from "./android-download";
 import { obtainiumImportUrl } from "./obtainium-link";

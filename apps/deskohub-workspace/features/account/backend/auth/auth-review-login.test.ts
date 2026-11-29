@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import type { ReviewAccountCredential } from "@deskohub/workspace-backend/features/account/auth/review-account-credentials";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Effect, Schema } from "effect";
@@ -23,7 +24,6 @@ import {
   workspaceLogs,
 } from "./auth-handler.test-utils";
 import { errorCode } from "./auth-response.test-utils";
-import type { ReviewAccountCredential } from "./review-account-credentials";
 
 const generatedPassword = () => `review-${crypto.randomUUID()}`;
 

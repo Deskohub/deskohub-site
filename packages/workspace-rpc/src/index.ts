@@ -11,12 +11,18 @@ export {
 export {
   type AnonymousCaller,
   Caller,
+  CallerAuthenticationUnavailable,
   CallerContext,
+  CallerForbidden,
   CallerHeaders,
+  CallerUnauthenticated,
   decodeCallerHeaders,
   InvalidCallerHeaders,
   layerCallerContextClient,
+  RequireAdministrator,
+  RequireCustomer,
 } from "./caller";
+export { allowlistCallerCookies } from "./caller-cookies";
 export {
   CapabilitiesRpcs,
   CapabilityCookie,
@@ -25,6 +31,16 @@ export {
 } from "./capabilities";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";
+export {
+  authGatewayPasskeyGateHeader,
+  authGatewayScreeningHeader,
+  authGatewaySignInCodeGateHeader,
+  EdgeGatewayRpcs,
+  GatewaySurfaceRejected,
+  gatewayRequestBodyLimit,
+  HttpExchangeRequest,
+  HttpExchangeResponse,
+} from "./edge-gateway";
 export {
   CampaignUnsubscribeOutcome,
   CampaignUnsubscribeRejected,

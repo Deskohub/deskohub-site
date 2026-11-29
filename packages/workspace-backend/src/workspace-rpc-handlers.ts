@@ -9,19 +9,32 @@ import {
   MarketingManagementAccessToken,
 } from "@deskohub/workspace-rpc";
 import { Cause, Clock, Effect, Exit, Layer, Match, References } from "effect";
+import {
+  resolveRpcSession,
+  WorkspaceSessionAuthority,
+} from "./features/account/auth/rpc-session";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
 import { exchangeCapability } from "./features/reservation/backend/exchange-capability";
+import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 
-export const CallerContextLive = Layer.succeed(
+export const CallerContextLive = Layer.effect(
   CallerContext,
-  (effect, { headers }) =>
-    Effect.flatMap(decodeCallerHeaders(headers), (caller) =>
-      effect.pipe(
-        Effect.provideService(Caller, caller),
-        Effect.annotateLogs({ correlationId: caller.correlationId }),
-        Effect.annotateSpans({ correlationId: caller.correlationId })
-      )
-    )
+  Effect.gen(function* () {
+    const authority = yield* Effect.serviceOption(WorkspaceSessionAuthority);
+    const reviews = yield* Effect.serviceOption(ReviewAccounts);
+    return (effect, { headers }) =>
+      Effect.flatMap(decodeCallerHeaders(headers), (caller) =>
+        Effect.flatMap(
+          Effect.result(resolveRpcSession(caller.cookie, authority, reviews)),
+          (session) =>
+            effect.pipe(
+              Effect.provideService(Caller, { ...caller, session }),
+              Effect.annotateLogs({ correlationId: caller.correlationId }),
+              Effect.annotateSpans({ correlationId: caller.correlationId })
+            )
+        )
+      );
+  })
 );
 
 const campaignRpc = <A, E extends { readonly _tag: string }, R>(

@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { resolvePasskeyRelyingParty } from "@deskohub/workspace-backend/features/account/auth/auth-hosts";
+import {
+  androidApkKeyHashOrigin,
+  nativeApp,
+} from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { Effect, Schema } from "effect";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -20,9 +25,7 @@ import {
   userIdForEmail,
   verifyMagicLink,
 } from "./auth-handler.test-utils";
-import { resolvePasskeyRelyingParty } from "./auth-hosts";
 import { errorCode } from "./auth-response.test-utils";
-import { androidApkKeyHashOrigin, nativeApp } from "./native-app";
 import {
   anonymousAaguid,
   googlePasswordManagerAaguid,

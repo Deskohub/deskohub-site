@@ -109,6 +109,25 @@ export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
 export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+// This is the immutable deployment hostname that preview provisioning verifies.
+const previewAuthHost = Config.schema(
+  Schema.String.check(
+    Schema.isPattern(/^[a-z0-9-]+\.vercel\.app$/),
+    Schema.makeFilter((host) => !host.includes("-git-"))
+  ),
+  "VERCEL_URL"
+);
+
+export const authBackend = Effect.gen(function* () {
+  const backend = yield* resolveBackend(
+    resolveTransport("WORKSPACE_AUTH_TRANSPORT")
+  );
+  const publicOrigin =
+    backend.transport === "preview-rpc"
+      ? `https://${yield* previewAuthHost}`
+      : undefined;
+  return { ...backend, publicOrigin };
+});
 
 export const previewBackendTarget = (
   audience: string,

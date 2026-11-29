@@ -41,6 +41,8 @@ const a: PreviewTarget = {
   neonBranch: "br-synthetic-preview",
   image: `${previewImageRepository}@sha256:${"e".repeat(64)}`,
   signingVersion: "3",
+  publicOrigin: "https://workspace-immutable-a.vercel.app",
+  emailApiKeyVersion: "8",
   databaseVersion: "5",
   workerBaseOrigin: originFor("tasks-worker"),
 };
@@ -53,6 +55,7 @@ const b: PreviewTarget = {
     deploymentId: "dpl_previewB",
   },
   databaseVersion: "6",
+  publicOrigin: "https://workspace-immutable-b.vercel.app",
 };
 
 const readback = (
@@ -207,4 +210,25 @@ test("recovers the pinned database version only for an equivalent exact-preview 
       image: `${previewImageRepository}@sha256:${"f".repeat(64)}`,
     })
   ).toThrow("different backend candidate");
+});
+
+test("binds preview auth to the API revision and refuses drift on retry", () => {
+  const services = snapshot(b);
+  expect(versionFromAppliedCandidate(services, b)).toBe(b.databaseVersion);
+  for (const change of [
+    { publicOrigin: a.publicOrigin },
+    { emailApiKeyVersion: "9" },
+  ]) {
+    const changed = { ...b, ...change };
+    expect(previewRevision("api", changed)).not.toBe(previewRevision("api", b));
+    expect(() => versionFromAppliedCandidate(services, changed)).toThrow(
+      "different backend candidate"
+    );
+  }
+  expect(
+    readback("tasks-worker", b).template?.containers[0]?.env?.some(
+      ({ name }) =>
+        name === "WORKSPACE_PUBLIC_ORIGIN" || name === "EMAIL_API_KEY"
+    )
+  ).toBe(false);
 });

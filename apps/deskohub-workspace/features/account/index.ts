@@ -1,3 +1,4 @@
+export { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 export type { CustomerAgentScope } from "./agent-scopes";
 export {
   CustomerAgentAuthorization,
@@ -12,7 +13,6 @@ export {
   type CustomerAgentChallengeReason,
   customerAgentChallenge,
 } from "./backend/auth/customer-agent-challenge";
-export { nativeApp } from "./backend/auth/native-app";
 export { CurrentCustomerAccount } from "./backend/current-customer-account";
 export { currentReservationHistoryAccount } from "./backend/current-reservation-history-account";
 export { findActiveCustomerAccountByEmail } from "./backend/customer-account-by-email";

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { androidAppIntentUrl, includesAndroidApp } from "./install-android-app";
 
 type AppLinkFilter = {

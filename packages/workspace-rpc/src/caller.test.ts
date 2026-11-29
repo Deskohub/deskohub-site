@@ -4,8 +4,10 @@ import { Headers } from "effect/http";
 import {
   CallerHeaders,
   decodeCallerHeaders,
+  encodeCallerHeaders,
   InvalidCallerHeaders,
 } from "./caller";
+import { allowlistCallerCookies } from "./caller-cookies";
 import { correlationIdHeader } from "./correlation";
 
 const correlationId = "72823c14-d2de-4a19-94ec-8b70ad590242";
@@ -95,4 +97,36 @@ describe("caller header decoding", () => {
       throw new Error("Expected an invalid wire header");
     expect(decoded.failure.message).toContain("a length of at most 8192");
   });
+});
+
+test("forwards only scoped cookies and rejects merged transport cookies", async () => {
+  const session = "__Secure-better-auth.session_token=synthetic";
+  const challenge = "better-auth.better-auth-passkey=synthetic";
+  const pending = "__Host-workspace-marketing-pending=synthetic";
+  const cookie = [session, challenge, pending, "unrelated=synthetic"].join(
+    "; "
+  );
+  expect(allowlistCallerCookies(cookie, "better-auth")).toBe(
+    `${session}; ${challenge}`
+  );
+  const encoded = await Effect.runPromise(
+    encodeCallerHeaders({
+      correlationId,
+      locale: "cs-CZ",
+      clientAddress: Option.none(),
+      userAgent: Option.none(),
+      cookie,
+    })
+  );
+  const decoded = await Effect.runPromise(decodeCallerHeaders(encoded));
+  expect(decoded.cookie).toBe(`${session}; ${pending}`);
+  expect(
+    await Effect.runPromise(
+      Effect.flip(
+        decodeCallerHeaders(
+          Headers.set(headers, "cookie", `${session}, ${session}`)
+        )
+      )
+    )
+  ).toBeInstanceOf(InvalidCallerHeaders);
 });

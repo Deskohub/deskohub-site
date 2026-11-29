@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { Passkey } from "@better-auth/passkey";
+import { nativeAppOrigin } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import type {
   Account,
   RateLimit,
@@ -30,7 +31,6 @@ import type {
   SignInEmail,
   WorkspaceAuthConfig,
 } from "./auth-server";
-import { nativeAppOrigin } from "./native-app";
 
 /**
  * The Workspace Better Auth instance under test, against the migrated

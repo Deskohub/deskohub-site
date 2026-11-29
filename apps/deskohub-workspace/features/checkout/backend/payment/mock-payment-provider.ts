@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
+import { isSyntheticE2EEmailRecipient } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import {
@@ -7,7 +8,6 @@ import {
   type WorkspaceDatabaseClient,
 } from "@/db/database.service";
 import { mockPaymentSessions } from "@/db/schema/mock-payment-sessions";
-import { isSyntheticE2EEmailRecipient } from "@/features/account/backend/auth/magic-link-policy";
 import { CheckoutError } from "../checkout/checkout-error";
 import {
   type PaymentProviderAdapter,

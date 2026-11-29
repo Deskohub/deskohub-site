@@ -13,6 +13,10 @@ import {
 // account overrides in biome.json and lint/no-better-auth-in-account-domain.grit.
 
 const backendDirectory = resolve(import.meta.dir);
+const sharedAuthDirectory = resolve(
+  backendDirectory,
+  "../../../../../packages/workspace-backend/src/features/account/auth"
+);
 
 const listBackendSources = async (
   directory: string = backendDirectory
@@ -63,7 +67,12 @@ describe("Customer-account backend logging", () => {
       if (!emitter || !containsNode(emitter, member)) return false;
       // The emitter accepts only the line type whose codes are the approved
       // bearer-log codes.
-      const lineType = nodes.find(
+      const policyNodes = nodesOf(
+        parseTrackedSource(
+          join(sharedAuthDirectory, "send-magic-link-email.ts")
+        ).ast
+      );
+      const lineType = policyNodes.find(
         (node) =>
           node.type === "TSTypeAliasDeclaration" &&
           node.id.name === authorizedLineType
@@ -80,7 +89,10 @@ describe("Customer-account backend logging", () => {
       readonly authorized: boolean;
     }> = [];
 
-    for (const file of await listBackendSources()) {
+    for (const file of [
+      ...(await listBackendSources()),
+      ...(await listBackendSources(sharedAuthDirectory)),
+    ]) {
       // Parse and walk each source once; every check below reads `nodes`.
       const nodes = nodesOf(parseTrackedSource(file).ast);
       for (const node of nodes) {

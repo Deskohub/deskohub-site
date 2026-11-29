@@ -398,6 +398,7 @@ const deploy = async (pilot: Pilot) => {
       invokerEmail: string | undefined;
     };
     capabilitySigningVersion?: string;
+    emailApiKeyVersion?: string;
   } = {};
   if (frontendOrigin || bypassVersion || invokerEmail) {
     optionalSettings.cacheInvalidation = {
@@ -408,6 +409,10 @@ const deploy = async (pilot: Pilot) => {
   }
   if (capabilitySigningVersion) {
     optionalSettings.capabilitySigningVersion = capabilitySigningVersion;
+  }
+  if (process.env.PREVIEW_EMAIL_API_KEY_VERSION) {
+    optionalSettings.emailApiKeyVersion =
+      process.env.PREVIEW_EMAIL_API_KEY_VERSION;
   }
   const candidate = parse(
     PreviewCandidate,
@@ -423,6 +428,7 @@ const deploy = async (pilot: Pilot) => {
     neonBranch: pilot.neonBranch,
     image: process.env.IMAGE_REF,
     signingVersion: process.env.PREVIEW_SIGNING_SECRET_VERSION,
+    publicOrigin: process.env.PREVIEW_PUBLIC_ORIGIN,
     workerBaseOrigin,
     ...optionalSettings,
   });

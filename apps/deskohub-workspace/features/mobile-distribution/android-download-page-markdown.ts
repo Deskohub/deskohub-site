@@ -1,6 +1,6 @@
+import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { Effect } from "effect";
 import type { PhrasingContent } from "mdast";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
 import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import {

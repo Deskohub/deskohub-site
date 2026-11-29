@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { Schema } from "effect";
 import {
   androidApkKeyHashOrigin,
   nativeApp,
   nativeAppOrigin,
   signingCertificateFingerprintSchema,
-} from "./native-app";
+} from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { Schema } from "effect";
 
 describe("native app identity", () => {
   test("derives the Android passkey origin of the release signing key", () => {

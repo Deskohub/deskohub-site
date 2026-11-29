@@ -19,6 +19,7 @@ import {
   WorkspaceCustomerApi,
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Match, Option } from "effect";
+import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { AccountDataExportService } from "@/features/account/backend/account-data-export.service";
 import { loadAccountState } from "@/features/account/backend/account-state";
@@ -357,6 +358,15 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         // account page's action returns it.
         .handle("requestDeletion", () =>
           requestCurrentAccountDeletion.pipe(
+            Effect.map((result) => {
+              if (result.status !== "deleted") return result;
+              const headers = new Headers();
+              for (const value of result.setCookies)
+                headers.append("set-cookie", value);
+              return HttpServerResponse.fromWeb(
+                Response.json({ status: "deleted" }, { headers })
+              );
+            }),
             Effect.provide(
               Layer.mergeAll(authentication, services.accountDeletion)
             )

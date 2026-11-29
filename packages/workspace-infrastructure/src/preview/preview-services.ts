@@ -16,6 +16,7 @@ export const previewStage = "preview";
 export const previewDatabaseSecret = "workspace-backend-preview-database";
 export const previewSigningSecret = "workspace-backend-preview-signing";
 const previewCacheBypassSecret = "workspace-backend-preview-vercel-bypass";
+export const previewEmailSecret = "workspace-backend-preview-email-api-key";
 const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
 export const previewPilotLabel = "workspace-preview-pilot";
 export const previewGenerationLabel = "workspace-preview-generation";
@@ -62,6 +63,13 @@ export const PreviewCandidate = Schema.Struct({
   neonBranch: PreviewNeonBranchId,
   image: PreviewImage,
   signingVersion: PreviewNumber,
+  publicOrigin: Schema.String.check(
+    Schema.isPattern(
+      /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/
+    ),
+    Schema.makeFilter((origin) => !origin.includes("-git-"))
+  ),
+  emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
   cacheInvalidation: Schema.optionalKey(
     Schema.Struct({
@@ -96,6 +104,8 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.databaseVersion,
       target.signingVersion,
       target.workerBaseOrigin,
+      target.publicOrigin,
+      target.emailApiKeyVersion,
       ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
@@ -184,6 +194,16 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
     : []),
   ...(role === "api"
     ? [
+        { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...(target.emailApiKeyVersion
+          ? [
+              secretEnvironment(
+                "EMAIL_API_KEY",
+                previewEmailSecret,
+                target.emailApiKeyVersion
+              ),
+            ]
+          : []),
         secretEnvironment(
           "DATABASE_URL",
           previewDatabaseSecret,

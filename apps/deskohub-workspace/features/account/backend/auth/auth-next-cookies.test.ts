@@ -1,4 +1,5 @@
 import { testEmailAddress } from "@deskohub/test-email";
+import { applySetCookies } from "@/shared/rpc/apply-set-cookies.server";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import "@/shared/testing/workspace-test-env";
 
@@ -179,7 +180,8 @@ describe.skipIf(!testDatabase)(
       const cookie = await signInAndVerify(auth, sentMagicLinks, email);
 
       cookieStoreSets.length = 0;
-      await auth.api.deleteUser({
+      const { headers: clearingHeaders } = await auth.api.deleteUser({
+        returnHeaders: true,
         body: {},
         headers: new Headers({
           origin: `https://${HOST}`,
@@ -188,6 +190,9 @@ describe.skipIf(!testDatabase)(
           cookie,
         }),
       });
+
+      expect(cookieStoreSets).toEqual([]);
+      await applySetCookies(clearingHeaders.getSetCookie());
 
       const userId = await userIdForEmail(email);
       expect(userId).toBeUndefined();

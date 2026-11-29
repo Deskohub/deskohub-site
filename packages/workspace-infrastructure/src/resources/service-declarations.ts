@@ -132,6 +132,14 @@ const containers = (
             { name: "POSTHOG_TRACES_EXPORT", value: "production-only" },
           ]
         : []),
+      ...(workload === "api" && config.stage === "production"
+        ? [
+            {
+              name: "WORKSPACE_PUBLIC_ORIGIN",
+              value: "https://workspace.deskohub.cz",
+            },
+          ]
+        : []),
       ...invokerEnvironment(config, workload),
       ...(config.cacheInvalidationFrontendOrigin
         ? [

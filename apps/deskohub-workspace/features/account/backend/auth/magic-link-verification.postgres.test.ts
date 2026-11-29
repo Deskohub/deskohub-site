@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { digestVerificationKey } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
@@ -21,7 +22,6 @@ import {
   userIdForEmail,
   verifyMagicLink,
 } from "./auth-handler.test-utils";
-import { digestVerificationKey } from "./auth-options";
 
 /**
  * Moves a sent link's verification row past its expiry. The token is hashed

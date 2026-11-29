@@ -15,6 +15,7 @@ import {
   deploymentResendRequestTimeouts,
   makeResendEmailProvider,
 } from "@deskohub/email-resend";
+import { workspaceDefaultFromAddress } from "@deskohub/workspace-backend/features/account/auth/send-magic-link-email";
 import { Config, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -27,7 +28,7 @@ import { makePostHogDeliveryTrackingObserver } from "@/shared/backend/email/post
 import { workspaceSiteConstants } from "@/shared/utils";
 import { configuredPostHogEmailConnection } from "./posthog-email.config";
 
-export const workspaceDefaultFromAddress = "reservations@workspace.deskohub.cz";
+export { workspaceDefaultFromAddress };
 
 const EmailConfigLayer = makeEmailConfigLayer(
   Config.succeed({

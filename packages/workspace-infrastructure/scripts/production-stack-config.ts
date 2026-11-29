@@ -21,6 +21,8 @@ interface ProductionInputs {
   readonly stateBucket: string;
   readonly databaseVersion: string;
   readonly authVersion: string;
+  readonly reviewAccountCredentialsVersion?: string | undefined;
+  readonly emailApiKeyVersion?: string | undefined;
   readonly cacheInvalidationEnabled?: boolean | undefined;
   readonly capabilitiesTransport?: string | undefined;
   readonly reservationAccessVersion?: string | undefined;
@@ -57,6 +59,26 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
         mobileUpdatesPublisher: account("mobile-publisher"),
       },
       secrets: [
+        ...(inputs.reviewAccountCredentialsVersion
+          ? [
+              {
+                environmentVariable: "REVIEW_ACCOUNT_CREDENTIALS",
+                secretId: "workspace-review-account-credentials",
+                version: inputs.reviewAccountCredentialsVersion,
+                consumers: ["api"],
+              },
+            ]
+          : []),
+        ...(inputs.emailApiKeyVersion
+          ? [
+              {
+                environmentVariable: "EMAIL_API_KEY",
+                secretId: "workspace-email-api-key",
+                version: inputs.emailApiKeyVersion,
+                consumers: ["api"],
+              },
+            ]
+          : []),
         ...(inputs.reservationAccessVersion
           ? [
               {
@@ -135,6 +157,9 @@ if (import.meta.main) {
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),
     authVersion: required("GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION"),
+    emailApiKeyVersion: process.env.GCP_PRODUCTION_EMAIL_API_KEY_VERSION,
+    reviewAccountCredentialsVersion:
+      process.env.GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION,
     alertChannels: required("GCP_PRODUCTION_ALERT_CHANNELS")
       .split(",")
       .map((channel) => channel.trim()),

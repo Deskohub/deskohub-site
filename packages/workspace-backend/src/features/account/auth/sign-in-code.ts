@@ -1,6 +1,6 @@
 import type { AuthContext, DBAdapter } from "better-auth";
 import { Clock, Data, DateTime, Effect, Option } from "effect";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
+import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import {
   betterAuthMagicLinkOptions,
   betterAuthSignInCodeOptions,

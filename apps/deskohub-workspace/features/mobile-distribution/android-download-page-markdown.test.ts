@@ -2,7 +2,7 @@ import "@/shared/testing/workspace-test-env";
 import "@/shared/polyfills/temporal";
 
 import { expect, test } from "bun:test";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { getWorkspacePageUrl } from "@/features/i18n";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { serializeMarkdown } from "@/shared/markdown/markdown";

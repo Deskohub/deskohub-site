@@ -2,11 +2,11 @@ import type { BetterAuthPlugin, DBAdapter } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
 import { Data, Effect, Option, Schema } from "effect";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import {
   betterAuthMagicLinkOptions,
   digestVerificationKey,
 } from "./auth-options";
+import type { RunAuthEffect } from "./run-auth-effect";
 
 /**
  * Sign-in attempts tell the `/app/` page that its email's link signed in
@@ -161,23 +161,24 @@ const verifyQuery = Schema.Struct({ token: Schema.String });
  * refused or failed verification creates none and marks nothing. The session
  * stands either way, so a row that can't be written is only logged.
  */
-const completeAttemptOnSignIn = createAuthMiddleware(async (ctx) => {
-  if (!ctx.context.newSession) return;
-  const query = Schema.decodeUnknownOption(verifyQuery)(ctx.query);
-  if (Option.isNone(query)) return;
-  await runWorkspaceEffect("account.sign-in-attempt.complete", {
-    boundary: "route",
-  })(
-    completeLinkAttempt({
-      rows: ctx.context.adapter,
-      token: query.value.token,
-    }).pipe(
-      Effect.catchTag("SignInAttemptStorageError", ({ code }) =>
-        Effect.logWarning("Sign-in attempt not marked completed.", { code })
+const completeAttemptOnSignIn = (runEffect: RunAuthEffect) =>
+  createAuthMiddleware(async (ctx) => {
+    if (!ctx.context.newSession) return;
+    const query = Schema.decodeUnknownOption(verifyQuery)(ctx.query);
+    if (Option.isNone(query)) return;
+    await runEffect("account.sign-in-attempt.complete", {
+      boundary: "route",
+    })(
+      completeLinkAttempt({
+        rows: ctx.context.adapter,
+        token: query.value.token,
+      }).pipe(
+        Effect.catchTag("SignInAttemptStorageError", ({ code }) =>
+          Effect.logWarning("Sign-in attempt not marked completed.", { code })
+        )
       )
-    )
-  );
-});
+    );
+  });
 
 /** A page holds the attempts of the emails it sent in one visit. */
 const maxSignInAttemptsPerStatus = 5;
@@ -225,7 +226,7 @@ const isAnyAttemptCompleted = Effect.fn("SignInAttempt.isAnyCompleted")(
  * client IP per minute (`auth-options.ts`): one page asking every five
  * seconds, and again each time it comes back into view.
  */
-export const signInAttempts = () =>
+export const signInAttempts = (runEffect: RunAuthEffect) =>
   ({
     id: "sign-in-attempt",
     endpoints: {
@@ -237,10 +238,9 @@ export const signInAttempts = () =>
           metadata: { noStore: true },
         },
         async (ctx) => {
-          const completed = await runWorkspaceEffect(
-            "account.sign-in-attempt.status",
-            { boundary: "route" }
-          )(
+          const completed = await runEffect("account.sign-in-attempt.status", {
+            boundary: "route",
+          })(
             isAnyAttemptCompleted({
               rows: ctx.context.adapter,
               attempts: ctx.body.attempts,
@@ -254,7 +254,7 @@ export const signInAttempts = () =>
       after: [
         {
           matcher: (ctx) => ctx.path === "/magic-link/verify",
-          handler: completeAttemptOnSignIn,
+          handler: completeAttemptOnSignIn(runEffect),
         },
       ],
     },

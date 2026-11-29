@@ -35,6 +35,38 @@ const CapabilityRejected = Schema.TaggedStruct(
 const OpenSuccess = Schema.Struct({ accessToken: Schema.NonEmptyString });
 const OneClickSuccess = Schema.Literals(["withdrawn", "unchanged"]);
 const Rejected = Schema.TaggedStruct("CampaignUnsubscribeRejected", {});
+const HttpExchangeHeaders = Schema.Array(
+  Schema.Tuple([Schema.String, Schema.String])
+);
+
+const HttpExchangeRequest = Schema.Struct({
+  surface: Schema.Literals([
+    "better-auth",
+    "customer-api",
+    "admin-api",
+    "agent-tools",
+  ]),
+  method: Schema.Literals([
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "HEAD",
+    "OPTIONS",
+  ]),
+  pathAndQuery: Schema.String,
+  headers: HttpExchangeHeaders,
+  body: Schema.optional(Schema.Uint8Array),
+});
+
+const HttpExchangeResponse = Schema.Struct({
+  status: Schema.Int,
+  headers: HttpExchangeHeaders,
+  body: Schema.Uint8Array,
+});
+
+const GatewayRejected = Schema.TaggedStruct("GatewaySurfaceRejected", {});
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 
 export const readBaseline = Effect.runSync(
@@ -59,21 +91,25 @@ export const readBaseline = Effect.runSync(
       ) => Schema.decodeUnknownSync(codecFor(schema));
 
       const isCapability = tag === "Capabilities.exchange";
+      const isGateway = tag === "EdgeGateway.forward";
       const request = isCapability ? CapabilityRequest : Request;
       const rejected = isCapability ? CapabilityRejected : Rejected;
-      const failure = Schema.Union([rejected, InvalidCaller]);
       const emailSuccess =
         tag === "EmailPreferences.openPreferences"
           ? OpenSuccess
           : OneClickSuccess;
       const success = isCapability ? CapabilitySuccess : emailSuccess;
+      const requestSchema = isGateway ? HttpExchangeRequest : request;
+      const successSchema = isGateway ? HttpExchangeResponse : success;
+      const rejectedSchema = isGateway ? GatewayRejected : rejected;
+      const failure = Schema.Union([rejectedSchema, InvalidCaller]);
       switch (kind) {
         case "request-payload":
-          return decode(request)(bytes);
+          return decode(requestSchema)(bytes);
         case "success":
-          return decode(success)(bytes);
+          return decode(successSchema)(bytes);
         case "rejected":
-          return decode(rejected)(bytes);
+          return decode(rejectedSchema)(bytes);
         case "invalid-caller":
           return decode(InvalidCaller)(bytes);
         case "request-frame":
@@ -91,13 +127,16 @@ export const readBaseline = Effect.runSync(
             frames[0]
           );
           if (message._tag === "Request") {
-            return { ...message, payload: decode(request)(message.payload) };
+            return {
+              ...message,
+              payload: decode(requestSchema)(message.payload),
+            };
           }
           if (message._tag !== "Exit")
             throw new Error("Expected a baseline exit");
-          const exit = decode(Schema.Exit(success, failure, Schema.Defect()))(
-            message.exit
-          );
+          const exit = decode(
+            Schema.Exit(successSchema, failure, Schema.Defect())
+          )(message.exit);
           return {
             _tag: message._tag,
             requestId: message.requestId,

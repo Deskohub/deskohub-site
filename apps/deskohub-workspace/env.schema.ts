@@ -1,6 +1,9 @@
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { dotyposApiTimeoutDefaultMilliseconds } from "@deskohub/dotypos/api-timeout";
 import { igloohomeApiTimeoutMaximumMilliseconds } from "@deskohub/igloohome/config";
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
+import { signingCertificateFingerprintSchema } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { reviewAccountCredentialsSchema } from "@deskohub/workspace-backend/features/account/auth/review-account-credentials";
 import { Effect, Schema } from "effect";
 import {
   optionalStringSchema,
@@ -9,9 +12,6 @@ import {
   toEnvSchema,
   type workspaceClientEnvSchema,
 } from "./client-env.schema";
-import { parseBetterAuthSecrets } from "./features/account/backend/auth/auth-secrets";
-import { signingCertificateFingerprintSchema } from "./features/account/backend/auth/native-app";
-import { reviewAccountCredentialsSchema } from "./features/account/backend/auth/review-account-credentials";
 import { allowsMockPaymentProvider } from "./features/checkout/backend/payment/payment-provider-environment";
 import {
   postHogFeatureFlagOverridesEnvironmentCheck,

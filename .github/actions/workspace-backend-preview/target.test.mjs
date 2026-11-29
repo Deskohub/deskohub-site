@@ -520,7 +520,7 @@ test("looks up the E2E origin and confirms its exact deployment ID", async () =>
   assert.throws(() => targetFromE2EEnvironment({ TARGET_SHA: sha }), /validated pilot PR/);
   const originTarget = { ...targetFromE2EEnvironment({ TARGET_SHA: sha, PR_NUMBER: "45" }), expectedOrigin: `https://${host}` };
   const environment = { ...env, GIT_REF: ref };
-  assert.deepEqual(await verifyVercel(originTarget, environment, vercel()), { deploymentId });
+  assert.deepEqual(await verifyVercel(originTarget, environment, vercel()), { deploymentId, origin: `https://${host}` });
   await assert.rejects(
     verifyVercel(originTarget, environment, vercel({ record: { ...deployment, url: "wrong-preview.vercel.app" } })),
     /origin other than the exact E2E target/

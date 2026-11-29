@@ -1,0 +1,10 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "accountMagicLinkEmailSubject": "Prihlasovací odkaz do Deskohub Workspace",
+  "accountMagicLinkEmailHeading": "Prihlásenie do Deskohub Workspace",
+  "accountMagicLinkEmailBody": "Klikni na tlačidlo nižšie a otvor svoj účet vo Workspace. Odkaz funguje iba raz a platí 10 minút.",
+  "accountMagicLinkEmailButton": "Prihlásiť sa",
+  "accountMagicLinkEmailCodeIntro": "Alebo zadaj tento kód:",
+  "accountMagicLinkEmailCodeExpiry": "Kód platí 10 minút. Ak si vyžiadaš nový e-mail, tento kód prestane platiť.",
+  "accountMagicLinkEmailNote": "Ak ti tento e-mail prišiel bez vyžiadania, môžeš ho ignorovať."
+}

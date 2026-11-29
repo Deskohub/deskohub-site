@@ -228,6 +228,7 @@ jobs:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
         run: bash .github/actions/workspace-backend-preview/publish-image.sh
       - name: Recheck the protected Vercel deployment
+        id: vercel-target
         if: inputs.operation == 'deploy'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -254,6 +255,8 @@ jobs:
           IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
           NEON_BRANCH_ID: ${{ vars.WORKSPACE_BACKEND_PREVIEW_NEON_BRANCH_ID }}
           DATABASE_FILE: ${{ steps.neon.outputs.database_file }}
+          PREVIEW_PUBLIC_ORIGIN: ${{ steps.vercel-target.outputs.public_origin }}
+          PREVIEW_EMAIL_API_KEY_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_EMAIL_API_KEY_VERSION }}
         run: |
           set -euo pipefail
           PREVIEW_DATABASE_URL="$(< "$DATABASE_FILE")"
@@ -271,6 +274,8 @@ jobs:
         if: always() && steps.neon.outputs.database_file != ''
         env:
           DATABASE_FILE: ${{ steps.neon.outputs.database_file }}
+          PREVIEW_PUBLIC_ORIGIN: ${{ steps.vercel-target.outputs.public_origin }}
+          PREVIEW_EMAIL_API_KEY_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_EMAIL_API_KEY_VERSION }}
         run: rm -f -- "$DATABASE_FILE"
       - name: Release the Workspace preview branch lease
         if: always() && steps.lease.outcome != '' && steps.lease.outcome != 'skipped'

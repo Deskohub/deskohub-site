@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { authOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import type {
   Account,
   RateLimit,
@@ -11,7 +12,6 @@ import type {
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Effect, Logger, References } from "effect";
-import { authOptions } from "@/features/account/backend/auth/auth-options";
 import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
 import { withDatabaseQueryDetail } from "@/shared/testing/workspace-database-query-log.test-utils";
 import { makeDatabaseClient } from "../../db/database-client";

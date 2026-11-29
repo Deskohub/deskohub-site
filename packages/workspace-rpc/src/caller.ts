@@ -2,9 +2,15 @@ import {
   type SupportedLocale,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
-import { Context, Effect, Option, Schema } from "effect";
+import type { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
+import type {
+  CurrentCustomerSession,
+  CustomerSession,
+} from "@deskohub/workspace-customer-api";
+import { Context, Effect, Option, type Result, Schema } from "effect";
 import { Headers } from "effect/http";
 import { RpcMiddleware } from "effect/rpc";
+import { allowlistCallerCookies } from "./caller-cookies";
 import { CorrelationId, correlationIdHeader } from "./correlation";
 import { BackendUnavailable } from "./errors";
 
@@ -13,11 +19,24 @@ export interface AnonymousCaller {
   readonly locale: SupportedLocale;
   readonly clientAddress: Option.Option<string>;
   readonly userAgent: Option.Option<string>;
+  readonly cookie?: string;
 }
 
-export class Caller extends Context.Service<Caller, AnonymousCaller>()(
-  "@deskohub/workspace-rpc/Caller"
-) {}
+type VerifiedCallerSession = {
+  readonly customer: CustomerSession;
+  readonly deletionPending: boolean;
+  readonly review: boolean;
+};
+
+export class Caller extends Context.Service<
+  Caller,
+  AnonymousCaller & {
+    readonly session?: Result.Result<
+      Option.Option<VerifiedCallerSession>,
+      CallerAuthenticationUnavailable
+    >;
+  }
+>()("@deskohub/workspace-rpc/Caller") {}
 
 export class InvalidCallerHeaders extends Schema.TaggedError<InvalidCallerHeaders>()(
   "InvalidCallerHeaders",
@@ -30,6 +49,43 @@ export class CallerContext extends RpcMiddleware.Service<
 >()("@deskohub/workspace-rpc/CallerContext", {
   error: InvalidCallerHeaders,
   requiredForClient: true,
+}) {}
+
+export class CallerUnauthenticated extends Schema.TaggedError<CallerUnauthenticated>()(
+  "CallerUnauthenticated",
+  {}
+) {}
+
+export class CallerForbidden extends Schema.TaggedError<CallerForbidden>()(
+  "CallerForbidden",
+  {}
+) {}
+
+export class CallerAuthenticationUnavailable extends Schema.TaggedError<CallerAuthenticationUnavailable>()(
+  "CallerAuthenticationUnavailable",
+  {}
+) {}
+
+export class RequireCustomer extends RpcMiddleware.Service<
+  RequireCustomer,
+  { provides: CurrentCustomerSession; requires: Caller }
+>()("@deskohub/workspace-rpc/RequireCustomer", {
+  error: Schema.Union([
+    CallerUnauthenticated,
+    CallerForbidden,
+    CallerAuthenticationUnavailable,
+  ]),
+}) {}
+
+export class RequireAdministrator extends RpcMiddleware.Service<
+  RequireAdministrator,
+  { provides: CurrentAdministrationCaller; requires: Caller }
+>()("@deskohub/workspace-rpc/RequireAdministrator", {
+  error: Schema.Union([
+    CallerUnauthenticated,
+    CallerForbidden,
+    CallerAuthenticationUnavailable,
+  ]),
 }) {}
 
 const localeHeader = "x-deskohub-locale";
@@ -69,6 +125,13 @@ export const CallerHeaders = Schema.Struct({
     )
   ),
   [userAgentHeader]: Schema.optionalKey(UserAgent),
+  cookie: Schema.optionalKey(
+    Schema.String.check(
+      Schema.makeFilter((value) => allowlistCallerCookies(value) === value, {
+        expected: "allowlisted workspace cookies",
+      })
+    )
+  ),
 });
 
 const decodeHeaders = Schema.decodeUnknownEffect(CallerHeaders);
@@ -77,19 +140,27 @@ export const decodeCallerHeaders = (
   headers: Headers.Headers
 ): Effect.Effect<AnonymousCaller, InvalidCallerHeaders> =>
   decodeHeaders(headers).pipe(
-    Effect.map((caller) => ({
-      correlationId: caller[correlationIdHeader],
-      locale: caller[localeHeader],
-      clientAddress: Option.fromNullishOr(caller[addressHeader]),
-      userAgent: Option.fromNullishOr(caller[userAgentHeader]),
-    })),
+    Effect.map((caller) => {
+      const decoded: AnonymousCaller = {
+        correlationId: caller[correlationIdHeader],
+        locale: caller[localeHeader],
+        clientAddress: Option.fromNullishOr(caller[addressHeader]),
+        userAgent: Option.fromNullishOr(caller[userAgentHeader]),
+      };
+      return caller.cookie === undefined
+        ? decoded
+        : { ...decoded, cookie: caller.cookie };
+    }),
     Effect.mapError(() => new InvalidCallerHeaders())
   );
 
 const encodeHeaders = Schema.encodeEffect(CallerHeaders);
 
-export const encodeCallerHeaders = (caller: AnonymousCaller) =>
-  encodeHeaders({
+export const encodeCallerHeaders = Effect.fnUntraced(function* (
+  caller: AnonymousCaller
+) {
+  const cookie = allowlistCallerCookies(caller.cookie);
+  const wireHeaders = {
     [correlationIdHeader]: caller.correlationId,
     [localeHeader]: caller.locale,
     ...Option.match(caller.clientAddress, {
@@ -100,10 +171,14 @@ export const encodeCallerHeaders = (caller: AnonymousCaller) =>
       onNone: () => ({}),
       onSome: (userAgent) => ({ [userAgentHeader]: userAgent }),
     }),
-  }).pipe(
+  };
+  return yield* encodeHeaders(
+    cookie === undefined ? wireHeaders : { ...wireHeaders, cookie }
+  ).pipe(
     Effect.map(Headers.fromInput),
     Effect.mapError(() => new BackendUnavailable({ reason: "caller" }))
   );
+});
 
 export const layerCallerContextClient = (caller: AnonymousCaller) =>
   RpcMiddleware.layerClient(CallerContext, ({ next, request }) =>

@@ -1,11 +1,11 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 import type { BrowserContext } from "@playwright/test";
 import { makeSignature } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { accountRoleGrants } from "@/db/schema/account-role-grants";
 import { authSession } from "@/db/schema/auth";
-import { parseBetterAuthSecrets } from "@/features/account/backend/auth/auth-secrets";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AccountRole } from "@/features/administrators/account-role";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";

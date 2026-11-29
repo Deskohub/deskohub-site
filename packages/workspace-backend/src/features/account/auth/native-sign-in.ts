@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  isSupportedLocale as isLocale,
+  type SupportedLocale as Locale,
+} from "@deskohub/i18n/locale-registry";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import { customerSignInLocaleHeader } from "@deskohub/workspace-customer-api/customer-locale";
 import { APIError, type AuthContext, type BetterAuthPlugin } from "better-auth";
@@ -11,10 +15,9 @@ import {
 import { setSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { Data, Effect, Option, Schema } from "effect";
-import { isLocale, type Locale } from "@/features/i18n";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { digestVerificationKey } from "./auth-options";
 import { nativeAppOrigin } from "./native-app";
+import type { RunAuthEffect } from "./run-auth-effect";
 
 /**
  * Native app sign-in on top of the browser sign-in.
@@ -344,9 +347,13 @@ export type NativeSignInOptions = {
    * The customer-facing HTTPS origin whose `/app/` App Links open the app.
    */
   readonly appLinkOrigin: string;
+  readonly runEffect: RunAuthEffect;
 };
 
-export const nativeSignIn = ({ appLinkOrigin }: NativeSignInOptions) => {
+export const nativeSignIn = ({
+  appLinkOrigin,
+  runEffect,
+}: NativeSignInOptions) => {
   /**
    * The app scheme, the customer-facing App Link, and the App Link on the
    * request's own allowed host, so a development build can return through
@@ -402,7 +409,7 @@ export const nativeSignIn = ({ appLinkOrigin }: NativeSignInOptions) => {
               return url.toString();
             })
           );
-          const url = await runWorkspaceEffect("account.native-handoff.mint", {
+          const url = await runEffect("account.native-handoff.mint", {
             boundary: "route",
           })(minted);
           return ctx.json({ url });
@@ -473,10 +480,9 @@ export const nativeSignIn = ({ appLinkOrigin }: NativeSignInOptions) => {
             Effect.mapError(invalidHandoffCode)
           );
 
-          const signedIn = await runWorkspaceEffect(
-            "account.native-handoff.exchange",
-            { boundary: "route" }
-          )(redeem);
+          const signedIn = await runEffect("account.native-handoff.exchange", {
+            boundary: "route",
+          })(redeem);
           await setSessionCookie(ctx, signedIn);
           return ctx.json({ status: true });
         }
