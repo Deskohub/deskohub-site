@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { correctiveDocumentNumberSchema } from "@/features/accounting/corrective-document";
 import {
@@ -209,5 +209,16 @@ describe("loadCustomerInvoiceHistory", () => {
         )
       )
     ).toEqual({ kind: "failed" });
+  });
+
+  test("defaults to the account transport's invoice service", async () => {
+    mock.module("./backend/customer-invoice-transport.server", () => ({
+      CustomerInvoiceServiceWithTransport: Layer.mock(CustomerInvoiceService, {
+        list: () => Effect.succeed([]),
+      }),
+    }));
+    expect(await loadCustomerInvoiceHistory("cs-CZ")).toEqual({
+      kind: "empty",
+    });
   });
 });

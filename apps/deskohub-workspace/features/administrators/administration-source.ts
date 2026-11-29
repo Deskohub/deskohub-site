@@ -1,5 +1,4 @@
-export {
-  type AdministrationActor,
-  type AdministrationSource,
-  administrationSources,
+export type {
+  AdministrationActor,
+  AdministrationSource,
 } from "@deskohub/workspace-domain/features/administrators/administration-source";

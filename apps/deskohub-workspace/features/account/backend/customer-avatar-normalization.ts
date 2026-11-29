@@ -1,4 +1,9 @@
-import { Data, Effect } from "effect";
+import {
+  CustomerAvatarRejectedError,
+  type CustomerAvatarRejectionReason,
+  customerAvatarOutputMaxDimension,
+} from "@deskohub/workspace-backend/features/account/backend/customer-avatar-storage";
+import { Effect } from "effect";
 import sharp from "sharp";
 
 /**
@@ -7,10 +12,7 @@ import sharp from "sharp";
  * (`customerAvatarMaxUploadBytes` and `customerAvatarMediaTypes` in
  * `@deskohub/workspace-customer-api`), and the normalized output is WebP
  * bounded to 512x512.
- */
-const customerAvatarOutputMaxDimension = 512;
-
-/**
+ *
  * Pixel-bomb cap: an input whose decoded dimensions exceed this bound is
  * rejected before any pixel data is decoded into memory.
  */
@@ -18,22 +20,9 @@ const customerAvatarMaxInputDimension = 10_000;
 
 const allowedSharpFormats = new Set(["jpeg", "png", "webp"]);
 
-/**
- * Closed public rejection contract. Each reason names one recognized input
- * policy violation; values are safe to expose to the client and to log.
- */
-export type CustomerAvatarRejectionReason =
-  | "file-missing"
-  | "file-too-large"
-  | "unsupported-format"
-  | "undecodable-image"
-  | "image-dimensions-too-large";
+export type { CustomerAvatarRejectionReason } from "@deskohub/workspace-backend/features/account/backend/customer-avatar-storage";
 
-export class CustomerAvatarRejectedError extends Data.TaggedError(
-  "CustomerAvatarRejectedError"
-)<{
-  readonly reason: CustomerAvatarRejectionReason;
-}> {}
+export { CustomerAvatarRejectedError };
 
 const rejected = (reason: CustomerAvatarRejectionReason) =>
   Effect.fail(new CustomerAvatarRejectedError({ reason }));

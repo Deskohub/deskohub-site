@@ -256,6 +256,34 @@ export const getCheckoutUrls = Effect.gen(function* () {
   return { paymentSession, reservationStatusPath };
 });
 
+/**
+ * What finalizing a provider payment outside checkout needs: the payment
+ * providers, the order payment handlers, and the provider status lookups.
+ * Queue messages are collected into `publications` for the caller to
+ * publish, and `timeout` bounds one provider request.
+ */
+export const paymentFinalizationRuntime = (input: {
+  readonly provider: PaymentProviderMode;
+  readonly analytics: ICheckoutAnalytics;
+  readonly publications: QueuePublication[];
+}) =>
+  Effect.map(getProviderRuntime(input.provider), ({ providers, timeout }) => {
+    const publisher = collectQueuePublications(input.publications);
+    return {
+      timeout: Duration.millis(timeout),
+      layer: Layer.mergeAll(
+        orderHandlers(publisher),
+        PaymentPageProviderStatus.withVerificationTimeout(
+          Duration.millis(timeout)
+        ),
+        Layer.succeed(CheckoutAnalytics, input.analytics)
+      ).pipe(
+        Layer.provide(queueServices(publisher)),
+        Layer.provideMerge(providers)
+      ),
+    };
+  });
+
 export const checkoutPaymentRuntime = (input: {
   readonly provider: PaymentProviderMode;
   readonly release: Parameters<typeof checkoutDiscountRuntime>[0] & {

@@ -1,7 +1,4 @@
 export {
-  excludeDotyposReservationsById,
-  getOccupancyWindowDates,
-  getTableBookingOccupancyById,
   getWorkspaceTableOccupancyById,
   toTableBookings,
   workspaceBookingSeatCount,

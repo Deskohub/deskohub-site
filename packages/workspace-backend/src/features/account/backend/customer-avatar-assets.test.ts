@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
-import { CustomerAvatarSettings } from "./customer-avatar-assets";
+import { ContainerCustomerAvatarSettings } from "./customer-avatar-assets";
+import { CustomerAvatarSettings } from "./customer-avatar-storage";
 
 const namespaceFor = (settings: Record<string, string>) =>
   Effect.runPromise(
     Effect.map(CustomerAvatarSettings, ({ namespace }) => namespace).pipe(
       Effect.provide(
-        CustomerAvatarSettings.Container.pipe(
+        ContainerCustomerAvatarSettings.pipe(
           Layer.provide(
             ConfigProvider.layer(ConfigProvider.fromEnvRecord(settings))
           )

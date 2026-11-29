@@ -1,7 +1,7 @@
 import type { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import type { DotyposService } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
-import { ContainerCloudinary } from "../../../shared/cloudinary";
+import { WorkspaceCloudinaryFromConfig } from "../../../shared/cloudinary";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
 import { checkoutPayStateKeys } from "../../checkout/checkout-pay-state-keys";
 import { ReservationInviteeEmailKeys } from "../../reservation-invitees/backend/reservation-invitee-email-keys.service";
@@ -14,8 +14,8 @@ import { CustomerAccountLinkRepository } from "./customer-account-link.repositor
 import { CustomerAccountSections } from "./customer-account-sections";
 import { CustomerAuthentication } from "./customer-authentication.service";
 import {
+  ContainerCustomerAvatarSettings,
   CustomerAvatarAssets,
-  CustomerAvatarSettings,
 } from "./customer-avatar-assets";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 
@@ -40,7 +40,7 @@ export const makeContainerAccountDeletion = <E, R>(
         CustomerAccountRepository.Default,
         CustomerDotyposAdapter.Default,
         CustomerAvatarAssets.Default.pipe(
-          Layer.provide(CustomerAvatarSettings.Container)
+          Layer.provide(ContainerCustomerAvatarSettings)
         ),
         ReviewAccounts.Default,
         AnalyticsPersonAnonymisation.DeferredToWebsite,
@@ -61,5 +61,5 @@ export const makeContainerAccountDeletion = <E, R>(
  * retryably instead of the container's authentication.
  */
 export const containerAccountDeletion = makeContainerAccountDeletion(
-  Layer.merge(ContainerCloudinary, ContainerDotypos)
+  Layer.merge(WorkspaceCloudinaryFromConfig, ContainerDotypos)
 );

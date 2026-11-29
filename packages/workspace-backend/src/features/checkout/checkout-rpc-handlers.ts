@@ -27,11 +27,11 @@ import { processNexiWebhookRpc } from "./nexi-webhook-rpc";
 import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
 import { preparePaymentRetryRpc } from "./prepare-payment-retry-rpc";
 import { reopenPaymentPageRpc } from "./reopen-payment-page-rpc";
-
 import {
   continueReservationPaymentRpc,
   submitReservationRpc,
 } from "./reservation-payment-rpc";
+import { refreshReservationStatusRpc } from "./reservation-status-rpc";
 
 const payableCheckout = PayableCheckout.Default.pipe(
   Layer.provide(
@@ -76,6 +76,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
     "Checkout.continueReservationPayment": continueReservationPaymentRpc,
     "Checkout.preparePaymentRetry": preparePaymentRetryRpc,
     "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
+    "Checkout.refreshReservationStatus": refreshReservationStatusRpc,
     "Checkout.processNexiWebhook": processNexiWebhookRpc,
     "Checkout.preparePayState": Effect.fnUntraced(function* (input) {
       const { locale } = yield* Caller;

@@ -20,8 +20,8 @@ export const makeWorkspaceCloudinaryLayer = (
     )
   );
 
-/** The container's Cloudinary account, read from its configuration. */
-export const ContainerCloudinary = Layer.unwrap(
+/** The Workspace media account, read from the container's configuration. */
+export const WorkspaceCloudinaryFromConfig = Layer.unwrap(
   Config.all({
     cloudName: Config.String("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME"),
     apiKey: Config.Redacted("CLOUDINARY_API_KEY"),

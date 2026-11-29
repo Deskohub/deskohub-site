@@ -21,6 +21,7 @@ import type {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
 } from "./account";
+import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -31,8 +32,10 @@ import type {
   OpenPayStateRequest,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  RefreshReservationStatusRequest,
   SubmitReservationRequest,
 } from "./checkout";
+import type { CustomerInvoiceRequest } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -380,6 +383,12 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.deleteAccount", undefined)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
+      prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
+        withBackendFailures(client("Avatar.prepareUpload", payload)),
+      commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
+        withBackendFailures(client("Avatar.commitUpload", payload)),
+      removeAvatar: (payload: typeof AvatarReleaseRequest.Type) =>
+        withBackendFailures(client("Avatar.remove", payload)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
@@ -414,11 +423,27 @@ export const makeWorkspaceRpcClient = () =>
         readonly orderId: string;
         readonly mockPayments?: true;
       }) => withBackendFailures(client("Checkout.reopenPaymentPage", payload)),
+      refreshReservationStatus: (
+        payload: typeof RefreshReservationStatusRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Checkout.refreshReservationStatus", payload)
+        ),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(
           client("ReservationAccess.unlimitedState", payload)
+        ),
+      customerInvoices: () =>
+        withBackendFailures(client("CustomerInvoices.list", undefined)),
+      customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>
+        withBackendFailures(client("CustomerInvoices.invoice", payload)),
+      customerCorrectiveDocument: (
+        payload: typeof CustomerInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("CustomerInvoices.correctiveDocument", payload)
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type

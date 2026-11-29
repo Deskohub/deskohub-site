@@ -10,6 +10,10 @@ import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baselin
 import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
   type: "json",
 };
+import { readAvatarBaseline } from "./fixtures/avatar-baseline";
+import avatarRecorded from "./fixtures/avatar-baseline.json" with {
+  type: "json",
+};
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
@@ -19,8 +23,16 @@ import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-basel
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json" with {
   type: "json",
 };
+import { readCheckoutStatusBaseline } from "./fixtures/checkout-status-baseline";
+import checkoutStatusRecorded from "./fixtures/checkout-status-baseline.json" with {
+  type: "json",
+};
 import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baseline";
 import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
+  type: "json",
+};
+import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-baseline";
+import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
   type: "json",
 };
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
@@ -74,6 +86,7 @@ import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
+  CheckoutStatusUnavailable,
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
@@ -88,7 +101,9 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
+import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
+import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
 import { GalleryUnavailable } from "./src/gallery";
 import { LegalUnavailable } from "./src/legal";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
@@ -105,6 +120,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...legalRecorded,
   ...accountRecorded,
   ...accountDeletionRecorded,
+  ...avatarRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
@@ -115,7 +131,9 @@ const baseline: Readonly<Record<string, string>> = {
   ...reservationPaymentRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
+  ...checkoutStatusRecorded,
   ...protectedReservationReadsRecorded,
+  ...customerInvoicesRecorded,
   ...passesReadsRecorded,
 };
 
@@ -132,9 +150,14 @@ const webhookAt = "2099-07-01T09:30:00Z";
 const errorFields = (error: { readonly _tag: string }) => {
   if (
     error instanceof ReferralNoticeAccessRefused ||
-    error instanceof AccountAccessRefused
+    error instanceof AccountAccessRefused ||
+    error instanceof AvatarUnavailable
   )
     return { _tag: error._tag, reason: error.reason };
+  if (error instanceof CustomerInvoicesUnavailable) {
+    const { _tag, reason, linkReason } = error;
+    return { _tag, reason, ...(linkReason && { linkReason }) };
+  }
   if (error instanceof NexiWebhookRefused) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
     return { _tag, failure, eventId, orderId, analytics, publications };
@@ -357,7 +380,235 @@ const paymentContext = {
   documents: paymentDocuments,
 };
 
+const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
+
+const statusTimes = {
+  reservedFrom: "2026-06-10T08:00:00Z",
+  reservedUntil: "2026-06-10T16:00:00Z",
+};
+const statusPrice = { value: 45000, exponent: 2, currency: "CZK" };
+const statusPeople = {
+  contactAttends: true,
+  resendable: true,
+  invitees: [
+    {
+      id: "synthetic-invitee",
+      email: "invitee-placeholder",
+      invitationSentAt: "2026-06-09T10:00:00Z",
+      resendAvailableAt: "2026-06-09T10:01:00Z",
+    },
+  ],
+};
+
 const successValues = {
+  "Avatar.prepareUpload": [
+    {
+      token: avatarToken,
+      url: "https://api.cloudinary.invalid/v1_1/synthetic/image/upload",
+      fields: {
+        allowed_formats: "jpg,jpeg,png,webp",
+        folder: "avatars/production-staging/synthetic-account",
+        format: "webp",
+        public_id: avatarToken,
+        transformation: "c_limit,w_512,h_512",
+        signature: "synthetic-signature",
+      },
+    },
+  ],
+  "Avatar.commitUpload": [
+    {
+      result: {
+        status: "uploaded",
+        avatar: {
+          url: "https://res.cloudinary.invalid/image/upload/v7/avatars/production/synthetic-account",
+          version: 7,
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "rejected", reason: "image-dimensions-too-large" },
+      invalidated: [],
+    },
+    { result: { status: "retryable" }, invalidated: [] },
+  ],
+  "Avatar.remove": [
+    { result: { status: "removed" }, invalidated: [] },
+    { result: { status: "retryable" }, invalidated: [] },
+  ],
+  "Checkout.refreshReservationStatus": [
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "success",
+          table: { mode: "assigned", name: "Desk 4" },
+          tableMap: {
+            assignedTableId: "4",
+            roomName: "Open Space",
+            tables: [
+              {
+                id: "4",
+                _cloudId: "1",
+                name: "Desk 4",
+                locationName: "Open Space",
+                positionX: "10",
+                positionY: "20",
+                type: "SQUARE",
+                tags: ["cowork"],
+              },
+            ],
+          },
+          status: "paid_waiting_fulfillment",
+          paymentStatus: "paid",
+          fulfillmentStatus: "processing",
+          supportContactPrefill: { name: "Synthetic Customer" },
+          bookedSelectionSource: {
+            details: {
+              kind: "cowork",
+              entryTier: "reserved-desk",
+              coffee: true,
+              monitorOption: "2x27-qhd",
+            },
+            seats: 1,
+            ...statusTimes,
+          },
+          kind: "cowork",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "cowork",
+            entryTier: "reserved-desk",
+            coffee: true,
+            monitorOption: "2x27-qhd",
+          },
+        },
+        analytics: [
+          {
+            kind: "completed",
+            attempt: {
+              id: preparedPayState.orderId,
+              workspaceReservationId: preparedPayState.orderId,
+              provider: "nexi",
+              amount: statusPrice,
+            },
+            timestamp: preparedPayState.expiresAt,
+          },
+        ],
+        publications: [
+          {
+            topic: "workspace-paid-fulfillment",
+            message: { orderId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `paid-fulfillment:${preparedPayState.orderId}`,
+              retentionSeconds: 86400,
+            },
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "unknown",
+          status: "payment_failed",
+          paymentStatus: "failed",
+          fulfillmentStatus: "not_started",
+          retrySelectionSource: {
+            details: { kind: "table", seats: 2, durationMinutes: 60 },
+            seats: 2,
+            ...statusTimes,
+          },
+          kind: "table",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "table",
+            seats: 2,
+            durationMinutes: 60,
+          },
+          people: statusPeople,
+          inviteeAdditionEndsAt: statusTimes.reservedUntil,
+        },
+        analytics: [],
+        publications: [
+          {
+            topic: "workspace-late-payment-recovery",
+            message: { paymentAttemptId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `late-payment-recovery:${preparedPayState.orderId}`,
+            },
+          },
+        ],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "cancelled",
+          status: "pending",
+          paymentStatus: "pending",
+          fulfillmentStatus: "not_started",
+          paymentPageReopenable: true,
+          kind: "office",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "office",
+            seats: 4,
+            dayCount: 1,
+          },
+          people: { ...statusPeople, resendable: false },
+        },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "success",
+          status: "fulfilled",
+          paymentStatus: "paid",
+          fulfillmentStatus: "fulfilled",
+          kind: "meeting-room",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "meeting-room",
+            earlySetup: true,
+            setupFrom: "2026-06-10T07:45:00Z",
+          },
+        },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        authorized: false,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "unknown",
+          status: "not_found",
+        },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -570,6 +821,16 @@ const successValues = {
   "Account.customerLink": [
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
+  ],
+  "CustomerInvoices.list": [
+    [{ id: "synthetic-invoice", invoiceNumber: "WS-2099-000001" }],
+    [],
+  ],
+  "CustomerInvoices.invoice": [
+    { id: "synthetic-invoice", cancellation: null, archivedAt: null },
+  ],
+  "CustomerInvoices.correctiveDocument": [
+    { documentKind: "invoice-cancellation", lines: [{ amount: "-350" }] },
   ],
   "Checkout.submitReservation": [
     {
@@ -1288,6 +1549,17 @@ const getCallSample = (tag: string) => {
           ],
         }),
       };
+    case "Checkout.refreshReservationStatus":
+      return {
+        request: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "success",
+          includeSupportContact: true,
+          provider: "mock",
+          release: { seatingMap: true },
+        },
+        rejected: new CheckoutStatusUnavailable(),
+      };
     case "Checkout.reopenPaymentPage":
       return {
         request: { orderId: preparedPayState.orderId, mockPayments: true },
@@ -1326,6 +1598,24 @@ const getCallSample = (tag: string) => {
       return {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
+      };
+    case "Avatar.prepareUpload":
+      return {
+        request: { released: true },
+        rejected: new AvatarUnavailable({ reason: "withheld" }),
+      };
+    case "Avatar.commitUpload":
+      return {
+        request: { released: true, token: avatarToken },
+        rejected: new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
+    case "Avatar.remove":
+      return {
+        request: { released: false },
+        rejected: new AvatarUnavailable({ reason: "namespace" }),
       };
     case "Passes.accountEntryPacks":
     case "Passes.accountUnlimitedPasses":
@@ -1440,6 +1730,22 @@ const getCallSample = (tag: string) => {
       return {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "CustomerInvoices.list":
+      return {
+        request: undefined,
+        rejected: new CustomerInvoicesUnavailable({
+          reason: "unauthenticated",
+        }),
+      };
+    case "CustomerInvoices.invoice":
+    case "CustomerInvoices.correctiveDocument":
+      return {
+        request: { invoiceId: "synthetic-invoice" },
+        rejected: new CustomerInvoicesUnavailable({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
       };
     case "Referrals.accountSummary":
       return {
@@ -1608,6 +1914,7 @@ const getSamples = Effect.gen(function* () {
       tag === "Checkout.continueReservationPayment" ||
       isProtectedRead(tag) ||
       tag === "Checkout.reopenPaymentPage" ||
+      tag === "Checkout.refreshReservationStatus" ||
       tag === "Checkout.preparePaymentRetry";
     const expectedHeaders = protectedRead
       ? { ...baselineHeaders, cookie: protectedCookie }
@@ -1793,6 +2100,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAccountDeletionBaseline;
       } else if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("Avatar.")) {
+        reader = readAvatarBaseline;
+      } else if (sample.tag.startsWith("CustomerInvoices.")) {
+        reader = readCustomerInvoicesBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
@@ -1821,6 +2132,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readCheckoutWebhookBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;
+      } else if (sample.tag === "Checkout.refreshReservationStatus") {
+        reader = readCheckoutStatusBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }
