@@ -35,6 +35,7 @@ import {
 import { BackendUnavailable } from "./errors";
 import type { GalleryImagesRequest } from "./gallery";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
+import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -305,6 +306,12 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
+        withBackendFailures(client("Referrals.accountSummary", payload)),
+      acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
+        withBackendFailures(
+          client("Referrals.acknowledgeSignupNotice", payload)
+        ),
       preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
         withBackendFailures(client("Checkout.preparePayState", payload)),
       openPayState: (payload: typeof OpenPayStateRequest.Type) =>

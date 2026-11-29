@@ -148,6 +148,7 @@ describe.each([...motions])("the %s loop", (motion) => {
     const rest = paintedBounds(start);
     const box = loadingDieBox(motion);
     expect(box.dieHeight).toBe((rest?.bottom ?? 0) - (rest?.top ?? 0));
+    expect(box.dieCenterY).toBe(((rest?.top ?? 0) + (rest?.bottom ?? 0)) / 2);
     expect(box.dieHeight).toBeLessThanOrEqual(box.height);
   });
 });

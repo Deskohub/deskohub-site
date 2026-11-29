@@ -1,4 +1,4 @@
-import { Cause, Effect, Result } from "effect";
+import { Cause, Context, Effect, Result } from "effect";
 import type { LazyArg } from "effect/Function";
 import {
   AccountAvatarReleaseGate,
@@ -15,7 +15,6 @@ import {
   CurrentCustomerAccount,
   type CustomerAccountStanding,
 } from "@/features/account/backend/current-customer-account";
-import { accountReferralOverview } from "@/features/account/backend/current-referral-overview";
 import type { CustomerAccountSession } from "@/features/account/backend/customer-authentication.service";
 import { CustomerAvatarService } from "@/features/account/backend/customer-avatar.service";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
@@ -48,6 +47,7 @@ import {
   failuresAsDefects,
   isRecoverableCause,
 } from "@/shared/backend/workspace-effect";
+import { accountReferralOverview } from "./current-referral-overview";
 
 /** The standing the account state resolves: never `unlinked`. */
 type ResolvedStanding = Exclude<
@@ -566,8 +566,21 @@ const authoredHistory = (user: CustomerAccountSession) =>
  * The customer's referral summary and share link. An unavailable summary
  * degrades to the referral screen's unavailable state.
  */
+export const AccountReferralOverviewLoader = Context.Reference(
+  "@deskohub-workspace/AccountReferralOverviewLoader",
+  {
+    defaultValue: (): ((
+      account: LinkedCustomerAccount
+    ) => Effect.Effect<
+      ReferralAccountOverview,
+      unknown,
+      ReferralService | ReferralReleaseGate
+    >) => accountReferralOverview,
+  }
+);
+
 const loadReferralOverview = (account: LinkedCustomerAccount) =>
-  accountReferralOverview(account).pipe(
+  Effect.flatMap(AccountReferralOverviewLoader, (load) => load(account)).pipe(
     degradable("account.referrals.unavailable", () => undefined),
     withOperation("account.referrals")
   );

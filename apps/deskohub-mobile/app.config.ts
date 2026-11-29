@@ -205,20 +205,19 @@ export default (
     ],
   },
   // Updates apply only in release builds; debug and dev-client builds load
-  // JS from Metro. Each launch checks for an update and waits up to 15
-  // seconds for it to download, so the app starts on the newest update
-  // instead of offering a restart into it. Offline, the app starts on the
-  // update it has once the check fails, which a stalled connection can
-  // delay up to the same 15 seconds. A download that takes longer finishes
-  // in the background and applies on the next launch, unless a later
-  // foreground check offers it first. src/updates offers updates published
-  // while the app runs. A change here changes the native runtime, so it
-  // reaches installed apps only with a new APK.
+  // JS from Metro. Cold start boots the cached bundle immediately so JS
+  // (`src/updates/launch-update.ts`) can check for a new update or rollback
+  // while keeping the splash up, show the animated logo and "Updating…" only
+  // while downloading, and reload straight into it. `ON_ERROR_RECOVERY` keeps
+  // native recovery active if a broken update crashes before JS boots.
+  // `src/updates` also offers updates published while the app runs. A change
+  // here changes the native runtime, so it reaches installed apps only with a
+  // new APK.
   updates: {
     enabled: true,
     url: updatesManifestUrl(env.EXPO_PUBLIC_API_ORIGIN),
-    checkAutomatically: "ON_LOAD",
-    fallbackToCacheTimeout: 15_000,
+    checkAutomatically: "ON_ERROR_RECOVERY",
+    fallbackToCacheTimeout: 0,
     ...updatesCodeSigning(env.MOBILE_UPDATES_CODE_SIGNING),
   },
 });

@@ -94,7 +94,7 @@ export const authenticatedWorkspaceBackend = Effect.gen(function* () {
 const callerFromHeaders = (
   headers: Pick<Headers, "get">,
   locale: SupportedLocale,
-  scope: "caller" | "protected-reservation"
+  scope: "caller" | "protected-reservation" | "customer"
 ): AnonymousCaller => {
   const [trustedHeader] = trustedClientAddressHeaders(env);
   const clientAddress = trustedHeader ? headers.get(trustedHeader) : null;
@@ -129,6 +129,8 @@ const requestCaller = ({ headers, url }: Request): AnonymousCaller =>
 
 export const RequestCaller = {
   request: requestCaller,
+  customer: (headers: Pick<Headers, "get">, locale: SupportedLocale) =>
+    callerFromHeaders(headers, locale, "customer"),
   protectedReservation: (
     headers: Pick<Headers, "get">,
     locale: SupportedLocale

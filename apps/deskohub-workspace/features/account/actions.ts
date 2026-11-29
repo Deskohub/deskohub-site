@@ -23,7 +23,7 @@ import {
   completeCurrentCustomerProfile,
   updateCurrentCustomerProfile,
 } from "@/features/account/backend/customer-profile-saving";
-import { acknowledgeCurrentSignupReferral } from "@/features/account/backend/signup-referral";
+import { acknowledgeReferralNoticeWithTransport } from "@/features/account/backend/referrals-transport.server";
 import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
 import {
   completeCustomerProfileStandardSchema,
@@ -144,15 +144,9 @@ const acknowledgeSignupReferralNoticeAction = defineWorkspaceAction(
     logInput: false,
   },
   (_input, { locale }) =>
-    acknowledgeCurrentSignupReferral().pipe(
+    acknowledgeReferralNoticeWithTransport(locale).pipe(
       Effect.mapError(accountActionError(locale)),
-      Effect.provide(
-        Layer.mergeAll(
-          CurrentCustomerAccount.Live,
-          ReferralSignupIntentRepository.Live,
-          ReferralReleaseGateRequest
-        )
-      )
+      Effect.provide(ReferralReleaseGateRequest)
     )
 );
 

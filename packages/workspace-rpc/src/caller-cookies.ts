@@ -6,7 +6,11 @@ const capabilityCookieName =
 
 export const allowlistCallerCookies = (
   header: string | null | undefined,
-  scope: "caller" | "better-auth" | "protected-reservation" = "caller"
+  scope:
+    | "caller"
+    | "better-auth"
+    | "protected-reservation"
+    | "customer" = "caller"
 ): string | undefined => {
   if (!header) return undefined;
 
@@ -18,6 +22,7 @@ export const allowlistCallerCookies = (
       if (separator < 1 || /[,\r\n\0]/.test(cookie)) return false;
       const name = cookie.slice(0, separator);
       if (sessionCookieName.test(name)) return true;
+      if (scope === "customer") return false;
       return scope === "better-auth"
         ? gatewayCookieName.test(name)
         : capabilityCookieName.test(name) ||
