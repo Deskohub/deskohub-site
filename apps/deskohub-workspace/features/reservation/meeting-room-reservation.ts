@@ -65,7 +65,6 @@ export type NormalizedMeetingRoomReservationOrder =
 export {
   getMeetingRoomAdvertisedPriceReservation,
   getMeetingRoomReservationDetails,
-  type MeetingRoomReservationDetails,
   meetingRoomAdvertisedPriceReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
 

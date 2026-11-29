@@ -291,6 +291,7 @@
   "signin_error_session_not_fresh": "ऐप में जारी रखने के लिए दोबारा साइन इन करें।",
   "signin_error_invalid_email": "सही email पता दर्ज करें।",
   "signin_error_failed": "कुछ गड़बड़ हो गई। फिर से कोशिश करें।",
+  "update_launching": "अपडेट हो रहा है…",
   "update_ready": "ऐप का अपडेट तैयार है। रीस्टार्ट करने पर यह लागू होगा।",
   "update_ready_restart": "रीस्टार्ट करें",
   "native_update_available": "ऐप का नया वर्ज़न {versionName} उपलब्ध है।",

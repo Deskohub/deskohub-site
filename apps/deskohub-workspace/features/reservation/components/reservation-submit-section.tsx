@@ -12,6 +12,8 @@ type ReservationSubmitSectionProps = {
   /** The button moves the form on to its next step instead of checking out. */
   readonly continues?: boolean;
   readonly onRetryPrice: () => void;
+  /** Submission is waiting on a background availability check to finish. */
+  readonly pending?: boolean;
   readonly priceError: boolean;
   readonly retryingPrice: boolean;
   readonly submissionError?: string;
@@ -25,6 +27,7 @@ export function ReservationSubmitSection({
   continues = false,
   locale,
   onRetryPrice,
+  pending = false,
   priceError,
   retryingPrice,
   submissionError,
@@ -42,6 +45,7 @@ export function ReservationSubmitSection({
         data-reservation-unavailable={Boolean(unavailableMessage)}
         disabled={disabled}
         id={continues ? "reservation-continue" : "reservation-submit"}
+        pending={pending}
         type="submit"
       >
         <ArrowRight className="h-4 w-4" />
@@ -49,7 +53,6 @@ export function ReservationSubmitSection({
       </Button>
 
       <ReservationSubmitStatus
-        isAvailabilityLoading={isAvailabilityLoading}
         isPriceLoading={isPriceLoading}
         locale={locale}
         onRetryPrice={onRetryPrice}
@@ -67,7 +70,6 @@ export function ReservationSubmitSection({
  * replaces the availability and price states.
  */
 function ReservationSubmitStatus({
-  isAvailabilityLoading,
   isPriceLoading,
   locale,
   onRetryPrice,
@@ -75,7 +77,10 @@ function ReservationSubmitStatus({
   retryingPrice,
   submissionError,
   unavailableMessage,
-}: Omit<ReservationSubmitSectionProps, "continues" | "disabled">) {
+}: Omit<
+  ReservationSubmitSectionProps,
+  "continues" | "disabled" | "isAvailabilityLoading" | "pending"
+>) {
   if (submissionError) {
     return <ReservationError role="alert">{submissionError}</ReservationError>;
   }
@@ -84,11 +89,6 @@ function ReservationSubmitStatus({
     <>
       {unavailableMessage && (
         <ReservationError>{unavailableMessage}</ReservationError>
-      )}
-      {isAvailabilityLoading && (
-        <ReservationLoadingMessage>
-          {m.reservationAvailabilityLoading({}, { locale })}
-        </ReservationLoadingMessage>
       )}
       {isPriceLoading && (
         <ReservationLoadingMessage>

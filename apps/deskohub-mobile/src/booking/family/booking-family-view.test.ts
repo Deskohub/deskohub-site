@@ -19,6 +19,7 @@ import {
   bookingReadOf,
   checkoutRequestOf,
   freshValue,
+  isPendingAvailabilityContinuation,
   isRetryableBookingQueryError,
   opensWithoutAccount,
   quotableSelection,
@@ -91,6 +92,44 @@ describe("checkoutRequestOf", () => {
     expect(checkoutRequestOf({ ...complete, ...change })).toEqual(
       Option.none()
     );
+  });
+});
+
+describe("isPendingAvailabilityContinuation", () => {
+  const loading: BookingRead<unknown> = { kind: "loading" };
+  const failed: BookingRead<unknown> = {
+    kind: "failed",
+    error: CustomerViewError.Unavailable(),
+    value: Option.none(),
+    retrying: false,
+  };
+  const base = {
+    selection: Option.some(selection),
+    blockers: [pending],
+    quote: Option.some(quote),
+    supportingReads: [loading],
+  };
+
+  test("stays eligible while only background availability is loading", () => {
+    expect(isPendingAvailabilityContinuation(base)).toBe(true);
+  });
+
+  test("is not eligible when availability already settled, failed, or another blocker applies", () => {
+    expect(isPendingAvailabilityContinuation({ ...base, blockers: [] })).toBe(
+      false
+    );
+    expect(
+      isPendingAvailabilityContinuation({ ...base, blockers: [pending, taken] })
+    ).toBe(false);
+    expect(
+      isPendingAvailabilityContinuation({ ...base, supportingReads: [failed] })
+    ).toBe(false);
+    expect(
+      isPendingAvailabilityContinuation({ ...base, quote: Option.none() })
+    ).toBe(false);
+    expect(
+      isPendingAvailabilityContinuation({ ...base, selection: Option.none() })
+    ).toBe(false);
   });
 });
 

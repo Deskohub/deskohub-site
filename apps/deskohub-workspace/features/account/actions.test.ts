@@ -1,4 +1,6 @@
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerProfileService as CustomerProfileCapability } from "@deskohub/workspace-backend/features/account/backend/customer-profile.service";
+import { ReferralSignupIntentRepository as ReferralSignupIntentRepositoryCapability } from "@deskohub/workspace-backend/features/referrals/signup-intent.repository";
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -140,7 +142,7 @@ const SignupIntents = Context.Service<
     ) => Effect.Effect<string | undefined>;
     readonly acknowledge: (accountId: string) => Effect.Effect<void>;
   }
->()("@test/ActionsSignupIntents");
+>()(ReferralSignupIntentRepositoryCapability.key);
 Object.assign(SignupIntents, {
   Live: Layer.succeed(SignupIntents, {
     findCodeTarget: () => Effect.succeed(codeTarget),
@@ -163,6 +165,16 @@ Object.assign(SignupIntents, {
 // imports the intent insert; only the service is replaced.
 const realSignupIntentModule = await import(
   "@/features/referrals/signup-intent.repository"
+);
+const backendSignupIntentModule = await import(
+  "@deskohub/workspace-backend/features/referrals/signup-intent.repository"
+);
+mock.module(
+  "@deskohub/workspace-backend/features/referrals/signup-intent.repository",
+  () => ({
+    ...backendSignupIntentModule,
+    ReferralSignupIntentRepository: SignupIntents,
+  })
 );
 mock.module("@/features/referrals/signup-intent.repository", () => ({
   ...realSignupIntentModule,
@@ -190,7 +202,7 @@ const Profile = Context.Service<
       never
     >;
   }
->()("@test/ActionsProfile");
+>()(CustomerProfileCapability.key);
 Object.assign(Profile, {
   Live: Layer.succeed(Profile, {
     update: (account, input) => {

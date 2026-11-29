@@ -44,7 +44,9 @@ import {
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
 
-const collectHoldCleanup = (schedules: ReservationHoldCleanupSchedule[]) =>
+export const collectHoldCleanup = (
+  schedules: ReservationHoldCleanupSchedule[]
+) =>
   Layer.succeed(ReservationHoldCleanupScheduleService, {
     enqueueCleanup: (schedule) =>
       Effect.sync(() => {

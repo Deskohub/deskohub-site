@@ -295,6 +295,7 @@
   "signin_error_session_not_fresh": "Щоб продовжити в застосунку, увійдіть ще раз.",
   "signin_error_invalid_email": "Введіть правильну електронну адресу.",
   "signin_error_failed": "Щось пішло не так. Спробуйте ще раз.",
+  "update_launching": "Оновлюємо…",
   "update_ready": "Оновлення застосунку готове. Воно почне діяти після перезапуску.",
   "update_ready_restart": "Перезапустити",
   "native_update_available": "Доступна нова версія застосунку {versionName}.",

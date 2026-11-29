@@ -2364,9 +2364,16 @@ describe("CoworkReservationForm advertised pricing", () => {
     expect(elementOf(unavailableDateButton, HTMLButtonElement).disabled).toBe(
       true
     );
+    const continueButton = view.getByRole("button", { name: "Continue" });
+    expect(continueButton.hasAttribute("disabled")).toBe(false);
     expect(
-      view.getByRole("button", { name: "Continue" }).hasAttribute("disabled")
-    ).toBe(true);
+      continueButton.getAttribute("data-reservation-availability-loading")
+    ).toBe("true");
+    expect(
+      view.queryByText(
+        m.reservationAvailabilityLoading({}, { locale: "en-US" })
+      )
+    ).toBeNull();
 
     await act(async () => {
       resolveNewDateAvailability?.(
@@ -2617,8 +2624,10 @@ describe("CoworkReservationForm advertised pricing", () => {
           ?.value
       ).toBe(newDate);
       expect(
-        view.getByRole("button", { name: "Continue" }).hasAttribute("disabled")
-      ).toBe(true);
+        view
+          .getByRole("button", { name: "Continue" })
+          .getAttribute("data-reservation-availability-loading")
+      ).toBe("true");
     });
     expect(
       view.queryByRole("button", { name: "Why is a workstation required?" })
@@ -2633,9 +2642,6 @@ describe("CoworkReservationForm advertised pricing", () => {
         .getByRole("switch", { name: "Monitor workstation" })
         .getAttribute("aria-checked")
     ).toBe("true");
-
-    fireEvent.click(view.getByRole("button", { name: "Continue" }));
-    expect(executeAsync).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveNewDateAvailability?.(

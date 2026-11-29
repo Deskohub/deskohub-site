@@ -135,3 +135,15 @@ export const getWorkspaceOfficeProductIdentity = (
     seats: product.seats,
     dayCount: product.dayCount,
   });
+
+export const hasOfficeReservationEnded = (
+  reservation: { readonly endsOn: string },
+  now = Temporal.Now.instant()
+) =>
+  Temporal.Instant.compare(
+    Temporal.PlainDate.from(reservation.endsOn)
+      .add({ days: 1 })
+      .toZonedDateTime(workspaceSiteConstants.location.timeZone)
+      .toInstant(),
+    now
+  ) < 0;

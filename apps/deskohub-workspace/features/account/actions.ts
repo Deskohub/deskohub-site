@@ -2,41 +2,30 @@
 
 import { Data, Effect, Layer, Match, Schema } from "effect";
 import { revalidatePath } from "next/cache";
-import { WorkspaceDatabase } from "@/db/database.service";
 import { accountActionError } from "@/features/account/account-action-guards";
+import {
+  completeProfileWithTransport,
+  lookupAresBusinessWithTransport,
+  saveLocalePreferenceWithTransport,
+  updateProfileWithTransport,
+} from "@/features/account/backend/account-transport.server";
 import type { AresBusinessBillingDraft } from "@/features/account/backend/ares-business-draft";
 import { CustomerAccountDeletionEndpoint } from "@/features/account/backend/auth/delete-account-endpoint";
-import {
-  type CompanyLookupOutcome,
-  CompanyLookupService,
-} from "@/features/account/backend/company-lookup.service";
+import type { CompanyLookupOutcome } from "@/features/account/backend/company-lookup.service";
 import {
   type CustomerAccountDeletionResult,
   requestCurrentAccountDeletion,
 } from "@/features/account/backend/current-account-deletion";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { saveAccountLocalePreference } from "@/features/account/backend/customer-locale-preference";
-import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
-import {
-  completeCurrentCustomerProfile,
-  updateCurrentCustomerProfile,
-} from "@/features/account/backend/customer-profile-saving";
-import { acknowledgeCurrentSignupReferral } from "@/features/account/backend/signup-referral";
-import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
+import { acknowledgeReferralNoticeWithTransport } from "@/features/account/backend/referrals-transport.server";
 import {
   completeCustomerProfileStandardSchema,
   updateCustomerProfileStandardSchema,
 } from "@/features/account/contracts";
-import type { CustomerAccountId } from "@/features/account/customer-account";
 import { getAccountPath } from "@/features/account/routes";
 import type { Locale } from "@/features/i18n";
 import { locales, m } from "@/features/i18n";
-import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
-import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { applySetCookies } from "@/shared/rpc/apply-set-cookies.server";
 
@@ -55,47 +44,6 @@ const localePreferenceSchema = Schema.toStandardSchemaV1(
   { parseOptions: { errors: "all", onExcessProperty: "error" } }
 );
 
-/**
- * The live capabilities of the profile saves, under the request's one
- * referral release decision.
- */
-const profileSavingLayer = Layer.mergeAll(
-  CurrentCustomerAccount.Live,
-  CustomerProfileService.Live,
-  ReferralService.Live,
-  ReferralSignupIntentRepository.Live
-);
-
-/** The browser's remembered referral code, forgotten once settled. */
-const rememberedReferralLayer = RememberedReferral.Cookies.pipe(
-  Layer.provide(
-    Layer.mergeAll(ReferralService.Live, CurrentCustomerAccount.Live)
-  )
-);
-
-/**
- * Saves the locale preference of the verified account under the account lock.
- * It requires the verified session, not an active account: the section's
- * recheck refuses a pending deletion under the lock, so a lock or recheck
- * failure there reports itself rather than the deletion.
- * The preference is also the site locale for the signed-in customer, so the
- * caller navigates to the page under the saved locale, and the proxy moves the
- * locale cookie on that page's response. The action leaves cookies alone: a
- * cookie write makes Next re-render the referring page, still under the old
- * locale, while the document navigation is leaving it. The Dotypos profile is
- * never touched. The sections read the session through the authentication
- * the action provides.
- */
-const saveLocalePreference = (accountId: CustomerAccountId, locale: Locale) =>
-  saveAccountLocalePreference(accountId, locale).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        WorkspaceDatabase.Default,
-        CustomerAccountSections.ForProvidedAuthentication
-      )
-    )
-  );
-
 const completeCustomerProfileAction = defineWorkspaceAction(
   {
     operation: "account.complete-profile",
@@ -103,13 +51,9 @@ const completeCustomerProfileAction = defineWorkspaceAction(
     logInput: false,
   },
   (input, { locale }) =>
-    completeCurrentCustomerProfile(input).pipe(
+    completeProfileWithTransport(input, locale).pipe(
       Effect.mapError(accountActionError(locale)),
-      Effect.provide(
-        Layer.mergeAll(profileSavingLayer, rememberedReferralLayer).pipe(
-          Layer.provideMerge(ReferralReleaseGateRequest)
-        )
-      )
+      Effect.provide(ReferralReleaseGateRequest)
     )
 );
 
@@ -120,11 +64,9 @@ const updateCustomerProfileAction = defineWorkspaceAction(
     logInput: false,
   },
   (input, { locale }) =>
-    updateCurrentCustomerProfile(input).pipe(
+    updateProfileWithTransport(input, locale).pipe(
       Effect.mapError(accountActionError(locale)),
-      Effect.provide(
-        profileSavingLayer.pipe(Layer.provideMerge(ReferralReleaseGateRequest))
-      )
+      Effect.provide(ReferralReleaseGateRequest)
     )
 );
 
@@ -144,15 +86,9 @@ const acknowledgeSignupReferralNoticeAction = defineWorkspaceAction(
     logInput: false,
   },
   (_input, { locale }) =>
-    acknowledgeCurrentSignupReferral().pipe(
+    acknowledgeReferralNoticeWithTransport(locale).pipe(
       Effect.mapError(accountActionError(locale)),
-      Effect.provide(
-        Layer.mergeAll(
-          CurrentCustomerAccount.Live,
-          ReferralSignupIntentRepository.Live,
-          ReferralReleaseGateRequest
-        )
-      )
+      Effect.provide(ReferralReleaseGateRequest)
     )
 );
 
@@ -163,11 +99,8 @@ const updateLocalePreferenceAction = defineWorkspaceAction(
     logInput: false,
   },
   (input, { locale }) =>
-    Effect.flatMap(requireVerifiedSession, (user) =>
-      saveLocalePreference(user.accountId, input.locale)
-    ).pipe(
+    saveLocalePreferenceWithTransport(input.locale, locale).pipe(
       Effect.mapError(accountActionError(locale)),
-      Effect.provide(CustomerAuthentication.Default),
       Effect.as({ status: "saved" as const })
     )
 );
@@ -275,12 +208,9 @@ const lookupAresBusinessAction = defineWorkspaceAction(
     logInput: false,
   },
   (input, { locale }) =>
-    Effect.flatMap(CompanyLookupService, (companies) =>
-      companies.lookup(input.ico)
-    ).pipe(
+    lookupAresBusinessWithTransport(input.ico, locale).pipe(
       Effect.map((outcome) => aresLookupResult(outcome, locale)),
-      Effect.mapError(accountActionError(locale)),
-      Effect.provide(CompanyLookupService.Live)
+      Effect.mapError(accountActionError(locale))
     )
 );
 

@@ -15,13 +15,22 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
+import type {
+  AccountAresLookupRequest,
+  AccountLocalePreferenceRequest,
+  AccountProfileCompletionRequest,
+  AccountProfileUpdateRequest,
+} from "./account";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
+  ContinueReservationPaymentRequest,
   OpenPayStateRequest,
+  PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  SubmitReservationRequest,
 } from "./checkout";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -32,6 +41,7 @@ import {
 import { BackendUnavailable } from "./errors";
 import type { GalleryImagesRequest } from "./gallery";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
+import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -302,6 +312,26 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      updateAccountProfile: (
+        payload: typeof AccountProfileUpdateRequest.Type
+      ) => withBackendFailures(client("Account.updateProfile", payload)),
+      completeAccountProfile: (
+        payload: typeof AccountProfileCompletionRequest.Type
+      ) => withBackendFailures(client("Account.completeProfile", payload)),
+      updateAccountLocalePreference: (
+        payload: typeof AccountLocalePreferenceRequest.Type
+      ) =>
+        withBackendFailures(client("Account.updateLocalePreference", payload)),
+      lookupAresBusiness: (payload: typeof AccountAresLookupRequest.Type) =>
+        withBackendFailures(client("Account.lookupAresBusiness", payload)),
+      accountCustomerLink: () =>
+        withBackendFailures(client("Account.customerLink", undefined)),
+      referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
+        withBackendFailures(client("Referrals.accountSummary", payload)),
+      acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
+        withBackendFailures(
+          client("Referrals.acknowledgeSignupNotice", payload)
+        ),
       preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
         withBackendFailures(client("Checkout.preparePayState", payload)),
       openPayState: (payload: typeof OpenPayStateRequest.Type) =>
@@ -314,6 +344,16 @@ export const makeWorkspaceRpcClient = () =>
       clearDiscountCode: (
         payload: typeof ClearCheckoutDiscountCodeRequest.Type
       ) => withBackendFailures(client("Checkout.clearDiscountCode", payload)),
+      submitReservation: (payload: typeof SubmitReservationRequest.Type) =>
+        withBackendFailures(client("Checkout.submitReservation", payload)),
+      continueReservationPayment: (
+        payload: typeof ContinueReservationPaymentRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Checkout.continueReservationPayment", payload)
+        ),
+      preparePaymentRetry: (payload: typeof PreparePaymentRetryRequest.Type) =>
+        withBackendFailures(client("Checkout.preparePaymentRetry", payload)),
       reopenPaymentPage: (payload: {
         readonly orderId: string;
         readonly mockPayments?: true;

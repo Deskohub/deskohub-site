@@ -98,6 +98,7 @@ import {
   bookingReadOf,
   checkoutRequestOf,
   freshValue,
+  isPendingAvailabilityContinuation,
   loadedValue,
   quoteFailureRepeats,
   readValue,
@@ -110,6 +111,7 @@ import {
   useChooseTracks,
   useCoworkTierPair,
 } from "./choose-layout";
+import { useContinueWhenAvailable } from "./continue-when-available";
 import {
   coworkBookingModel,
   type KeptCoworkDraft,
@@ -507,15 +509,33 @@ function CoworkSelection({
     overnightStay !== undefined && model.draft.stay === "overnight"
       ? { overnightStay }
       : {};
+  const checkoutBlockers =
+    coverage === "checking" || coverage === "unknown"
+      ? [...enablement.blockers, { _tag: "PassCoverage" as const }]
+      : enablement.blockers;
+  const freshQuote = Option.flatMap(quote, freshValue);
   const checkout = checkoutRequestOf({
     locale,
     selection: selectedBooking,
-    blockers:
-      coverage === "checking" || coverage === "unknown"
-        ? [...enablement.blockers, "pass-coverage"]
-        : enablement.blockers,
-    quote: Option.flatMap(quote, freshValue),
+    blockers: checkoutBlockers,
+    quote: freshQuote,
     ...overnightTimes,
+  });
+  const continuation = useContinueWhenAvailable({
+    awaitingEligible: isPendingAvailabilityContinuation({
+      selection: selectedBooking,
+      blockers: checkoutBlockers,
+      quote: freshQuote,
+      supportingReads,
+    }),
+    checkout,
+    onContinue: (request) => {
+      setCheckoutRequest(Option.some(request));
+      router.push(bookCheckoutHref);
+    },
+    selectionKey: Option.getOrUndefined(
+      Option.map(selectedBooking, (current) => JSON.stringify(current))
+    ),
   });
   const failedQuote = Option.getOrUndefined(quote);
   const quoteFailure =
@@ -539,7 +559,7 @@ function CoworkSelection({
           ...(coverage === "covered" && {
             readyNotice: m.booking_pass_unlimited_covers({}, { locale }),
           }),
-          canContinue: Option.isSome(checkout),
+          canContinue: continuation.canContinue,
           locale,
         });
 
@@ -658,12 +678,9 @@ function CoworkSelection({
                   }
                 : {
                     label: m.booking_continue({}, { locale }),
+                    busy: continuation.busy,
                     disabled: bar.disabled,
-                    onPress: () =>
-                      Option.map(checkout, (request) => {
-                        setCheckoutRequest(Option.some(request));
-                        router.push(bookCheckoutHref);
-                      }),
+                    onPress: continuation.onPress,
                   }
             }
             reason={

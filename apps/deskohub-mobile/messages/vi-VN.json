@@ -289,6 +289,7 @@
   "signin_error_session_not_fresh": "Hãy đăng nhập lại để tiếp tục vào ứng dụng.",
   "signin_error_invalid_email": "Hãy nhập địa chỉ email hợp lệ.",
   "signin_error_failed": "Đã xảy ra lỗi. Hãy thử lại.",
+  "update_launching": "Đang cập nhật…",
   "update_ready": "Bản cập nhật ứng dụng đã sẵn sàng và sẽ có hiệu lực sau khi khởi động lại.",
   "update_ready_restart": "Khởi động lại",
   "native_update_available": "Đã có phiên bản ứng dụng mới {versionName}.",

@@ -4,10 +4,7 @@ import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAuthentication } from "./customer-authentication.service";
 import { CustomerProfileService } from "./customer-profile.service";
 
-export {
-  type CurrentLinkedAccount,
-  readStoredBookingContact,
-} from "@deskohub/workspace-backend/features/account/backend/customer-account-contact.service";
+export type { CurrentLinkedAccount } from "@deskohub/workspace-backend/features/account/backend/customer-account-contact.service";
 
 export class CustomerAccountContactService extends Capability {
   /**

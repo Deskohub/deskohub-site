@@ -2,26 +2,58 @@ import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
+import { readAccountBaseline } from "./fixtures/account-baseline";
+import accountRecorded from "./fixtures/account-baseline.json" with {
+  type: "json",
+};
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
-import checkoutRecorded from "./fixtures/checkout-baseline.json";
+import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
+  type: "json",
+};
 import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-baseline";
-import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
+import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json" with {
+  type: "json",
+};
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
-import galleryRecorded from "./fixtures/gallery-baseline.json";
+import galleryRecorded from "./fixtures/gallery-baseline.json" with {
+  type: "json",
+};
 import { readMobileBaseline } from "./fixtures/mobile-baseline";
-import mobileRecorded from "./fixtures/mobile-baseline.json";
-import openPayStateSample from "./fixtures/open-pay-state-sample.json";
+import mobileRecorded from "./fixtures/mobile-baseline.json" with {
+  type: "json",
+};
+import openPayStateSample from "./fixtures/open-pay-state-sample.json" with {
+  type: "json",
+};
 import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
-import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json";
+import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json" with {
+  type: "json",
+};
+import { readPreparePaymentRetryBaseline } from "./fixtures/prepare-payment-retry-baseline";
+import preparePaymentRetryRecorded from "./fixtures/prepare-payment-retry-baseline.json" with {
+  type: "json",
+};
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
-import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
+import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json" with {
+  type: "json",
+};
+import { readReferralsBaseline } from "./fixtures/referrals-baseline";
+import referralsRecorded from "./fixtures/referrals-baseline.json" with {
+  type: "json",
+};
 import { readReopenPaymentPageBaseline } from "./fixtures/reopen-payment-page-baseline";
 import reopenPaymentPageRecorded from "./fixtures/reopen-payment-page-baseline.json" with {
   type: "json",
 };
-import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
-import recorded from "./fixtures/wire-baseline.json";
+import { readReservationPaymentBaseline } from "./fixtures/reservation-payment-baseline";
+import reservationPaymentRecorded from "./fixtures/reservation-payment-baseline.json" with {
+  type: "json",
+};
+import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
+  type: "json",
+};
+import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
@@ -38,18 +70,27 @@ import {
   WorkspaceRpcs,
   workspaceCacheTags,
 } from "./src";
+import { AccountAccessRefused } from "./src/account";
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
+import {
+  ReferralNoticeAccessRefused,
+  ReferralsUnavailable,
+} from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
+  ...referralsRecorded,
+  ...accountRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
+  ...preparePaymentRetryRecorded,
+  ...reservationPaymentRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
@@ -236,7 +277,279 @@ const preparedPayState = {
   expiresAt: "2026-06-10T09:30:00Z",
 };
 
+const syntheticProfile = {
+  firstName: "Fixture",
+  lastName: "Visitor",
+  phone: "+420777555222",
+  billing: {
+    kind: "business",
+    companyName: "Fixture s.r.o.",
+    companyId: "27074358",
+    vatId: "CZ27074358",
+    city: "Praha",
+  },
+};
+
+const paymentDocuments = {
+  termsAndConditions: {
+    path: "/cs-CZ/terms-and-conditions",
+    hash: "a".repeat(64),
+  },
+  operatingRules: { path: "/cs-CZ/operating-rules", hash: "b".repeat(64) },
+};
+
+const paymentContext = {
+  provider: "nexi",
+  release: preparePayStateRequest.release,
+  documents: paymentDocuments,
+};
+
 const successValues = {
+  "Account.updateProfile": [
+    {
+      result: { status: "updated" },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+  ],
+  "Account.completeProfile": [
+    {
+      result: {
+        completion: { status: "completed", referral: { status: "applied" } },
+        forgetRememberedReferral: true,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        completion: { status: "referral-code-unavailable" },
+        forgetRememberedReferral: false,
+      },
+      invalidated: [],
+    },
+  ],
+  "Account.updateLocalePreference": [
+    { result: { status: "saved" }, invalidated: [] },
+  ],
+  "Account.lookupAresBusiness": [
+    {
+      status: "found",
+      company: {
+        companyName: "Fixture s.r.o.",
+        companyId: "27074358",
+        country: "CZ",
+      },
+    },
+    { status: "not-found" },
+  ],
+  "Account.customerLink": [
+    { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
+    { accountId: null, dotyposCustomerId: null },
+  ],
+  "Checkout.submitReservation": [
+    {
+      result: {
+        checkout: {
+          status: "redirect",
+          redirectUrl: "https://payment.example.test/hosted",
+        },
+        analytics: [
+          {
+            kind: "started",
+            attempt: {
+              id: preparedPayState.orderId,
+              workspaceReservationId: preparedPayState.orderId,
+              provider: "nexi",
+              amount: { value: 25000, exponent: 2, currency: "CZK" },
+            },
+            timestamp: preparedPayState.expiresAt,
+          },
+        ],
+        forgetReferral: false,
+        publications: [],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        checkout: {
+          status: "qr_pending",
+          statusUrl: "/cs-CZ/reservation/status/sample",
+        },
+        analytics: [],
+        forgetReferral: false,
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: {
+          status: "pricing_changed",
+          freshPayUrl: preparedPayState.redirectUrl,
+          freshSummary: {
+            sections: [],
+            total: { value: 0, exponent: 2, currency: "CZK" },
+          },
+          changedKeys: { sectionKeys: [], itemKeys: [] },
+        },
+        analytics: [],
+        forgetReferral: false,
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "in_progress" },
+        analytics: [],
+        forgetReferral: false,
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "rejected", reason: "legal_consent_required" },
+        analytics: [],
+        forgetReferral: false,
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: {
+          status: "spot_unavailable",
+          date: "2026-06-10",
+          reservation: { kind: "cowork", entryTier: "open-space" },
+        },
+        analytics: [],
+        forgetReferral: false,
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: {
+          status: "redirect",
+          redirectUrl: "/cs-CZ/reservation/status/sample",
+          paid: true,
+        },
+        analytics: [
+          {
+            kind: "failed",
+            attempt: {
+              id: preparedPayState.orderId,
+              workspaceReservationId: preparedPayState.orderId,
+              provider: "nexi",
+              amount: { value: 25000, exponent: 2, currency: "CZK" },
+            },
+            timestamp: preparedPayState.expiresAt,
+            failureReason: "nexi_hpp_create_unconfirmed",
+          },
+        ],
+        forgetReferral: true,
+        publications: [
+          {
+            topic: "workspace-paid-fulfillment",
+            message: { orderId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `paid-fulfillment:${preparedPayState.orderId}`,
+            },
+          },
+          {
+            topic: "workspace-late-payment-recovery",
+            message: { paymentAttemptId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `late-payment-recovery:${preparedPayState.orderId}`,
+              delaySeconds: 60,
+            },
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+  ],
+  "Referrals.accountSummary": [
+    {
+      result: {
+        code: "SYNTHETIC-REF",
+        inviteeCount: 2,
+        eligibleInviteeCount: 1,
+        discount: "5",
+        savings: [{ value: 500, exponent: 2, currency: "CZK" }],
+      },
+      invalidated: [],
+    },
+  ],
+  "Checkout.continueReservationPayment": [
+    {
+      result: {
+        checkout: {
+          status: "redirect",
+          redirectUrl: "https://payment.example.test/hosted",
+        },
+        analytics: [],
+        publications: [
+          {
+            topic: "workspace-fio-account-poll",
+            message: {
+              accountKey: "synthetic-account",
+              deliveryId: preparedPayState.orderId,
+            },
+            options: { idempotencyKey: preparedPayState.orderId },
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        checkout: { status: "qr_pending" },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "unavailable" },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+  ],
+  "Checkout.preparePaymentRetry": [
+    {
+      result: {
+        retry: { state: "ready", payUrl: preparedPayState.redirectUrl },
+        cleanup: [
+          {
+            orderId: preparedPayState.orderId,
+            reservationHoldExpiresAt: preparedPayState.expiresAt,
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+    {
+      result: { retry: { state: "spot_unavailable" }, cleanup: [] },
+      invalidated: [],
+    },
+    {
+      result: { retry: { state: "payment_settling" }, cleanup: [] },
+      invalidated: [],
+    },
+    { result: { retry: { state: "refused" }, cleanup: [] }, invalidated: [] },
+  ],
+  "Referrals.acknowledgeSignupNotice": [
+    {
+      result: { status: "acknowledged" },
+      invalidated: [],
+    },
+  ],
   "Checkout.reopenPaymentPage": [
     {
       result: {
@@ -548,6 +861,34 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "Checkout.submitReservation":
+      return {
+        request: {
+          ...paymentContext,
+          payStateToken: preparedPayState.payStateToken,
+          legalConsent: true,
+          method: "card",
+        },
+        rejected: new PayStateRejected(),
+      };
+    case "Checkout.continueReservationPayment":
+      return {
+        request: {
+          ...paymentContext,
+          orderId: preparedPayState.orderId,
+          method: "qr",
+        },
+        rejected: new PayStateRejected(),
+      };
+    case "Checkout.preparePaymentRetry":
+      return {
+        request: {
+          orderId: preparedPayState.orderId,
+          mockPayments: true,
+          release: preparePayStateRequest.release,
+        },
+        rejected: new PayStateRejected(),
+      };
     case "Checkout.reopenPaymentPage":
       return {
         request: { orderId: preparedPayState.orderId, mockPayments: true },
@@ -586,6 +927,60 @@ const getCallSample = (tag: string) => {
       return {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
+      };
+    case "Account.updateProfile":
+      return {
+        request: {
+          released: true,
+          phoneRegion: "CZ",
+          profile: syntheticProfile,
+        },
+        rejected: new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
+    case "Account.completeProfile":
+      return {
+        request: {
+          released: true,
+          phoneRegion: "CZ",
+          profile: { ...syntheticProfile, referralCode: "SYNTHETIC-REF" },
+          rememberedReferralCode: "SYNTHETIC-REF",
+        },
+        rejected: new AccountAccessRefused({
+          reason: "unavailable",
+          code: "dotypos.customer-lookup",
+        }),
+      };
+    case "Account.updateLocalePreference":
+      return {
+        request: { locale: "cs-CZ" },
+        rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
+      };
+    case "Account.lookupAresBusiness":
+      return {
+        request: { ico: "27074358" },
+        rejected: new AccountAccessRefused({ reason: "unverified-email" }),
+      };
+    case "Account.customerLink":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Referrals.accountSummary":
+      return {
+        request: {
+          released: true,
+          accountId: "synthetic-account",
+          dotyposCustomerId: "synthetic-customer",
+        },
+        rejected: new ReferralsUnavailable(),
+      };
+    case "Referrals.acknowledgeSignupNotice":
+      return {
+        request: { released: true },
+        rejected: new ReferralNoticeAccessRefused({ reason: "profile-error" }),
       };
     case "ReservationInvoice.state":
       return {
@@ -736,7 +1131,11 @@ const getSamples = Effect.gen(function* () {
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
     const protectedRead =
-      isProtectedRead(tag) || tag === "Checkout.reopenPaymentPage";
+      tag === "Checkout.submitReservation" ||
+      tag === "Checkout.continueReservationPayment" ||
+      isProtectedRead(tag) ||
+      tag === "Checkout.reopenPaymentPage" ||
+      tag === "Checkout.preparePaymentRetry";
     const expectedHeaders = protectedRead
       ? { ...baselineHeaders, cookie: protectedCookie }
       : baselineHeaders;
@@ -859,8 +1258,17 @@ const getSamples = Effect.gen(function* () {
         `error/${kind}`,
         kind === "rejected" ? "rejected" : "invalid-caller",
         binary(encode(schema)(error)),
-        { _tag: error._tag },
-        (bytes) => ({ _tag: decode(schema)(bytes)._tag })
+        error instanceof ReferralNoticeAccessRefused ||
+          error instanceof AccountAccessRefused
+          ? { _tag: error._tag, reason: error.reason }
+          : { _tag: error._tag },
+        (bytes) => {
+          const decoded = decode(schema)(bytes);
+          return decoded instanceof ReferralNoticeAccessRefused ||
+            decoded instanceof AccountAccessRefused
+            ? { _tag: decoded._tag, reason: decoded.reason }
+            : { _tag: decoded._tag };
+        }
       );
       addExit(kind, Exit.fail(error), { _tag: "Failure", error: error._tag });
     }
@@ -869,7 +1277,6 @@ const getSamples = Effect.gen(function* () {
 }).pipe(Effect.provide(WorkspaceRpcSerialization));
 
 const samples = Effect.runSync(getSamples);
-
 const cacheSamples = Effect.runSync(
   Effect.gen(function* () {
     const { codecFor } = yield* RpcSerialization.RpcSerialization;
@@ -915,7 +1322,11 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (
+      if (sample.tag.startsWith("Account.")) {
+        reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("Referrals.")) {
+        reader = readReferralsBaseline;
+      } else if (
         sample.tag === "Checkout.applyDiscountCode" ||
         sample.tag === "Checkout.clearDiscountCode"
       ) {
@@ -926,6 +1337,13 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readGalleryBaseline;
       } else if (sample.tag === "Checkout.preparePayState") {
         reader = readPreparePayStateBaseline;
+      } else if (
+        sample.tag === "Checkout.submitReservation" ||
+        sample.tag === "Checkout.continueReservationPayment"
+      ) {
+        reader = readReservationPaymentBaseline;
+      } else if (sample.tag === "Checkout.preparePaymentRetry") {
+        reader = readPreparePaymentRetryBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {

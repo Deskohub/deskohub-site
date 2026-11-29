@@ -13,18 +13,10 @@ export type { ReferralCode };
 export const parseReferralCode = (value: unknown): ReferralCode | undefined =>
   Schema.is(ReferralCode)(value) ? value : undefined;
 
-/** Search parameter that carries a shared referral code between pages. */
-export const referralCodeQueryParam = "ref";
-
-/**
- * Absolute share link for a referral code. It carries no locale, so the
- * proxy's language detection opens it in the recipient's language.
- */
-export const getReferralShareUrl = (code: ReferralCode, origin: URL) =>
-  new URL(
-    `/account?${new URLSearchParams({ [referralCodeQueryParam]: code })}`,
-    origin
-  ).href;
+export {
+  getReferralShareUrl,
+  referralCodeQueryParam,
+} from "@deskohub/workspace-domain/features/referrals/account-overview";
 
 /**
  * Formats the referrer discount, a canonical decimal percentage such as

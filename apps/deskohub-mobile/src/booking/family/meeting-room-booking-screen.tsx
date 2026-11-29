@@ -19,7 +19,6 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { CheckboxRow } from "../../ui/checkbox";
-import { LiveMessage } from "../../ui/controls";
 import { LoadingIndicator } from "../../ui/loading-indicator";
 import { Notice } from "../../ui/notice";
 import { Text } from "../../ui/text";
@@ -71,6 +70,7 @@ import {
   bookingReadOf,
   checkoutRequestOf,
   freshValue,
+  isPendingAvailabilityContinuation,
   loadedValue,
   quoteFailureRepeats,
   readValue,
@@ -78,6 +78,7 @@ import {
 import { BookingGate } from "./booking-gate";
 import { BookingReadFailure, BookingReadView } from "./booking-read-view";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
+import { useContinueWhenAvailable } from "./continue-when-available";
 import {
   type KeptMeetingRoomDraft,
   meetingRoomBookingModel,
@@ -321,12 +322,31 @@ function MeetingRoomSelection({
     const message = blockerMessage(blocker, locale);
     return message === undefined ? [] : [message];
   });
+  const freshQuote = Option.flatMap(quote, freshValue);
   const checkout = checkoutRequestOf({
     locale,
     selection: model.selection,
     blockers: enablement.blockers,
-    quote: Option.flatMap(quote, freshValue),
+    quote: freshQuote,
     earlySetup: model.draft.earlySetup,
+  });
+  const continuation = useContinueWhenAvailable({
+    awaitingEligible: isPendingAvailabilityContinuation({
+      selection: model.selection,
+      blockers: enablement.blockers,
+      quote: freshQuote,
+      supportingReads,
+    }),
+    checkout,
+    onContinue: (request) => {
+      setCheckoutRequest(Option.some(request));
+      router.push(bookCheckoutHref);
+    },
+    selectionKey: Option.getOrUndefined(
+      Option.map(model.selection, (current) =>
+        JSON.stringify([current, model.draft.earlySetup])
+      )
+    ),
   });
   const failedQuote = Option.getOrUndefined(quote);
   const quoteFailure =
@@ -349,7 +369,7 @@ function MeetingRoomSelection({
     selection: model.selection,
     quote,
     blocked: Option.fromNullishOr(blocked[0]),
-    canContinue: Option.isSome(checkout),
+    canContinue: continuation.canContinue,
     locale,
   });
   const detail = barDetail({
@@ -405,12 +425,9 @@ function MeetingRoomSelection({
                 }
               : {
                   label: m.booking_continue({}, { locale }),
+                  busy: continuation.busy,
                   disabled: bar.disabled,
-                  onPress: () =>
-                    Option.map(checkout, (request) => {
-                      setCheckoutRequest(Option.some(request));
-                      router.push(bookCheckoutHref);
-                    }),
+                  onPress: continuation.onPress,
                 }
           }
           reason={bar.reason}
@@ -653,16 +670,6 @@ function MeetingRoomSelection({
                 </View>
               )}
             </View>
-            <LiveMessage
-              role="status"
-              message={
-                enablement.blockers.some(
-                  ({ _tag }) => _tag === "AvailabilityPending"
-                )
-                  ? m.booking_availability_loading({}, { locale })
-                  : undefined
-              }
-            />
           </>
         )}
       </BookingReadView>

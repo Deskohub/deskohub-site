@@ -11,14 +11,16 @@ import { AppLocaleProvider } from "../src/i18n/locale-context";
 import { useSessionLocale } from "../src/i18n/use-session-locale";
 import { ToastProvider } from "../src/ui/toast";
 import { color } from "../src/ui/tokens";
+import { LaunchUpdateScreen } from "../src/updates/launch-update-screen";
 import { UpdateBanner } from "../src/updates/update-banner";
 import { UpdateOfferProvider } from "../src/updates/update-offer-provider";
+import { useLaunchUpdate } from "../src/updates/use-launch-update";
 
 // The entry (index.ts) has already taken sign-in secrets out of the address
 // bar; now load BotID for the sign-in requests (web production only).
 initializeBotProtection();
-// The splash stays up while the stored session is restored and the brand
-// face loads.
+// The splash stays up while a cold-start update check runs, the stored
+// session is restored, and the brand face loads.
 void SplashScreen.preventAutoHideAsync();
 
 /**
@@ -32,6 +34,7 @@ const navigationTheme = {
 
 export default function RootLayout() {
   const [launchLocale] = useState(readLaunchLocale);
+  const launchUpdate = useLaunchUpdate();
   const session = useAuthSession();
   const { locale, choose } = useSessionLocale(session, launchLocale);
   const brandFontReady = useBrandFontReady();
@@ -41,20 +44,32 @@ export default function RootLayout() {
   // replaced by the guard's redirect. Later session re-checks never unmount it.
   const [restored, setRestored] = useState(false);
   if (!restored && !restoring) setRestored(true);
-  const ready = brandFontReady && !restoring;
+  const ready =
+    brandFontReady &&
+    (launchUpdate.phase === "updating" ||
+      (launchUpdate.phase === "done" && !restoring));
 
   useEffect(() => {
     if (ready) SplashScreen.hide();
   }, [ready]);
 
   // Waiting for the brand face keeps the first screen from flashing the
-  // fallback fonts on the web.
-  if (!brandFontReady) return null;
+  // fallback fonts on the web; waiting for the initial manifest check keeps
+  // the native splash up unless an update actually needs to download.
+  if (!brandFontReady || launchUpdate.phase === "checking") return null;
+
+  if (launchUpdate.phase === "updating") {
+    return (
+      <AppLocaleProvider locale={locale} choose={choose}>
+        <LaunchUpdateScreen />
+      </AppLocaleProvider>
+    );
+  }
 
   return (
     <AppLocaleProvider locale={locale} choose={choose}>
       <ToastProvider>
-        <UpdateOfferProvider>
+        <UpdateOfferProvider initialReadyUpdate={launchUpdate.lateReadyUpdate}>
           <SignedInToast />
           <AnalyticsRoot>
             <CustomerDataExitCleanup>
