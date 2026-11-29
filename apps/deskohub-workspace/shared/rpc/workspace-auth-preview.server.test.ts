@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { ConfigProvider, Effect, Option } from "effect";
 import {
   authBackend,
+  checkoutBackend,
   protectedReservationReadsBackend,
   reservationReadsBackend,
 } from "./workspace-backend-preview.server";
@@ -46,6 +47,7 @@ test("refuses a branch alias in the immutable preview host setting", async () =>
 });
 
 for (const [key, backend] of [
+  ["WORKSPACE_CHECKOUT_TRANSPORT", checkoutBackend],
   ["WORKSPACE_RESERVATION_READS_TRANSPORT", reservationReadsBackend],
   [
     "WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT",
