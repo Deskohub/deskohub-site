@@ -179,7 +179,6 @@ const signedOutWhenRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
       CallerUnauthenticated: signedOut,
       CallerDeletionPending: signedOut,
       CallerEmailUnverified: signedOut,
-      CallerForbidden: signedOut,
     })
   );
 };
