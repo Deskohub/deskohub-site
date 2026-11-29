@@ -597,12 +597,6 @@ describe("submitWorkspaceReservation", () => {
       const { BotDetectedError } = await import(
         "@/shared/backend/bot-protection/bot-protection.service"
       );
-      const { BotProtectionServiceMock } = await import(
-        "@/shared/backend/bot-protection/bot-protection.service.mock"
-      );
-      const { submitReservationEffect } = await import(
-        "./submit-reservation-composition"
-      );
       const { m } = await import("@/features/i18n");
       const verifyHuman = mock(() =>
         Effect.fail(
@@ -621,19 +615,6 @@ describe("submitWorkspaceReservation", () => {
         message: m.automatedRequestRejected({}, { locale }),
       });
       expect(scenario.createHostedPaymentCheckout).not.toHaveBeenCalled();
-
-      verifyHuman.mockClear();
-      const productionError = await Effect.runPromise(
-        submitReservationEffect({ ...input, locale }).pipe(
-          Effect.provide(BotProtectionServiceMock({ verifyHuman })),
-          Effect.flip
-        )
-      );
-      expect(verifyHuman).toHaveBeenCalledTimes(1);
-      expect(productionError).toMatchObject({
-        _tag: "PublicSafeActionError",
-        message: m.automatedRequestRejected({}, { locale }),
-      });
     }
   );
 

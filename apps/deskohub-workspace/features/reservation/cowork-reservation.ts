@@ -174,7 +174,6 @@ export type NormalizedCurrentCoworkReservationForm =
 
 export { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-checkout-attempt-details";
 export {
-  type CoworkReservationDetails,
   coworkAdvertisedPriceReservationSchema,
   coworkReservationDetailsSchema,
   getCoworkAdvertisedPriceReservation,

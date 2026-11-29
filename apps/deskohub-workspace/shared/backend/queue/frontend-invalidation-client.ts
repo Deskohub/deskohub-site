@@ -5,40 +5,11 @@ import {
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
-import { Config, Data, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Data, Effect, Exit, Option, Schema } from "effect";
 import { env } from "@/env";
-import { MetadataServerGoogleAccessToken } from "@/shared/backend/google-cloud/google-access-token";
-import { CloudTasksQueuePublisher } from "./cloud-tasks-queue-publisher";
-import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
+import { QueuePublisher } from "./queue-publisher";
 
-export const CloudTasksInvalidationPublisher = Layer.succeed(QueuePublisher, {
-  publish: Effect.fn("cache.publishCloudTask")(function* (publication) {
-    const settings = yield* Config.all({
-      projectId: Config.String("WORKSPACE_TASKS_PROJECT_ID"),
-      location: Config.String("WORKSPACE_TASKS_LOCATION"),
-      audience: Config.String("WORKSPACE_TASKS_AUDIENCE"),
-      invokerServiceAccountEmail: Config.String(
-        "WORKSPACE_TASKS_INVOKER_EMAIL"
-      ),
-      workerUrl: Config.String("WORKSPACE_PREVIEW_WORKER_ORIGIN").pipe(
-        Config.orElse(() => Config.String("WORKSPACE_TASKS_AUDIENCE"))
-      ),
-    }).pipe(
-      Effect.mapError(
-        () => new QueueMessageSendError({ topic: publication.topic })
-      )
-    );
-    return yield* Effect.flatMap(QueuePublisher, (publisher) =>
-      publisher.publish(publication)
-    ).pipe(
-      Effect.provide(
-        CloudTasksQueuePublisher(settings).pipe(
-          Layer.provide(MetadataServerGoogleAccessToken)
-        )
-      )
-    );
-  }),
-});
+export { ConfiguredCloudTasksPublisher as CloudTasksInvalidationPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 
 export const reservationInvalidationTags = [
   workspaceCacheTag(workspaceCacheTags.reservations),

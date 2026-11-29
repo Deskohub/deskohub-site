@@ -1,0 +1,118 @@
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Effect, Option } from "effect";
+import { CustomerAccountReservationOwnership } from "../../../account/backend/customer-account-reservation-ownership";
+import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
+import {
+  FioAccounts,
+  type FioReceivingAccountDisplay,
+} from "../fio/fio-accounts.service";
+import { QrPaymentRepository } from "../repositories/qr-payment.repository";
+import { requirePayStateAuthor } from "./pay-state-author";
+import { isOrderBoundPayState } from "./pay-state-contract";
+
+export type PublicReservationPaymentAccount = (
+  accountKey?: string
+) => Effect.Effect<FioReceivingAccountDisplay | undefined, never, FioAccounts>;
+
+export const makePublicReservationPaymentAccount =
+  (mockOnly: () => boolean): PublicReservationPaymentAccount =>
+  (accountKey) =>
+    FioAccounts.pipe(
+      Effect.map((accounts) => {
+        if (mockOnly()) return undefined;
+        return accountKey === undefined
+          ? accounts.getDefaultReceivingAccount()
+          : accounts.getReceivingAccountDisplay(accountKey);
+      })
+    );
+
+/** Only the active author can pay using the commitment already recorded. */
+export const readAuthorPaymentWindow = Effect.fn(
+  "checkout.readAuthorPaymentWindow"
+)(function* (
+  orderId: WorkspaceReservationId,
+  getPublicReservationPaymentAccount: PublicReservationPaymentAccount
+) {
+  if (!(yield* getPublicReservationPaymentAccount())) return undefined;
+  const ownership = yield* CustomerAccountReservationOwnership;
+  const author = yield* ownership.activeAccountId.pipe(Effect.option);
+  if (Option.isNone(author)) return undefined;
+
+  const reservations = yield* WorkspaceReservationRepository;
+  const reservation = yield* reservations.findById(orderId);
+  if (
+    !reservation ||
+    reservation.authorAccountId !== author.value ||
+    reservation.agentClientId ||
+    reservation.reservationState !== "held" ||
+    reservation.paymentState !== "pending" ||
+    !reservation.activePaymentAttemptId
+  )
+    return undefined;
+
+  const payments = yield* QrPaymentRepository;
+  const window = yield* payments.findPaymentWindow(orderId);
+  const now = yield* currentPreciseInstant;
+  if (!window || Temporal.Instant.compare(window.expiresAt, now) <= 0)
+    return undefined;
+  const account = yield* getPublicReservationPaymentAccount(window.accountKey);
+  return account ? { window, account } : undefined;
+});
+
+export const readPublicPayStatePayment = Effect.fn(
+  "checkout.readPublicPayStatePayment"
+)(function* (
+  input: Omit<Parameters<typeof requirePayStateAuthor>[0], "accountId">,
+  defaultAccount: FioReceivingAccountDisplay | undefined,
+  getPublicReservationPaymentAccount: PublicReservationPaymentAccount
+) {
+  const ownership = yield* CustomerAccountReservationOwnership;
+  const accountId = yield* ownership.activeAccountId;
+  const state = yield* requirePayStateAuthor({ ...input, accountId });
+  if (
+    isOrderBoundPayState(state) ||
+    state.changedKeys ||
+    state.acceptedTotal.currency !== "CZK" ||
+    state.acceptedTotal.value <= 0
+  )
+    return undefined;
+
+  const reservations = yield* WorkspaceReservationRepository;
+  const reservation = yield* reservations.findById(state.orderId);
+  if (
+    !reservation ||
+    reservation.authorAccountId !== accountId ||
+    reservation.agentClientId
+  )
+    return undefined;
+  if (reservation.paymentState === "paid") return { kind: "paid" } as const;
+  if ("entryPack" in state.quote && state.quote.entryPack) {
+    return { kind: "card_only" } as const;
+  }
+  if (!defaultAccount || reservation.reservationState !== "held")
+    return undefined;
+
+  const payments = yield* QrPaymentRepository;
+  const window = yield* payments.findPaymentWindow(state.orderId);
+  if (window) {
+    const now = yield* currentPreciseInstant;
+    if (
+      reservation.paymentState !== "pending" ||
+      Temporal.Instant.compare(window.expiresAt, now) <= 0
+    )
+      return undefined;
+    const account = yield* getPublicReservationPaymentAccount(
+      window.accountKey
+    );
+    return (
+      account && { kind: "account" as const, accountKey: account.accountKey }
+    );
+  }
+
+  // A payment started before QR was available stays on its original path.
+  return reservation.paymentState === "not_started" &&
+    !reservation.activePaymentAttemptId
+    ? { kind: "account" as const, accountKey: defaultAccount.accountKey }
+    : undefined;
+});

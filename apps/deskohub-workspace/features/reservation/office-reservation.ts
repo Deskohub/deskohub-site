@@ -2,7 +2,6 @@ import {
   getOfficeReservationDayCount,
   isOfficeReservationWithinBookingHorizon,
   isOfficeReservationWithinMaximumDuration,
-  type OfficeReservationDetails,
   officeReservationMaximumDurationHours,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
 
@@ -340,19 +339,9 @@ export const getOfficeReservationMaximumDayCount = (input: {
   return maximumDayCount;
 };
 
-export { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
-
-export const hasOfficeReservationEnded = (
-  reservation: Pick<OfficeReservationDetails, "endsOn">,
-  now = Temporal.Now.instant()
-) =>
-  Temporal.Instant.compare(
-    Temporal.PlainDate.from(reservation.endsOn)
-      .add({ days: 1 })
-      .toZonedDateTime(workspaceSiteConstants.location.timeZone)
-      .toInstant(),
-    now
-  ) < 0;
+export {
+  getOfficeReservationIntervalInput,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 const normalizeOfficeReservationOrder = (
   reservation: OfficeReservationOrderInput

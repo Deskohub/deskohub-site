@@ -7,7 +7,6 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { PaymentAttemptRepository } from "../repositories/payment-attempt.repository";
 
 export {
-  type OpenCheckout,
   PayableCheckout,
   type PayableCheckoutReadError,
   type PayableReservation,
