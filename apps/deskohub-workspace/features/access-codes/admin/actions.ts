@@ -1,10 +1,13 @@
 "use server";
 
-import { Effect, Predicate, Result } from "effect";
+import { Effect, Layer, Predicate, Result } from "effect";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
+import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
+import type { Locale } from "@/features/i18n";
+import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
 import {
   type CreateStandaloneAccessCodeInput,
   createStandaloneAccessCodeInputSchema,
@@ -12,7 +15,7 @@ import {
   toStandaloneAccessCodeCreationFailure,
 } from "./create-access-code";
 
-const createStandaloneAccessCodeWorkflow = Effect.fn(
+const createStandaloneAccessCodeLocally = Effect.fn(
   "access-codes.createStandaloneAccessCode"
 )(function* (input: CreateStandaloneAccessCodeInput) {
   const provenance = yield* currentAdministrationProvenance;
@@ -48,6 +51,36 @@ const createStandaloneAccessCodeWorkflow = Effect.fn(
   );
 });
 
+const refusedAdministrator = () =>
+  Effect.fail(
+    new AdministratorUnauthorizedError({
+      message: "The Workspace backend refused the administrator.",
+    })
+  );
+
+/**
+ * Creates the code here or on the Workspace backend. The backend takes the
+ * acting administrator from its own grant check; a caller it refuses gets
+ * the same sign-in copy as the website's own gate.
+ */
+const createStandaloneAccessCodeWorkflow = (
+  input: CreateStandaloneAccessCodeInput,
+  { locale }: { readonly locale: Locale }
+) =>
+  withAdminAccessTransport(
+    locale,
+    createStandaloneAccessCodeLocally(input).pipe(
+      Effect.provide(StandaloneAccessCodeAdministration.Live)
+    ),
+    (client) =>
+      client.createStandaloneAccessCode(input).pipe(
+        Effect.catchTags({
+          CallerUnauthenticated: refusedAdministrator,
+          CallerForbidden: refusedAdministrator,
+        })
+      )
+  );
+
 const createStandaloneAccessCodeAction = defineAdministrationAction(
   {
     operation: "access-codes.create-standalone",
@@ -58,11 +91,15 @@ const createStandaloneAccessCodeAction = defineAdministrationAction(
       unexpected: m.accessCodesActionFailedUnexpectedly,
     },
     fallback: m.accessCodesCreateFailed,
-    capabilities: StandaloneAccessCodeAdministration.Live,
-    publicFailure: (cause, locale) =>
-      Predicate.isTagged(cause, "AdministratorUnauthorizedError")
-        ? m.accessCodesAuthenticationRequired({}, { locale })
-        : undefined,
+    capabilities: Layer.empty,
+    publicFailure: (cause, locale) => {
+      if (Predicate.isTagged(cause, "AdministratorUnauthorizedError"))
+        return m.accessCodesAuthenticationRequired({}, { locale });
+      // The backend's answer for what fails here as a server defect.
+      if (Predicate.isTagged(cause, "StandaloneAccessCodeUnavailable"))
+        return m.accessCodesActionFailedUnexpectedly({}, { locale });
+      return undefined;
+    },
   },
   createStandaloneAccessCodeWorkflow
 );

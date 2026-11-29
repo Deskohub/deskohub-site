@@ -13,6 +13,12 @@ export {
   StandaloneAccessCodeRpcs,
 } from "./admin-access";
 export {
+  CreateStandaloneAccessCodeRequest,
+  CreateStandaloneAccessCodeResponse,
+  StandaloneAccessCodeCreationFailure,
+  StandaloneAccessCodeUnavailable,
+} from "./admin-access/standalone-access-codes";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
