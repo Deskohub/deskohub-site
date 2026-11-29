@@ -15,6 +15,7 @@ import {
 } from "@/shared/backend/workspace-effect";
 import { formatPlainDate } from "@/shared/utils/date-time-format";
 import { CustomerInvoiceService } from "./backend/customer-invoice.service";
+import { CustomerInvoiceServiceWithTransport } from "./backend/customer-invoice-transport.server";
 import type {
   CustomerInvoiceHistory,
   CustomerInvoiceHistoryItem,
@@ -69,7 +70,7 @@ export const loadCustomerInvoiceHistory = cache(
     service: Layer.Layer<
       CustomerInvoiceService,
       unknown
-    > = CustomerInvoiceService.Live
+    > = CustomerInvoiceServiceWithTransport
   ): Promise<CustomerInvoiceHistory> =>
     loadInvoiceHistory(locale).pipe(
       Effect.provide(service),

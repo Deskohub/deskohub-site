@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerInvoiceRecords } from "@deskohub/workspace-backend/features/account/backend/customer-invoice-records";
 import { BigDecimal, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { env } from "@/env";
@@ -18,7 +19,10 @@ import {
   manualInvoiceInputSchema,
 } from "@/features/accounting/manual-invoice";
 import { ReviewAccounts } from "@/features/review-accounts";
-import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
+import {
+  CurrentWorkspaceRequestHeaders,
+  currentRequestHeaders,
+} from "@/shared/backend/workspace-request-context";
 import { parseCsv } from "@/shared/testing/csv.test-utils";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import {
@@ -104,10 +108,16 @@ const makeInvoiceService = (auth: TestAuth) => {
       )
     )
   );
-  return CustomerInvoiceService.Default.pipe(
-    Layer.provide(currentAccount),
-    Layer.provide(repositories)
-  );
+  return {
+    service: CustomerInvoiceService.Default.pipe(
+      Layer.provide(currentAccount),
+      Layer.provide(repositories)
+    ),
+    records: CustomerInvoiceRecords.Default.pipe(
+      Layer.provide(currentAccount),
+      Layer.provide(repositories)
+    ),
+  };
 };
 
 /** Signs a synthetic login in through a real magic link; its cookie and account. */
@@ -228,7 +238,7 @@ const issuedOn = (invoice: Awaited<ReturnType<typeof issueInvoice>>) =>
   }).toString();
 
 const requestPdf = (
-  service: ReturnType<typeof makeInvoiceService>,
+  service: ReturnType<typeof makeInvoiceService>["service"],
   invoiceId: string,
   cookie?: string
 ) =>
@@ -240,7 +250,7 @@ const requestPdf = (
   );
 
 const requestCorrectiveDocument = (
-  service: ReturnType<typeof makeInvoiceService>,
+  service: ReturnType<typeof makeInvoiceService>["service"],
   invoiceId: string,
   cookie?: string
 ) =>
@@ -253,7 +263,7 @@ const requestCorrectiveDocument = (
   );
 
 const requestExport = (
-  service: ReturnType<typeof makeInvoiceService>,
+  service: ReturnType<typeof makeInvoiceService>["service"],
   cookie?: string
 ) =>
   makeCustomerInvoiceExportGet(service)(
@@ -299,7 +309,7 @@ describe.skipIf(!postgres)(
         postgres: requireTestDatabase(postgres),
         sentLinks,
       });
-      const service = makeInvoiceService(auth);
+      const { service, records } = makeInvoiceService(auth);
       const owner = await signInLinked(auth, sentLinks, "invoice-owner");
       const paid = await issueInvoice(owner.dotyposCustomerId, {
         payment: { status: "paid", date: "2026-10-01" },
@@ -312,7 +322,7 @@ describe.skipIf(!postgres)(
         payment: { status: "due", date: "2099-12-31" },
         lines: [{ description: "Synthetic locker", price: "99.90" }],
       });
-      return { auth, service, owner, paid, due };
+      return { auth, service, records, owner, paid, due };
     };
 
     test("downloads the customer's issued invoice as a PDF showing its number and exact total", async () => {
@@ -474,6 +484,53 @@ describe.skipIf(!postgres)(
       for (const refusal of [unknown, signedOut, signedOutExport]) {
         expect(await describeResponse(refusal)).toEqual(reference);
       }
+    });
+
+    test("refuses the Workspace backend's records of another customer's invoice and of an uncancelled invoice's credit note", async () => {
+      const { auth, records, owner, paid } = await setUp();
+      const other = await signInLinked(auth, sentLinks, "invoice-other");
+      const foreign = await issueInvoice(other.dotyposCustomerId, {
+        payment: { status: "paid", date: "2026-10-01" },
+        lines: [{ description: "Synthetic hot desk", price: "300" }],
+      });
+      const refusal = (
+        use: (
+          read: typeof CustomerInvoiceRecords.Service
+        ) => Effect.Effect<unknown, { readonly _tag: string }>
+      ) =>
+        Effect.runPromise(
+          Effect.flatMap(CustomerInvoiceRecords, use).pipe(
+            Effect.flip,
+            Effect.map((error) => error._tag),
+            Effect.provide(records),
+            Effect.provideService(
+              CurrentWorkspaceRequestHeaders,
+              new Headers({ host: HOST, cookie: owner.cookie })
+            )
+          )
+        );
+
+      const owned = await Effect.runPromise(
+        Effect.flatMap(CustomerInvoiceRecords, (read) =>
+          read.find(paid.id)
+        ).pipe(
+          Effect.provide(records),
+          Effect.provideService(
+            CurrentWorkspaceRequestHeaders,
+            new Headers({ host: HOST, cookie: owner.cookie })
+          )
+        )
+      );
+      expect(owned.id).toBe(paid.id);
+      expect(await refusal((read) => read.find(foreign.id))).toBe(
+        "CustomerInvoiceNotFoundError"
+      );
+      expect(await refusal((read) => read.correctiveDocument(foreign.id))).toBe(
+        "CustomerInvoiceNotFoundError"
+      );
+      expect(await refusal((read) => read.correctiveDocument(paid.id))).toBe(
+        "CustomerInvoiceNotFoundError"
+      );
     });
   }
 );
