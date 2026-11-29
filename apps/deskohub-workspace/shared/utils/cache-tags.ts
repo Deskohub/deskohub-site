@@ -1,4 +1,5 @@
 import { createCloudinaryCacheTags } from "@deskohub/cloudinary";
+import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
 
 export const cloudinaryTags = createCloudinaryCacheTags({
   namespace: "workspace-cdn",
@@ -6,12 +7,12 @@ export const cloudinaryTags = createCloudinaryCacheTags({
 
 /** Shared snapshots behind advisory reservation availability. */
 export const availabilityTags = {
-  tables: "workspace-availability-tables",
-  reservations: "workspace-availability-reservations",
-  calendar: "workspace-availability-calendar",
+  tables: workspaceCacheTags.tables,
+  reservations: workspaceCacheTags.reservations,
+  calendar: workspaceCacheTags.calendar,
 } as const;
 
 /** Shared snapshots of the reservation details customers see. */
 export const reservationRecordTags = {
-  records: "workspace-reservation-records",
+  records: workspaceCacheTags.reservationRecords,
 } as const;
