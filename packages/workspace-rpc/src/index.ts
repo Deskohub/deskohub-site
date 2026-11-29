@@ -13,6 +13,15 @@ export {
   StandaloneAccessCodeRpcs,
 } from "./admin-access";
 export {
+  AdministratorAccountNotFound,
+  AdministratorReviewAccount,
+  AdministratorRosterEntry,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+export {
   type CliSessionLifetime,
   cliSessionLifetimeAmountLimits,
   cliSessionLifetimeAmountSchema,
@@ -31,14 +40,11 @@ export {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 export {
-  AdministratorAccountNotFound,
-  AdministratorReviewAccount,
-  AdministratorRosterEntry,
-  AdministratorRosterUnavailable,
-  AdministratorSelfRevocation,
-  GrantAdministratorRequest,
-  RevokeAdministratorRequest,
-} from "./admin-access/administrator-roster";
+  CreateStandaloneAccessCodeRequest,
+  CreateStandaloneAccessCodeResponse,
+  StandaloneAccessCodeCreationFailure,
+  StandaloneAccessCodeUnavailable,
+} from "./admin-access/standalone-access-codes";
 export {
   CacheInvalidationRequest,
   cloudinaryImageTag,

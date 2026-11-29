@@ -1,7 +1,7 @@
-import { CallerContext } from "./caller";
 import { AdministratorRosterRpcs } from "./admin-access/administrator-roster";
 import { AdminCliSessionRpcs } from "./admin-access/cli-sessions";
 import { StandaloneAccessCodeRpcs } from "./admin-access/standalone-access-codes";
+import { CallerContext } from "./caller";
 
 /**
  * Administration access: the roster, standalone access codes, and Admin CLI
@@ -12,4 +12,8 @@ export const AdminAccessRpcs = AdminCliSessionRpcs.merge(
   StandaloneAccessCodeRpcs
 ).middleware(CallerContext);
 
-export { AdministratorRosterRpcs, AdminCliSessionRpcs, StandaloneAccessCodeRpcs };
+export {
+  AdminCliSessionRpcs,
+  AdministratorRosterRpcs,
+  StandaloneAccessCodeRpcs,
+};

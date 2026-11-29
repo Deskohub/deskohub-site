@@ -22,15 +22,16 @@ import type {
   AccountProfileUpdateRequest,
 } from "./account";
 import type {
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+import type {
   ApproveCliAuthenticationRequest,
   DescribeCliApprovalRequest,
   RenameCliSessionRequest,
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
-import type {
-  GrantAdministratorRequest,
-  RevokeAdministratorRequest,
-} from "./admin-access/administrator-roster";
+import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -434,6 +435,12 @@ export const makeWorkspaceRpcClient = () =>
         readonly orderId: string;
         readonly mockPayments?: true;
       }) => withBackendFailures(client("Checkout.reopenPaymentPage", payload)),
+      createStandaloneAccessCode: (
+        payload: typeof CreateStandaloneAccessCodeRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminAccess.createStandaloneAccessCode", payload)
+        ),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>
