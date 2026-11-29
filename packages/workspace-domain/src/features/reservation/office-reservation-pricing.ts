@@ -14,7 +14,8 @@ type NormalizedOfficeReservationOrder =
   typeof normalizedOfficeReservationOrderSchema.Type;
 type WorkspaceOfficeProductIdentity =
   typeof workspaceOfficeProductIdentitySchema.Type;
-const officeReservationDetailsSchema = makeOfficeReservationDetailsSchema();
+export const officeReservationDetailsSchema =
+  makeOfficeReservationDetailsSchema();
 const millisecondsPerHour = 60 * 60 * 1000;
 
 export const officeReservationMaximumDurationHours = 672;

@@ -29,5 +29,26 @@
   "withdrawalReceivedTitle": "अनुबंध से हटने का आपका अनुरोध हमें मिल गया है",
   "withdrawalSubmittedAt": "भेजा गया",
   "withdrawalReceivedEmailed": "हमने पुष्टि {email} पर भेज दी है। पैसे 14 दिनों के भीतर आपके मूल भुगतान तरीके पर लौटा दिए जाएँगे।",
-  "withdrawalClose": "बंद करें"
+  "withdrawalClose": "बंद करें",
+  "reservationOpenSpaceTitle": "साझा सीट",
+  "reservationReservedDeskTitle": "तय डेस्क",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "मीटिंग रूम",
+  "reservationOfficeProductTitle": "निजी ऑफ़िस",
+  "reservationTableProductTitle": "टीम टेबल",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "पूरा दिन",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} घंटा",
+        "countPlural=other": "{count} घंटे"
+      }
+    }
+  ],
+  "reservationErrorMessage": "भुगतान शुरू नहीं हो सका। कृपया अपना विवरण जाँचें और फिर से कोशिश करें।"
 }

@@ -16,7 +16,7 @@ export const referralCodeCookieName = "deskohub-referral-code";
 const maxAgeSeconds = sharedReferralCodeRememberedDays * 24 * 60 * 60;
 
 /** Syntactic check only; usability is decided where the code is used. */
-export const parseSharedReferralCode = (
+const parseSharedReferralCode = (
   value: string | null | undefined
 ): ReferralCode | undefined => parseReferralCode(value?.trim().toUpperCase());
 
@@ -95,4 +95,29 @@ export const browserCookieJar: CookieJar = {
     // biome-ignore lint/suspicious/noDocumentCookie: The remembered code is a first-party, non-HttpOnly cookie shared with the server.
     document.cookie = `${name}=${encodeURIComponent(value)}; Path=${options.path}; Max-Age=${options.maxAge}; SameSite=Lax${options.secure ? "; Secure" : ""}`;
   },
+};
+
+/** A late checkout response must leave a different referral code in place. */
+export const forgetSettledReferralCode = (settledCode: ReferralCode) => {
+  const entry = document.cookie
+    .split(";")
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith(`${referralCodeCookieName}=`));
+  if (entry === undefined) return;
+
+  let remembered: ReferralCode | undefined;
+  try {
+    remembered = parseSharedReferralCode(
+      decodeURIComponent(entry.slice(referralCodeCookieName.length + 1))
+    );
+  } catch {
+    return;
+  }
+
+  if (remembered === settledCode) {
+    clearReferralCodeCookie(
+      browserCookieJar,
+      window.location.protocol === "https:"
+    );
+  }
 };

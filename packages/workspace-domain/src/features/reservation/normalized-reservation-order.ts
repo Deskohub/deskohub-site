@@ -149,3 +149,21 @@ export const normalizedTableReservationOrderSchema = Schema.Struct({
   ...contact.fields,
   billing: normalizedBilling,
 });
+
+export type NormalizedCoworkReservationOrder =
+  typeof normalizedCoworkReservationOrderSchema.Type;
+
+export type NormalizedMeetingRoomReservationOrder =
+  typeof normalizedMeetingRoomReservationOrderSchema.Type;
+
+export type NormalizedOfficeReservationOrder =
+  typeof normalizedOfficeReservationOrderSchema.Type;
+
+export type NormalizedTableReservationOrder =
+  typeof normalizedTableReservationOrderSchema.Type;
+
+export type NormalizedReservationOrder =
+  | NormalizedCoworkReservationOrder
+  | NormalizedMeetingRoomReservationOrder
+  | NormalizedOfficeReservationOrder
+  | NormalizedTableReservationOrder;

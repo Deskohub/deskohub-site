@@ -1,3 +1,9 @@
+import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
+import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
+import {
+  type ReservationHoldCleanupSchedule,
+  reservationHoldCleanupScheduleSchema,
+} from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import {
   Caller,
   CheckoutRpcs,
@@ -7,6 +13,8 @@ import { Config, Effect, Layer, Redacted, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
+import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
 import {
   applyDiscountCodeToPayState,
@@ -15,6 +23,7 @@ import {
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
+import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
 
 const checkoutKeys = Layer.unwrap(
   Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(
@@ -53,8 +62,102 @@ const discountMutation = <A extends object, E, R>(
     )
   );
 
+const customerAccountRejection = (
+  reason: string,
+  linkReason: string | undefined
+): "deletion_pending" | "unavailable" =>
+  reason === "link-required" && linkReason === "deletion-requested"
+    ? "deletion_pending"
+    : "unavailable";
+
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({
+    "Checkout.preparePayState": Effect.fnUntraced(function* (input) {
+      const { locale } = yield* Caller;
+      const submission = yield* Schema.decodeUnknownEffect(
+        payStateSubmissionSchema
+      )(input.submission, {
+        onExcessProperty: "error",
+      }).pipe(Effect.mapError(() => new PayStateRejected()));
+      if (locale !== submission.locale) return yield* new PayStateRejected();
+      const referralCookie = { value: input.referralCode };
+      const schedules: ReservationHoldCleanupSchedule[] = [];
+      const events: (typeof preparePayStateAnalyticsSchema.Type)[number][] = [];
+      return yield* collectCacheInvalidation(
+        (submission.entryPackId && !input.release.coworkPasses
+          ? Effect.fail(new EntryPackUnavailableError({}))
+          : prepareWorkspacePayState(submission)
+        ).pipe(
+          Effect.tapErrorTag("CustomerAccountAccessError", (error) =>
+            Effect.logWarning("Checkout account access failed", {
+              reason: error.reason,
+              linkReason: error.linkReason,
+              code: error.cause?.code,
+            })
+          ),
+          Effect.catchTags({
+            EntryPackUnavailableError: () =>
+              Effect.succeed({
+                status: "rejected" as const,
+                reason: "entry_pack_unavailable" as const,
+              }),
+            UndeliverableContactEmailError: () =>
+              Effect.succeed({
+                status: "rejected" as const,
+                reason: "undeliverable" as const,
+              }),
+            CustomerAccountAccessError: ({ reason, linkReason }) =>
+              Effect.succeed({
+                status: "rejected" as const,
+                reason:
+                  reason === "unauthenticated"
+                    ? ("unauthenticated" as const)
+                    : customerAccountRejection(reason, linkReason),
+              }),
+          }),
+          Effect.catch((cause) =>
+            Effect.logWarning("Reservation preparation was rejected", {
+              cause,
+            }).pipe(
+              Effect.as({
+                status: "rejected" as const,
+                reason: "unavailable" as const,
+              })
+            )
+          ),
+          Effect.flatMap((result) =>
+            Effect.all({
+              analytics: Schema.encodeEffect(preparePayStateAnalyticsSchema)(
+                events
+              ),
+              cleanup: Schema.encodeEffect(
+                Schema.Array(reservationHoldCleanupScheduleSchema)
+              )(schedules),
+            }).pipe(
+              Effect.map(({ analytics, cleanup }) => ({
+                ...(cleanup.length > 0 && { cleanup }),
+                ...result,
+                ...(analytics.length > 0 && { analytics }),
+                ...(input.referralCode !== undefined &&
+                  referralCookie.value === undefined && {
+                    forgetReferral: true,
+                  }),
+              }))
+            )
+          ),
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+          Effect.provide(
+            preparePayStateRuntime(
+              input,
+              referralCookie,
+              events,
+              schedules
+            ).pipe(Layer.provideMerge(payableCheckout))
+          ),
+          Effect.mapError(() => new PayStateRejected())
+        )
+      );
+    }),
     "Checkout.openPayState": Effect.fnUntraced(function* ({
       payState,
       reservationKind,

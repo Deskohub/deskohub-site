@@ -8,6 +8,8 @@ import checkoutRecorded from "./fixtures/checkout-baseline.json";
 import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-baseline";
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
 import openPayStateSample from "./fixtures/open-pay-state-sample.json";
+import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
+import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json";
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
 import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
@@ -34,6 +36,7 @@ import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...checkoutRecorded,
+  ...preparePayStateRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
@@ -178,7 +181,71 @@ const freshDiscountPayState = {
   expiresAt: "2099-01-01T00:00:00Z",
 };
 
+const preparePayStateRequest = {
+  submission: {
+    locale: "cs-CZ",
+    checkoutSessionId: "prepare-session",
+    checkoutAttemptId: "prepare-attempt",
+    advertisedPriceToken: "synthetic.iv.ciphertext.tag",
+    reservation: {
+      kind: "cowork",
+      entryTier: "open-space",
+      name: "Fixture Visitor",
+      email: ["visitor", "example.test"].join(String.fromCharCode(64)),
+      phone: "+420777555222",
+      date: "2026-06-10",
+      coffee: false,
+      billing: { purpose: "personal", invoice: "none" },
+    },
+  },
+  release: {
+    calendarSales: false,
+    customerDiscounts: false,
+    discountCodes: false,
+    referrals: true,
+    coworkPasses: false,
+    office: false,
+    teamTable: false,
+    overnight: false,
+  },
+  analyticsConsent: {
+    decision: "withdraw",
+    locale: "cs-CZ",
+    decidedAt: "2026-06-09T12:00:00Z",
+    documentHash: "a".repeat(64),
+  },
+};
+
+const preparedPayState = {
+  orderId: "72823c14-d2de-4a19-94ec-8b70ad590242",
+  redirectUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
+  payStateToken: "fresh.iv.ciphertext.tag",
+  expiresAt: "2026-06-10T09:30:00Z",
+};
+
 const successValues = {
+  "Checkout.preparePayState": [
+    {
+      result: { status: "ready", ...preparedPayState },
+      invalidated: [
+        workspaceCacheTags.reservations,
+        workspaceCacheTags.reservationRecords,
+      ],
+    },
+    {
+      result: {
+        status: "pricing_changed",
+        ...preparedPayState,
+        affectedProductKeys: ["product:open-space"],
+        referralApplied: true,
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "rejected", reason: "entry_pack_unavailable" },
+      invalidated: [],
+    },
+  ],
   "Checkout.applyDiscountCode": [
     {
       result: { status: "applied", ...freshDiscountPayState },
@@ -412,6 +479,11 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "Checkout.preparePayState":
+      return {
+        request: preparePayStateRequest,
+        rejected: new PayStateRejected(),
+      };
     case "Checkout.applyDiscountCode":
       return {
         request: { ...checkoutDiscountRequest, submittedCode: "SYNTHETIC" },
@@ -730,6 +802,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag === "Checkout.clearDiscountCode"
       ) {
         reader = readCheckoutDiscountBaseline;
+      } else if (sample.tag === "Checkout.preparePayState") {
+        reader = readPreparePayStateBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }

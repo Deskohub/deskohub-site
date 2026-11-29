@@ -3,8 +3,15 @@ import {
   storedWorkspaceReservationDetailsSchema,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  type WorkspaceReservationKind,
+  workspaceReservationKindSchema,
+} from "@deskohub/workspace-domain/features/reservation/reservation-kind";
+import { sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import type { WorkspaceReservationRow } from "../../../db/schema";
+import { workspaceReservations } from "../../../db/schema";
+import { quotedSqlList } from "../../../db/schema/sql-list";
 
 export class WorkspaceReservationDetailsMalformedError extends Data.TaggedError(
   "WorkspaceReservationDetailsMalformedError"
@@ -91,3 +98,12 @@ export const decodeRow = <Row extends RowWithDetails>(
   decode(row.id, row.reservationDetails).pipe(
     Effect.map((reservationDetails) => ({ ...row, reservationDetails }))
   );
+
+/** Reads the documents of rows, failing on the first malformed one. */
+export const decodeRows = <Row extends RowWithDetails>(rows: readonly Row[]) =>
+  Effect.forEach(rows, decodeRow);
+
+/** The reservation's family, null when the document names none. */
+export const storedReservationKind = sql<WorkspaceReservationKind | null>`case
+    when ${workspaceReservations.reservationDetails}->>'kind' in (${quotedSqlList(workspaceReservationKindSchema.literals)})
+    then ${workspaceReservations.reservationDetails}->>'kind' end`;

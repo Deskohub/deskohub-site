@@ -142,3 +142,10 @@ export const getOfficeSeatsAmount = ({
   seats,
 }: Pick<OfficeReservationQuote["items"][0], "seatAmount" | "seats">) =>
   moneyWithValue(seatAmount.value * seats, seatAmount);
+
+/** The discount included in the expected price; zero without one. */
+export const getReservationQuoteDiscount = ({
+  expectedPrice,
+  undiscountedPrice,
+}: Pick<ReservationQuotePayment, "expectedPrice" | "undiscountedPrice">) =>
+  moneyWithValue(undiscountedPrice.value - expectedPrice.value, expectedPrice);

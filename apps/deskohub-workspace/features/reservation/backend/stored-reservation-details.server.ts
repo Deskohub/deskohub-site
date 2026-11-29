@@ -3,18 +3,14 @@ import "server-only";
 import {
   decode,
   decodeRow,
+  decodeRows,
   encode,
   projectDetails,
-  type RowWithDetails,
+  storedReservationKind,
 } from "@deskohub/workspace-backend/features/reservation/backend/stored-reservation-details";
 import { type SQL, sql } from "drizzle-orm";
-import { Effect } from "effect";
 import { workspaceReservations } from "@/db/schema";
-import { quotedSqlList } from "@/db/schema/sql-list";
-import {
-  type WorkspaceReservationKind,
-  workspaceReservationKindSchema,
-} from "@/features/reservation/reservation-kind";
+import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import type { ReservationProductPropertyIds } from "@/features/reservation/reservation-product-descriptor";
 
 export {
@@ -87,9 +83,7 @@ export const StoredReservationDetails = {
   /** Reads the document of a row read with its reservation's ID, keeping the rest of the row. */
   decodeRow,
 
-  /** Reads the documents of rows, failing on the first malformed one. */
-  decodeRows: <Row extends RowWithDetails>(rows: readonly Row[]) =>
-    Effect.forEach(rows, decodeRow),
+  decodeRows,
 
   /** Reads a document for a view that shows less, not fails, when it's malformed. */
   project: projectDetails,
@@ -100,10 +94,7 @@ export const StoredReservationDetails = {
    */
   encode,
 
-  /** The reservation's family, null when the document names none. */
-  kind: sql<WorkspaceReservationKind | null>`case
-    when ${details}->>'kind' in (${quotedSqlList(workspaceReservationKindSchema.literals)})
-    then ${details}->>'kind' end`,
+  kind: storedReservationKind,
 
   /** A family's catalog property, null when the document lacks a readable value. */
   property: <Family extends WorkspaceReservationKind>(

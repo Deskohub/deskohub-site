@@ -1,13 +1,13 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import type { OfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
-import { officeReservationQuoteItemSchema } from "@/features/checkout/reservation-quote-office";
-import { makeCheckoutDetailsSchema } from "@/features/checkout/schemas/checkout-details-base";
-import type { Locale } from "@/features/i18n";
+import type { NormalizedOfficeReservationOrder } from "../../reservation/normalized-reservation-order";
 import {
   getOfficeReservationDetails,
-  type NormalizedOfficeReservationOrder,
   officeReservationDetailsSchema,
-} from "@/features/reservation/office-reservation";
+} from "../../reservation/office-reservation-pricing";
+import type { OfficeReservationQuote } from "../reservation-quote-office";
+import { officeReservationQuoteItemSchema } from "../reservation-quote-office";
+import { makeCheckoutDetailsSchema } from "./checkout-details-base";
 
 export const officeCheckoutDetailsSchema = makeCheckoutDetailsSchema({
   reservation: officeReservationDetailsSchema,

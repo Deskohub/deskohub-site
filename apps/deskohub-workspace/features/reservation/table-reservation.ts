@@ -28,7 +28,7 @@ export {
   storedTableReservationDetailsSchema,
 } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
-export const getStoredTableReservationDetails = (
+const _getStoredTableReservationDetails = (
   reservation: TableReservationDetails
 ): StoredTableReservationDetails =>
   getTableReservationProductIdentity(reservation);
@@ -36,9 +36,6 @@ export const getStoredTableReservationDetails = (
 import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 export { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
-
-export type NormalizedTableReservationOrder =
-  typeof normalizedTableReservationOrderSchema.Type;
 
 export const tableReservationOrderSchema = (defaultPhoneRegion: string) => {
   const inputSchema = Schema.Struct({

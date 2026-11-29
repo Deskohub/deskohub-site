@@ -29,5 +29,28 @@
   "withdrawalReceivedTitle": "Ми отримали вашу відмову від договору",
   "withdrawalSubmittedAt": "Надіслано",
   "withdrawalReceivedEmailed": "Ми надіслали підтвердження на {email}. Гроші повернемо на початковий спосіб оплати протягом 14 днів.",
-  "withdrawalClose": "Закрити"
+  "withdrawalClose": "Закрити",
+  "reservationOpenSpaceTitle": "Місце у спільному просторі",
+  "reservationReservedDeskTitle": "Закріплене місце на день",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "Переговорна кімната",
+  "reservationOfficeProductTitle": "Приватний офіс",
+  "reservationTableProductTitle": "Командний стіл",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "весь день",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} година",
+        "countPlural=few": "{count} години",
+        "countPlural=many": "{count} годин",
+        "countPlural=other": "{count} години"
+      }
+    }
+  ],
+  "reservationErrorMessage": "Не вдалося розпочати оплату. Перевірте дані й спробуйте ще раз."
 }

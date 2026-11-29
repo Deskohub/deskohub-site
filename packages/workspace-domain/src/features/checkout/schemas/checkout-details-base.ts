@@ -1,7 +1,7 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import { legalEvidenceMapSchema } from "@/features/checkout/legal-evidence";
-import { reservationQuotePaymentSchema } from "@/features/checkout/reservation-quote-schema";
-import { locales } from "@/features/i18n";
+import { legalEvidenceMapSchema } from "../legal-evidence";
+import { reservationQuotePaymentSchema } from "../reservation-quote-schema";
 
 const checkoutDetailsBaseSchema = Schema.Struct({
   locale: Schema.Literals(locales),

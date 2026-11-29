@@ -1,15 +1,15 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import {
-  type MeetingRoomReservationQuote,
-  meetingRoomReservationQuoteItemSchema,
-} from "@/features/checkout/reservation-quote-meeting-room";
-import { makeCheckoutDetailsSchema } from "@/features/checkout/schemas/checkout-details-base";
-import type { Locale } from "@/features/i18n";
 import {
   getMeetingRoomReservationDetails,
   meetingRoomReservationDetailsSchema,
-  type NormalizedMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
+} from "../../reservation/meeting-room-reservation-pricing";
+import type { NormalizedMeetingRoomReservationOrder } from "../../reservation/normalized-reservation-order";
+import {
+  type MeetingRoomReservationQuote,
+  meetingRoomReservationQuoteItemSchema,
+} from "../reservation-quote-meeting-room";
+import { makeCheckoutDetailsSchema } from "./checkout-details-base";
 
 export const meetingRoomCheckoutDetailsSchema = makeCheckoutDetailsSchema({
   reservation: meetingRoomReservationDetailsSchema,
