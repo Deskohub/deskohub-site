@@ -17,13 +17,13 @@ export type ReservationActivityPage = {
 };
 
 /** Re-sweeps the end of the previous window, so rows written late still land. */
-const windowOverlap = Temporal.Duration.from({ minutes: 2 });
+const windowOverlap = { minutes: 2 } as const;
 /** Bounds one window, so catch-up after an outage pages in steps. */
-const longestWindow = Temporal.Duration.from({ hours: 6 });
+const longestWindow = { hours: 6 } as const;
 /** How far back the hourly reconcile re-pages. */
-const reconcileLookback = Temporal.Duration.from({ hours: 24 });
+const reconcileLookback = { hours: 24 } as const;
 /** A closed window chains to the next one at once when the sweep lags more. */
-const chainingLag = Temporal.Duration.from({ minutes: 1 });
+const chainingLag = { minutes: 1 } as const;
 
 const earlierOf = (left: Temporal.Instant, right: Temporal.Instant) =>
   Temporal.Instant.compare(left, right) <= 0 ? left : right;

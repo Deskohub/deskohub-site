@@ -98,15 +98,15 @@ export interface IPaymentRefundService {
  * back-office refunds, so unless one arrives, an older payment's refund is
  * recorded only once an operator cancellation marks it as required.
  */
-const unrequestedRefundCheckWindow = Temporal.Duration.from({
+const unrequestedRefundCheckWindow = {
   hours: 30 * 24,
-});
+} as const;
 
 /**
  * How long the batch waits before checking the same attempt again, so a
  * quiet period does not re-read every eligible order on every run.
  */
-const refundRecheckInterval = Temporal.Duration.from({ hours: 6 });
+const refundRecheckInterval = { hours: 6 } as const;
 
 const lookupConcurrency = 4;
 
