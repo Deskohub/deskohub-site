@@ -1,10 +1,11 @@
+import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import { Context, Data, type Duration, type Effect } from "effect";
 import type { Locale } from "@/features/i18n";
 import type { Money } from "@/shared/money/money";
 import type { CheckoutError } from "../checkout/checkout-error";
 import type { PaymentAttempt } from "../repositories/payment-attempt.repository";
 
-export type PaymentProvider = "nexi" | "mock";
+export type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 export type PaymentProviderMode = PaymentProvider | "fallback";
 export type ProviderPaymentFailureCode = `${PaymentProvider}_${string}`;
 export type RetriedPaymentAttempt = Pick<
