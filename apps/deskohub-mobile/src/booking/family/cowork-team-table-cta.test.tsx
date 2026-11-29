@@ -76,8 +76,9 @@ describe("CoworkTeamTableCta", () => {
     expect(String(button.props.accessibilityLabel)).toContain("Team Table");
 
     const serialized = JSON.stringify(button);
-    expect(serialized).toContain('"size":26,"stroke":"#b83b06"');
+    expect(serialized).toContain('"size":32,"stroke":"#b83b06"');
     expect(serialized).toContain('"size":14,"stroke":"#b83b06"');
+    expect(serialized).toContain('"gap":0');
     expect(serialized).toContain('"alignItems":"baseline"');
     expect(serialized).toContain(
       '"variant":"caption","tone":"muted","children":"2 or 4"'

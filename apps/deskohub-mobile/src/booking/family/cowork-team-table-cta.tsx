@@ -32,35 +32,35 @@ function PhysicalTableIcon({
         height="3.5"
         rx="1"
         stroke={stroke}
-        strokeWidth={1.85}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
         d="M4 10.5V19"
         stroke={stroke}
-        strokeWidth={1.85}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
         d="M20 10.5V19"
         stroke={stroke}
-        strokeWidth={1.85}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
         d="M7.5 10.5V16"
         stroke={stroke}
-        strokeWidth={1.85}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
         d="M16.5 10.5V16"
         stroke={stroke}
-        strokeWidth={1.85}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -155,7 +155,7 @@ export function CoworkTeamTableCta({
       testID="cowork-team-table-cta"
     >
       <View style={styles.leading}>
-        <PhysicalTableIcon size={26} stroke={color.action} />
+        <PhysicalTableIcon size={32} stroke={color.action} />
         <View style={styles.copy}>
           <Text variant="label" tone="default">
             {heading}
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   },
   copy: {
     flexShrink: 1,
-    gap: 2,
+    gap: 0,
   },
   meta: {
     flexDirection: "row",
