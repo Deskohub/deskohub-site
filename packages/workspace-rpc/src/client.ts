@@ -324,6 +324,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.updateLocalePreference", payload)),
       lookupAresBusiness: (payload: typeof AccountAresLookupRequest.Type) =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
+      deleteAccount: () =>
+        withBackendFailures(client("Account.deleteAccount", undefined)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>

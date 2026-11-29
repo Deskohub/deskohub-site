@@ -3,7 +3,7 @@ import {
   CloudinaryService,
   makeCloudinaryRuntimeConfigLayer,
 } from "@deskohub/cloudinary/runtime";
-import { Layer } from "effect";
+import { Config, Effect, Layer, Redacted } from "effect";
 
 export const makeWorkspaceCloudinaryLayer = (
   config: Pick<CloudinaryConfig, "cloudName" | "apiKey" | "apiSecret">
@@ -17,3 +17,20 @@ export const makeWorkspaceCloudinaryLayer = (
       })
     )
   );
+
+/** The container's Cloudinary account, read from its configuration. */
+export const ContainerCloudinary = Layer.unwrap(
+  Config.all({
+    cloudName: Config.String("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME"),
+    apiKey: Config.Redacted("CLOUDINARY_API_KEY"),
+    apiSecret: Config.Redacted("CLOUDINARY_API_SECRET"),
+  }).pipe(
+    Effect.map(({ cloudName, apiKey, apiSecret }) =>
+      makeWorkspaceCloudinaryLayer({
+        cloudName,
+        apiKey: Redacted.value(apiKey),
+        apiSecret: Redacted.value(apiSecret),
+      })
+    )
+  )
+);

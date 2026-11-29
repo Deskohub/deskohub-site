@@ -36,7 +36,12 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { accountCustomerLinkFor } from "./account-customer-link";
+import { CustomerAccountDeletionEndpoint } from "./auth/delete-account-endpoint";
 import { CompanyLookupService } from "./company-lookup.service";
+import {
+  type CustomerAccountDeletionOutcome,
+  requestCurrentAccountDeletion,
+} from "./current-account-deletion";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountSections } from "./customer-account-sections";
 import { CustomerAuthentication } from "./customer-authentication.service";
@@ -261,3 +266,51 @@ export const customerLinkWithTransport = Effect.fnUntraced(function* (
     link
   );
 }, refusedRemotely);
+
+/**
+ * A deletion the backend couldn't answer: a session it couldn't accept asks
+ * for reauthentication, anything else is a retryable failure, logged by its
+ * fixed reason only.
+ */
+const remoteDeletionFailure = (
+  failure: CustomerAccountAccessError
+): Effect.Effect<CustomerAccountDeletionOutcome> =>
+  failure.reason === "unauthenticated" ||
+  failure.reason === "unverified-email" ||
+  failure.reason === "link-required"
+    ? Effect.succeed({ status: "reauthentication-required" })
+    : Effect.logWarning("Customer account deletion did not complete", {
+        code: "account.delete.rpc",
+        reason: failure.reason,
+      }).pipe(Effect.as({ status: "failed" } as const));
+
+/**
+ * Deletes the signed-in account through Better Auth. Over RPC the backend's
+ * Better Auth deletes it with this request's cookies and answers the
+ * Set-Cookie headers that clear them, which the action applies.
+ */
+export const deleteAccountWithTransport = Effect.fnUntraced(function* (
+  locale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* requestCurrentAccountDeletion.pipe(
+      Effect.provide(
+        Layer.merge(
+          CustomerAuthentication.Default,
+          CustomerAccountDeletionEndpoint.Default
+        )
+      )
+    );
+  }
+  return yield* callAccount(locale, (client) => client.deleteAccount()).pipe(
+    Effect.tap(({ invalidated }) => updateTags(invalidated)),
+    Effect.map(
+      ({ result: { deletion, setCookies } }): CustomerAccountDeletionOutcome =>
+        deletion.status === "deleted"
+          ? { status: "deleted", setCookies }
+          : { status: deletion.status }
+    ),
+    Effect.catch((failure) => remoteDeletionFailure(accountFailure(failure)))
+  );
+});

@@ -53,6 +53,7 @@ type AccountClient = Pick<
   | "updateAccountLocalePreference"
   | "lookupAresBusiness"
   | "accountCustomerLink"
+  | "deleteAccount"
 >;
 
 const invalidated = [workspaceCacheTags.reservations];
@@ -80,6 +81,14 @@ const customerLink = mock<AccountClient["accountCustomerLink"]>(() =>
     dotyposCustomerId: "synthetic-customer",
   })
 );
+const clearingCookie =
+  "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
+const deleteAccount = mock<AccountClient["deleteAccount"]>(() =>
+  Effect.succeed({
+    result: { deletion: { status: "deleted" }, setCookies: [clearingCookie] },
+    invalidated,
+  })
+);
 const remote = mock(
   (
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
@@ -92,6 +101,7 @@ const remote = mock(
       updateAccountLocalePreference: saveLocale,
       lookupAresBusiness: lookupAres,
       accountCustomerLink: customerLink,
+      deleteAccount,
     })
 );
 const update = mock(() => undefined);
@@ -136,6 +146,7 @@ mock.module("./company-lookup.service", () => ({
 const {
   completeProfileWithTransport,
   customerLinkWithTransport,
+  deleteAccountWithTransport,
   lookupAresBusinessWithTransport,
   saveLocalePreferenceWithTransport,
   updateProfileWithTransport,
@@ -316,3 +327,49 @@ test("refuses an unclassified preview transport before calling the backend", asy
   expect(failure).toMatchObject({ reason: "unavailable" });
   expect(remote).not.toHaveBeenCalled();
 });
+
+test("returns the backend's cookie-clearing headers with a remote deletion", async () => {
+  update.mockClear();
+  const outcome = await Effect.runPromise(
+    withRequest(deleteAccountWithTransport("cs-CZ"))
+  );
+  expect(outcome).toEqual({ status: "deleted", setCookies: [clearingCookie] });
+  expect(deleteAccount).toHaveBeenCalledTimes(1);
+  expect(update.mock.calls).toEqual(invalidated.map((tag) => [tag]));
+});
+
+test.each(["reauthentication-required", "refused", "failed"] as const)(
+  "answers a remote %s deletion without cookies",
+  async (status) => {
+    deleteAccount.mockImplementationOnce(() =>
+      Effect.succeed({
+        result: { deletion: { status }, setCookies: [] },
+        invalidated: [],
+      })
+    );
+    expect(
+      await Effect.runPromise(withRequest(deleteAccountWithTransport("cs-CZ")))
+    ).toEqual({ status });
+  }
+);
+
+test.each([
+  { error: new CallerUnauthenticated(), status: "reauthentication-required" },
+  {
+    error: new AccountAccessRefused({ reason: "unverified-email" }),
+    status: "reauthentication-required",
+  },
+  { error: new BackendUnavailable({ reason: "protocol" }), status: "failed" },
+  {
+    error: new AccountAccessRefused({ reason: "unavailable" }),
+    status: "failed",
+  },
+])(
+  "answers a remote $error._tag as a $status deletion",
+  async ({ error, status }) => {
+    deleteAccount.mockImplementationOnce(() => Effect.fail(error));
+    expect(
+      await Effect.runPromise(withRequest(deleteAccountWithTransport("cs-CZ")))
+    ).toEqual({ status });
+  }
+);

@@ -12,6 +12,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@deskohub/analytics-posthog": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "@deskohub/standard-schema": "workspace:*",
     "@deskohub/workspace-admin-api": "workspace:*",

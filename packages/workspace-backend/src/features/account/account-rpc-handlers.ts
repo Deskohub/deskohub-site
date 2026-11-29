@@ -4,8 +4,12 @@ import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import { AccountAccessRefused, AccountRpcs } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Ref, Schema } from "effect";
+import {
+  AccountAccessRefused,
+  AccountRpcs,
+  Caller,
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer, Option, Ref, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import {
@@ -20,8 +24,17 @@ import {
 } from "../referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
+import {
+  AccountDeletionAuthority,
+  CustomerAccountDeletionEndpoint,
+  makeCustomerAccountDeletionEndpoint,
+} from "./auth/delete-account-endpoint";
 import { accountCustomerLinkFor } from "./backend/account-customer-link";
 import { CompanyLookupService } from "./backend/company-lookup.service";
+import {
+  type CustomerAccountDeletionOutcome,
+  requestAccountDeletion,
+} from "./backend/current-account-deletion";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerAccountSections } from "./backend/customer-account-sections";
@@ -92,6 +105,43 @@ const forwardedRememberedReferral = (
       clear: Ref.set(forgotten, true),
     })
   );
+
+/**
+ * The container Better Auth instance's delete-user endpoint. Without one the
+ * session read already fails, so a deletion reports a retryable failure.
+ */
+const deletionEndpoint = Layer.unwrap(
+  Effect.map(
+    Effect.serviceOption(AccountDeletionAuthority),
+    Option.match({
+      onNone: () =>
+        Layer.succeed(CustomerAccountDeletionEndpoint, {
+          deleteCurrentAccount: () =>
+            Effect.succeed({
+              status: "failed",
+              code: "account.delete.unexpected",
+            } as const),
+        }),
+      onSome: ({ deleteUser }) =>
+        makeCustomerAccountDeletionEndpoint(deleteUser),
+    })
+  )
+);
+
+/** The caller's forwarded cookies, which carry the session to delete. */
+const callerCookieHeaders = Effect.map(
+  Caller,
+  ({ cookie }) => new Headers(cookie === undefined ? {} : { cookie })
+);
+
+/**
+ * The deletion as the website applies it: the Set-Cookie headers that clear
+ * the session, which only a deletion carries.
+ */
+const accountDeletion = (outcome: CustomerAccountDeletionOutcome) =>
+  outcome.status === "deleted"
+    ? { deletion: { status: outcome.status }, setCookies: outcome.setCookies }
+    : { deletion: { status: outcome.status }, setCookies: [] };
 
 export const AccountRpcHandlers = AccountRpcs.toLayer(
   AccountRpcs.of({
@@ -166,6 +216,17 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
           )
         ),
         Effect.mapError(accountAccessRefused)
+      ),
+    // The verified session, not an active account: a pending deletion must
+    // be able to retry. Every outcome is a result.
+    "Account.deleteAccount": () =>
+      collectCacheInvalidation(
+        requestAccountDeletion(callerCookieHeaders).pipe(
+          Effect.map(accountDeletion),
+          Effect.provide(
+            Layer.merge(checkoutAccountAuthentication, deletionEndpoint)
+          )
+        )
       ),
     "Account.customerLink": () =>
       CurrentCustomerAccount.pipe(

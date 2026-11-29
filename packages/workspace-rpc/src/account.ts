@@ -155,6 +155,23 @@ const CustomerLink = Schema.Struct({
   dotyposCustomerId: Schema.NullOr(Schema.NonEmptyString),
 });
 
+/**
+ * A deletion's outcome. `setCookies` are the Set-Cookie headers Better Auth
+ * answered, which clear the browser's session cookies; the website applies
+ * them. Only a deletion carries any.
+ */
+const AccountDeletion = Schema.Struct({
+  deletion: Schema.Struct({
+    status: Schema.Literals([
+      "deleted",
+      "reauthentication-required",
+      "refused",
+      "failed",
+    ]),
+  }),
+  setCookies: Schema.Array(Schema.String),
+});
+
 export class AccountRpcs extends RpcGroup.make(
   Rpc.make("Account.updateProfile", {
     payload: AccountProfileUpdateRequest,
@@ -181,6 +198,13 @@ export class AccountRpcs extends RpcGroup.make(
   Rpc.make("Account.lookupAresBusiness", {
     payload: AccountAresLookupRequest,
     success: AresLookupOutcome,
+    error: AccountAccessRefused,
+  }),
+  // The verified session suffices: an account whose deletion already
+  // awaits completion must be able to retry, and the backend answers a
+  // missing or stale session with `reauthentication-required`.
+  Rpc.make("Account.deleteAccount", {
+    success: Mutation(AccountDeletion),
     error: AccountAccessRefused,
   }),
   // Signed-out, deletion-pending and review sessions answer too.

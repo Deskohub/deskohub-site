@@ -6,6 +6,10 @@ import { readAccountBaseline } from "./fixtures/account-baseline";
 import accountRecorded from "./fixtures/account-baseline.json" with {
   type: "json",
 };
+import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baseline";
+import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
+  type: "json",
+};
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
@@ -84,6 +88,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...referralsRecorded,
   ...accountRecorded,
+  ...accountDeletionRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
@@ -340,6 +345,24 @@ const successValues = {
       },
     },
     { status: "not-found" },
+  ],
+  "Account.deleteAccount": [
+    {
+      result: {
+        deletion: { status: "deleted" },
+        setCookies: [
+          "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax",
+        ],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        deletion: { status: "reauthentication-required" },
+        setCookies: [],
+      },
+      invalidated: [],
+    },
   ],
   "Account.customerLink": [
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
@@ -963,6 +986,11 @@ const getCallSample = (tag: string) => {
         request: { ico: "27074358" },
         rejected: new AccountAccessRefused({ reason: "unverified-email" }),
       };
+    case "Account.deleteAccount":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
     case "Account.customerLink":
       return {
         request: undefined,
@@ -1322,7 +1350,9 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (sample.tag.startsWith("Account.")) {
+      if (sample.tag === "Account.deleteAccount") {
+        reader = readAccountDeletionBaseline;
+      } else if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
