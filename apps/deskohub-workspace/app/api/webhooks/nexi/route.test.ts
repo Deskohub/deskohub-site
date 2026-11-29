@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { env } from "@/env";
 import type { INexiWebhookService } from "@/features/checkout/backend/payment/nexi-webhook.service";
 
@@ -19,13 +19,9 @@ const notifications: Parameters<
   INexiWebhookService["processNotification"]
 >[0][] = [];
 
-const FakeNexiWebhookService = Context.Service<
-  FakeNexiWebhookService,
-  INexiWebhookService
->()("@test/FakeNexiWebhookService");
-
-Object.assign(FakeNexiWebhookService, {
-  Live: Layer.succeed(FakeNexiWebhookService, {
+const fakeNexiWebhookService = Layer.succeed(
+  nexiWebhookModule.NexiWebhookService,
+  {
     processNotification: (payload) => {
       notifications.push(payload);
       return failureCode
@@ -37,12 +33,12 @@ Object.assign(FakeNexiWebhookService, {
           )
         : Effect.succeed({ status: "accepted" as const });
     },
-  }),
-});
+  }
+);
 
 mock.module("@/features/checkout/backend/payment/nexi-webhook.service", () => ({
   ...nexiWebhookModule,
-  NexiWebhookService: FakeNexiWebhookService,
+  nexiWebhookServiceLive: fakeNexiWebhookService,
 }));
 
 const { GET, POST } = await import("./route");

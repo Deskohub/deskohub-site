@@ -27,15 +27,13 @@ const fakePaymentRefundLayer = Layer.succeed(FakePaymentRefundService, {
   },
 });
 
-Object.assign(FakePaymentRefundService, {
-  Default: fakePaymentRefundLayer,
-  Live: fakePaymentRefundLayer,
-});
+Object.assign(FakePaymentRefundService, { Default: fakePaymentRefundLayer });
 
 mock.module(
   "@/features/checkout/backend/payment/payment-refund.service",
   () => ({
     PaymentRefundService: FakePaymentRefundService,
+    paymentRefundServiceLive: fakePaymentRefundLayer,
     refundBatchOverrunWorstCase: Duration.seconds(35),
     paymentLookupWorstCaseDuration: Duration.seconds(21),
   })

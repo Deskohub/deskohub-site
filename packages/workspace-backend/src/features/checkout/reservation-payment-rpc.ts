@@ -10,6 +10,7 @@ import {
   type PaymentAnalytics,
   PayStateRejected,
   type SubmitReservationRequest,
+  type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
@@ -33,7 +34,7 @@ import {
 } from "./checkout-payment-runtime";
 
 export const paymentAnalytics = (
-  events: (typeof PaymentAnalytics.Type)[]
+  events: (typeof WebhookPaymentAnalytics.Type)[]
 ): ICheckoutAnalytics => {
   const collect =
     (kind: "started" | "completed"): ICheckoutAnalytics["paymentStarted"] =>
