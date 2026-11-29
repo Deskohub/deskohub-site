@@ -1113,5 +1113,8 @@
   "booking_team_table_no_times": "No times are available on this date.",
   "booking_team_table_people_over_capacity": "There aren’t enough seats for everyone. Remove someone to continue.",
   "booking_team_table_times_unavailable": "Choose an available start and end time.",
-  "booking_team_table_attendee_required": "Add at least one attendee."
+  "booking_team_table_attendee_required": "Add at least one attendee.",
+  "booking_cowork_team_table_heading": "Need a whole table?",
+  "booking_cowork_team_table_from_price": "from {price}",
+  "booking_cowork_team_table_seats_label": "Seats: {seats}"
 }

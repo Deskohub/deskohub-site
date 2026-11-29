@@ -1113,5 +1113,8 @@
   "booking_team_table_no_times": "इस तारीख़ को कोई समय खाली नहीं है।",
   "booking_team_table_people_over_capacity": "टेबल पर सभी के लिए जगह नहीं है। आगे बढ़ने के लिए सूची से किसी को हटाएँ।",
   "booking_team_table_times_unavailable": "शुरू और समाप्त होने के उपलब्ध समय चुनें।",
-  "booking_team_table_attendee_required": "कम से कम एक व्यक्ति जोड़ें।"
+  "booking_team_table_attendee_required": "कम से कम एक व्यक्ति जोड़ें।",
+  "booking_cowork_team_table_heading": "क्या आपको पूरी टेबल चाहिए?",
+  "booking_cowork_team_table_from_price": "{price} से",
+  "booking_cowork_team_table_seats_label": "सीटें: {seats}"
 }
