@@ -2129,5 +2129,9 @@
   "entryPackStatusAdditionalRefundLead": "Zvyšok refundácie sa ešte spracúva.",
   "entryPackStatusRefundLead": "Platba prišla po ukončení objednávky. Nákup sa nepodarilo dokončiť, preto ti platbu vrátime.",
   "entryPackStatusRefundedTitle": "Platbu sme vrátili.",
-  "entryPackStatusRefundedLead": "Platbu sme vrátili pôvodným spôsobom platby."
+  "entryPackStatusRefundedLead": "Platbu sme vrátili pôvodným spôsobom platby.",
+  "coworkTeamTableCtaHeading": "Potrebuješ celý stôl?",
+  "coworkTeamTableCtaAction": "Tímový stôl",
+  "coworkTeamTableCtaFromPrice": "od {price}",
+  "coworkTeamTableCtaSeatsLabel": "Počet miest: {seats}"
 }

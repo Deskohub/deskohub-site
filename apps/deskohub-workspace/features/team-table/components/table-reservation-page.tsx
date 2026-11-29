@@ -4,7 +4,6 @@ import {
   getTableUsageAmount,
 } from "@/features/checkout/table-product-catalog";
 import { TeamTableOffersStructuredData } from "@/features/pricing/components/team-table-offers-structured-data";
-import { pagePreloadDeadline } from "@/features/reservation/backend/page-preload";
 import {
   createReservationPage,
   type ReservationPageRestoration,
@@ -14,9 +13,7 @@ import { hasReservationIntervalEnded } from "@/features/reservation/reservation-
 import { tableReservationPath } from "@/features/reservation/routes";
 import { tableSelectionLink } from "@/features/reservation/table-selection-link";
 import { getTableAvailabilityQuery } from "@/features/reservation/workspace-availability";
-import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
-import { loadTeamTableSeatCapacities } from "../backend/team-table-capacity.server";
+import { preloadTeamTableSeatCapacities } from "../backend/team-table-capacity-preload.server";
 import {
   defaultTableBookingPeople,
   getTableBookingPriceRequest,
@@ -38,15 +35,7 @@ export const tableReservationPage = createReservationPage({
   pathname: tableReservationPath,
   fallback: (locale) => <TableReservationFormFallback locale={locale} />,
   loadPageData: () =>
-    loadTeamTableSeatCapacities().pipe(
-      Effect.provide(WorkspaceDotyposLayer),
-      Effect.timeout(pagePreloadDeadline),
-      runWorkspaceEffectOrElse("reservation.table.load-sizes", {
-        boundary: "page",
-        failureCode: "team_table_inventory_unavailable",
-        orElse: () => null,
-      })
-    ),
+    preloadTeamTableSeatCapacities("reservation.table.load-sizes"),
   prefillsContact: false,
   read: (searchParams, { pageData, today }) =>
     Effect.succeed({
