@@ -36,6 +36,7 @@ export interface QueueContract {
   readonly queueId: string;
   /** App Router handler on the private tasks worker. */
   readonly handlerPath: string;
+  readonly maxAttempts?: number;
   readonly transportLifetime: QueueTransportLifetime;
   /** Longest delay a producer may schedule for the first attempt. */
   readonly maxScheduleDelay: Duration.Duration;
@@ -58,7 +59,7 @@ export interface QueueContract {
 const bounded = (maxRetryDuration: Duration.Duration) =>
   ({ kind: "bounded", maxRetryDuration }) as const;
 
-/** The six directed-work queues (#1456, Current queue table). */
+/** Workspace Cloud Tasks queues. */
 export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
     topic: "workspace-email-campaign-send",
@@ -125,5 +126,15 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
     absoluteExpiry: Duration.days(7),
     activationGate:
       "The hold-cleanup payload carries its clamped deadline from enqueue and the handler acknowledges without cleanup after it (apps/deskohub-workspace/features/checkout/backend/holds/reservation-hold-cleanup-queue.service.ts).",
+  },
+  {
+    topic: "workspace-cache-invalidation",
+    queueId: "workspace-cache-invalidation",
+    handlerPath: "/api/queues/workspace/cache-invalidation",
+    transportLifetime: bounded(Duration.hours(1)),
+    maxAttempts: 5,
+    maxScheduleDelay: Duration.zero,
+    dispatchDeadline: Duration.seconds(60),
+    deliveryKey: "invalidation batch generation",
   },
 ];

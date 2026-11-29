@@ -50,11 +50,15 @@ export const queueProps = (
     contract.transportLifetime.kind === "bounded"
       ? {
           ...queueRetryConfig,
+          maxAttempts: contract.maxAttempts ?? queueRetryConfig.maxAttempts,
           maxRetryDuration: toGcpDuration(
             contract.transportLifetime.maxRetryDuration
           ),
         }
-      : queueRetryConfig,
+      : {
+          ...queueRetryConfig,
+          maxAttempts: contract.maxAttempts ?? queueRetryConfig.maxAttempts,
+        },
   rateLimits: {
     maxConcurrentDispatches: config.capacity.queueMaxConcurrentDispatches,
     maxDispatchesPerSecond: config.capacity.queueMaxDispatchesPerSecond,

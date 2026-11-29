@@ -187,9 +187,9 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       "GCP.IAM.Member": 3,
-      "GCP.CloudTasks.Queue": 6,
+      "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
-      "GCP.Monitoring.AlertPolicy": 3,
+      "GCP.Monitoring.AlertPolicy": 4,
     });
     // The publisher and API reader grants name the declared bucket's output.
     for (const id of [
@@ -944,6 +944,7 @@ describe("Alchemy beta.87 surface", () => {
       ],
     ]);
     expect(alertPolicyDeclarations(sandboxConfig).map(({ id }) => id)).toEqual([
+      "CacheInvalidationExhaustedAlert",
       "QueueBacklogAlert",
       "ServerErrorRateAlert",
       "SchedulerFailureAlert",
