@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerAuthentication as CustomerAuthenticationCapability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
 import { Context, Effect, Layer } from "effect";
 import {
   Children,
@@ -47,7 +48,7 @@ let currentUserEffect: Effect.Effect<TestSession | null, unknown> =
 const Authentication = Context.Service<
   Authentication,
   { readonly currentUser: typeof currentUserEffect }
->()("@test/AccountLayoutAuthentication");
+>()(CustomerAuthenticationCapability.key);
 
 const AuthenticationLayer = Layer.effect(
   Authentication,

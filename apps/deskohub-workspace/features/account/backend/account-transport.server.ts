@@ -1,0 +1,263 @@
+import "server-only";
+
+import {
+  AccountAccessRefused,
+  CallerAuthenticationUnavailable,
+  CallerDeletionPending,
+  CallerEmailUnverified,
+  CallerForbidden,
+  CallerUnauthenticated,
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer, Schema } from "effect";
+import { updateTag } from "next/cache";
+import { WorkspaceDatabase } from "@/db/database.service";
+import { accountCustomerLinkResponseSchema } from "@/features/account/account-customer-link";
+import {
+  type CustomerProfileCompletionSave,
+  type CustomerProfileSave,
+  completeCustomerProfileSchema,
+  updateCustomerProfileSchema,
+} from "@/features/account/contracts";
+import {
+  CustomerAccountAccessError,
+  CustomerAccountFailureCause,
+  type CustomerAccountId,
+  customerAccountUnavailable,
+} from "@/features/account/customer-account";
+import { defaultPhoneRegion, type Locale } from "@/features/i18n";
+import { ReferralService } from "@/features/referrals";
+import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
+import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
+import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
+import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
+import { accountBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
+import { accountCustomerLinkFor } from "./account-customer-link";
+import { CompanyLookupService } from "./company-lookup.service";
+import { CurrentCustomerAccount } from "./current-customer-account";
+import { CustomerAccountSections } from "./customer-account-sections";
+import { CustomerAuthentication } from "./customer-authentication.service";
+import { saveAccountLocalePreference } from "./customer-locale-preference";
+import { CustomerProfileService } from "./customer-profile.service";
+import {
+  completeCurrentCustomerProfile,
+  updateCurrentCustomerProfile,
+} from "./customer-profile-saving";
+import { requireVerifiedSession } from "./verified-customer-session";
+
+/** The website's own account standing and profile capabilities. */
+const profileSavingLayer = Layer.mergeAll(
+  CurrentCustomerAccount.Live,
+  CustomerProfileService.Live,
+  ReferralService.Live,
+  ReferralSignupIntentRepository.Live
+);
+
+/** The browser's remembered referral code, forgotten once settled. */
+const rememberedReferralLayer = RememberedReferral.Cookies.pipe(
+  Layer.provide(
+    Layer.mergeAll(ReferralService.Live, CurrentCustomerAccount.Live)
+  )
+);
+
+/** The refusal the backend classified, as the account sections raise it. */
+const accountRefusal = ({ reason, linkReason, code }: AccountAccessRefused) =>
+  new CustomerAccountAccessError({
+    reason,
+    linkReason,
+    cause:
+      code === undefined
+        ? undefined
+        : new CustomerAccountFailureCause({ code }),
+  });
+
+/**
+ * A local failure passes through; a remote refusal reads as the account
+ * sections raise it, and any transport failure is unavailable.
+ */
+const accountFailure = (error: {
+  readonly _tag: string;
+}): CustomerAccountAccessError => {
+  if (error instanceof CustomerAccountAccessError) return error;
+  if (error instanceof AccountAccessRefused) return accountRefusal(error);
+  if (error instanceof CallerAuthenticationUnavailable) {
+    return customerAccountUnavailable("authentication.session");
+  }
+  if (error instanceof CallerUnauthenticated) {
+    return new CustomerAccountAccessError({ reason: "unauthenticated" });
+  }
+  if (error instanceof CallerDeletionPending) {
+    return new CustomerAccountAccessError({
+      reason: "link-required",
+      linkReason: "deletion-requested",
+    });
+  }
+  if (error instanceof CallerEmailUnverified) {
+    return new CustomerAccountAccessError({ reason: "unverified-email" });
+  }
+  if (error instanceof CallerForbidden) {
+    return customerAccountUnavailable("account.review");
+  }
+  return new CustomerAccountAccessError({ reason: "unavailable" });
+};
+
+const refusedRemotely = Effect.mapError(accountFailure);
+
+/** Runs one account RPC as the signed-in customer of this request. */
+const callAccount = <A, E>(
+  locale: Locale,
+  use: Parameters<typeof withWorkspaceRpcClient<A, E>>[2]
+) =>
+  Effect.gen(function* () {
+    const { preview } = yield* accountBackend;
+    const headers = yield* currentRequestHeaders;
+    return yield* withWorkspaceRpcClient(
+      RequestCaller.customer(headers, locale),
+      preview,
+      use,
+      "protected-reservation"
+    );
+  });
+
+const updateTags = (tags: ReadonlyArray<string>) =>
+  Effect.sync(() => {
+    for (const tag of tags) updateTag(tag);
+  });
+
+/** Saves the profile of the signed-in account. */
+export const updateProfileWithTransport = Effect.fnUntraced(function* (
+  input: CustomerProfileSave,
+  locale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* updateCurrentCustomerProfile(input).pipe(
+      Effect.provide(profileSavingLayer)
+    );
+  }
+  const released = yield* ReferralReleaseGate.isOpen;
+  const profile = yield* Schema.encodeEffect(
+    updateCustomerProfileSchema(locale)
+  )(input);
+  const { result, invalidated } = yield* callAccount(locale, (client) =>
+    client.updateAccountProfile({
+      released,
+      phoneRegion: defaultPhoneRegion(locale),
+      profile,
+    })
+  );
+  yield* updateTags(invalidated);
+  return result;
+}, refusedRemotely);
+
+/**
+ * First-time profile completion. Over RPC the website keeps the remembered
+ * referral cookie: it sends the code and clears the cookie when told to.
+ */
+export const completeProfileWithTransport = Effect.fnUntraced(function* (
+  input: CustomerProfileCompletionSave,
+  locale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* completeCurrentCustomerProfile(input).pipe(
+      Effect.provide(
+        Layer.mergeAll(profileSavingLayer, rememberedReferralLayer)
+      )
+    );
+  }
+  const released = yield* ReferralReleaseGate.isOpen;
+  const profile = yield* Schema.encodeEffect(
+    completeCustomerProfileSchema(locale)
+  )(input);
+  const cookie = RememberedReferral.browserCookie;
+  const rememberedReferralCode = yield* cookie.read.pipe(
+    Effect.orElseSucceed(() => undefined)
+  );
+  const { result, invalidated } = yield* callAccount(locale, (client) =>
+    client.completeAccountProfile({
+      released,
+      phoneRegion: defaultPhoneRegion(locale),
+      profile,
+      rememberedReferralCode,
+    })
+  );
+  yield* updateTags(invalidated);
+  if (result.forgetRememberedReferral) {
+    yield* cookie.clear.pipe(Effect.ignore);
+  }
+  return result.completion;
+}, refusedRemotely);
+
+/**
+ * Saves the locale preference of the verified account under the account
+ * lock; the section's recheck refuses a pending deletion.
+ */
+export const saveLocalePreferenceWithTransport = Effect.fnUntraced(function* (
+  locale: Locale,
+  requestLocale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* Effect.flatMap(requireVerifiedSession, (user) =>
+      saveLocal(user.accountId, locale)
+    ).pipe(Effect.provide(CustomerAuthentication.Default));
+  }
+  const { invalidated } = yield* callAccount(requestLocale, (client) =>
+    client.updateAccountLocalePreference({ locale })
+  );
+  yield* updateTags(invalidated);
+}, refusedRemotely);
+
+/**
+ * The sections read the session through the authentication the action
+ * provides; the Dotypos profile is never touched.
+ */
+const saveLocal = (accountId: CustomerAccountId, locale: Locale) =>
+  saveAccountLocalePreference(accountId, locale).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        WorkspaceDatabase.Default,
+        CustomerAccountSections.ForProvidedAuthentication
+      )
+    )
+  );
+
+/** Looks up one Czech company in ARES for the business billing form. */
+export const lookupAresBusinessWithTransport = Effect.fnUntraced(function* (
+  ico: string,
+  locale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* Effect.flatMap(CompanyLookupService, (companies) =>
+      companies.lookup(ico)
+    ).pipe(Effect.provide(CompanyLookupService.Live));
+  }
+  return yield* callAccount(locale, (client) =>
+    client.lookupAresBusiness({ ico })
+  );
+}, refusedRemotely);
+
+/** The signed-in account's opaque identifiers for the analytics person. */
+export const customerLinkWithTransport = Effect.fnUntraced(function* (
+  locale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* CurrentCustomerAccount.pipe(
+      Effect.flatMap((current) => current.peek),
+      Effect.flatMap(accountCustomerLinkFor),
+      Effect.provide(CurrentCustomerAccount.Live)
+    );
+  }
+  const link = yield* callAccount(locale, (client) =>
+    client.accountCustomerLink()
+  );
+  return yield* Schema.decodeUnknownEffect(accountCustomerLinkResponseSchema)(
+    link
+  );
+}, refusedRemotely);
