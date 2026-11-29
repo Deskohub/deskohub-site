@@ -57,3 +57,20 @@ export type CheckoutAttemptId = typeof checkoutAttemptIdSchema.Type;
 export const promoteCheckoutAttemptToSessionId = (
   attemptId: CheckoutAttemptId
 ): CheckoutSessionId => checkoutSessionIdSchema.make(attemptId);
+
+const createCheckoutIdentifier = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const decodeCheckoutSessionId = Schema.decodeUnknownSync(
+  checkoutSessionIdSchema
+);
+const decodeCheckoutAttemptId = Schema.decodeUnknownSync(
+  checkoutAttemptIdSchema
+);
+
+export const createCheckoutSessionId = (): CheckoutSessionId =>
+  decodeCheckoutSessionId(createCheckoutIdentifier());
+
+export const createCheckoutAttemptId = (): CheckoutAttemptId =>
+  decodeCheckoutAttemptId(createCheckoutIdentifier());
