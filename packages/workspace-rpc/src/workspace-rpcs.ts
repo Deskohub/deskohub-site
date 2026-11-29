@@ -1,4 +1,5 @@
 import { AccountRpcs } from "./account";
+import { AvatarRpcs } from "./avatar";
 import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
 import { CustomerInvoicesRpcs } from "./customer-invoices";
@@ -17,6 +18,7 @@ import { WithdrawalRpcs } from "./withdrawals";
 
 export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   AccountRpcs,
+  AvatarRpcs,
   CapabilitiesRpcs,
   CheckoutRpcs,
   CustomerInvoicesRpcs,

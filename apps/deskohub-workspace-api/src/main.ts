@@ -1,6 +1,7 @@
 import "./temporal";
 import {
   AccountRpcHandlers,
+  AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
@@ -10,13 +11,13 @@ import {
   LegalRpcHandlers,
   MobileRpcHandlers,
   PassesRpcHandlers,
-  WithdrawalRpcHandlers,
   ReferralRpcHandlers,
   RequireCustomerLive,
   ReservationAccessRpcHandlers,
   ReservationAvailabilityRpcHandlers,
   ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
+  WithdrawalRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -51,6 +52,7 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       Layer.mergeAll(
         WorkspaceRpcHandlers,
         AccountRpcHandlers,
+        AvatarRpcHandlers,
         CustomerInvoicesRpcHandlers,
         CapabilityRpcHandlers,
         CheckoutRpcHandlers,

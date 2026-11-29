@@ -47,6 +47,7 @@ import {
   failuresAsDefects,
   isRecoverableCause,
 } from "@/shared/backend/workspace-effect";
+import { avatarUploadsDirectly } from "./avatar-transport.server";
 import { accountReferralOverview } from "./current-referral-overview";
 
 /** The standing the account state resolves: never `unlinked`. */
@@ -504,7 +505,9 @@ const loadLinkedAccount = Effect.fn(function* (
       degradable("account.avatar.unavailable", () => null),
       withOperation("account.avatar")
     );
-    avatar = { kind: "available", avatar: availableAvatar };
+    avatar = (yield* avatarUploadsDirectly)
+      ? { kind: "available", avatar: availableAvatar, directUpload: true }
+      : { kind: "available", avatar: availableAvatar };
   }
 
   const referrals = referralsEnabled

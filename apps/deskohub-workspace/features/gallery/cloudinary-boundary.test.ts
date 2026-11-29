@@ -24,6 +24,12 @@ const gallerySearchModuleSpecifier =
   "@/features/gallery/backend/get-cloudinary-images.server";
 const customerAvatarService =
   "features/account/backend/customer-avatar.service.ts";
+const workspaceBackendRoot = resolve(
+  workspaceRoot,
+  "../../packages/workspace-backend"
+);
+const customerAvatarStorage =
+  "src/features/account/backend/customer-avatar-storage.ts";
 
 test("Cloudinary server reads stay behind cached workspace boundaries", async () => {
   const offenders: string[] = [];
@@ -91,8 +97,33 @@ test("gallery searches stay server-only and cannot enumerate avatar assets", asy
     }
   }
 
+  for (const filePath of await listSourceFiles(workspaceBackendRoot)) {
+    const relativePath = relative(workspaceBackendRoot, filePath);
+    if (
+      relativePath.endsWith(".test.ts") ||
+      relativePath.endsWith(".test.tsx")
+    ) {
+      continue;
+    }
+
+    const contents = await readFile(filePath, "utf8");
+    if (/\blistFolderAssets\s*\(/.test(contents)) {
+      avatarStagingListings.push(`workspace-backend/${relativePath}`);
+    }
+    if (
+      /\.(?:searchAll|searchByExpression|searchByFolder|listTaggedAssets)\s*\(/.test(
+        contents
+      )
+    ) {
+      broadSearches.push(`workspace-backend/${relativePath}`);
+    }
+  }
+
   expect(galleryProviderCalls).toEqual([]);
-  expect(avatarStagingListings).toEqual([customerAvatarService]);
+  // Only the backend avatar storage module may enumerate avatar staging assets.
+  expect(avatarStagingListings).toEqual([
+    `workspace-backend/${customerAvatarStorage}`,
+  ]);
   expect(broadSearches).toEqual([]);
 
   const avatarSource = await readWorkspaceSource(customerAvatarService);

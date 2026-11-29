@@ -7,6 +7,12 @@ export {
   AccountRpcs,
 } from "./account";
 export {
+  AvatarCommitRequest,
+  AvatarReleaseRequest,
+  AvatarRpcs,
+  AvatarUnavailable,
+} from "./avatar";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
