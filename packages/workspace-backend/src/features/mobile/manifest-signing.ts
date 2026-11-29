@@ -1,9 +1,6 @@
-import "server-only";
-
 import { createSign } from "node:crypto";
 import { Data, Effect } from "effect";
 import { serializeDictionary } from "structured-headers";
-import { env } from "@/env";
 
 /** The key id and algorithm the app's `updates.codeSigningMetadata` names. */
 const manifestSigningKeyId = "main";
@@ -19,9 +16,9 @@ class ManifestSigningUnavailable extends Data.TaggedError(
  * app verifies with its embedded certificate before it uses the body.
  */
 export const signManifestBody = Effect.fn("signManifestBody")(function* (
-  body: string
+  body: string,
+  privateKey: string | undefined
 ) {
-  const privateKey = env.MOBILE_UPDATES_SIGNING_PRIVATE_KEY;
   if (privateKey === undefined)
     return yield* new ManifestSigningUnavailable({});
 

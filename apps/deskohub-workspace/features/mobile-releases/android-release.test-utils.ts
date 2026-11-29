@@ -1,5 +1,5 @@
 import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
-import type { GitHubRelease } from "./android-release";
+import type { GitHubRelease } from "@deskohub/workspace-domain/features/mobile/android-release";
 
 const releasesUrl = "https://github.com/totalolage/deskohub-site/releases";
 

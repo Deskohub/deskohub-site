@@ -1,8 +1,8 @@
 import "server-only";
 
+import type { MobileReleaseLookupError } from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+import type { AndroidRelease } from "@deskohub/workspace-domain/features/mobile/android-release";
 import { Context, type Effect, Layer, type Option } from "effect";
-import type { AndroidRelease } from "../android-release";
-import type { MobileReleaseLookupError } from "./android-release-lookup";
 import { loadAndroidRelease } from "./android-release-version.server";
 import { loadLatestAndroidRelease } from "./latest-android-release.server";
 

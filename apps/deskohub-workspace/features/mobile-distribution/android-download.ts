@@ -1,5 +1,5 @@
+import { androidApkFileName } from "@deskohub/workspace-domain/features/mobile/android-release";
 import type { Locale } from "@/features/i18n";
-import { androidApkFileName } from "@/features/mobile-releases/android-release";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { formatInstantDate } from "@/shared/utils/date-time-format";
 import { formatFileSize } from "@/shared/utils/number";

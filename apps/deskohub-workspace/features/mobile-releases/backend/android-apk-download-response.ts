@@ -1,6 +1,9 @@
+import type { MobileReleaseLookupError } from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+import {
+  type AndroidRelease,
+  androidApkVersion,
+} from "@deskohub/workspace-domain/features/mobile/android-release";
 import { Effect, Option } from "effect";
-import { type AndroidRelease, androidApkVersion } from "../android-release";
-import type { MobileReleaseLookupError } from "./android-release-lookup";
 import { AndroidReleases } from "./android-releases.service";
 import { sharedCaching } from "./latest-android-release-response";
 

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
-import { Option } from "effect";
 import {
   type GitHubRelease,
   selectLatestAndroidRelease,
-} from "./android-release";
+} from "@deskohub/workspace-domain/features/mobile/android-release";
+import { Option } from "effect";
 import {
   androidReleaseNotes,
   githubMobileRelease,

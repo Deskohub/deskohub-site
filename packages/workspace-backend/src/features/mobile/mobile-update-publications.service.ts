@@ -1,16 +1,16 @@
-import { and, desc, eq, max, sql } from "drizzle-orm";
-import { Context, Data, Effect, Layer, Option, Schedule, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { mobileUpdatePublications as publications } from "@/db/schema";
-import {
-  findViolatedConstraint,
-  isDatabaseQueryError,
-} from "@/db/sql-constraint";
-import { currentInstant } from "@/shared/utils/temporal";
 import {
   type MobileUpdatePlatform,
   MobileUpdatePublication,
-} from "../mobile-update-publication";
+} from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { and, desc, eq, max, sql } from "drizzle-orm";
+import { Context, Data, Effect, Layer, Option, Schedule, Schema } from "effect";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { mobileUpdatePublications as publications } from "../../db/schema/index";
+import {
+  findViolatedConstraint,
+  isDatabaseQueryError,
+} from "../../db/sql-constraint";
 
 /** A publication as installed apps receive it, with its server-side time. */
 export interface PublishedMobileUpdate {
@@ -189,6 +189,4 @@ export class MobileUpdatePublications extends Context.Service<
       return MobileUpdatePublications.of({ publish, latest });
     })
   );
-
-  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

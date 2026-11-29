@@ -9,6 +9,8 @@ import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-basel
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
 import galleryRecorded from "./fixtures/gallery-baseline.json";
+import { readMobileBaseline } from "./fixtures/mobile-baseline";
+import mobileRecorded from "./fixtures/mobile-baseline.json";
 import openPayStateSample from "./fixtures/open-pay-state-sample.json";
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
 import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
@@ -32,11 +34,13 @@ import {
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
+import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...galleryRecorded,
+  ...mobileRecorded,
   ...checkoutRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
@@ -196,6 +200,34 @@ const successValues = {
       invalidated: [],
     },
     { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
+  ],
+  "Mobile.latestAndroidRelease": [
+    null,
+    {
+      versionName: "1.2.3",
+      versionCode: 123,
+      apkUrl: "https://downloads.example.test/mobile.apk",
+      apkSizeBytes: 1234,
+      apkSha256: "a".repeat(64),
+      certificateSha256: "b".repeat(64),
+      publishedAt: "2026-01-01T00:00:00Z",
+      releaseUrl: "https://downloads.example.test/1.2.3",
+    },
+  ],
+  "Mobile.androidReleaseVersions": [["1.2.3"]],
+  "Mobile.androidRelease": [null],
+  "Mobile.manifest": [
+    {
+      body: "--sample\r\n",
+      headers: [
+        ["content-type", "multipart/mixed; boundary=sample"],
+        ["expo-protocol-version", "1"],
+      ],
+    },
+  ],
+  "Mobile.publish": [
+    { result: "published", invalidated: [] },
+    { result: "already-published", invalidated: [] },
   ],
   "Gallery.images": [
     [],
@@ -500,6 +532,37 @@ const getCallSample = (tag: string) => {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
       };
+    case "Mobile.latestAndroidRelease":
+    case "Mobile.androidReleaseVersions":
+      return { request: undefined, rejected: new MobileUnavailable() };
+    case "Mobile.androidRelease":
+      return {
+        request: { versionName: "1.2.3" },
+        rejected: new MobileUnavailable(),
+      };
+    case "Mobile.manifest":
+      return {
+        request: {
+          headers: {
+            "expo-protocol-version": "1",
+            "expo-expect-signature": "",
+          },
+          platform: "android",
+          runtimeVersion: "runtime-sample",
+        },
+        rejected: new MobileUpdateRejected({
+          statusCode: 406,
+          publicMessage: "Unsupported protocol",
+        }),
+      };
+    case "Mobile.publish":
+      return {
+        request: { authorization: "Bearer synthetic-wire-only", body: "{}" },
+        rejected: new MobileUpdateRejected({
+          statusCode: 409,
+          publicMessage: "Conflicting publication",
+        }),
+      };
     case "Gallery.images":
       return {
         request: {
@@ -763,6 +826,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag === "Checkout.clearDiscountCode"
       ) {
         reader = readCheckoutDiscountBaseline;
+      } else if (sample.tag.startsWith("Mobile.")) {
+        reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {
         reader = readGalleryBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {

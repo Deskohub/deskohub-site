@@ -1,10 +1,10 @@
 import type { KeyObject } from "node:crypto";
 import { randomUUID } from "node:crypto";
-import { Effect, type Schema } from "effect";
 import type {
   MobileUpdatePlatform,
   MobileUpdatePublication,
-} from "../mobile-update-publication";
+} from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { Effect, type Schema } from "effect";
 import { readExportedUpdates, toUpdatePublication } from "./exported-update";
 import { verifyManifestReply } from "./manifest-verification";
 import { MobileUpdatesDeployment } from "./mobile-updates-deployment.service";

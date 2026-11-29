@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { preferredMediaType } from "./media-type-negotiation";
+import { preferredMediaType } from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
 
 const offered = ["text/html", "text/markdown"] as const;
 
