@@ -1,7 +1,6 @@
 import type { ReservationQuotePayment } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
 export {
-  makeReservationQuoteSchema,
   type ReservationQuotePayment,
   reservationQuotePaymentSchema,
 } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";

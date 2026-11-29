@@ -6,9 +6,7 @@ export {
   affirmedDiscountAdvertisementQuoteCodec,
   type CanonicalPromotionCode,
   canonicalPromotionCodeSchema,
-  type DiscountAdvertisementInput,
   type DiscountAdvertisementQuote,
-  type DiscountId,
   type DiscountQuote,
   discountAdvertisementQuoteCodec,
   discountIdSchema,
@@ -17,7 +15,6 @@ export { DiscountService } from "./discount.service";
 export {
   DiscountAffirmationUnavailableError,
   DiscountProviderError,
-  type DiscountResolutionError,
   PromotionCodeUnavailableError,
 } from "./errors";
 export {

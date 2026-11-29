@@ -797,7 +797,6 @@
   "checkoutDiscountCodeApplying": "Застосовуємо…",
   "checkoutDiscountCodeRemove": "Видалити код",
   "checkoutDiscountCodeUnavailable": "Цей код знижки, код запрошення або ваучер недоступний. Перевірте його й спробуйте ще раз або продовжте з поточною ціною.",
-  "checkoutVoucherLabel": "Ваучер",
   "checkoutDiscountCodeApplied": "Код застосовано: знижка {discount} 🎉",
   "checkoutReferralDiscountApplied": "Знижку за запрошенням на перше бронювання застосовано: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Цей обліковий запис уже повʼязаний із запрошенням, і змінити його не можна. Можете продовжити з поточною ціною.",
@@ -807,8 +806,6 @@
   "checkoutSummaryItemCoffee": "Кава",
   "checkoutSummaryItemWorkstation": "Робоча станція з моніторами",
   "checkoutSummaryItemMeetingRoom": "Переговорна кімната — {duration}",
-  "checkoutSummaryItemReferralDiscount": "Знижка за запрошення · зараховані запрошення: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Знижка за запрошенням на перше бронювання",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -825,7 +822,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Знижка на офіс",
-  "checkoutSummaryItemCustomerDiscount": "Клієнтська знижка",
   "checkoutSummaryItemTotal": "Разом до оплати",
   "checkoutPayConsent": "Я погоджуюся з документами <terms>Загальні умови надання послуг</terms>, <operatingRules>Правила внутрішнього розпорядку</operatingRules>.<earlyPerformance> Я прошу надати послугу в заброньовану дату, протягом строку для відмови від договору, і беру до відома, що моє право на відмову від договору припиняється після її повного надання.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Замовити й оплатити",

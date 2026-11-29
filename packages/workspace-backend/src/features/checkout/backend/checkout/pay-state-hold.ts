@@ -13,8 +13,7 @@ export const loadPayStateHoldExpiryWith = Effect.fn("payState.loadHoldExpiry")(
     findReservation: (
       orderId: SignedPayState["orderId"]
     ) => Effect.Effect<
-      | { readonly reservationHoldExpiresAt: Temporal.Instant | null }
-      | undefined,
+      { readonly reservationHoldExpiresAt: Temporal.Instant | null } | null,
       E,
       R
     >

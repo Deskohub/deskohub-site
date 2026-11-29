@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Poukážka",
+  "checkoutSummaryItemCustomerDiscount": "Zákaznícka zľava",
+  "checkoutSummaryItemReferralInvitationDiscount": "Odporúčacia zľava na prvú rezerváciu",
+  "checkoutSummaryItemReferralDiscount": "Odporúčacia zľava · oprávnení pozvaní zákazníci: {count}",
   "reservationShowPinCode": "Zobraziť PIN kód",
   "reservationView": "Zobraziť rezerváciu",
   "reservationStatusConfirmed": "Potvrdené",

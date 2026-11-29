@@ -1,22 +1,22 @@
 import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
+import type { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
+import { formatReferrerDiscountPercentage } from "@deskohub/workspace-domain/features/referrals/referrer-discount";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import {
   WorkspaceDatabase,
   workspaceStatementConcurrency,
-} from "@/db/database.service";
-import { discountApplications } from "@/db/schema/discount-applications";
-import { orders } from "@/db/schema/orders";
-import { paymentAttempts } from "@/db/schema/payment-attempts";
+} from "../../db/database.service";
+import { discountApplications } from "../../db/schema/discount-applications";
+import { orders } from "../../db/schema/orders";
+import { paymentAttempts } from "../../db/schema/payment-attempts";
 import {
   referralAttributions,
   referralInvitationClaims,
-} from "@/db/schema/referrals";
-import { workspaceReservations } from "@/db/schema/workspace-reservations";
-import { isPaidBooking } from "@/features/referrals/first-booking-history";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import { isWithdrawnInFull } from "@/features/withdrawal/backend/withdrawn-contracts";
-import type { ReferralCode } from "./client";
+} from "../../db/schema/referrals";
+import { workspaceReservations } from "../../db/schema/workspace-reservations";
+import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import { isWithdrawnInFull } from "../withdrawal/backend/withdrawn-contracts";
 import type { ReferralAccountSummary } from "./contracts";
 import {
   countEligibleReferralInvitees,
@@ -24,9 +24,9 @@ import {
   hasPriorConfirmedDotyposBooking,
   type ReferralHistoryEvidence,
 } from "./eligibility";
-import { listReferralBenefitIds } from "./referral-benefits";
+import { isPaidBooking } from "./first-booking-history";
+import { listReferralBenefitIds } from "./referral-pricing";
 import type { InvitationWindow } from "./referral-verdict";
-import { formatReferrerDiscountPercentage } from "./referrer-discount";
 
 const isReservationCancelled = (input: {
   readonly dotyposStatus: string;

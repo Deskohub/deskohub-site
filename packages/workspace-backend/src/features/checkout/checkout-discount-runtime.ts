@@ -1,0 +1,113 @@
+import { getWorkspaceProductKey } from "@deskohub/workspace-domain/features/checkout/product-identity";
+import { Caller } from "@deskohub/workspace-rpc";
+import { Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../db/database.service";
+import {
+  ContainerCalendarResources,
+  ContainerGoogleCalendar,
+} from "../../shared/container-calendar";
+import { ContainerDotypos } from "../../shared/container-dotypos";
+import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
+import { CustomerAccountSections } from "../account/backend/customer-account-sections";
+import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
+import { rpcCustomerAuthentication } from "../account/backend/rpc-customer-authentication";
+import { CalendarDiscountProvider } from "../discounts/calendar-discount-provider.service";
+import { CustomerDiscountProvider } from "../discounts/customer-discount-provider.service";
+import { DiscountService } from "../discounts/discount.service";
+import { DiscountDefinitionRepository } from "../discounts/discount-definition.repository";
+import {
+  DiscountReleaseGateService,
+  type DiscountReleaseGates,
+} from "../discounts/discount-release-gate.service";
+import { PromotionCodeRepository } from "../discounts/promotion-code.repository";
+import { PromotionCodeProvider } from "../discounts/promotion-code-provider.service";
+import {
+  ReferralRelease,
+  ReferralService,
+} from "../referrals/referral.service";
+import { findWorkspaceReservationByIdWithDatabase } from "../reservation/backend/workspace-reservation-lookup";
+import { CheckoutPricingService } from "./backend/checkout/checkout-pricing.service";
+import { CheckoutReferralService } from "./backend/checkout/checkout-referral.service";
+import { DiscountCodeCheckoutContext } from "./backend/checkout/pay-state-discount-code";
+import { loadPayStateHoldExpiryWith } from "./backend/checkout/pay-state-hold";
+import { checkoutDiscountLabels } from "./checkout-discount-labels";
+
+const accountAuthentication = Layer.effect(
+  CustomerAuthentication,
+  Effect.gen(function* () {
+    const caller = yield* Caller;
+    const currentUser = yield* rpcCustomerAuthentication;
+    return {
+      currentUser: currentUser.pipe(Effect.provideService(Caller, caller)),
+    };
+  })
+);
+
+const referralService = ReferralService.withLabels(checkoutDiscountLabels).pipe(
+  Layer.provide(
+    CustomerAccountSections.Default.pipe(
+      Layer.provide(CustomerAccountLinkRepository.Default)
+    )
+  ),
+  Layer.provide(CustomerAccountLinkRepository.Default),
+  Layer.provide(accountAuthentication)
+);
+
+const discountProviders = Layer.mergeAll(
+  CalendarDiscountProvider.Default,
+  CustomerDiscountProvider.withLabels(checkoutDiscountLabels.customer),
+  PromotionCodeProvider.withLabels(
+    checkoutDiscountLabels.voucher,
+    getWorkspaceProductKey
+  )
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ContainerCalendarResources,
+      ContainerGoogleCalendar,
+      ContainerDotypos,
+      DiscountDefinitionRepository.Default,
+      PromotionCodeRepository.Default
+    )
+  )
+);
+
+const discountCodeCheckoutContext = Layer.effect(
+  DiscountCodeCheckoutContext,
+  Effect.map(WorkspaceDatabase, ({ db }) => ({
+    rememberReferral: () => Effect.void,
+    loadPayStateHoldExpiry: (state) =>
+      loadPayStateHoldExpiryWith(state, (orderId) =>
+        findWorkspaceReservationByIdWithDatabase(orderId, db)
+      ),
+  }))
+);
+
+export const checkoutDiscountRuntime = (
+  release: DiscountReleaseGates & { readonly referrals: boolean }
+) =>
+  CheckoutReferralService.Default.pipe(
+    Layer.provideMerge(
+      CheckoutPricingService.Default.pipe(
+        Layer.provide(
+          DiscountService.withReadAdapters().pipe(
+            Layer.provide(
+              Layer.merge(
+                discountProviders,
+                DiscountReleaseGateService.fromDecisions(release)
+              )
+            )
+          )
+        )
+      )
+    ),
+    Layer.provideMerge(
+      referralService.pipe(
+        Layer.provide(
+          Layer.succeed(ReferralRelease, Effect.succeed(release.referrals))
+        ),
+        Layer.provide(ContainerDotypos)
+      )
+    ),
+    Layer.merge(discountCodeCheckoutContext)
+  );

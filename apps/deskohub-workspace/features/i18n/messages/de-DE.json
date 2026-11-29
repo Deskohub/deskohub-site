@@ -789,7 +789,6 @@
   "checkoutDiscountCodeApplying": "Wird eingelöst …",
   "checkoutDiscountCodeRemove": "Code entfernen",
   "checkoutDiscountCodeUnavailable": "Dieser Rabattcode, Empfehlungscode oder Gutschein ist nicht verfügbar. Prüf ihn und versuch es noch einmal, oder fahre mit dem aktuellen Preis fort.",
-  "checkoutVoucherLabel": "Gutschein",
   "checkoutDiscountCodeApplied": "Code eingelöst: {discount} Rabatt 🎉",
   "checkoutReferralDiscountApplied": "Empfehlungsrabatt auf die erste Reservierung eingelöst: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Diesem Konto ist schon eine Empfehlung zugeordnet, und das lässt sich nicht ändern. Du kannst mit dem aktuellen Preis fortfahren.",
@@ -799,8 +798,6 @@
   "checkoutSummaryItemCoffee": "Kaffee",
   "checkoutSummaryItemWorkstation": "Workstation mit Monitoren",
   "checkoutSummaryItemMeetingRoom": "Meetingraum – {duration}",
-  "checkoutSummaryItemReferralDiscount": "Empfehlungsrabatt · berechtigte eingeladene Personen: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Empfehlungsrabatt auf die erste Reservierung",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -815,7 +812,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Bürorabatt",
-  "checkoutSummaryItemCustomerDiscount": "Kundenrabatt",
   "checkoutSummaryItemTotal": "Gesamt zu zahlen",
   "checkoutPayConsent": "Ich stimme <terms>den Allgemeinen Geschäftsbedingungen</terms> und <operatingRules>der Hausordnung</operatingRules> zu.<earlyPerformance> Ich verlange die Leistung zum reservierten Termin, innerhalb der Widerrufsfrist, und nehme zur Kenntnis, dass mein Widerrufsrecht mit ihrer vollständigen Erbringung erlischt.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Zahlungspflichtig bestellen",

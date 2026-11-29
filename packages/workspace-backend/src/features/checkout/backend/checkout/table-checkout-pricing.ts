@@ -1,25 +1,25 @@
-import { Effect } from "effect";
-import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
+import { getTableCheckoutSummary } from "@deskohub/workspace-domain/features/checkout/checkout-summary-table";
 import {
   buildTableReservationQuote,
   getTableReservationQuote,
   type TableReservationQuote,
-} from "@/features/checkout/reservation-quote-table";
-import type {
-  DiscountAffirmationUnavailableError,
-  DiscountQuote,
-  DiscountResolutionError,
-} from "@/features/discounts";
-import { getTouchedWorkspaceDateBounds } from "@/features/reservation/reservation-date";
+} from "@deskohub/workspace-domain/features/checkout/reservation-quote-table";
+import type { DiscountQuote } from "@deskohub/workspace-domain/features/discounts/contracts";
+import type { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+import { getTouchedWorkspaceDateBounds } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   getTableAdvertisedPriceReservation,
   getTableReservationProductIdentity,
-  type NormalizedTableReservationOrder,
   type TableAdvertisedPriceReservation,
   type TableReservationDetails,
   tableAdvertisedPriceReservationEquals,
-} from "@/features/reservation/table-reservation";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Effect } from "effect";
+import type {
+  DiscountAffirmationUnavailableError,
+  DiscountResolutionError,
+} from "../../../discounts/errors";
 import {
   type ReservationAdvertisementAffirmation,
   type ReservationAdvertisementAffirmationInput,
@@ -36,6 +36,9 @@ import {
   type ReservationPreparedCustomerQuote,
   reservationCheckoutPricing,
 } from "./reservation-checkout-pricing";
+
+type NormalizedTableReservationOrder =
+  typeof normalizedTableReservationOrderSchema.Type;
 
 export type TableCheckoutPricingError =
   | DiscountResolutionError

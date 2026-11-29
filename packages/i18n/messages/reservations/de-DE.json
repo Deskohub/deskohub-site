@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Gutschein",
+  "checkoutSummaryItemCustomerDiscount": "Kundenrabatt",
+  "checkoutSummaryItemReferralInvitationDiscount": "Empfehlungsrabatt auf die erste Reservierung",
+  "checkoutSummaryItemReferralDiscount": "Empfehlungsrabatt · berechtigte eingeladene Personen: {count}",
   "reservationShowPinCode": "PIN anzeigen",
   "reservationView": "Reservierung anzeigen",
   "reservationStatusConfirmed": "Bestätigt",

@@ -1,5 +1,1 @@
-import { Data } from "effect";
-
-export class ReservationQuoteError extends Data.Error<{
-  readonly message: string;
-}> {}
+export { ReservationQuoteError } from "@deskohub/workspace-domain/features/checkout/reservation-quote-error";

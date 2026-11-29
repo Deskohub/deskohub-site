@@ -32,35 +32,34 @@ const applyUnavailable = Schema.Struct({
   reason: Schema.Literals(["code", "code_already_applied"]),
 });
 
-const referralRejected = Schema.Struct({
-  status: Schema.Literals(["already_attributed", "ineligible"]),
-});
+const alreadyAttributed = { status: Schema.Literal("already_attributed") };
+const ineligible = { status: Schema.Literal("ineligible") };
+const replacement = <Status extends string>(status: Status) =>
+  Schema.Struct({
+    status: Schema.Literal(status),
+    ...freshPayState.fields,
+  });
 
 export const applyDiscountCodeResultSchema = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literals([
-      "applied",
-      "accepted",
-      "already_accepted",
-      "pricing_changed",
-    ]),
-    ...freshPayState.fields,
-  }),
+  replacement("applied"),
+  replacement("accepted"),
+  replacement("already_accepted"),
+  replacement("pricing_changed"),
   Schema.Struct({ ...checkoutUnavailable.fields, ...freshPayState.fields }),
   Schema.Struct({ ...changeUnavailable.fields, ...freshPayState.fields }),
   Schema.Struct({ ...applyUnavailable.fields, ...freshPayState.fields }),
-  Schema.Struct({ ...referralRejected.fields, ...freshPayState.fields }),
+  Schema.Struct({ ...alreadyAttributed, ...freshPayState.fields }),
+  Schema.Struct({ ...ineligible, ...freshPayState.fields }),
   Schema.Struct({ ...checkoutUnavailable.fields, ...noFreshPayState.fields }),
   Schema.Struct({ ...changeUnavailable.fields, ...noFreshPayState.fields }),
   Schema.Struct({ ...applyUnavailable.fields, ...noFreshPayState.fields }),
-  Schema.Struct({ ...referralRejected.fields, ...noFreshPayState.fields }),
+  Schema.Struct({ ...alreadyAttributed, ...noFreshPayState.fields }),
+  Schema.Struct({ ...ineligible, ...noFreshPayState.fields }),
 ]);
 
 export const clearDiscountCodeResultSchema = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literals(["cleared", "unchanged"]),
-    ...freshPayState.fields,
-  }),
+  replacement("cleared"),
+  replacement("unchanged"),
   Schema.Struct({ ...checkoutUnavailable.fields, ...noFreshPayState.fields }),
   Schema.Struct({ ...changeUnavailable.fields, ...noFreshPayState.fields }),
 ]);

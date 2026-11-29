@@ -5,6 +5,7 @@ import { RedirectType, redirect } from "next/navigation";
 import { env } from "@/env";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CheckoutReferralService } from "@/features/checkout/backend/checkout";
+import { applyRemoteDiscountCode } from "@/features/checkout/backend/checkout/checkout-discount-transport.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
   type ApplyDiscountCodeResult,
@@ -27,6 +28,7 @@ import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protec
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getDiscountCodeRejectedPayPath } from "./discount-code-pay-path";
 
 /** What the site's discount-code entry can answer. */
@@ -50,6 +52,20 @@ const applyDiscountCodeOnSite = Effect.fn("checkout.applyDiscountCodeOnSite")(
       verifiedBots: { allow: customerAgentNames },
       callSite: "checkout.apply-discount-code",
     });
+
+    const { transport, preview } = yield* checkoutBackend;
+    if (transport !== "local") {
+      return yield* applyRemoteDiscountCode(input, preview).pipe(
+        Effect.provide(
+          RememberedReferral.Cookies.pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(CurrentCustomerAccount.Live, ReferralService.Live)
+            ),
+            Layer.provideMerge(ReferralReleaseGateRequest)
+          )
+        )
+      );
+    }
 
     const result: ApplyDiscountCodeActionResult =
       yield* applyDiscountCodeToPayState(input).pipe(
