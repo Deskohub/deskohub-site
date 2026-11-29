@@ -1,6 +1,7 @@
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, test } from "bun:test";
+import { getCheckoutSummaryChangedKeys } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Effect, Schema } from "effect";
 import type { WorkspaceProductMonitorOption } from "@/features/checkout/product-catalog";
 import { workspaceProductMonitorOptions } from "@/features/checkout/product-catalog";
@@ -12,7 +13,6 @@ import {
   buildCoworkReservationQuote as buildCoworkPriceQuote,
   type CoworkReservationQuoteOrder,
 } from "./checkout-quote.test-utils";
-import { getCheckoutSummaryChangedKeys } from "./checkout-summary";
 import { buildCoworkReservationQuote as buildCoworkReservationQuoteEffect } from "./reservation-quote-cowork";
 
 const buildCoworkReservationQuote = (

@@ -3,9 +3,13 @@ import { CurrentCustomerAccount } from "@/features/account/backend/current-custo
 import { CheckoutService } from "@/features/checkout/backend/checkout";
 import { publicPayStateAuthorServices } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
+import { m } from "@/features/i18n";
 import { ReferralService } from "@/features/referrals";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import type { SubmitReservationInput } from "@/features/reservation/actions/submit-reservation-input";
+import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
+import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 import { submitWorkspaceReservation } from "./submit-workspace-reservation";
 
 const liveLayers = RememberedReferral.Cookies.pipe(
@@ -20,7 +24,43 @@ const liveLayers = RememberedReferral.Cookies.pipe(
   )
 );
 
-export const submitReservationEffect = (
-  input: SubmitReservationInput,
-  layers = liveLayers
-) => submitWorkspaceReservation(input).pipe(Effect.provide(layers));
+export const withReservationSubmitVerification = Effect.fnUntraced(function* <
+  A,
+  E,
+  R,
+>(locale: SubmitReservationInput["locale"], submit: Effect.Effect<A, E, R>) {
+  const botProtection = yield* BotProtectionService;
+  // Pay submit: the customer's own purchase path, so verified customer
+  // agents may start the hosted payment the customer completes.
+  yield* botProtection
+    .verifyHuman({
+      verificationFailurePolicy: "allow",
+      verifiedBots: { allow: customerAgentNames },
+      callSite: "reservation.submit",
+    })
+    .pipe(
+      Effect.catchTags({
+        BotDetectedError: (cause) =>
+          Effect.fail(
+            new PublicSafeActionError({
+              message: m.automatedRequestRejected({}, { locale }),
+              cause,
+            })
+          ),
+        BotVerificationError: (cause) =>
+          Effect.fail(
+            new PublicSafeActionError({
+              message: m.reservationErrorMessage({}, { locale }),
+              cause,
+            })
+          ),
+      })
+    );
+  return yield* submit;
+});
+
+export const submitReservationEffect = (input: SubmitReservationInput) =>
+  withReservationSubmitVerification(
+    input.locale,
+    submitWorkspaceReservation(input).pipe(Effect.provide(liveLayers))
+  );

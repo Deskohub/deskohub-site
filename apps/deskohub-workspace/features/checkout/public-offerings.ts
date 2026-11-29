@@ -1,6 +1,6 @@
+import type { CheckoutSummaryDiscount } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Match } from "effect";
 import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
-import type { CheckoutSummaryDiscount } from "@/features/checkout/checkout-summary";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/meeting-room-product-catalog";
 import {
   getCoworkTierCoffeeAddon,

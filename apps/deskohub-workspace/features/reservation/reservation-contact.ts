@@ -1,49 +1,32 @@
 import { isPhoneNumber } from "@deskohub/phone-number";
-import { Predicate, Schema, SchemaGetter } from "effect";
-import isEmail from "validator/lib/isEmail.js";
+import {
+  makeNormalizedReservationContactSchema,
+  makeReservationContactSchemas,
+  reservationContactLimits,
+} from "@deskohub/workspace-domain/features/reservation/reservation-contact";
+import { Schema } from "effect";
 import { m } from "@/features/i18n";
 
-const RESERVATION_VALIDATION = {
-  name: { min: 2, max: 100 },
-  email: { max: 255 },
-  phone: { max: 20 },
-} as const;
-
-export const reservationCustomerNameSchema = Schema.Trim.check(
-  Schema.isMinLength(RESERVATION_VALIDATION.name.min, {
-    message: m.contactValidationNameMinimum({
-      min: RESERVATION_VALIDATION.name.min,
-    }),
+const contactSchemas = makeReservationContactSchemas({
+  nameMinimum: m.contactValidationNameMinimum({
+    min: reservationContactLimits.name.min,
   }),
-  Schema.isMaxLength(RESERVATION_VALIDATION.name.max, {
-    message: m.contactValidationNameMaximum({
-      max: RESERVATION_VALIDATION.name.max,
-    }),
-  })
-);
-
-export const reservationCustomerEmailSchema = Schema.Trim.check(
-  Schema.isNonEmpty({ message: m.contactValidationEmailRequired() }),
-  Schema.isMaxLength(RESERVATION_VALIDATION.email.max, {
-    message: m.contactValidationEmailMaximum({
-      max: RESERVATION_VALIDATION.email.max,
-    }),
+  nameMaximum: m.contactValidationNameMaximum({
+    max: reservationContactLimits.name.max,
   }),
-  Schema.makeFilter((email) => isEmail(email), {
-    message: m.contactValidationEmailInvalid(),
-  })
-);
+  emailRequired: m.contactValidationEmailRequired(),
+  emailMaximum: m.contactValidationEmailMaximum({
+    max: reservationContactLimits.email.max,
+  }),
+  emailInvalid: m.contactValidationEmailInvalid(),
+  phoneRequired: m.contactValidationPhoneRequired(),
+  phoneMaximum: m.contactValidationPhoneMaximum({
+    max: reservationContactLimits.phone.max,
+  }),
+});
 
-// What a phone is in every region: the region decides only whether a number
-// without a country calling code is valid.
-const reservationCustomerPhoneTextSchema = Schema.Trim.check(
-  Schema.isNonEmpty({ message: m.contactValidationPhoneRequired() }),
-  Schema.isMaxLength(RESERVATION_VALIDATION.phone.max, {
-    message: m.contactValidationPhoneMaximum({
-      max: RESERVATION_VALIDATION.phone.max,
-    }),
-  })
-);
+export const reservationCustomerNameSchema = contactSchemas.name;
+export const reservationCustomerEmailSchema = contactSchemas.email;
 
 /**
  * The phone a customer types, reading a number without a country calling code
@@ -51,7 +34,7 @@ const reservationCustomerPhoneTextSchema = Schema.Trim.check(
  * It keeps the text as entered, trimmed.
  */
 export const reservationCustomerPhoneSchema = (defaultPhoneRegion: string) =>
-  reservationCustomerPhoneTextSchema.check(
+  contactSchemas.phone.check(
     Schema.makeFilter(
       (phone: string) => isPhoneNumber(phone, defaultPhoneRegion),
       {
@@ -74,29 +57,5 @@ export const reservationCustomerSchema = (defaultPhoneRegion: string) =>
  * valid is decided where the customer's input enters, with the visitor
  * locale's region, and a provider parse reads it with the submission's locale.
  */
-export const normalizedReservationCustomerSchema = Schema.Struct({
-  name: Schema.toType(reservationCustomerNameSchema),
-  email: Schema.toType(reservationCustomerEmailSchema),
-  phone: Schema.toType(reservationCustomerPhoneTextSchema),
-});
-
-/**
- * Decode a reservation payload while dropping the retired customer-message
- * key so legacy signed Pay state remains restorable.
- */
-export const droppingRetiredReservationCustomerMessage = <A, RD, RE>(
-  schema: Schema.Codec<A, unknown, RD, RE>
-): Schema.Codec<A, unknown, RD, RE> =>
-  Schema.Unknown.pipe(
-    Schema.decodeTo(schema, {
-      decode: SchemaGetter.transform((input) => {
-        if (Predicate.isObject(input) && !Array.isArray(input)) {
-          const rest = { ...input };
-          Reflect.deleteProperty(rest, "message");
-          return rest;
-        }
-        return input;
-      }),
-      encode: SchemaGetter.transform((value) => value),
-    })
-  );
+export const normalizedReservationCustomerSchema =
+  makeNormalizedReservationContactSchema(contactSchemas);

@@ -29,5 +29,4 @@ export {
   temporalInstantToLocalDateTimeString,
   temporalInstantToPlainDate,
   temporalPlainDateToDate,
-  unixTimestampSecondsSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";

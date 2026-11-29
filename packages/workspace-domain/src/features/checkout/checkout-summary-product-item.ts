@@ -1,12 +1,12 @@
 import { Option, Schema } from "effect";
+import { nonNegativeMoneyCodec } from "../../shared/money/money";
+import type { AppliedDiscount } from "../discounts/contracts";
+import { appliedDiscountCodec } from "../discounts/contracts";
 import {
   getWorkspaceProductKey,
   workspaceProductIdentitySchema,
   workspaceProductKeySchema,
-} from "@/features/checkout/product-identity";
-import type { AppliedDiscount } from "@/features/discounts/contracts";
-import { appliedDiscountCodec } from "@/features/discounts/contracts";
-import { nonNegativeMoneyCodec } from "@/shared/money/money";
+} from "./product-identity";
 
 export type CheckoutSummaryDiscount = Pick<
   AppliedDiscount,

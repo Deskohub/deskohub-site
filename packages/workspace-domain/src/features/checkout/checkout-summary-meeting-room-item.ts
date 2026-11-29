@@ -1,15 +1,15 @@
 import { Schema } from "effect";
 import {
+  nonNegativeMoneyCodec,
+  positiveMoneyCodec,
+} from "../../shared/money/money";
+import { instantStringSchema } from "../../shared/utils/temporal";
+import { workspaceMeetingRoomProductIdentitySchema } from "../reservation/meeting-room-reservation";
+import {
   checkoutSummaryDiscountSchema,
   checkoutSummaryProductItemBaseSchema,
   checkoutSummaryProductKeyFilter,
-} from "@/features/checkout/checkout-summary-product-item";
-import { workspaceMeetingRoomProductIdentitySchema } from "@/features/reservation/meeting-room-reservation";
-import {
-  nonNegativeMoneyCodec,
-  positiveMoneyCodec,
-} from "@/shared/money/money";
-import { instantStringSchema } from "@/shared/utils/temporal";
+} from "./checkout-summary-product-item";
 
 const meetingRoomCheckoutSummaryProductItemBaseSchema = Schema.Struct({
   ...checkoutSummaryProductItemBaseSchema.fields,

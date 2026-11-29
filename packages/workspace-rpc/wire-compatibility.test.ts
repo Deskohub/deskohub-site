@@ -3,6 +3,9 @@ import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
+import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
+import checkoutRecorded from "./fixtures/checkout-baseline.json";
+import openPayStateSample from "./fixtures/open-pay-state-sample.json";
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
 import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
@@ -14,6 +17,7 @@ import {
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
+  PayStateRejected,
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
   ReservationPricingUnavailable,
@@ -27,6 +31,7 @@ import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
+  ...checkoutRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
 };
@@ -155,6 +160,15 @@ const promotionPreviewRequest = {
 };
 
 const successValues = {
+  "Checkout.reissuePayState": [
+    {
+      result: {
+        payUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
+      },
+      invalidated: [],
+    },
+  ],
+  "Checkout.openPayState": [openPayStateSample],
   "ReservationAccess.state": [
     { state: "invalid_link" },
     { state: "pass-purchase" },
@@ -365,6 +379,15 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "Checkout.reissuePayState":
+    case "Checkout.openPayState":
+      return {
+        request: {
+          payState: "synthetic.iv.ciphertext.tag",
+          reservationKind: "cowork",
+        },
+        rejected: new PayStateRejected(),
+      };
     case "ReservationAccess.state":
       return {
         request: { orderId: "reservation-1" },
@@ -658,7 +681,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       const read = isProtectedRead(sample.tag)
         ? readProtectedReservationBaseline
         : readBaseline;
-      expect(read(sample.tag, sample.kind, sample.encoded)).toEqual(
+      const reader = sample.tag.startsWith("Checkout.")
+        ? readCheckoutBaseline
+        : read;
+      expect(reader(sample.tag, sample.kind, sample.encoded)).toEqual(
         sample.expected
       );
     });

@@ -5,7 +5,10 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { PayState } from "@/features/checkout/backend/checkout/pay-state";
-import { PayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
+import {
+  localPayableCheckout,
+  PayableCheckout,
+} from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "@/features/checkout/backend/checkout/replacement-pay-state";
 import {
   CoworkPassesReleaseGate,
@@ -40,7 +43,7 @@ import { recoverReplacementOccupancyExclusion } from "./workspace-availability-r
 /** The services availability loads with replacement exclusion depend on. */
 export const WorkspaceAvailabilityLoaderLive = Layer.mergeAll(
   WorkspaceAvailabilityService.Live,
-  PayableCheckout.Live,
+  localPayableCheckout,
   SealedStateKeys.Default
 );
 

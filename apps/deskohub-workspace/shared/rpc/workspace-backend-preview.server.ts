@@ -109,6 +109,9 @@ export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
 export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+export const checkoutBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
+);
 export const reservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
 );

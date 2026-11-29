@@ -1,3 +1,7 @@
+import { findReservationEntryClaim } from "@deskohub/workspace-backend/features/passes/backend/reservation-entry-claim";
+
+export { findReservationEntryClaim } from "@deskohub/workspace-backend/features/passes/backend/reservation-entry-claim";
+
 import {
   and,
   count,
@@ -139,19 +143,6 @@ export const loadEntryPackRedemption = Effect.fn("loadEntryPackRedemption")(
     if (forNewQuote)
       yield* requireAvailableEntry(db, redemption, pass.entryCount);
     return redemption;
-  }
-);
-
-export const findReservationEntryClaim = Effect.fn("findReservationEntryClaim")(
-  function* (
-    db: WorkspaceDatabaseClient,
-    reservationId: WorkspaceReservationId
-  ) {
-    const [claim] = yield* db
-      .select()
-      .from(passEntryClaims)
-      .where(eq(passEntryClaims.reservationId, reservationId));
-    return claim;
   }
 );
 

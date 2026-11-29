@@ -31,14 +31,9 @@ import {
 import { isOpenSpaceDayCutoffReached } from "@/features/reservation/open-space-hours";
 import {
   defaultReservationBillingSelection,
-  normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
-import {
-  droppingRetiredReservationCustomerMessage,
-  normalizedReservationCustomerSchema,
-  reservationCustomerSchema,
-} from "@/features/reservation/reservation-contact";
+import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { isTodayOrFutureWorkspaceDate } from "@/features/reservation/reservation-date";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import {
@@ -126,60 +121,21 @@ export type CoworkReservationFormInput = ReturnType<
   typeof coworkReservationFormInputSchema
 >["Type"];
 
-export const normalizedOpenSpaceCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedOpenSpaceCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
+import {
+  normalizedBasicCoworkReservationOrderSchema,
+  normalizedCoworkReservationOrderSchema,
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedPlusCoworkReservationOrderSchema,
+  normalizedProfiCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
-export const normalizedReservedDeskCoworkReservationOrderSchema = Schema.Struct(
-  {
-    kind: Schema.Literal(coworkReservationKind),
-    ...normalizedReservationCustomerSchema.fields,
-    billing: normalizedReservationBillingSelectionSchema,
-    ...normalizedReservedDeskCoworkReservationProductSchema.fields,
-    date: plainDateStringSchema,
-    /** Present only for an overnight stay; absence is a day stay. */
-    stay: Schema.optionalKey(Schema.Literal("overnight")),
-  }
-);
-
-export const normalizedBasicCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedBasicCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
-
-const normalizedPlusCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedPlusCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
-
-const normalizedProfiCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedProfiCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
-
-export const normalizedCoworkReservationOrderSchema =
-  droppingRetiredReservationCustomerMessage(
-    Schema.Union([
-      normalizedOpenSpaceCoworkReservationOrderSchema,
-      normalizedReservedDeskCoworkReservationOrderSchema,
-      normalizedBasicCoworkReservationOrderSchema,
-      normalizedPlusCoworkReservationOrderSchema,
-      normalizedProfiCoworkReservationOrderSchema,
-    ])
-  );
+export {
+  normalizedBasicCoworkReservationOrderSchema,
+  normalizedCoworkReservationOrderSchema,
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 const normalizedCoworkReservationFormSchema = Schema.Union([
   Schema.Struct({

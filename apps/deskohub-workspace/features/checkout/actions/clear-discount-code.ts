@@ -3,7 +3,6 @@
 import { Effect, Layer } from "effect";
 import { RedirectType, redirect } from "next/navigation";
 import { env } from "@/env";
-import { PayableCheckout } from "@/features/checkout/backend/checkout";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
   type ClearDiscountCodeResult,
@@ -14,6 +13,7 @@ import {
   type ClearDiscountCodeInput,
   clearDiscountCodeSchema,
 } from "@/features/checkout/backend/checkout/pay-state-discount-code-input";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import type { Locale } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
@@ -51,7 +51,7 @@ const clearDiscountCodeOnSite = Effect.fn("checkout.clearDiscountCodeOnSite")(
         Effect.provide(
           Layer.mergeAll(
             CheckoutPricingService.Live,
-            PayableCheckout.Live,
+            localPayableCheckout,
             WorkspaceReservationRepository.Live,
             SealedStateKeys.Default
           ).pipe(Layer.provideMerge(ReferralReleaseGateRequest))

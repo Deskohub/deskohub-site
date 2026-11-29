@@ -10,10 +10,8 @@ import type {
   AdvertisedPriceRequest,
   PreloadedAdvertisedPrice,
 } from "@/features/checkout/advertised-price";
-import {
-  PayState,
-  payStateTokenQueryParam,
-} from "@/features/checkout/backend/checkout";
+import { payStateTokenQueryParam } from "@/features/checkout/backend/checkout";
+import { restorePayState } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
 import {
   checkoutOfficeSelectionForVisitorServices,
   findCheckoutOfficeSelectionForVisitor,
@@ -267,10 +265,7 @@ export const loadRestoredReservation = Effect.fn(
   if (!token) return undefined;
 
   const payState = Option.getOrUndefined(
-    yield* PayState.open(token, { locale, reservationKind: kind }).pipe(
-      Effect.provide(SealedStateKeys.Default),
-      Effect.option
-    )
+    yield* restorePayState(token, locale, kind).pipe(Effect.option)
   );
   if (!payState) return undefined;
   const { reservation } = payState;

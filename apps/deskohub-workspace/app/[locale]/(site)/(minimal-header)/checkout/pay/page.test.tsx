@@ -115,22 +115,20 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     updatedAt: at,
   });
 };
-class PayableCheckout extends payableCheckoutModule.PayableCheckout {
-  static override Live = PayableCheckoutMock((state) =>
-    reservationPayable
-      ? Effect.succeed(heldReservation(state.orderId))
-      : Effect.fail(
-          new CheckoutUnavailableError({
-            orderId: state.orderId,
-            reason: "not_held",
-            restartKind: state.reservation.kind,
-          })
-        )
-  ).pipe(Layer.provide(SealedStateKeys.Default));
-}
+const localPayableCheckout = PayableCheckoutMock((state) =>
+  reservationPayable
+    ? Effect.succeed(heldReservation(state.orderId))
+    : Effect.fail(
+        new CheckoutUnavailableError({
+          orderId: state.orderId,
+          reason: "not_held",
+          restartKind: state.reservation.kind,
+        })
+      )
+).pipe(Layer.provide(SealedStateKeys.Default));
 mock.module(
   "@/features/checkout/backend/checkout/payable-checkout.service",
-  () => ({ ...payableCheckoutModule, PayableCheckout })
+  () => ({ ...payableCheckoutModule, localPayableCheckout })
 );
 
 let discountCodeEntryEnabled = true;

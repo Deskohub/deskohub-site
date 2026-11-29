@@ -1,6 +1,6 @@
-import { workspaceTableProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema } from "effect";
-import { positiveMoneyCodec } from "@/shared/money/money";
+import { positiveMoneyCodec } from "../../shared/money/money";
+import { workspaceTableProductIdentitySchema } from "../reservation/table-reservation-product";
 import {
   checkoutSummaryDiscountSchema,
   checkoutSummaryProductItemBaseSchema,

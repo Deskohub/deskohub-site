@@ -482,7 +482,9 @@ export class AccountDataExportService extends Context.Service<
           DiscountApplicationRepository.Default,
           WithdrawalRepository.Default
         ).pipe(Layer.provide(WorkspaceDatabase.Default)),
-        LegalEvidenceEventRepository.Live,
+        LegalEvidenceEventRepository.Default.pipe(
+          Layer.provide(WorkspaceDatabase.Default)
+        ),
         AccountingStorage.Live,
         InvoiceEmailDeliveryRepository.Live,
         MarketingConsentLedger.Live,

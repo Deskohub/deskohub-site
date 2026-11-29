@@ -1,5 +1,5 @@
+import { checkoutSummarySchema } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Schema } from "effect";
-import { checkoutSummarySchema } from "@/features/checkout/checkout-summary";
 import {
   getWorkspaceProductKey,
   type WorkspaceProductIdentity,

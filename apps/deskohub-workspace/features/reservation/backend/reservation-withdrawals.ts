@@ -402,7 +402,9 @@ export class ReservationWithdrawalAvailability extends Context.Service<
   static ForProvidedGate = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        LegalEvidenceEventRepository.Live,
+        LegalEvidenceEventRepository.Default.pipe(
+          Layer.provide(WorkspaceDatabase.Default)
+        ),
         WithdrawalRepository.Live
       )
     )

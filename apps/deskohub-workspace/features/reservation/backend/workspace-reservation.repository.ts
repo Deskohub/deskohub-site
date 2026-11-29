@@ -8,6 +8,7 @@ import {
   decodeOptionalWorkspaceReservation,
   decodeWorkspaceReservation,
   findWorkspaceReservationByIdWithDatabase,
+  selectCurrentWorkspaceReservationBySessionKey,
   type WorkspaceReservation,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation-lookup";
 import {
@@ -1139,17 +1140,7 @@ export class WorkspaceReservationRepository extends Context.Service<
       const selectCurrentBySessionKey = (
         checkoutSessionKey: CheckoutSessionKey
       ) =>
-        db
-          .select()
-          .from(workspaceReservations)
-          .where(
-            and(
-              eq(workspaceReservations.checkoutSessionKey, checkoutSessionKey),
-              sql`${workspaceReservations.reservationState} <> 'cancelled'`
-            )
-          )
-          .orderBy(desc(workspaceReservations.createdAt))
-          .limit(1);
+        selectCurrentWorkspaceReservationBySessionKey(db, checkoutSessionKey);
 
       // Writers that skip the checkout-session lock can still win a unique
       // index on the draft insert: a worker from before the lock may have

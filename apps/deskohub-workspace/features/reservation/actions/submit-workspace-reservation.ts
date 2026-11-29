@@ -9,8 +9,6 @@ import { RememberedReferral } from "@/features/referrals/remembered-referral.ser
 import type { SubmitReservationInput } from "@/features/reservation/actions/submit-reservation-input";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { getReservationAvailabilityUnavailableMessage } from "@/features/reservation/reservation.i18n";
-import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
-import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 
 export const submitWorkspaceReservation = Effect.fn(
@@ -19,14 +17,6 @@ export const submitWorkspaceReservation = Effect.fn(
   function* (input: SubmitReservationInput) {
     const { locale } = input;
     yield* Effect.annotateLogsScoped({ locale });
-    const botProtection = yield* BotProtectionService;
-    // Pay submit: the customer's own purchase path, so verified customer
-    // agents may start the hosted payment the customer completes.
-    yield* botProtection.verifyHuman({
-      verificationFailurePolicy: "allow",
-      verifiedBots: { allow: customerAgentNames },
-      callSite: "reservation.submit",
-    });
     const service = yield* CheckoutService;
     const payment = {
       payStateToken: input.payStateToken,
@@ -104,80 +94,58 @@ export const submitWorkspaceReservation = Effect.fn(
       Effect.mapError(
         (error) =>
           new PublicSafeActionError({
-            message: Match.value(error).pipe(
-              Match.tagsExhaustive({
-                BotDetectedError: () =>
-                  m.automatedRequestRejected({}, { locale: input.locale }),
-                BotVerificationError: () =>
-                  m.reservationErrorMessage({}, { locale: input.locale }),
-                CheckoutError: (checkoutError) =>
-                  Match.value(checkoutError.code).pipe(
-                    Match.when("meeting_room_reservation_ended", () =>
-                      m.reservationValidationMeetingRoomEnded(
-                        {},
-                        { locale: input.locale }
-                      )
-                    ),
-                    Match.when("office_reservation_ended", () =>
-                      m.reservationValidationOfficeEnded(
-                        {},
-                        { locale: input.locale }
-                      )
-                    ),
-                    Match.when("table_reservation_ended", () =>
-                      m.reservationValidationTableEnded(
-                        {},
-                        { locale: input.locale }
-                      )
-                    ),
-                    Match.when("cowork_reservation_ended", () =>
-                      m.reservationValidationCoworkEnded(
-                        {},
-                        { locale: input.locale }
-                      )
-                    ),
-                    Match.when("cowork_offer_replaced", () =>
-                      m.reservationValidationCoworkOfferReplaced(
-                        {},
-                        { locale: input.locale }
-                      )
-                    ),
-                    Match.when("entry_pack_unavailable", () =>
-                      m.coworkEntryPackUnavailableDescription(
-                        {},
-                        { locale: input.locale }
-                      )
-                    ),
-                    Match.when("checkout_failed", () =>
-                      Match.value(checkoutError.cause).pipe(
-                        Match.when(
-                          Match.instanceOf(WorkspaceTableUnavailableError),
-                          (unavailable) =>
-                            getReservationAvailabilityUnavailableMessage({
-                              date: unavailable.date,
-                              locale: input.locale,
-                              reservation: unavailable.reservation,
-                            })
-                        ),
-                        Match.orElse(() =>
-                          m.reservationErrorMessage(
-                            {},
-                            { locale: input.locale }
-                          )
-                        )
-                      )
-                    ),
-                    // Other callers tell missing consents apart; the site
-                    // keeps showing its generic checkout failure.
-                    Match.whenOr(
-                      "legal_consent_required",
-                      "early_performance_consent_required",
-                      () =>
-                        m.reservationErrorMessage({}, { locale: input.locale })
-                    ),
-                    Match.exhaustive
+            message: Match.value(error.code).pipe(
+              Match.when("meeting_room_reservation_ended", () =>
+                m.reservationValidationMeetingRoomEnded(
+                  {},
+                  { locale: input.locale }
+                )
+              ),
+              Match.when("office_reservation_ended", () =>
+                m.reservationValidationOfficeEnded({}, { locale: input.locale })
+              ),
+              Match.when("table_reservation_ended", () =>
+                m.reservationValidationTableEnded({}, { locale: input.locale })
+              ),
+              Match.when("cowork_reservation_ended", () =>
+                m.reservationValidationCoworkEnded({}, { locale: input.locale })
+              ),
+              Match.when("cowork_offer_replaced", () =>
+                m.reservationValidationCoworkOfferReplaced(
+                  {},
+                  { locale: input.locale }
+                )
+              ),
+              Match.when("entry_pack_unavailable", () =>
+                m.coworkEntryPackUnavailableDescription(
+                  {},
+                  { locale: input.locale }
+                )
+              ),
+              Match.when("checkout_failed", () =>
+                Match.value(error.cause).pipe(
+                  Match.when(
+                    Match.instanceOf(WorkspaceTableUnavailableError),
+                    (unavailable) =>
+                      getReservationAvailabilityUnavailableMessage({
+                        date: unavailable.date,
+                        locale: input.locale,
+                        reservation: unavailable.reservation,
+                      })
                   ),
-              })
+                  Match.orElse(() =>
+                    m.reservationErrorMessage({}, { locale: input.locale })
+                  )
+                )
+              ),
+              // Other callers tell missing consents apart; the site
+              // keeps showing its generic checkout failure.
+              Match.whenOr(
+                "legal_consent_required",
+                "early_performance_consent_required",
+                () => m.reservationErrorMessage({}, { locale: input.locale })
+              ),
+              Match.exhaustive
             ),
             cause: error,
           })

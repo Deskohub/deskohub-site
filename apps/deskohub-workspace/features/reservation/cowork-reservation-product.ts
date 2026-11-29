@@ -11,10 +11,7 @@ import {
   storedPlusCoworkReservationDetailsSchema,
   storedProfiCoworkReservationDetailsSchema,
   storedReservedDeskCoworkReservationDetailsSchema,
-  workspaceCoworkProductIdentitySchema,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
-
-export { workspaceCoworkProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 
 import { Match, Schema, SchemaGetter } from "effect";
 import {
@@ -41,27 +38,9 @@ export const coworkReservationProductInputSchema = Schema.Struct({
   monitorOption: coworkReservationMonitorOptionInputSchema,
 });
 
-export type WorkspaceCoworkProductIdentity =
-  typeof workspaceCoworkProductIdentitySchema.Type;
-
 export type { WorkspaceCoworkAvailabilityTarget } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
-
-export const workspaceCoworkProductKeySchema = Schema.TemplateLiteral([
-  workspaceCoworkProductIdentitySchema.fields.kind,
-  ":",
-  workspaceCoworkProductIdentitySchema.fields.tier,
-]);
-
-export type WorkspaceCoworkProductKey =
-  typeof workspaceCoworkProductKeySchema.Type;
-
-export const getWorkspaceCoworkProductKey = ({
-  kind,
-  tier,
-}: WorkspaceCoworkProductIdentity): WorkspaceCoworkProductKey =>
-  `${kind}:${tier}`;
-
 export {
+  getWorkspaceCoworkProductKey,
   normalizedBasicCoworkReservationProductSchema,
   normalizedCoworkReservationProductSchema,
   normalizedOpenSpaceCoworkReservationProductSchema,
@@ -69,6 +48,7 @@ export {
   normalizedProfiCoworkReservationProductSchema,
   normalizedReservedDeskCoworkReservationProductSchema,
   storedCoworkReservationDetailsSchema,
+  workspaceCoworkProductKeySchema,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 
 // A profi selection must name a monitor; decoding rejects one that does not,
