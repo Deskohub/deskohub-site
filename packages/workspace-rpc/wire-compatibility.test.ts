@@ -19,6 +19,10 @@ import { readGalleryBaseline } from "./fixtures/gallery-baseline";
 import galleryRecorded from "./fixtures/gallery-baseline.json" with {
   type: "json",
 };
+import { readLegalBaseline } from "./fixtures/legal-baseline";
+import legalRecorded from "./fixtures/legal-baseline.json" with {
+  type: "json",
+};
 import { readMobileBaseline } from "./fixtures/mobile-baseline";
 import mobileRecorded from "./fixtures/mobile-baseline.json" with {
   type: "json",
@@ -73,6 +77,7 @@ import {
 import { AccountAccessRefused } from "./src/account";
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
+import { LegalUnavailable } from "./src/legal";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
 import {
   ReferralNoticeAccessRefused,
@@ -83,6 +88,7 @@ import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...referralsRecorded,
+  ...legalRecorded,
   ...accountRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
@@ -277,6 +283,12 @@ const preparedPayState = {
   expiresAt: "2026-06-10T09:30:00Z",
 };
 
+const marketingManagement = {
+  pending: "synthetic-pending-credential",
+  session: "synthetic-session-credential",
+};
+const analyticsGrantedAt = "2026-06-10T09:30:00.123Z";
+
 const syntheticProfile = {
   firstName: "Fixture",
   lastName: "Visitor",
@@ -470,6 +482,110 @@ const successValues = {
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
+  ],
+  "Legal.marketingPreferences": [
+    {
+      result: {
+        status: "active",
+        source: "link",
+        context: "synthetic-context",
+        dismissalContext: "synthetic-dismissal",
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "absent",
+        source: "account",
+        context: "synthetic-context",
+      },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+    {
+      result: {
+        status: "pending-link",
+        context: "synthetic-context",
+        dismissalContext: "synthetic-dismissal",
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "invalid-link",
+        dismissalContext: "synthetic-dismissal",
+      },
+      invalidated: [],
+    },
+    { result: { status: "unavailable" }, invalidated: [] },
+  ],
+  "Legal.saveMarketingPreferences": [
+    { result: { status: "saved" }, invalidated: [] },
+    {
+      result: { status: "rejected", reason: "pending-confirmation-required" },
+      invalidated: [],
+    },
+  ],
+  "Legal.confirmMarketingManagement": [
+    {
+      result: {
+        outcome: { status: "confirmed" },
+        cookieWrites: [
+          {
+            kind: "session",
+            token: "synthetic-session-credential",
+            expiresAt: "2026-06-11T09:30:00.000Z",
+          },
+        ],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: { status: "rejected", reason: "invalid-link" },
+        cookieWrites: [],
+      },
+      invalidated: [],
+    },
+  ],
+  "Legal.clearMarketingManagement": [
+    {
+      result: {
+        outcome: { status: "cleared" },
+        cookieWrites: [{ kind: "clear" }],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: { status: "rejected", reason: "stale-context" },
+        cookieWrites: [],
+      },
+      invalidated: [],
+    },
+  ],
+  "Legal.analyticsPreference": [
+    { status: "available", granted: true },
+    { status: "signed-out" },
+  ],
+  "Legal.saveAnalyticsPreference": [
+    {
+      result: {
+        status: "recorded",
+        accountId: "synthetic-account",
+        decidedAt: analyticsGrantedAt,
+        personAnonymisation: { reason: "withdrawn-account" },
+      },
+      invalidated: [],
+    },
+    { result: { status: "signed-out" }, invalidated: [] },
+  ],
+  "Legal.recordDeviceAnalyticsConsent": [
+    { result: { withdrawnAt: analyticsGrantedAt }, invalidated: [] },
+    { result: { withdrawnAt: null }, invalidated: [] },
+  ],
+  "Legal.resolveSilentAnalyticsGrant": [
+    { grantedAt: analyticsGrantedAt },
+    { grantedAt: null },
   ],
   "Referrals.accountSummary": [
     {
@@ -928,6 +1044,64 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Legal.marketingPreferences":
+      return {
+        request: { management: marketingManagement },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.saveMarketingPreferences":
+      return {
+        request: {
+          management: { session: marketingManagement.session },
+          source: "link",
+          context: "synthetic-context",
+          granted: true,
+          locale: "cs-CZ",
+          documentHash: "synthetic-marketing-document",
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.confirmMarketingManagement":
+    case "Legal.clearMarketingManagement":
+      return {
+        request: {
+          management: { pending: marketingManagement.pending },
+          context: "synthetic-context",
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.analyticsPreference":
+      return { request: {}, rejected: new LegalUnavailable() };
+    case "Legal.saveAnalyticsPreference":
+      return {
+        request: {
+          granted: false,
+          locale: "en-US",
+          documentHash: "synthetic-privacy-notice",
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.recordDeviceAnalyticsConsent":
+      return {
+        request: {
+          occasion: "hydration",
+          choice: {
+            decision: "grant",
+            locale: "cs-CZ",
+            decidedAt: analyticsGrantedAt,
+            documentHash: "synthetic-privacy-notice",
+          },
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.resolveSilentAnalyticsGrant":
+      return {
+        request: {
+          deviceHoldsConsentCookie: false,
+          privacyNoticeVersions: { "cs-CZ": "synthetic-privacy-notice" },
+        },
+        rejected: new LegalUnavailable(),
+      };
     case "Account.updateProfile":
       return {
         request: {
@@ -1326,6 +1500,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAccountBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
+      } else if (sample.tag.startsWith("Legal.")) {
+        reader = readLegalBaseline;
       } else if (
         sample.tag === "Checkout.applyDiscountCode" ||
         sample.tag === "Checkout.clearDiscountCode"
