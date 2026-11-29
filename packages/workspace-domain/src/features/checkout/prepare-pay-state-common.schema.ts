@@ -1,12 +1,12 @@
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
 import {
   checkoutAttemptIdSchema,
   checkoutSessionIdSchema,
-} from "@/features/checkout/checkout-identifiers";
-import { locales } from "@/features/i18n";
+} from "./checkout-identifiers";
 
 export const preparePayStateCommonSchema = Schema.Struct({
-  locale: Schema.Literals(locales),
+  locale: Schema.Literals(supportedLocales),
   checkoutSessionId: checkoutSessionIdSchema,
   checkoutAttemptId: checkoutAttemptIdSchema,
   advertisedPriceToken: Schema.NonEmptyString,
