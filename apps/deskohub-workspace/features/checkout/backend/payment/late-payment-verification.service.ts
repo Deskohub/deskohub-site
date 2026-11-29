@@ -7,7 +7,10 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { OrderPaymentHandler } from "./order-payment-handler";
-import { OrderPaymentHandlers } from "./order-payment-handlers.service";
+import {
+  liveOrderPaymentHandlers,
+  OrderPaymentHandlers,
+} from "./order-payment-handlers.service";
 import { PaymentProviders, type PaymentVerification } from "./payment-provider";
 import { PaymentProvidersLive } from "./payment-providers";
 import {
@@ -189,7 +192,7 @@ export class LatePaymentVerificationService extends Context.Service<
   static Live = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        OrderPaymentHandlers.Live,
+        liveOrderPaymentHandlers,
         PaymentAttemptRepository.Default,
         PaymentProvidersLive
       )

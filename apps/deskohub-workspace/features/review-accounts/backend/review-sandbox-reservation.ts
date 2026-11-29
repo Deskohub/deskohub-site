@@ -1,4 +1,7 @@
-import { createHash } from "node:crypto";
+import { reviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
+
+export { isReviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
+
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   getWorkspaceMeetingRoomPriceForDuration,
@@ -8,10 +11,9 @@ import { getCoworkReservationInterval } from "@/features/reservation/cowork-rese
 import { getStoredCoworkReservationDetails } from "@/features/reservation/cowork-reservation-product";
 import { getStoredMeetingRoomReservationDetails } from "@/features/reservation/meeting-room-reservation";
 import { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
-import {
-  type StoredWorkspaceReservationDetails,
-  type WorkspaceReservationId,
-  workspaceReservationIdSchema,
+import type {
+  StoredWorkspaceReservationDetails,
+  WorkspaceReservationId,
 } from "@/features/reservation/persistence-contracts";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import type { Money } from "@/shared/money/money";
@@ -34,23 +36,6 @@ export type ReviewSandboxReservation = {
   readonly total: Money;
   readonly state: "open" | "cancelled" | "expired" | "completed";
 };
-
-const sampleOrderIdPrefix = "review-sample-";
-
-/** Whether an order ID names a sample, so only those need a sample lookup. */
-export const isReviewSampleOrderId = (orderId: WorkspaceReservationId) =>
-  orderId.startsWith(sampleOrderIdPrefix);
-
-/** The order ID of one sample, stable per account and sample. */
-const sampleOrderId = (accountId: CustomerAccountId, sample: string) =>
-  workspaceReservationIdSchema.make(
-    `${sampleOrderIdPrefix}${createHash("sha256")
-      .update(
-        ["deskohub-workspace/review-sample", accountId, sample].join("\0")
-      )
-      .digest("base64url")
-      .slice(0, 22)}`
-  );
 
 const meetingRoomSampleDuration = { unit: "hour", amount: 4 } as const;
 
@@ -75,7 +60,7 @@ export const getReviewSampleReservations = (
 
   return [
     {
-      orderId: sampleOrderId(accountId, "past-cowork-day"),
+      orderId: reviewSampleOrderId(accountId, "past-cowork-day"),
       details: getStoredCoworkReservationDetails({
         entryTier: "open-space",
         coffee: false,
@@ -89,7 +74,7 @@ export const getReviewSampleReservations = (
     ...(meetingRoom
       ? [
           {
-            orderId: sampleOrderId(accountId, "upcoming-meeting-room"),
+            orderId: reviewSampleOrderId(accountId, "upcoming-meeting-room"),
             details: getStoredMeetingRoomReservationDetails({
               kind: "meeting-room",
               duration: meetingRoomSampleDuration,
