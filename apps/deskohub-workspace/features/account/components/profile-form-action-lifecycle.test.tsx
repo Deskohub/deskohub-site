@@ -63,6 +63,9 @@ mock.module("@/features/account/analytics-customer-link", () => ({
   refreshAnalyticsDotyposCustomerId: () => undefined,
 }));
 mock.module("@/features/account/avatar-actions", (): typeof avatarActions => ({
+  prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
+  commitCustomerAvatarUpload: () =>
+    Promise.resolve({ data: { status: "retryable" } }),
   removeCustomerAvatar: () => Promise.resolve({ data: { status: "removed" } }),
   uploadCustomerAvatar: () =>
     Promise.resolve({ data: { status: "retryable" } }),

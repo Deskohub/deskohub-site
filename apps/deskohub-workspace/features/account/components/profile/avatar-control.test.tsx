@@ -5,6 +5,7 @@ import {
   describe,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 import assert from "node:assert/strict";
@@ -45,7 +46,23 @@ mock.module("next/navigation", () => ({
   useRouter: () => ({ refresh: routerRefresh }),
 }));
 
+const uploadTicket = {
+  token: "00000000-0000-4000-8000-000000000001",
+  url: "https://api.cloudinary.test/v1_1/demo/image/upload",
+  fields: { signature: "signed" },
+};
+const prepareCustomerAvatarUpload = mock<
+  typeof avatarActions.prepareCustomerAvatarUpload
+>(() => Promise.resolve({ data: uploadTicket }));
+const commitCustomerAvatarUpload = mock<
+  typeof avatarActions.commitCustomerAvatarUpload
+>(() =>
+  Promise.resolve({ data: { status: "uploaded", avatar: existingAvatar } })
+);
+
 mock.module("@/features/account/avatar-actions", (): typeof avatarActions => ({
+  prepareCustomerAvatarUpload,
+  commitCustomerAvatarUpload,
   uploadCustomerAvatar: (input) => uploadResult(input),
   removeCustomerAvatar,
 }));
@@ -73,6 +90,10 @@ const chooseFile = (view: ReturnType<typeof renderControl>, file: File) => {
   fireEvent.change(avatarFileInput(view), { target: { files: [file] } });
 };
 
+afterAll(async () => {
+  await unregisterWorkspaceComponentTestEnv();
+});
+
 describe("AvatarControl failure feedback", () => {
   beforeAll(async () => {
     ({ AvatarControl: AvatarControlForTest } = await import(
@@ -86,10 +107,6 @@ describe("AvatarControl failure feedback", () => {
     removeResult = () => Promise.resolve({ data: { status: "removed" } });
     removeCustomerAvatar.mockClear();
     routerRefresh.mockClear();
-  });
-
-  afterAll(async () => {
-    await unregisterWorkspaceComponentTestEnv();
   });
 
   test("shows a localized validation error for a zero-byte file and keeps the previous image", async () => {
@@ -470,4 +487,114 @@ describe("AvatarControl failure feedback", () => {
     expect(pickerClick).toHaveBeenCalledTimes(1);
     expect(view.getByRole("status").textContent).toBe("");
   });
+});
+
+describe("AvatarControl direct upload", () => {
+  let providerFetch: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
+
+  beforeAll(async () => {
+    ({ AvatarControl: AvatarControlForTest } = await import(
+      "./avatar-control"
+    ));
+    providerFetch = spyOn(globalThis, "fetch");
+  });
+
+  afterEach(() => {
+    cleanup();
+    providerFetch.mockReset();
+    prepareCustomerAvatarUpload.mockClear();
+    commitCustomerAvatarUpload.mockClear();
+    routerRefresh.mockClear();
+  });
+
+  afterAll(() => {
+    providerFetch.mockRestore();
+  });
+
+  const renderDirect = () =>
+    render(
+      <AvatarControlForTest
+        avatar={existingAvatar}
+        directUpload
+        firstName="Ada"
+        lastName="Lovelace"
+        locale="en-US"
+      />
+    );
+
+  const png = () => new File(["png"], "a.png", { type: "image/png" });
+
+  test("sends the signed fields to the provider, then commits the token", async () => {
+    providerFetch.mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: 200 }))
+    );
+    const view = renderDirect();
+    await act(async () => chooseFile(view, png()));
+
+    await waitFor(() =>
+      expect(commitCustomerAvatarUpload).toHaveBeenCalledTimes(1)
+    );
+    expect(commitCustomerAvatarUpload.mock.calls[0]?.[0]).toEqual({
+      token: uploadTicket.token,
+    });
+    const [url, init] = providerFetch.mock.calls[0] ?? [];
+    expect(url).toBe(uploadTicket.url);
+    const body = init?.body;
+    assert(body instanceof FormData);
+    expect(body.get("signature")).toBe("signed");
+    expect(body.get("file")).toBeInstanceOf(File);
+    await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
+  });
+
+  test.each([
+    [
+      "a provider client error",
+      () => Promise.resolve(new Response(null, { status: 400 })),
+      () => m.accountProfileAvatarErrorUndecodable({}, { locale: "en-US" }),
+    ],
+    [
+      "a provider server error",
+      () => Promise.resolve(new Response(null, { status: 502 })),
+      () => m.accountProfileAvatarErrorRetryable({}, { locale: "en-US" }),
+    ],
+    [
+      "a network failure",
+      () => Promise.reject(new TypeError("network")),
+      () => m.accountProfileAvatarErrorRetryable({}, { locale: "en-US" }),
+    ],
+  ] as const)("maps %s without committing", async (_, respond, message) => {
+    providerFetch.mockImplementation(respond);
+    const view = renderDirect();
+    await act(async () => chooseFile(view, png()));
+
+    await waitFor(() => expect(view.getByText(message())).toBeDefined());
+    expect(commitCustomerAvatarUpload).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [
+      "an unsupported type",
+      () => new File(["gif"], "a.gif", { type: "image/gif" }),
+      () =>
+        m.accountProfileAvatarErrorUnsupportedFormat({}, { locale: "en-US" }),
+    ],
+    [
+      "a file over 2 MiB",
+      () =>
+        new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.png", {
+          type: "image/png",
+        }),
+      () => m.accountProfileAvatarErrorFileTooLarge({}, { locale: "en-US" }),
+    ],
+  ] as const)(
+    "refuses %s before preparing an upload",
+    async (_, file, message) => {
+      const view = renderDirect();
+      await act(async () => chooseFile(view, file()));
+
+      await waitFor(() => expect(view.getByText(message())).toBeDefined());
+      expect(prepareCustomerAvatarUpload).not.toHaveBeenCalled();
+      expect(providerFetch).not.toHaveBeenCalled();
+    }
+  );
 });
