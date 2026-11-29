@@ -84,12 +84,18 @@ mock.module("./checkout-payment-runtime", () => ({
       })
     ),
 }));
+const discountRuntime = await import("./checkout-discount-runtime");
 mock.module("./checkout-discount-runtime", () => ({
+  ...discountRuntime,
   checkoutDiscountRuntime: () => Layer.empty,
-  checkoutAccountAuthentication: Layer.empty,
 }));
+const rememberedReferral = await import(
+  "../referrals/remembered-referral.service"
+);
 mock.module("../referrals/remembered-referral.service", () => ({
+  ...rememberedReferral,
   RememberedReferral: {
+    ...rememberedReferral.RememberedReferral,
     inMemory: (cookie: { value?: string }) => {
       referralCookie = cookie;
       return Layer.empty;

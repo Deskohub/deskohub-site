@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
+import { readAccountBaseline } from "./fixtures/account-baseline";
+import accountRecorded from "./fixtures/account-baseline.json" with {
+  type: "json",
+};
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
@@ -71,6 +75,7 @@ import {
   WorkspaceRpcs,
   workspaceCacheTags,
 } from "./src";
+import { AccountAccessRefused } from "./src/account";
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
@@ -83,6 +88,7 @@ import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...referralsRecorded,
+  ...accountRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
@@ -107,7 +113,10 @@ const webhookAt = "2099-07-01T09:30:00Z";
 
 /** The fields a typed error carries across the wire. */
 const errorFields = (error: { readonly _tag: string }) => {
-  if (error instanceof ReferralNoticeAccessRefused)
+  if (
+    error instanceof ReferralNoticeAccessRefused ||
+    error instanceof AccountAccessRefused
+  )
     return { _tag: error._tag, reason: error.reason };
   if (error instanceof NexiWebhookRefused) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
@@ -295,6 +304,19 @@ const preparedPayState = {
   expiresAt: "2026-06-10T09:30:00Z",
 };
 
+const syntheticProfile = {
+  firstName: "Fixture",
+  lastName: "Visitor",
+  phone: "+420777555222",
+  billing: {
+    kind: "business",
+    companyName: "Fixture s.r.o.",
+    companyId: "27074358",
+    vatId: "CZ27074358",
+    city: "Praha",
+  },
+};
+
 const paymentDocuments = {
   termsAndConditions: {
     path: "/cs-CZ/terms-and-conditions",
@@ -310,6 +332,46 @@ const paymentContext = {
 };
 
 const successValues = {
+  "Account.updateProfile": [
+    {
+      result: { status: "updated" },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+  ],
+  "Account.completeProfile": [
+    {
+      result: {
+        completion: { status: "completed", referral: { status: "applied" } },
+        forgetRememberedReferral: true,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        completion: { status: "referral-code-unavailable" },
+        forgetRememberedReferral: false,
+      },
+      invalidated: [],
+    },
+  ],
+  "Account.updateLocalePreference": [
+    { result: { status: "saved" }, invalidated: [] },
+  ],
+  "Account.lookupAresBusiness": [
+    {
+      status: "found",
+      company: {
+        companyName: "Fixture s.r.o.",
+        companyId: "27074358",
+        country: "CZ",
+      },
+    },
+    { status: "not-found" },
+  ],
+  "Account.customerLink": [
+    { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
+    { accountId: null, dotyposCustomerId: null },
+  ],
   "Checkout.submitReservation": [
     {
       result: {
@@ -962,6 +1024,46 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Account.updateProfile":
+      return {
+        request: {
+          released: true,
+          phoneRegion: "CZ",
+          profile: syntheticProfile,
+        },
+        rejected: new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
+    case "Account.completeProfile":
+      return {
+        request: {
+          released: true,
+          phoneRegion: "CZ",
+          profile: { ...syntheticProfile, referralCode: "SYNTHETIC-REF" },
+          rememberedReferralCode: "SYNTHETIC-REF",
+        },
+        rejected: new AccountAccessRefused({
+          reason: "unavailable",
+          code: "dotypos.customer-lookup",
+        }),
+      };
+    case "Account.updateLocalePreference":
+      return {
+        request: { locale: "cs-CZ" },
+        rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
+      };
+    case "Account.lookupAresBusiness":
+      return {
+        request: { ico: "27074358" },
+        rejected: new AccountAccessRefused({ reason: "unverified-email" }),
+      };
+    case "Account.customerLink":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
     case "Referrals.accountSummary":
       return {
         request: {
@@ -1310,7 +1412,9 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (sample.tag.startsWith("Referrals.")) {
+      if (sample.tag.startsWith("Account.")) {
+        reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
       } else if (
         sample.tag === "Checkout.applyDiscountCode" ||

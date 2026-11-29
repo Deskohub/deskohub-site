@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { NextResponse } from "next/server";
-import { accountCustomerLinkFor } from "@/features/account/backend/account-customer-link";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { customerLinkWithTransport } from "@/features/account/backend/account-transport.server";
+import { baseLocale } from "@/features/i18n";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
@@ -21,15 +21,12 @@ export const GET = defineWorkspaceRoute(
     caller: "client",
   },
   () =>
-    CurrentCustomerAccount.pipe(
-      Effect.flatMap((current) => current.peek),
-      Effect.flatMap(accountCustomerLinkFor),
+    customerLinkWithTransport(baseLocale).pipe(
       Effect.map((link) =>
         NextResponse.json(link, {
           headers: { "Cache-Control": "private, no-store" },
         })
       ),
-      Effect.provide(CurrentCustomerAccount.Live),
       Effect.mapError(
         (cause) =>
           new WorkspaceRouteFailure({
