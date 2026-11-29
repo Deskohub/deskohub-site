@@ -1,7 +1,4 @@
-import {
-  type CorrectiveDocumentNumber,
-  correctiveDocumentNumberSchema,
-} from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 
 export {
   type CorrectiveDocumentNumber,
@@ -9,7 +6,7 @@ export {
   formatCorrectiveDocumentNumber,
 } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 
-import { BigDecimal, Schema } from "effect";
+import { BigDecimal } from "effect";
 
 export {
   type CorrectiveDocument,
