@@ -74,6 +74,7 @@ const createStandaloneAccessCodeWorkflow = (
     ),
     (client) =>
       client.createStandaloneAccessCode(input).pipe(
+        Effect.map(({ result }) => result),
         Effect.catchTags({
           CallerUnauthenticated: refusedAdministrator,
           CallerForbidden: refusedAdministrator,

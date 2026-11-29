@@ -6,6 +6,7 @@ import {
 } from "@deskohub/workspace-admin-api/workspace-admin-api";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { Mutation } from "../cache-tags";
 import { CallerContext, RequireAdministrator } from "../caller";
 
 /**
@@ -66,7 +67,7 @@ export const CreateStandaloneAccessCodeResponse = Schema.Union([
 export class StandaloneAccessCodeRpcs extends RpcGroup.make(
   Rpc.make("AdminAccess.createStandaloneAccessCode", {
     payload: CreateStandaloneAccessCodeRequest,
-    success: CreateStandaloneAccessCodeResponse,
+    success: Mutation(CreateStandaloneAccessCodeResponse),
     error: StandaloneAccessCodeUnavailable,
   })
 )

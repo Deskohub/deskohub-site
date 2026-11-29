@@ -18,13 +18,24 @@ import {
   RequireAdministrator,
   StandaloneAccessCodeRpcs,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { CallerContextLive } from "../../workspace-rpc-handlers";
+import {
+  RequireAdministratorLive,
+  WorkspaceSessionAuthority,
+} from "../account/auth/rpc-session";
+import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import {
   StandaloneAccessCodeAdministration,
   StandaloneAccessCodeCreationError,
 } from "./backend/standalone-access-code-administration.service";
-import { standaloneAccessCodeRpcHandlers } from "./standalone-access-code-rpc-handlers";
+import {
+  StandaloneAccessCodeRpcHandlers,
+  StandaloneAccessCodeRpcHandlersOver,
+} from "./standalone-access-code-rpc-handlers";
 
 const actor = {
   accountId: Schema.decodeSync(customerAccountIdSchema)("synthetic-admin"),
@@ -97,7 +108,7 @@ const run = <A, E>(
       ),
       Effect.scoped,
       Effect.provide(
-        standaloneAccessCodeRpcHandlers.pipe(
+        StandaloneAccessCodeRpcHandlersOver.pipe(
           Layer.provideMerge(gate),
           Layer.provideMerge(
             // The group's CallerContext resolves the caller; here it is fixed.
@@ -124,7 +135,10 @@ test("creates as the gate's administrator and records the caller's channel", asy
     createCode({ ...request, providerCredentialRemovedAttemptId: attemptId })
   );
 
-  expect(result).toEqual({ status: "succeeded", outcome: createdOutcome });
+  expect(result).toEqual({
+    result: { status: "succeeded", outcome: createdOutcome },
+    invalidated: [],
+  });
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0]?.[0]).toEqual({
     attemptId,
@@ -149,8 +163,8 @@ test("answers a provider rejection as a failed creation", async () => {
     createCode(request)
   );
   expect(result).toEqual({
-    status: "failed",
-    outcome: { outcome: "rejected" },
+    result: { status: "failed", outcome: { outcome: "rejected" } },
+    invalidated: [],
   });
 });
 
@@ -170,8 +184,11 @@ test("carries the cleanup target of an ambiguous attempt", async () => {
     createCode(request)
   );
   expect(result).toEqual({
-    status: "failed",
-    outcome: { outcome: "ambiguous", cleanupTarget },
+    result: {
+      status: "failed",
+      outcome: { outcome: "ambiguous", cleanupTarget },
+    },
+    invalidated: [],
   });
 });
 
@@ -198,4 +215,104 @@ test("refuses a non-administrator before creating anything", async () => {
   );
   expect(failure).toMatchObject({ _tag: "CallerForbidden" });
   expect(create).not.toHaveBeenCalled();
+});
+
+/** Calls through the real session gate, which reads the role grant. */
+const runGated = <A, E>(
+  granted: boolean,
+  handlers: Layer.Layer<Layer.Success<typeof StandaloneAccessCodeRpcHandlers>>,
+  use: (
+    create: (payload: typeof request) => Effect.Effect<unknown, unknown>
+  ) => Effect.Effect<A, E>
+) =>
+  Effect.runPromise(
+    RpcTest.makeClient(StandaloneAccessCodeRpcs).pipe(
+      Effect.flatMap((client) =>
+        use((payload) =>
+          client["AdminAccess.createStandaloneAccessCode"](payload)
+        )
+      ),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          handlers,
+          RequireAdministratorLive.pipe(
+            Layer.provide(
+              Layer.mock(AccountRoleGrants)({
+                has: () => Effect.succeed(granted),
+              })
+            )
+          ),
+          CallerContextLive.pipe(
+            Layer.provide(
+              Layer.merge(
+                Layer.succeed(WorkspaceSessionAuthority, {
+                  getSession: async () => ({
+                    user: {
+                      id: actor.accountId,
+                      email: actor.email,
+                      emailVerified: true,
+                      name: "Synthetic administrator",
+                      createdAt: new Date(0),
+                      updatedAt: new Date(0),
+                      deletionRequestedAt: null,
+                    },
+                  }),
+                }),
+                Layer.mock(ReviewAccounts)({
+                  isReviewAccount: () => Effect.succeed(false),
+                })
+              )
+            )
+          ),
+          layerCallerContextClient({
+            ...caller,
+            cookie: "__Secure-better-auth.session_token=synthetic-session",
+          })
+        )
+      )
+    )
+  );
+
+test("creates through the real gate only for a granted administrator", async () => {
+  const create = mock<StandaloneAccessCodeAdministration["Service"]["create"]>(
+    () => Effect.succeed(createdOutcome)
+  );
+  const handlers = StandaloneAccessCodeRpcHandlersOver.pipe(
+    Layer.provide(Layer.succeed(StandaloneAccessCodeAdministration, { create }))
+  );
+
+  const refused = await runGated(false, handlers, (createCode) =>
+    Effect.flip(createCode(request))
+  );
+  expect(refused).toMatchObject({ _tag: "CallerForbidden" });
+  expect(create).not.toHaveBeenCalled();
+
+  const created = await runGated(true, handlers, (createCode) =>
+    createCode(request)
+  );
+  expect(created).toEqual({
+    result: { status: "succeeded", outcome: createdOutcome },
+    invalidated: [],
+  });
+  expect(create.mock.calls[0]?.[0]).toMatchObject({
+    actor,
+    source: "admin-ui",
+  });
+});
+
+test("answers unavailable when the lock's target device is not configured", async () => {
+  const handlers = StandaloneAccessCodeRpcHandlers.pipe(
+    // The refusal comes before any attempt is logged, so no database is reached.
+    Layer.provide(Layer.succeed(WorkspaceDatabase, {} as never)),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({ WORKSPACE_DEPLOYMENT_STAGE: "sandbox" })
+      )
+    )
+  );
+  const failure = await runGated(true, handlers, (createCode) =>
+    Effect.flip(createCode(request))
+  );
+  expect(failure).toMatchObject({ _tag: "StandaloneAccessCodeUnavailable" });
 });

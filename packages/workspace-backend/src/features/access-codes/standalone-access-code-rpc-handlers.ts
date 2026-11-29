@@ -9,16 +9,20 @@ import { currentAdministrationProvenance } from "../administration/administratio
 import { StandaloneAccessCodeAdministration } from "./backend/standalone-access-code-administration.service";
 import { StandaloneAccessCodeAttemptLogRepository } from "./backend/standalone-access-code-attempt-log.repository";
 
+type Unavailable = StandaloneAccessCodeUnavailable;
+
 /**
- * The handlers over whichever access-code administration the caller
- * provides. The acting administrator and source come from the gate, never
- * from the payload.
+ * The handlers with each call scoped to the access-code administration the
+ * caller provides. The acting administrator and source come from the gate,
+ * never from the payload.
  */
-const handlersOver = <R>(
-  administration: Effect.Effect<
-    StandaloneAccessCodeAdministration["Service"],
-    StandaloneAccessCodeUnavailable,
-    R
+const handlersWith = <Provided = never>(
+  withAdministration: <A, E, R>(
+    effect: Effect.Effect<A, E, R>
+  ) => Effect.Effect<
+    A,
+    E | Unavailable,
+    Exclude<R, StandaloneAccessCodeAdministration> | Provided
   >
 ) =>
   StandaloneAccessCodeRpcs.toLayer(
@@ -33,39 +37,46 @@ const handlersOver = <R>(
         providerCredentialRemovedAttemptId,
       }) {
         const provenance = yield* currentAdministrationProvenance;
-        const service = yield* administration;
-        return yield* service
-          .create({
-            attemptId,
-            ...provenance,
-            request: { name, startsAt, endsAt },
-            ...(providerCredentialRemovedAttemptId !== undefined && {
-              providerCredentialRemovedAttemptId,
-            }),
+        const result = yield* withAdministration(
+          Effect.gen(function* () {
+            const service = yield* StandaloneAccessCodeAdministration;
+            return yield* service
+              .create({
+                attemptId,
+                ...provenance,
+                request: { name, startsAt, endsAt },
+                ...(providerCredentialRemovedAttemptId !== undefined && {
+                  providerCredentialRemovedAttemptId,
+                }),
+              })
+              .pipe(
+                Effect.map((outcome) => ({
+                  status: "succeeded" as const,
+                  outcome,
+                })),
+                Effect.catch((error) => {
+                  const failure = toStandaloneAccessCodeCreationFailure(error);
+                  return failure === null
+                    ? Effect.fail(new StandaloneAccessCodeUnavailable())
+                    : Effect.succeed({
+                        status: "failed" as const,
+                        outcome: failure,
+                      });
+                })
+              );
           })
-          .pipe(
-            Effect.map((outcome) => ({
-              status: "succeeded" as const,
-              outcome,
-            })),
-            Effect.catch((error) => {
-              const failure = toStandaloneAccessCodeCreationFailure(error);
-              return failure === null
-                ? Effect.fail(new StandaloneAccessCodeUnavailable())
-                : Effect.succeed({
-                    status: "failed" as const,
-                    outcome: failure,
-                  });
-            })
-          );
+        );
+        return { result, invalidated: [] };
       }),
     })
   );
 
 /** The handlers over the access-code administration already in context. */
-export const standaloneAccessCodeRpcHandlers = Layer.unwrap(
+export const StandaloneAccessCodeRpcHandlersOver = Layer.unwrap(
   Effect.map(StandaloneAccessCodeAdministration, (service) =>
-    handlersOver(Effect.succeed(service))
+    handlersWith((effect) =>
+      Effect.provideService(effect, StandaloneAccessCodeAdministration, service)
+    )
   )
 );
 
@@ -83,8 +94,10 @@ const administrationLive = StandaloneAccessCodeAdministration.Default.pipe(
   )
 );
 
-export const StandaloneAccessCodeRpcHandlers = handlersOver(
-  Effect.service(StandaloneAccessCodeAdministration).pipe(
+export const StandaloneAccessCodeRpcHandlers = handlersWith<
+  Layer.Services<typeof administrationLive>
+>((effect) =>
+  effect.pipe(
     Effect.provide(administrationLive),
     Effect.catchCause(() => Effect.fail(new StandaloneAccessCodeUnavailable()))
   )

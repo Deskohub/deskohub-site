@@ -98,8 +98,11 @@ describe("createStandaloneAccessCode over the Workspace backend", () => {
     access.set("administrator");
     remoteCalls.length = 0;
     remoteResult = Effect.succeed({
-      status: "succeeded",
-      outcome: createdOutcome,
+      result: {
+        status: "succeeded",
+        outcome: createdOutcome,
+      },
+      invalidated: [],
     });
 
     await expect(createStandaloneAccessCode(validInput)).resolves.toEqual({
@@ -111,8 +114,11 @@ describe("createStandaloneAccessCode over the Workspace backend", () => {
 
   test("passes a creation failure through as data", async () => {
     remoteResult = Effect.succeed({
-      status: "failed",
-      outcome: { outcome: "rejected" },
+      result: {
+        status: "failed",
+        outcome: { outcome: "rejected" },
+      },
+      invalidated: [],
     });
 
     await expect(createStandaloneAccessCode(validInput)).resolves.toEqual({

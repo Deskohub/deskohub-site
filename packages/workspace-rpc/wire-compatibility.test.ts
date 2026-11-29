@@ -828,21 +828,36 @@ const successValues = {
   ],
   "AdminAccess.createStandaloneAccessCode": [
     {
-      status: "succeeded",
-      outcome: { ...accessCodeResult, outcome: "created", pin: "7654321" },
-    },
-    {
-      status: "succeeded",
-      outcome: { ...accessCodeResult, outcome: "already-created" },
-    },
-    {
-      status: "failed",
-      outcome: {
-        outcome: "ambiguous",
-        cleanupTarget: { attemptId: accessAttemptId, name: "Synthetic guest" },
+      result: {
+        status: "succeeded",
+        outcome: { ...accessCodeResult, outcome: "created", pin: "7654321" },
       },
+      invalidated: [],
     },
-    { status: "failed", outcome: { outcome: "rejected" } },
+    {
+      result: {
+        status: "succeeded",
+        outcome: { ...accessCodeResult, outcome: "already-created" },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "failed",
+        outcome: {
+          outcome: "ambiguous",
+          cleanupTarget: {
+            attemptId: accessAttemptId,
+            name: "Synthetic guest",
+          },
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "failed", outcome: { outcome: "rejected" } },
+      invalidated: [],
+    },
   ],
   "AdminCli.describeApproval": [
     { administratorEmail: adminEmail, request: null },

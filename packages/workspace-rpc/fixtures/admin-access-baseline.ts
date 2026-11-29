@@ -153,7 +153,7 @@ const schemasFor = (tag: string) => {
           endsAt: Schema.String,
           providerCredentialRemovedAttemptId: Schema.optionalKey(Schema.String),
         }),
-        success: CreateCodeResponse,
+        success: mutation(CreateCodeResponse),
         error: tagged("StandaloneAccessCodeUnavailable"),
       };
     case "AdminCli.describeApproval":
