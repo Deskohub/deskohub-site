@@ -115,8 +115,15 @@ export const exchangeResponse = (
     headers,
   });
 
+/** A failure while forwarding an exchange through the gateway. */
+export type ExchangeFailure =
+  | GatewaySurfaceRejected
+  | ExchangeBodyTooLarge
+  | ExchangeBodyInvalid
+  | ExchangeStreamInvalid;
+
 /** The caller-facing status for a forwarding failure. */
-export const exchangeFailureStatus = (error: unknown) => {
+export const exchangeFailureStatus = (error: ExchangeFailure) => {
   if (error instanceof GatewaySurfaceRejected) return 404;
   if (error instanceof ExchangeBodyTooLarge) return 413;
   return 503;

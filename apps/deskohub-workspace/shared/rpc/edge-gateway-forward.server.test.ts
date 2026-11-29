@@ -31,14 +31,14 @@ const body = (value: string): Chunk => ({
 });
 
 const respond = (
-  chunks: Stream.Stream<Chunk, unknown>,
+  chunks: Stream.Stream<Chunk, Error>,
   init: RequestInit = { method: "POST" }
 ) =>
   Effect.runPromise(
     streamedExchangeResponse(new Request(`${origin}/api/mcp`, init), chunks)
   );
 
-const failureStatus = (chunks: Stream.Stream<Chunk, unknown>) =>
+const failureStatus = (chunks: Stream.Stream<Chunk, Error>) =>
   Effect.runPromise(
     streamedExchangeResponse(new Request(`${origin}/api/mcp`), chunks).pipe(
       Effect.match({
