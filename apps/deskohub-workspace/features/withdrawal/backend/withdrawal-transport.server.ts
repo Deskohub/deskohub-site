@@ -1,6 +1,6 @@
 import "server-only";
 
-import { WithdrawalUnavailable } from "@deskohub/workspace-rpc";
+import { AccountAccessRefused } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { accountFailure } from "@/features/account/backend/account-transport.server";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
@@ -64,16 +64,17 @@ const withSignedInCustomer = <A, E>(
   }).pipe(Effect.provide(withdrawalLayer));
 
 /**
- * A remote refusal reads as the account sections raise it; the ledger's own
- * failure, like any transport failure, as an unavailable withdrawal.
+ * A remote account or caller refusal reads as the account sections raise it;
+ * the ledger's own failure, like any transport or preview failure, as an
+ * unavailable withdrawal.
  */
 const remoteFailure = (error: { readonly _tag: string }) =>
-  error instanceof WithdrawalUnavailable || error._tag === "BackendUnavailable"
-    ? new WithdrawalUnavailableError({
+  error instanceof AccountAccessRefused || error._tag.startsWith("Caller")
+    ? accountFailure(error)
+    : new WithdrawalUnavailableError({
         message: "The Workspace backend could not serve the withdrawal.",
         cause: error,
-      })
-    : accountFailure(error);
+      });
 
 /** Runs one withdrawal RPC as the signed-in customer of this request. */
 const callWithdrawals = <A, E extends { readonly _tag: string }>(
