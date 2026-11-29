@@ -1,0 +1,295 @@
+import "@/shared/testing/workspace-test-env";
+
+import { expect, mock, test } from "bun:test";
+import type {
+  AccountEntryPackHoldings,
+  AccountUnlimitedPassHolding,
+} from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
+import {
+  CallerForbidden,
+  CallerUnauthenticated,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc";
+import { ConfigProvider, Effect, Layer } from "effect";
+import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import {
+  type CustomerAccountId,
+  customerAccountIdSchema,
+} from "@/features/account/customer-account";
+import { orderIdSchema } from "@/features/order";
+import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
+
+const { passesBackend } = await import(
+  "@/shared/rpc/workspace-backend-preview.server"
+);
+
+test.each([
+  { setting: undefined, expected: "local" },
+  { setting: "local", expected: "local" },
+  { setting: "rpc", expected: "rpc" },
+])(
+  "selects $expected passes transport for $setting",
+  async ({ setting, expected }) => {
+    const config = ConfigProvider.fromEnvRecord({
+      VERCEL_ENV: "production",
+      ...(setting && { WORKSPACE_PASSES_TRANSPORT: setting }),
+    });
+    const backend = await Effect.runPromise(
+      passesBackend.pipe(Effect.provide(ConfigProvider.layer(config)))
+    );
+    expect(backend.transport).toBe(expected);
+  }
+);
+
+const orderId = orderIdSchema.make("72823c14-d2de-4a19-94ec-8b70ad590242");
+const accountId: CustomerAccountId =
+  customerAccountIdSchema.make("synthetic-account");
+const day = (value: string) => plainDateStringSchema.make(value);
+
+const entryPacks: AccountEntryPackHoldings = {
+  held: [
+    {
+      orderId,
+      tier: "open-space",
+      entryCount: 10,
+      entriesLeft: 4,
+      boughtAt: "2026-06-01T08:00:00Z",
+      validUntil: day("2026-12-01"),
+      status: "active",
+      bookable: true,
+      canViewOrderStatus: true,
+      gift: { buyerName: "Fixture Buyer" },
+    },
+  ],
+  boughtForOthers: [
+    {
+      orderId,
+      invitation: "sent",
+      claimed: false,
+      canResend: true,
+      product: { kind: "entry-pack", tier: "open-space", size: 5 },
+    },
+  ],
+};
+const unlimitedPass: AccountUnlimitedPassHolding = {
+  orderId,
+  tier: "reserved-desk",
+  boughtForYou: false,
+  firstDay: day("2026-06-01"),
+  lastDay: day("2026-06-30"),
+  seating: { kind: "assigned", name: "Desk 4" },
+  canViewOrderStatus: true,
+  renewable: false,
+  status: "active",
+  day: 3,
+  totalDays: 30,
+  daysLeft: 28,
+};
+const startDates = {
+  status: "ready" as const,
+  today: day("2026-06-10"),
+  lastStartDate: day("2026-08-10"),
+  starts: {
+    "open-space": [day("2026-06-10")],
+    "reserved-desk": [],
+    "reserved-desk-workstation": {
+      "2x27-qhd": [day("2026-06-11")],
+      "2x32-qhd": [],
+      "2x27-4k": [],
+      "2x32-4k": [],
+    },
+  },
+};
+
+const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
+type RpcClient = Effect.Success<
+  ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
+>;
+type PassesClient = Pick<
+  RpcClient,
+  "accountEntryPacks" | "accountUnlimitedPasses" | "unlimitedPassStartDates"
+>;
+const invalidated = [workspaceCacheTags.reservations];
+const entryPackRead = mock<PassesClient["accountEntryPacks"]>(() =>
+  Effect.succeed({ result: entryPacks, invalidated })
+);
+const unlimitedRead = mock<PassesClient["accountUnlimitedPasses"]>(() =>
+  Effect.succeed({ result: [unlimitedPass], invalidated: [] })
+);
+const startDatesRead = mock<PassesClient["unlimitedPassStartDates"]>(() =>
+  Effect.succeed(startDates)
+);
+const remote = mock(
+  (
+    _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
+    run: (client: PassesClient) => Effect.Effect<unknown, unknown>
+  ) =>
+    run({
+      accountEntryPacks: entryPackRead,
+      accountUnlimitedPasses: unlimitedRead,
+      unlimitedPassStartDates: startDatesRead,
+    })
+);
+const revalidate = mock((_tag: string, _profile: string) => undefined);
+const afterResponse: Array<() => void> = [];
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcModule,
+  withWorkspaceRpcClient: remote,
+}));
+mock.module("next/cache", () => ({
+  revalidateTag: revalidate,
+  updateTag: mock(() => undefined),
+}));
+mock.module("next/server", () => ({
+  after: (callback: () => void) => afterResponse.push(callback),
+}));
+
+const localStartDates = mock(
+  (_input: {
+    readonly startsOn?: string;
+    readonly buyerAccountId?: CustomerAccountId;
+    readonly predecessorOrderIds?: Iterable<string>;
+  }) => Effect.succeed(startDates)
+);
+mock.module("./unlimited-pass-start-dates", () => ({
+  readUnlimitedPassStartDates: localStartDates,
+}));
+
+const {
+  accountEntryPackHoldingsWithTransport,
+  accountUnlimitedPassHoldingsWithTransport,
+  unlimitedPassStartDatesWithTransport,
+} = await import("./passes-transport.server");
+
+const transportConfig = (transport: "local" | "rpc") =>
+  ConfigProvider.layer(
+    ConfigProvider.fromEnvRecord({
+      VERCEL_ENV: "production",
+      WORKSPACE_PASSES_TRANSPORT: transport,
+    })
+  );
+
+const requireActive = mock(() =>
+  Effect.succeed({ accountId, verifiedSignInAt: undefined })
+);
+const signedInAccount = Layer.succeed(CurrentCustomerAccount, {
+  peek: Effect.die("not read"),
+  resolve: Effect.die("not read"),
+  requireActive: Effect.suspend(requireActive),
+});
+
+const withRequest = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  transport: "local" | "rpc" = "rpc"
+) =>
+  effect.pipe(
+    Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
+    Effect.provide(Layer.merge(transportConfig(transport), signedInAccount))
+  );
+
+test("reads entry packs over RPC and expires its tags after the response", async () => {
+  afterResponse.length = 0;
+  revalidate.mockClear();
+  const holdings = await Effect.runPromise(
+    withRequest(accountEntryPackHoldingsWithTransport("en-US"))
+  );
+  expect(holdings).toEqual(entryPacks);
+  expect(revalidate).not.toHaveBeenCalled();
+  for (const callback of afterResponse) callback();
+  expect(revalidate).toHaveBeenCalledWith(
+    workspaceCacheTags.reservations,
+    "max"
+  );
+});
+
+test.each([
+  {
+    error: new CallerForbidden(),
+    expected: { held: [], boughtForOthers: [] },
+  },
+  { error: new CallerUnauthenticated(), expected: "unavailable" },
+])(
+  "answers an entry pack read refused with $error._tag",
+  async ({ error, expected }) => {
+    entryPackRead.mockImplementationOnce(() => Effect.fail(error));
+    const holdings = await Effect.runPromise(
+      withRequest(accountEntryPackHoldingsWithTransport("en-US"))
+    );
+    expect(holdings).toEqual(expected);
+  }
+);
+
+test("reads unlimited passes over RPC and shows none for a refused session", async () => {
+  expect(
+    await Effect.runPromise(
+      withRequest(accountUnlimitedPassHoldingsWithTransport("en-US"))
+    )
+  ).toEqual([unlimitedPass]);
+
+  unlimitedRead.mockImplementationOnce(() =>
+    Effect.fail(new CallerUnauthenticated())
+  );
+  expect(
+    await Effect.runPromise(
+      withRequest(accountUnlimitedPassHoldingsWithTransport("en-US"))
+    )
+  ).toEqual([]);
+});
+
+test("sends the start date request over RPC without reading the session", async () => {
+  requireActive.mockClear();
+  localStartDates.mockClear();
+  const dates = await Effect.runPromise(
+    withRequest(
+      unlimitedPassStartDatesWithTransport({
+        locale: "en-US",
+        startsOn: day("2026-06-10"),
+        predecessorOrderIds: new Set([orderId]),
+      })
+    )
+  );
+  expect(dates).toEqual(startDates);
+  expect(startDatesRead).toHaveBeenLastCalledWith({
+    startsOn: "2026-06-10",
+    predecessorOrderIds: [orderId],
+  });
+  expect(requireActive).not.toHaveBeenCalled();
+  expect(localStartDates).not.toHaveBeenCalled();
+});
+
+test("reads start dates locally for the signed-in buyer of predecessors", async () => {
+  remote.mockClear();
+  localStartDates.mockClear();
+  await Effect.runPromise(
+    withRequest(
+      unlimitedPassStartDatesWithTransport({
+        locale: "en-US",
+        predecessorOrderIds: new Set([orderId]),
+      }),
+      "local"
+    )
+  );
+  expect(localStartDates).toHaveBeenCalledWith({
+    buyerAccountId: accountId,
+    predecessorOrderIds: new Set([orderId]),
+  });
+  expect(remote).not.toHaveBeenCalled();
+});
+
+test("reads anonymous start dates locally without predecessors", async () => {
+  requireActive.mockClear();
+  localStartDates.mockClear();
+  await Effect.runPromise(
+    withRequest(
+      unlimitedPassStartDatesWithTransport({
+        locale: "en-US",
+        predecessorOrderIds: new Set(),
+      }),
+      "local"
+    )
+  );
+  expect(localStartDates).toHaveBeenCalledWith({});
+  expect(requireActive).not.toHaveBeenCalled();
+});
