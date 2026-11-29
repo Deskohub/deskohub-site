@@ -73,7 +73,8 @@ const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
   };
 });
 
-const capturePaymentAnalytics = Effect.fnUntraced(
+/** Records the payment analytics a backend checkout call collected. */
+export const capturePaymentAnalytics = Effect.fnUntraced(
   function* (events: readonly (typeof PaymentAnalytics.Type)[]) {
     if (!events.length) return;
     const analytics = yield* CheckoutAnalytics;

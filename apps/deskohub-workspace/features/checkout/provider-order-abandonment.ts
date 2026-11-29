@@ -1,5 +1,4 @@
 export {
-  getPaymentAttemptAbandonmentCutoff,
   getProviderOrderAbandonment,
   getProviderOrderAbandonmentCutoff,
   getProviderOrderAbandonmentState,

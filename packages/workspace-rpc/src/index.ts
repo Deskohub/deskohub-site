@@ -34,12 +34,14 @@ export {
 export {
   CheckoutQueuePublication,
   CheckoutRpcs,
+  CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,
   OpenPayStateRequest,
   PaymentAnalytics,
   PayStateRejected,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  RefreshReservationStatusRequest,
   SubmitReservationRequest,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";

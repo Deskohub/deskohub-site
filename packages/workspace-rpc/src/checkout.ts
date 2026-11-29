@@ -236,6 +236,20 @@ const PaymentPageReopening = Schema.Union([
   }),
 ]);
 
+export const RefreshReservationStatusRequest = Schema.Struct({
+  orderId: Schema.NonEmptyString,
+  returnOutcome: Schema.Literals(["success", "cancelled", "unknown"]),
+  includeSupportContact: Schema.optionalKey(Schema.Boolean),
+  provider: paymentProvider,
+  release: Schema.Struct({ seatingMap: Schema.Boolean }),
+});
+
+/** The order's status could not be read, even without refreshing it. */
+export class CheckoutStatusUnavailable extends Schema.TaggedError<CheckoutStatusUnavailable>()(
+  "CheckoutStatusUnavailable",
+  {}
+) {}
+
 export class CheckoutRpcs extends RpcGroup.make(
   Rpc.make("Checkout.submitReservation", {
     payload: SubmitReservationRequest,
@@ -307,5 +321,18 @@ export class CheckoutRpcs extends RpcGroup.make(
     payload: ClearCheckoutDiscountCodeRequest,
     success: Mutation(Schema.JsonObject),
     error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.refreshReservationStatus", {
+    payload: RefreshReservationStatusRequest,
+    success: Mutation(
+      Schema.Struct({
+        authorized: Schema.Boolean,
+        /** The domain `CheckoutStatusSnapshot` in its JSON encoding. */
+        status: Schema.JsonObject,
+        analytics: Schema.Array(PaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: CheckoutStatusUnavailable,
   })
 ).middleware(CallerContext) {}

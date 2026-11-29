@@ -10,7 +10,6 @@ export type {
 } from "./workspace-table-selection";
 export {
   decodeTableCandidates,
-  decodeTableSeatCapacity,
   getWorkspaceTableCandidatesByPredicate,
   hasCandidateCapacity,
   isWorkspaceCoworkTableCandidate,
