@@ -92,14 +92,13 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) =>
     runEffectOrElse: runWorkspaceEffectOrElse,
     cookiePlugin: cookiesWithExplicitDeletion,
     verifySignIn: (headers) =>
-      Effect.gen(function* () {
-        const botProtection = yield* BotProtectionService;
-        return yield* botProtection.verifyHuman({
+      Effect.flatMap(BotProtectionService, (botProtection) =>
+        botProtection.verifyHuman({
           verificationFailurePolicy: "allow",
           verifiedBots: { allow: customerAgentNames },
           callSite: "account.sign-in",
-        });
-      }).pipe(
+        })
+      ).pipe(
         Effect.provide(config.services),
         Effect.provideService(
           CurrentAgentTraffic,
@@ -116,10 +115,9 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) =>
         Effect.provide(config.services)
       ),
     deleteAccount: (accountId) =>
-      Effect.gen(function* () {
-        const service = yield* CustomerAccountDeletionService;
-        return yield* service.requestDeletion(accountId);
-      }).pipe(Effect.provide(config.accountDeletion)),
+      Effect.flatMap(CustomerAccountDeletionService, (service) =>
+        service.requestDeletion(accountId)
+      ).pipe(Effect.provide(config.accountDeletion)),
   });
 
 /**
