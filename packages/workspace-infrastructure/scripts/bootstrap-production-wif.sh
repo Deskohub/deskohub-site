@@ -18,7 +18,7 @@ trusted_subject='repo:Deskohub@361691508/deskohub-site@1015951989:environment:wo
 vercel_subject='owner:filip-kalny-projects:project:deskohub-workspace-site:environment:production'
 runtime_accounts=(workspace-api workspace-tasks-worker workspace-scheduler-worker)
 invoker_accounts=(workspace-tasks-invoker workspace-scheduler-invoker)
-managed_secrets=(workspace-database-url workspace-better-auth-secrets)
+managed_secrets=(workspace-database-url workspace-better-auth-secrets workspace-reservation-access-token-secret)
 
 fail() {
   echo "bootstrap-production-wif: $*" >&2
