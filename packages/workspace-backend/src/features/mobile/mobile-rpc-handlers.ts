@@ -1,3 +1,4 @@
+import { MobileUpdatePublishToken } from "@deskohub/workspace-domain/features/mobile/mobile-update-publish-token";
 import {
   type MobileManifestRequest,
   type MobilePublishRequest,
@@ -5,7 +6,7 @@ import {
   MobileUnavailable,
   MobileUpdateRejected,
 } from "@deskohub/workspace-rpc/mobile";
-import { Config, Effect, Option, Redacted } from "effect";
+import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   findAndroidRelease,
@@ -77,7 +78,11 @@ export const MobileRpcHandlers = MobileRpcs.toLayer({
         body,
       });
       const token = yield* secret("MOBILE_UPDATES_PUBLISH_TOKEN");
-      return yield* publishMobileUpdate(request, token);
+      const result = yield* publishMobileUpdate(
+        request,
+        Schema.is(MobileUpdatePublishToken)(token) ? token : undefined
+      );
+      return { result, invalidated: [] };
     },
     (effect) =>
       effect.pipe(

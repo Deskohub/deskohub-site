@@ -91,10 +91,12 @@ export const recordMobileUpdate = (request: Request) =>
               })
           ),
           Effect.flatMap((body) =>
-            client.publishMobileUpdate({
-              body,
-              authorization: request.headers.get("authorization"),
-            })
+            client
+              .publishMobileUpdate({
+                body,
+                authorization: request.headers.get("authorization"),
+              })
+              .pipe(Effect.map(({ result }) => result))
           )
         )
     )

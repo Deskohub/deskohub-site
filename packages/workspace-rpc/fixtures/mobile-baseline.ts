@@ -71,7 +71,10 @@ const schemasFor = (tag: string) => {
     case "Mobile.publish":
       return {
         request: MobilePublishRequest,
-        success: Schema.Literals(["published", "already-published"]),
+        success: Schema.Struct({
+          result: Schema.Literals(["published", "already-published"]),
+          invalidated: Schema.Array(Schema.String),
+        }),
         error: rejected,
       };
     default:

@@ -225,7 +225,10 @@ const successValues = {
       ],
     },
   ],
-  "Mobile.publish": ["published", "already-published"],
+  "Mobile.publish": [
+    { result: "published", invalidated: [] },
+    { result: "already-published", invalidated: [] },
+  ],
   "Gallery.images": [
     [],
     [

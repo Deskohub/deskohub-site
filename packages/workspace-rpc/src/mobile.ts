@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
 
 const AndroidRelease = Schema.Struct({
@@ -69,7 +70,7 @@ export class MobileRpcs extends RpcGroup.make(
   }),
   Rpc.make("Mobile.publish", {
     payload: MobilePublishRequest,
-    success: Schema.Literals(["published", "already-published"]),
+    success: Mutation(Schema.Literals(["published", "already-published"])),
     error: MobileUpdateRejected,
   })
 ).middleware(CallerContext) {}
