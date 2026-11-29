@@ -53,7 +53,7 @@ class CacheInvalidationEnqueueRejected extends Data.TaggedError(
 
 const decodeRequest = Schema.decodeUnknownOption(CacheInvalidationRequest);
 
-export const enqueueFrontendInvalidation = Effect.fn(
+const enqueueFrontendInvalidation = Effect.fn(
   "cache.enqueueFrontendInvalidation"
 )(function* (tags: readonly WorkspaceCacheTag[], generation: string) {
   if (tags.length === 0) {

@@ -9,8 +9,6 @@ import {
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
 
-export const runtime = "nodejs";
-
 const decodeRequest = Schema.decodeUnknownOption(CacheInvalidationRequest);
 
 export const POST = defineWorkspaceRoute(
