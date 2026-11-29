@@ -1,13 +1,13 @@
-import { checkoutSummarySchema } from "@/features/checkout/checkout-summary";
-import { getCoworkCheckoutSummary } from "@/features/checkout/checkout-summary-cowork";
-import type { CoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
-import { makeCheckoutDetailsSchema } from "@/features/checkout/schemas/checkout-details-base";
-import type { Locale } from "@/features/i18n";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
   coworkReservationDetailsSchema,
   getCoworkReservationDetails,
-  type NormalizedCoworkReservationOrder,
-} from "@/features/reservation/cowork-reservation";
+} from "../../reservation/cowork-reservation-pricing";
+import type { NormalizedCoworkReservationOrder } from "../../reservation/normalized-reservation-order";
+import { checkoutSummarySchema } from "../checkout-summary";
+import { getCoworkCheckoutSummary } from "../checkout-summary-cowork";
+import type { CoworkReservationQuote } from "../reservation-quote-cowork";
+import { makeCheckoutDetailsSchema } from "./checkout-details-base";
 
 export const coworkCheckoutDetailsSchema = makeCheckoutDetailsSchema({
   reservation: coworkReservationDetailsSchema,

@@ -46,7 +46,7 @@ export type UnlimitedPassCapacitySelection =
       readonly monitorOption: WorkspaceProductMonitorOption;
     };
 
-export type UnlimitedPassDay = {
+type UnlimitedPassDay = {
   readonly serviceDate: Temporal.PlainDate;
   readonly tableId: DotyposTableId;
   readonly interval: ReservationInterval;

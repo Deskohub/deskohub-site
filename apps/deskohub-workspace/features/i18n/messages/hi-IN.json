@@ -514,11 +514,9 @@
   "reservationHeroPointThreeText": "पूछताछ अंतिम पुष्टि के लिए हमारी टीम तक पहुँचती है।",
   "reservationFormTitle": "पूरा दिन एक ही फ़ॉर्म में तय करें।",
   "reservationTierLabel": "विकल्प",
-  "reservationOpenSpaceTitle": "साझा सीट",
   "reservationOpenSpaceDescription": "ओपन स्पेस में साझा सीट, आपकी बुकिंग वाले दिन आधी रात से {until} तक उपलब्ध। ज़रूरत हो तो कॉफ़ी जोड़ी जा सकती है। दूसरों के लिए भी जगह छोड़ें।",
   "reservationOpenSpaceBulletDesk": "{until} तक किसी खाली सीट पर बैठें। अगर किसी समूह ने टेबल बुक की है, तो हम आपसे दूसरी सीट पर जाने को कह सकते हैं।",
   "reservationOpenSpacePerkWifi": "हाई-स्पीड Wi-Fi",
-  "reservationReservedDeskTitle": "तय डेस्क",
   "reservationReservedDeskDescription": "पूरे कैलेंडर दिन के लिए आपका अपना तय डेस्क, कोड से 24/7 पहुँच और कीमत में शामिल कॉफ़ी के साथ। ज़रूरत हो तो मॉनिटर वाला वर्कस्टेशन जोड़ें।",
   "reservationReservedDeskBulletDesk": "बिना रुकावट काम के लिए आपका अपना डेस्क।",
   "reservationReservedDeskPerkAccess": "आपकी पूरी बुकिंग के दौरान 24/7 पहुँच",
@@ -529,29 +527,14 @@
   "reservationWorkstationRequiredTooltipContent": "इस तारीख़ के लिए बिना वर्कस्टेशन वाली सभी सीटें पूरी तरह भरी हुई हैं। वर्कस्टेशन लेना ज़रूरी है।",
   "reservationWorkstationRequiredTooltipTrigger": "वर्कस्टेशन लेना ज़रूरी क्यों है?",
   "reservationValidationOpenSpaceDayEnded": "आज के लिए साझा सीट की बुकिंग अब शुरू नहीं की जा सकती, क्योंकि दिन {until} पर समाप्त होता है। कृपया कोई दूसरी तारीख़ चुनें।",
-  "reservationTierBasicTitle": "Basic Day Pass",
   "reservationTierBasicDescription": "ओपन स्पेस में सीट और हाई-स्पीड Wi-Fi। ज़रूरत हो तो कॉफ़ी जोड़ी जा सकती है।",
   "reservationTierPerksLabel": "लाभ:",
   "reservationTierBasicBulletDesk": "ओपन स्पेस में सीट",
   "reservationTierBasicPerkWifi": "हाई-स्पीड Wi-Fi",
-  "reservationTierCoworkTitle": "Cowork Plus",
   "reservationTierCoworkDescription": "सीट और बिना रुकावट काम के लिए असीमित batch brew फ़िल्टर कॉफ़ी।",
   "reservationTierCoworkBulletDesk": "अपनी सीट",
-  "reservationTierProfiTitle": "Profi Workstation",
   "reservationTierProfiDescription": "तय वर्कस्टेशन, मॉनिटर सेटअप और कीमत में शामिल कॉफ़ी के साथ।",
-  "reservationTierMeetingRoomTitle": "मीटिंग रूम",
   "reservationTierMeetingRoomDescription": "कॉल, वर्कशॉप या एकाग्र होकर की जाने वाली ग्रुप मीटिंग के लिए निजी कमरा।",
-  "reservationMeetingRoomDurationHours": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{count} घंटा",
-        "countPlural=other": "{count} घंटे"
-      }
-    }
-  ],
-  "reservationMeetingRoomDurationWholeDay": "पूरा दिन",
   "reservationTierProfiBulletDesk": "मॉनिटर सेटअप के साथ आपका अपना वर्कस्टेशन",
   "reservationTierPerkAllBasic": "Basic प्लान के सभी लाभ",
   "reservationTierPerkAllCowork": "Cowork Plus प्लान के सभी लाभ",
@@ -588,7 +571,6 @@
   "reservationMeetingRoomEarlySetupLabel": "मुझे तैयारी के लिए 15 मिनट पहले आना है",
   "reservationMeetingRoomEarlySetupUnavailable": "इस समय से ठीक पहले मीटिंग रूम भरा हुआ है।",
   "reservationMeetingRoomEarlySetupError": "यह जाँचा नहीं जा सका कि इस समय से पहले मीटिंग रूम खाली है या नहीं। कृपया बाद में फिर से कोशिश करें।",
-  "reservationOfficeProductTitle": "निजी ऑफ़िस",
   "reservationOfficeBasePriceLabel": [
     {
       "declarations": [
@@ -623,7 +605,6 @@
   "reservationOfficeUnavailable": "चुने गए सभी दिनों के लिए ऑफ़िस उपलब्ध नहीं है। शुरुआत की कोई दूसरी तारीख़ या कम दिन आज़माएँ।",
   "reservationCoffeeLabel": "कॉफ़ी",
   "reservationMonitorLabel": "मॉनिटर सेटअप",
-  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
   "reservationMonitor2x27QhdDescription": "रोज़ के एकाग्र काम के लिए दो 27-इंच QHD मॉनिटर।",
   "reservationMonitor2x32QhdDescription": "ज़्यादा चौड़े स्क्रीन एरिया के लिए दो 32-इंच QHD मॉनिटर।",
   "reservationMonitor2x27FourKDescription": "ज़्यादा शार्प विज़ुअल काम के लिए दो 27-इंच 4K मॉनिटर।",
@@ -667,7 +648,6 @@
   "reservationPrivacyNote": "हम आपके विवरण का इस्तेमाल बुकिंग पूरी करने, पुष्टि भेजने और दुरुपयोग से बचाव के लिए करते हैं। ज़्यादा जानकारी <privacyPolicy>गोपनीयता नीति</privacyPolicy> में मिलेगी।",
   "reservationMarketingConsent": "मुझे Deskohub Workspace की ख़बरें, इवेंट और ऑफ़र ईमेल पर भेजें। कभी भी अनसब्सक्राइब कर सकते हैं। विवरण <marketingConsent>मार्केटिंग संदेशों के लिए सहमति</marketingConsent> दस्तावेज़ में मिलेगा।",
   "reservationSuccessMessage": "बुकिंग की पूछताछ भेज दी गई है। अगले कदम की पुष्टि हम जल्द करेंगे।",
-  "reservationErrorMessage": "भुगतान शुरू नहीं हो सका। कृपया अपना विवरण जाँचें और फिर से कोशिश करें।",
   "reservationAdvertisedPriceLoading": "आपके चुनाव के लिए कीमत अपडेट हो रही है…",
   "reservationAdvertisedPriceError": "मौजूदा कीमत लोड नहीं हो सकी। आगे बढ़ने से पहले फिर से कोशिश करें।",
   "reservationAdvertisedPriceRetry": "फिर से कोशिश करें",
@@ -697,7 +677,6 @@
   "invoiceCoffeeLineLabel": "कॉफ़ी",
   "invoiceWorkstationLineLabel": "मॉनिटर वाला वर्कस्टेशन",
   "invoiceMeetingRoomLineLabel": "मीटिंग रूम",
-  "reservationTableProductTitle": "टीम टेबल",
   "reservationValidationTableEnded": "टीम टेबल के लिए ऐसा समय चुनें जो अभी खत्म न हुआ हो।",
   "reservationTableUnavailable": "टीम टेबल इस समय उपलब्ध नहीं है।",
   "invoiceTableBaseLineLabel": "टीम टेबल का मूल शुल्क",

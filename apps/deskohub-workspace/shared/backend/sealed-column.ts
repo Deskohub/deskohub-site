@@ -1,5 +1,1 @@
-export {
-  isUndecryptableSealedColumn,
-  openSealedColumnText,
-  sealColumnText,
-} from "@deskohub/workspace-backend/shared/backend/sealed-column";
+export { isUndecryptableSealedColumn } from "@deskohub/workspace-backend/shared/backend/sealed-column";

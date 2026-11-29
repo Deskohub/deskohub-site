@@ -11,7 +11,11 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
-import { referralCodeCookieName } from "./referral-code-cookie";
+import { parseReferralCode } from "./client";
+import {
+  forgetSettledReferralCode,
+  referralCodeCookieName,
+} from "./referral-code-cookie";
 import { RememberSharedReferralCode } from "./remember-shared-referral-code";
 
 const rememberedCode = () =>
@@ -42,6 +46,21 @@ describe("RememberSharedReferralCode", () => {
     window.happyDOM.setURL(originalUrl);
   });
   afterAll(unregisterWorkspaceComponentTestEnv);
+
+  test("a late checkout settlement only clears the matching browser cookie", () => {
+    const settled = parseReferralCode("RFL12345");
+    if (settled === undefined) throw new Error("Expected a fixture referral");
+    openPage("https://deskohub.test/en-US/reservation/cowork");
+
+    document.cookie = `${referralCodeCookieName}=RFL12345; Path=/`;
+    document.cookie = `${referralCodeCookieName}=RFL67890; Path=/`;
+    forgetSettledReferralCode(settled);
+    expect(rememberedCode()).toBe("RFL67890");
+
+    document.cookie = `${referralCodeCookieName}=rfl12345; Path=/`;
+    forgetSettledReferralCode(settled);
+    expect(parseReferralCode(rememberedCode())).toBeUndefined();
+  });
 
   test("remembers the shared code of a page that is already shown", () => {
     openPage("https://deskohub.test/en-US/reservation/cowork?ref=rfl12345");

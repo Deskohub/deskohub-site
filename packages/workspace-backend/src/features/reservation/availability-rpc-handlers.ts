@@ -8,6 +8,7 @@ import {
 import { Effect, Layer } from "effect";
 import {
   ContainerCalendarResources,
+  ContainerCheckoutGoogleCalendar,
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -27,28 +28,50 @@ import {
   WorkspaceAvailabilityService,
 } from "./backend/workspace-availability.service";
 
-const limitations = GoogleCalendarWorkspaceLimitationsService.Default.pipe(
-  Layer.provide(
-    Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
-  )
-);
-
-const inventoryProviders = Layer.merge(ContainerDotypos, limitations);
-
-const availabilityDependencies = Layer.mergeAll(
-  AdvisoryAvailabilityInventory.Provider.pipe(
-    Layer.provide(inventoryProviders)
-  ),
-  AvailabilityClaims.Default,
-  TeamTableInventory.Default
-);
-
 type AvailabilityQueryContext = {
   readonly replacementToken?: string;
   readonly requireReplacementLookup?: true;
   readonly coworkPasses: boolean;
   readonly teamTable: boolean;
 };
+
+const calendarLimitations = (calendar: typeof ContainerGoogleCalendar) =>
+  GoogleCalendarWorkspaceLimitationsService.Default.pipe(
+    Layer.provide(Layer.merge(ContainerCalendarResources, calendar))
+  );
+
+const limitations = calendarLimitations(ContainerGoogleCalendar);
+
+const availabilityRuntime = (calendar: typeof limitations) => {
+  const inventoryProviders = Layer.merge(ContainerDotypos, calendar);
+
+  const availabilityDependencies = Layer.mergeAll(
+    AdvisoryAvailabilityInventory.Provider.pipe(
+      Layer.provide(inventoryProviders)
+    ),
+    AvailabilityClaims.Default,
+    TeamTableInventory.Default
+  );
+
+  return ({
+    coworkPasses,
+    teamTable,
+  }: Pick<AvailabilityQueryContext, "coworkPasses" | "teamTable">) => {
+    const gates = Layer.succeed(AvailabilityGates, {
+      coworkPasses: Effect.succeed(coworkPasses),
+      teamTable: Effect.succeed(teamTable),
+    });
+    return WorkspaceAvailabilityLive.pipe(
+      Layer.provide(Layer.merge(availabilityDependencies, gates)),
+      Layer.provideMerge(inventoryProviders)
+    );
+  };
+};
+
+const reservationAvailabilityRuntime = availabilityRuntime(limitations);
+export const checkoutReservationAvailabilityRuntime = availabilityRuntime(
+  calendarLimitations(ContainerCheckoutGoogleCalendar)
+);
 
 const queryAvailability = <A, E>(
   kind: WorkspaceReservationKind,
@@ -58,14 +81,7 @@ const queryAvailability = <A, E>(
     exclusion: WorkspaceAvailabilityOccupancyExclusion | undefined
   ) => Effect.Effect<A, E>
 ) => {
-  const gates = Layer.succeed(AvailabilityGates, {
-    coworkPasses: Effect.succeed(input.coworkPasses),
-    teamTable: Effect.succeed(input.teamTable),
-  });
-  const availability = WorkspaceAvailabilityLive.pipe(
-    Layer.provide(Layer.merge(availabilityDependencies, gates)),
-    Layer.provideMerge(inventoryProviders)
-  );
+  const availability = reservationAvailabilityRuntime(input);
   return Effect.gen(function* () {
     const service = yield* WorkspaceAvailabilityService;
     const replacement = input.replacementToken

@@ -4583,7 +4583,11 @@ describe("prepareWorkspacePayState", () => {
     expect(result.result?.status).toBe("ready");
     expect(result.claimHoldCreation).not.toHaveBeenCalled();
     expect(result.findById).not.toHaveBeenCalled();
-    expect(result.enqueueCleanup).not.toHaveBeenCalled();
+    expect(result.enqueueCleanup).toHaveBeenCalledWith({
+      orderId: claimConflictReservation.id,
+      reservationHoldExpiresAt:
+        claimConflictReservation.reservationHoldExpiresAt,
+    });
     expect(result.quoteForCustomer).toHaveBeenLastCalledWith(
       expect.objectContaining({
         dotyposCustomerId: claimConflictReservation.dotyposCustomerId,

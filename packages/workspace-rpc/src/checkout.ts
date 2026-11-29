@@ -1,3 +1,4 @@
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
@@ -37,7 +38,35 @@ export const ApplyCheckoutDiscountCodeRequest = Schema.Struct({
 export const ClearCheckoutDiscountCodeRequest =
   Schema.Struct(discountCodeFields);
 
+export const PreparePayStateRequest = Schema.Struct({
+  submission: Schema.JsonObject,
+  release: Schema.Struct({
+    ...discountCodeFields.release.fields,
+    coworkPasses: Schema.Boolean,
+    office: Schema.Boolean,
+    teamTable: Schema.Boolean,
+    overnight: Schema.Boolean,
+  }),
+  referralCode: Schema.optionalKey(Schema.String),
+  analyticsConsent: Schema.optionalKey(
+    Schema.Struct({
+      decision: Schema.Literals(["grant", "withdraw"]),
+      locale: Schema.Literals(supportedLocales),
+      decidedAt: Schema.optionalKey(Schema.String),
+      documentHash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+    })
+  ),
+  marketingDocumentHash: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
+  ),
+});
+
 export class CheckoutRpcs extends RpcGroup.make(
+  Rpc.make("Checkout.preparePayState", {
+    payload: PreparePayStateRequest,
+    success: Mutation(Schema.JsonObject),
+    error: PayStateRejected,
+  }),
   Rpc.make("Checkout.openPayState", {
     payload: OpenPayStateRequest,
     success: Schema.JsonObject,

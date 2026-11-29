@@ -1,4 +1,1 @@
-export {
-  newestPaymentAttemptIdOf,
-  newestPaymentAttemptsFirst,
-} from "@deskohub/workspace-backend/features/checkout/backend/newest-payment-attempt";
+export { newestPaymentAttemptsFirst } from "@deskohub/workspace-backend/features/checkout/backend/newest-payment-attempt";

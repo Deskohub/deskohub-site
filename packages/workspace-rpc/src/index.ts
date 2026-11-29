@@ -33,6 +33,7 @@ export {
   CheckoutRpcs,
   OpenPayStateRequest,
   PayStateRejected,
+  PreparePayStateRequest,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";

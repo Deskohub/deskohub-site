@@ -29,5 +29,26 @@
   "withdrawalReceivedTitle": "Wir haben deinen Widerruf erhalten",
   "withdrawalSubmittedAt": "Gesendet",
   "withdrawalReceivedEmailed": "Wir haben die Bestätigung an {email} geschickt. Das Geld erstatten wir innerhalb von 14 Tagen auf deine ursprüngliche Zahlungsmethode.",
-  "withdrawalClose": "Schließen"
+  "withdrawalClose": "Schließen",
+  "reservationOpenSpaceTitle": "Open-Space-Platz",
+  "reservationReservedDeskTitle": "Reservierter Platz",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "Meetingraum",
+  "reservationOfficeProductTitle": "Privatbüro",
+  "reservationTableProductTitle": "Teamtisch",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "ganzer Tag",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Stunde",
+        "countPlural=other": "{count} Stunden"
+      }
+    }
+  ],
+  "reservationErrorMessage": "Die Zahlung konnte nicht gestartet werden. Prüf bitte deine Angaben und versuch es noch einmal."
 }

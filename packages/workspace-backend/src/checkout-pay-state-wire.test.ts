@@ -5,8 +5,12 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Schema } from "effect";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
-import baseline from "../../workspace-rpc/fixtures/checkout-baseline.json";
-import expected from "../../workspace-rpc/fixtures/open-pay-state-sample.json";
+import baseline from "../../workspace-rpc/fixtures/checkout-baseline.json" with {
+  type: "json",
+};
+import expected from "../../workspace-rpc/fixtures/open-pay-state-sample.json" with {
+  type: "json",
+};
 import {
   decodeSignedPayState,
   signedPayStateSchema,
