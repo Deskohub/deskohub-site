@@ -57,10 +57,13 @@ list to the user when an agent can't:
 - A magic link or `/app/` link opens the app directly (verified App Link with
   the release certificate).
 - A cold start after a published update, on a connection that downloads it
-  within 15 seconds, launches straight into it with no banner; the OTA
+  within 15 seconds, replaces the static splash with the animated white logo
+  and "Updating…" while downloading, then reloads straight into it with no
+  banner; a cold start with no update never flashes "Updating…". The OTA
   "update ready, restart" banner then appears only for an update published
   while the app ran, on a return to the foreground at least 15 minutes after
-  launch. A slower startup download may surface as that banner instead
+  launch. A slower startup download opens the cached bundle after 15 seconds
+  and surfaces as that banner once finished
   ([OTA updates](references/ota-updates.md#client)). Also the native-update prompt and Download link
   against a real `mobile-v` release.
 - An OTA rollback (`--rollback`): a cold start after it launches the

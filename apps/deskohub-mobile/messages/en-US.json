@@ -291,6 +291,7 @@
   "signin_error_session_not_fresh": "Sign in again to continue to the app.",
   "signin_error_invalid_email": "Enter a valid email address.",
   "signin_error_failed": "Something went wrong. Try again.",
+  "update_launching": "Updating…",
   "update_ready": "An app update is ready. Restart to use it.",
   "update_ready_restart": "Restart",
   "native_update_available": "Version {versionName} of the app is available.",
