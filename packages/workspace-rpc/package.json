@@ -8,6 +8,7 @@
     "./gallery": "./src/gallery.ts",
     ".": "./src/index.ts",
     "./cache-tags": "./src/cache-tags.ts",
+    "./cli-session-lifetime": "./src/admin-access/cli-session-lifetime.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {

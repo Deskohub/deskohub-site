@@ -13,6 +13,24 @@ export {
   StandaloneAccessCodeRpcs,
 } from "./admin-access";
 export {
+  type CliSessionLifetime,
+  cliSessionLifetimeAmountLimits,
+  cliSessionLifetimeAmountSchema,
+  cliSessionLifetimeSchema,
+  cliSessionLifetimeUnitSchema,
+  cliSessionLifetimeUnits,
+} from "./admin-access/cli-session-lifetime";
+export {
+  AdminCliUnavailable,
+  ApproveCliAuthenticationRequest,
+  CliApprovalRequest,
+  CliApprovalUnavailable,
+  CliSessionAdministrationItem,
+  DescribeCliApprovalRequest,
+  RenameCliSessionRequest,
+  RevokeCliSessionRequest,
+} from "./admin-access/cli-sessions";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,

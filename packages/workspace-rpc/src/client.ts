@@ -21,6 +21,12 @@ import type {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
 } from "./account";
+import type {
+  ApproveCliAuthenticationRequest,
+  DescribeCliApprovalRequest,
+  RenameCliSessionRequest,
+  RevokeCliSessionRequest,
+} from "./admin-access/cli-sessions";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -370,6 +376,18 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
+      describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
+        withBackendFailures(client("AdminCli.describeApproval", payload)),
+      approveCliAuthentication: (
+        payload: typeof ApproveCliAuthenticationRequest.Type
+      ) =>
+        withBackendFailures(client("AdminCli.approveAuthentication", payload)),
+      listCliSessions: () =>
+        withBackendFailures(client("AdminCli.listSessions", undefined)),
+      revokeCliSession: (payload: typeof RevokeCliSessionRequest.Type) =>
+        withBackendFailures(client("AdminCli.revokeSession", payload)),
+      renameCliSession: (payload: typeof RenameCliSessionRequest.Type) =>
+        withBackendFailures(client("AdminCli.renameSession", payload)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
