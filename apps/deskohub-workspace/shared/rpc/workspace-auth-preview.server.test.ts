@@ -1,9 +1,10 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
-import { ConfigProvider, Effect } from "effect";
+import { ConfigProvider, Effect, Option } from "effect";
 import {
   authBackend,
+  protectedReservationReadsBackend,
   reservationReadsBackend,
 } from "./workspace-backend-preview.server";
 import { RequestCaller } from "./workspace-rpc-client.server";
@@ -44,23 +45,28 @@ test("refuses a branch alias in the immutable preview host setting", async () =>
   ).rejects.toThrow();
 });
 
-test.each([
-  { setting: undefined, expected: "local" },
-  { setting: "local", expected: "local" },
-  { setting: "rpc", expected: "rpc" },
-])(
-  "resolves the reservation read transport for $setting",
-  async ({ setting, expected }) => {
+for (const [key, backend] of [
+  ["WORKSPACE_RESERVATION_READS_TRANSPORT", reservationReadsBackend],
+  [
+    "WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT",
+    protectedReservationReadsBackend,
+  ],
+] as const) {
+  test.each([
+    { setting: undefined, expected: "local" },
+    { setting: "local", expected: "local" },
+    { setting: "rpc", expected: "rpc" },
+  ])(`resolves ${key} for $setting`, async ({ setting, expected }) => {
     const config = ConfigProvider.fromEnvRecord({
       VERCEL_ENV: "production",
-      ...(setting && { WORKSPACE_RESERVATION_READS_TRANSPORT: setting }),
+      ...(setting && { [key]: setting }),
     });
-    const backend = await Effect.runPromise(
-      reservationReadsBackend.pipe(Effect.provide(ConfigProvider.layer(config)))
+    const resolved = await Effect.runPromise(
+      backend.pipe(Effect.provide(ConfigProvider.layer(config)))
     );
-    expect(backend.transport).toBe(expected);
-  }
-);
+    expect(resolved.transport).toBe(expected);
+  });
+}
 
 test("public RPC callers carry a locale and a fresh correlation ID without cookies", () => {
   const caller = RequestCaller.public("cs-CZ");
@@ -70,4 +76,27 @@ test("public RPC callers carry a locale and a fresh correlation ID without cooki
     RequestCaller.public("cs-CZ").correlationId
   );
   expect(caller).not.toHaveProperty("cookie");
+});
+
+test("protected reads forward only session and reservation capability cookies", () => {
+  const allowed = [
+    "__Secure-better-auth.session_token=synthetic-session",
+    `__Host-deskohub-reservation-access-${"a".repeat(43)}=synthetic-access`,
+    `__Host-deskohub-reservation-invitation-${"b".repeat(43)}=synthetic-invitation`,
+    `__Host-deskohub-unlimited-access-${"c".repeat(43)}=synthetic-unlimited`,
+  ];
+  const headers = new Headers({
+    cookie: [
+      ...allowed,
+      "better-auth.session_data=synthetic-cache",
+      "__Host-workspace-marketing-pending=synthetic-marketing",
+      "unrelated=synthetic-private",
+    ].join("; "),
+    "user-agent": "Deskohub RPC test",
+  });
+
+  const caller = RequestCaller.protectedReservation(headers, "en-US");
+  expect(caller.cookie).toBe(allowed.join("; "));
+  expect(caller.locale).toBe("en-US");
+  expect(Option.getOrUndefined(caller.userAgent)).toBe("Deskohub RPC test");
 });

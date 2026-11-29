@@ -1,3 +1,4 @@
+import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
 import { workspaceMeetingRoomProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
 
 export { workspaceMeetingRoomProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
@@ -188,24 +189,10 @@ export type MeetingRoomReservationProductInput = Pick<
   "kind" | "duration" | "earlySetup"
 >;
 
-export const storedMeetingRoomReservationDetailsSchema = Schema.Struct({
-  kind: workspaceMeetingRoomProductIdentitySchema.fields.kind,
-  // Rows written before snapshots recorded the offer, and rows the backfill
-  // couldn't resolve, have no duration.
-  duration: Schema.optionalKey(
-    workspaceMeetingRoomProductIdentitySchema.fields.duration
-  ),
-  // Dotypos holds the room from the setup start, so the booked start is 15
-  // minutes after the stored Dotypos start.
-  earlySetup: Schema.optionalKey(Schema.Boolean),
-}).annotate({
-  identifier: "StoredMeetingRoomReservationDetails",
-  description:
-    "App-owned meeting-room product identity without Dotypos-owned reservation facts.",
-});
-
-export type StoredMeetingRoomReservationDetails =
-  typeof storedMeetingRoomReservationDetailsSchema.Type;
+export {
+  type StoredMeetingRoomReservationDetails,
+  storedMeetingRoomReservationDetailsSchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
 
 export const getStoredMeetingRoomReservationDetails = ({
   duration,

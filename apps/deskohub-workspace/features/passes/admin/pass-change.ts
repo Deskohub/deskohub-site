@@ -10,7 +10,6 @@ import { Schema } from "effect";
 import { orderIdSchema } from "@/features/order";
 
 export const passChangeSchema = makePassChangeSchema(DotyposCustomerIdSchema);
-export type PassChange = typeof passChangeSchema.Type;
 
 export const passChangeRequestIdSchema = Schema.String.check(Schema.isUUID());
 

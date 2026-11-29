@@ -1,47 +1,24 @@
 import {
+  type StoredWorkspaceReservationDetails,
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 
 export {
+  type StoredWorkspaceReservationDetails,
+  storedWorkspaceReservationDetailsSchema,
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 
-import { Match, type Option, Schema } from "effect";
-import { type OrderId, orderIdSchema } from "@/features/order";
+import { Match } from "effect";
+import type { OrderId } from "@/features/order";
 import type { NormalizedCoworkReservationOrder } from "@/features/reservation/cowork-reservation";
-import {
-  getStoredCoworkReservationDetails,
-  storedCoworkReservationDetailsSchema,
-} from "@/features/reservation/cowork-reservation-product";
-import {
-  getStoredMeetingRoomReservationDetails,
-  storedMeetingRoomReservationDetailsSchema,
-} from "@/features/reservation/meeting-room-reservation";
-import {
-  getStoredOfficeReservationDetails,
-  storedOfficeReservationDetailsSchema,
-} from "@/features/reservation/office-reservation";
+import { getStoredCoworkReservationDetails } from "@/features/reservation/cowork-reservation-product";
+import { getStoredMeetingRoomReservationDetails } from "@/features/reservation/meeting-room-reservation";
+import { getStoredOfficeReservationDetails } from "@/features/reservation/office-reservation";
 import type { ReservationOrderData } from "@/features/reservation/reservation-order";
-import {
-  getStoredTableReservationDetails,
-  storedTableReservationDetailsSchema,
-} from "@/features/reservation/table-reservation";
-
-export const storedWorkspaceReservationDetailsSchema = Schema.Union([
-  storedCoworkReservationDetailsSchema,
-  storedMeetingRoomReservationDetailsSchema,
-  storedOfficeReservationDetailsSchema,
-  storedTableReservationDetailsSchema,
-]).annotate({
-  identifier: "StoredWorkspaceReservationDetails",
-  description:
-    "App-owned reservation-family details persisted without provider-owned facts.",
-});
-
-export type StoredWorkspaceReservationDetails =
-  typeof storedWorkspaceReservationDetailsSchema.Type;
+import { getStoredTableReservationDetails } from "@/features/reservation/table-reservation";
 
 export const getStoredWorkspaceReservationDetails = (
   // Historical recovery paths pass full normalized orders, so every stored
@@ -68,9 +45,7 @@ export const getStoredWorkspaceReservationDetails = (
  * alone doesn't prove the order exists (a review-account hold has none), so
  * lookups by the found ID can still find nothing.
  */
-export const findReservationOrderId: (
-  reservationId: WorkspaceReservationId
-) => Option.Option<OrderId> = Schema.decodeOption(orderIdSchema);
+export { findReservationOrderId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 
 /** The reservation ID carried by an order already known to be a reservation. */
 export const reservationIdForOrder = (

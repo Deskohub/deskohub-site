@@ -39,6 +39,7 @@
     "@deskohub/workspace-domain": "workspace:*",
     "@deskohub/workspace-rpc": "workspace:*",
     "@deskohub/workspace-telemetry": "workspace:*",
+    "@effect/platform-node": "4.1.4",
     "@effect/sql-pg": "4.1.4",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.1.4",

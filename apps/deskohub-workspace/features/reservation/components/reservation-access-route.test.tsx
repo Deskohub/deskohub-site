@@ -1,6 +1,10 @@
 import "@/shared/polyfills/temporal";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import type {
+  AnonymousCaller,
+  ReservationAccessState,
+} from "@deskohub/workspace-rpc";
 import { Context, Effect, Layer } from "effect";
 import { prerender } from "react-dom/static";
 import { type OrderKind, orderIdSchema } from "@/features/order";
@@ -9,6 +13,7 @@ import type { UnlimitedAccessView } from "@/features/passes/unlimited-access";
 import { getReservationAccessCookieName } from "@/features/reservation/backend/reservation-access-cookie";
 import { getReservationInvitationCookieName } from "@/features/reservation/backend/reservation-invitation-capability";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import type { WorkspacePreviewBinding } from "@/shared/rpc/workspace-backend-preview.server";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 
 mock.module("server-only", () => ({}));
@@ -47,6 +52,36 @@ mock.module("next/headers", () => ({
       },
     }),
   headers: () => Promise.resolve(new Headers()),
+}));
+
+let rpcAccess: typeof ReservationAccessState.Type | undefined;
+const rpcReads: string[] = [];
+const transport = await import("@/shared/rpc/workspace-backend-preview.server");
+const localTransport = transport.protectedReservationReadsBackend;
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...transport,
+  protectedReservationReadsBackend: Effect.suspend(() =>
+    rpcAccess
+      ? Effect.succeed({ transport: "rpc" as const, preview: undefined })
+      : localTransport
+  ),
+}));
+const workspaceRpc = await import("@/shared/rpc/workspace-rpc-client.server");
+const testRpc = {
+  reservationAccessState: ({ orderId }: { readonly orderId: string }) =>
+    Effect.sync(() => {
+      rpcReads.push(orderId);
+      if (!rpcAccess) throw new Error("Missing access RPC fixture");
+      return rpcAccess;
+    }),
+};
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...workspaceRpc,
+  withWorkspaceRpcClient: <A, E>(
+    _caller: AnonymousCaller,
+    _preview: WorkspacePreviewBinding | undefined,
+    access: (client: typeof testRpc) => Effect.Effect<A, E>
+  ) => access(testRpc),
 }));
 
 let orderKind: OrderKind | undefined = "reservation";
@@ -152,6 +187,8 @@ describe("ReservationAccessRoute", () => {
   afterEach(() => {
     orderKind = "reservation";
     orderKindReads.length = 0;
+    rpcAccess = undefined;
+    rpcReads.length = 0;
     accessReads.length = 0;
     readAccessCookies.length = 0;
     requestCookies.clear();
@@ -167,6 +204,29 @@ describe("ReservationAccessRoute", () => {
     expect(orderKindReads).toEqual([orderId]);
     expect(accessReads).toEqual([orderId]);
     expect(html).toContain(`data-order="${orderId}"`);
+  });
+
+  test("renders a protected RPC result without reading the local order", async () => {
+    rpcAccess = { state: "invalid_link" };
+
+    const { errors, html } = await renderRoute();
+
+    expect(errors).toEqual([]);
+    expect(rpcReads).toEqual([orderId]);
+    expect(orderKindReads).toEqual([]);
+    expect(accessReads).toEqual([]);
+    expect(html).toContain('data-access="invalid_link"');
+  });
+
+  test("checks the pass release gate before fetching unlimited access over RPC", async () => {
+    rpcAccess = { state: "pass-purchase" };
+
+    const { errors } = await renderRoute(passOrderId);
+
+    expect(errors).toEqual([expect.any(NotFoundSignal)]);
+    expect(rpcReads).toEqual([passOrderId]);
+    expect(orderKindReads).toEqual([]);
+    expect(unlimitedReads).toEqual([]);
   });
 
   test("serves the reservation access page for an order id no order has", async () => {

@@ -3,7 +3,9 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   EdgeGatewayRpcHandlers,
+  ReservationAccessRpcHandlers,
   ReservationAvailabilityRpcHandlers,
+  ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
@@ -22,7 +24,11 @@ import {
   workspaceHttpRouterOptions,
 } from "./http-server";
 import { workspaceRoutes } from "./routes";
-import { type WorkspaceRpcPath, workspaceRpcOptions } from "./rpc-options";
+import {
+  privateRpcResponses,
+  type WorkspaceRpcPath,
+  workspaceRpcOptions,
+} from "./rpc-options";
 
 const apiRoutes = (path: WorkspaceRpcPath) =>
   RpcServer.layerHttp({
@@ -30,12 +36,15 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
     path,
     group: WorkspaceRpcs,
   }).pipe(
+    Layer.provide(privateRpcResponses),
     Layer.provide(
       Layer.mergeAll(
         WorkspaceRpcHandlers,
         CapabilityRpcHandlers,
         EdgeGatewayRpcHandlers,
+        ReservationAccessRpcHandlers,
         ReservationAvailabilityRpcHandlers,
+        ReservationInvoiceRpcHandlers,
         ReservationPricingRpcHandlers,
         CallerContextLive,
         WorkspaceRpcSerialization

@@ -1,32 +1,13 @@
-import { Context, Data, Effect, Layer } from "effect";
-import type { AccountingSnapshotKeyId } from "@/features/accounting/accounting-document-snapshot";
+import { AccountingSnapshotKeyService as SharedAccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
+import { Effect, Layer } from "effect";
 
-export class AccountingSnapshotKeyError extends Data.TaggedError(
-  "AccountingSnapshotKeyError"
-)<{
-  readonly keyId: string;
-  readonly message: string;
-}> {}
+export type {
+  AccountingSnapshotKey,
+  IAccountingSnapshotKeyService,
+} from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
+export { AccountingSnapshotKeyError } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
 
-export interface AccountingSnapshotKey {
-  readonly id: AccountingSnapshotKeyId;
-  readonly secret: string;
-}
-
-export interface IAccountingSnapshotKeyService {
-  readonly getActive: Effect.Effect<
-    AccountingSnapshotKey,
-    AccountingSnapshotKeyError
-  >;
-  readonly getById: (
-    keyId: AccountingSnapshotKeyId
-  ) => Effect.Effect<AccountingSnapshotKey, AccountingSnapshotKeyError>;
-}
-
-export class AccountingSnapshotKeyService extends Context.Service<
-  AccountingSnapshotKeyService,
-  IAccountingSnapshotKeyService
->()("@deskohub-workspace/accounting/AccountingSnapshotKeyService") {
+export class AccountingSnapshotKeyService extends SharedAccountingSnapshotKeyService {
   static Default = Layer.unwrap(
     Effect.promise(async () => {
       const { makeAccountingSnapshotKeyLayer } = await import(

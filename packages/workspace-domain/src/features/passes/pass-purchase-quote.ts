@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { type Money, moneyWithValue } from "../../shared/money/money";
 import {
   canonicalPromotionCodeSchema,
   discountIdSchema,
@@ -17,3 +18,9 @@ export const passPurchaseQuoteCodec = Schema.Struct({
   submittedCodeDiscountId: Schema.optionalKey(discountIdSchema),
   unlimitedCoffee: Schema.optionalKey(Schema.Literal(true)),
 });
+
+/** Coffee is priced in the same currency and minor units as the pass. */
+export const withPassPurchaseCoffee = (
+  base: Money,
+  coffeeAmountMinor?: number | null
+) => moneyWithValue(base.value + (coffeeAmountMinor ?? 0), base);

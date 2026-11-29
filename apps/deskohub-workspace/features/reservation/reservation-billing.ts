@@ -1,3 +1,4 @@
+import { makeReservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection-schema";
 import { Effect, Match, Schema } from "effect";
 import {
   businessInvoiceBuyerSchema,
@@ -5,26 +6,11 @@ import {
   invoiceBuyerAddressSchema,
 } from "@/features/accounting/billing-identity";
 
-export const reservationBillingSelectionSchema = Schema.Union([
-  Schema.Struct({
-    purpose: Schema.Literal("personal"),
-    invoice: Schema.Literal("none"),
-  }),
-  Schema.Struct({
-    purpose: Schema.Literal("personal"),
-    invoice: Schema.Literal("requested"),
-    address: invoiceBuyerAddressSchema,
-  }),
-  Schema.Struct({
-    purpose: Schema.Literal("business"),
-    invoice: Schema.Literal("required"),
-    buyer: businessInvoiceBuyerSchema,
-  }),
-]).annotate({
-  identifier: "ReservationBillingSelection",
-  description:
-    "Customer-declared reservation purpose and its immutable invoice instruction.",
-});
+export const reservationBillingSelectionSchema =
+  makeReservationBillingSelectionSchema({
+    invoiceBuyerAddressSchema,
+    businessInvoiceBuyerSchema,
+  });
 
 export type ReservationBillingSelection =
   typeof reservationBillingSelectionSchema.Type;

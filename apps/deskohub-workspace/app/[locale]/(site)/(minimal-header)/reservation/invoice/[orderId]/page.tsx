@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import {
@@ -13,6 +13,11 @@ import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { privateOrderPage } from "@/features/reservation/private-order-page.server";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { protectedReservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 
 export const maxDuration = 30;
 export const instant = true;
@@ -49,18 +54,29 @@ async function PostOrderInvoiceContent({
 }: PageProps & { readonly locale: Locale }) {
   await connection();
   const orderId = await readOrderId(params);
-  const accessCookie = readReservationAccessCookie(await cookies(), orderId);
-  const initialState = await Effect.flatMap(
-    ReservationInvoiceService,
-    (service) => service.getPostOrderState({ orderId, locale, accessCookie })
-  ).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning("Post-order invoice state could not be loaded")
-    ),
-    Effect.orElseSucceed((): PostOrderInvoiceState => "unavailable"),
-    Effect.provide(ReservationInvoiceService.Live),
-    runWorkspaceEffect("accounting.post-order-invoice.load")
-  );
+  const initialState = await Effect.gen(function* () {
+    const { transport, preview } = yield* protectedReservationReadsBackend;
+    if (transport === "local") {
+      const store = yield* Effect.promise(cookies);
+      const accessCookie = readReservationAccessCookie(store, orderId);
+      return yield* Effect.flatMap(ReservationInvoiceService, (service) =>
+        service.getPostOrderState({ orderId, locale, accessCookie })
+      ).pipe(
+        Effect.provide(ReservationInvoiceService.Live),
+        Effect.tapError(() =>
+          Effect.logWarning("Post-order invoice state could not be loaded")
+        ),
+        Effect.orElseSucceed((): PostOrderInvoiceState => "unavailable")
+      );
+    }
+    const requestHeaders = yield* Effect.promise(headers);
+    return yield* withWorkspaceRpcClient(
+      RequestCaller.protectedReservation(requestHeaders, locale),
+      preview,
+      (client) => client.reservationInvoiceState({ orderId }),
+      "protected-reservation"
+    );
+  }).pipe(runWorkspaceEffect("accounting.post-order-invoice.load"));
 
   return (
     <PostOrderInvoicePage

@@ -1,3 +1,4 @@
+import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/invitee-email";
 import { Data, Option, Result, Schema } from "effect";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 
@@ -15,14 +16,7 @@ export const officePeopleSchema = Schema.Struct({
 });
 export type OfficePeople = typeof officePeopleSchema.Type;
 
-/** An invited person's email address, trimmed and lower-cased. */
-export const InviteeEmail = Schema.String.pipe(
-  Schema.brand("InviteeEmail")
-).annotate({
-  identifier: "InviteeEmail",
-  description: "An email address a booker added, trimmed and lower-cased.",
-});
-export type InviteeEmail = typeof InviteeEmail.Type;
+export { InviteeEmail };
 
 /** `OfficePeople` whose invitees passed `validateOfficePeople`. */
 export type ValidOfficePeople = {
