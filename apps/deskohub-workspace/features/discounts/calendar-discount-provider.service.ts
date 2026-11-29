@@ -6,7 +6,10 @@ import {
   type WorkspaceProductIdentity,
 } from "@/features/checkout/product-identity";
 import { workspaceProductTargetMatches } from "@/features/discounts/product-target";
-import { CalendarResourceConfig } from "@/shared/backend/config/calendar-resource.config";
+import {
+  CalendarResourceConfig,
+  CalendarResourceConfigLive,
+} from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
 import { staffLocale } from "@/shared/backend/staff-locale";
 import { currentInstant } from "@/shared/utils";
@@ -74,7 +77,7 @@ export class CalendarDiscountProvider extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         WorkspaceGoogleCalendarLayer,
-        CalendarResourceConfig.Default,
+        CalendarResourceConfigLive,
         DiscountDefinitionRepository.Default.pipe(
           Layer.provide(WorkspaceDatabase.Default)
         )

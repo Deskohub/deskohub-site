@@ -4,10 +4,9 @@ import {
   discountLabelLocales,
 } from "@deskohub/workspace-domain/features/discounts/discount-label";
 
-export {
-  type DiscountLabelLocale,
-  type DiscountLabels,
-  discountLabelLocales,
+export type {
+  DiscountLabelLocale,
+  DiscountLabels,
 } from "@deskohub/workspace-domain/features/discounts/discount-label";
 
 import { getLocaleDefinition } from "@deskohub/i18n/locale-registry";

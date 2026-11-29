@@ -2,14 +2,14 @@ import type {
   DotyposReservation,
   DotyposReservationId,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { formatOpenSpaceMoveMarker } from "@deskohub/workspace-domain/features/reservation/open-space-move-marker";
 import { Option } from "effect";
 import {
   type TableBooking,
   workspaceBookingSeatCount,
 } from "@/features/checkout/backend/reservation/workspace-table-occupancy";
 import { decodeBookedReservation } from "./booked-reservation";
-import { formatOpenSpaceMoveMarker } from "./open-space-move-marker";
-import type { ReservationRecord } from "./reservation-record";
 
 export type OpenSpaceMoveCapacityClaim = Omit<
   TableBooking,

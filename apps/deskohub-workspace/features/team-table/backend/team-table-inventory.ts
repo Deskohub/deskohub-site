@@ -1,4 +1,6 @@
 import type { DotyposReservation } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { and, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -14,9 +16,7 @@ import { noteNamesPaymentOrder } from "@/features/checkout/backend/reservation/o
 import type { TableBooking } from "@/features/checkout/backend/reservation/workspace-table-occupancy";
 import { movablePassDay } from "@/features/passes/backend/movable-pass-day";
 import { getCapacityInventory } from "@/features/passes/backend/pass-day-capacity-bookings";
-import { formatPassDayMarker } from "@/features/passes/pass-day-marker";
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import { storedCoworkReservationDetailsSchema } from "@/features/reservation/cowork-reservation-product";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@/shared/utils/temporal";

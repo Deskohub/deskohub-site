@@ -4,6 +4,10 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import {
+  formatPassDayMarker,
+  readPassDayMarkers,
+} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { Effect, Option } from "effect";
 import { workspaceBookingSeatCount } from "@/features/checkout/backend/reservation/workspace-table-occupancy";
 import type { OrderId } from "@/features/order";
@@ -13,7 +17,6 @@ import {
   getPlainDatesBetween,
   temporalInstantToDate,
 } from "@/shared/utils/temporal";
-import { formatPassDayMarker, readPassDayMarkers } from "../pass-day-marker";
 import { unlimitedPassDays } from "../pass-offer";
 import type { UnlimitedPassDay } from "./unlimited-pass-capacity";
 

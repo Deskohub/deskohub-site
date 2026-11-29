@@ -1,23 +1,35 @@
 import "server-only";
 
-import { DotyposService, type DotyposTable } from "@deskohub/dotypos";
+import {
+  DotyposService,
+  type DotyposTable,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
-import { Effect, Layer } from "effect";
+import { baseLocale } from "@deskohub/i18n/locale-registry";
+import {
+  type ReservationRecord,
+  ReservationRecordSchema,
+  toReservationRecord,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
   fromSharedSnapshot,
   readSharedSnapshot,
 } from "@/shared/backend/shared-snapshot";
+import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 import { availabilityTags } from "@/shared/utils/cache-tags";
 import { AdvisoryAvailabilityInventory } from "./availability-inventory";
 import {
+  GoogleCalendarWorkspaceLimitationsLive,
   GoogleCalendarWorkspaceLimitationsService,
   type WorkspaceCalendarLimitation,
 } from "./google-calendar-workspace-limitations.service";
-import {
-  type ReservationRecord,
-  toReservationRecord,
-} from "./reservation-record";
 
 /**
  * Serves advisory availability from cross-request snapshots. Each snapshot is
@@ -50,9 +62,21 @@ export async function loadSharedTables(): Promise<readonly DotyposTable[]> {
 
   return await readSharedSnapshot(
     "reservation.availability.tables.load",
-    Effect.flatMap(DotyposService, (dotypos) => dotypos.getTables()).pipe(
-      Effect.provide(WorkspaceDotyposLayer)
-    ),
+    Effect.gen(function* () {
+      const { transport, preview } = yield* reservationReadsBackend;
+      if (transport === "local") {
+        return yield* Effect.flatMap(DotyposService, (dotypos) =>
+          dotypos.getTables()
+        ).pipe(Effect.provide(WorkspaceDotyposLayer));
+      }
+      return yield* withWorkspaceRpcClient(
+        RequestCaller.public(baseLocale),
+        preview,
+        (client) => client.reservationTables()
+      ).pipe(
+        Effect.flatMap(Schema.decodeEffect(Schema.Array(DotyposTableSchema)))
+      );
+    }),
     {
       complete: {
         lifetime: "availabilityTables",
@@ -74,15 +98,29 @@ export async function loadSharedActiveReservations(interval: {
 
   return await readSharedSnapshot(
     "reservation.availability.reservations.load",
-    Effect.flatMap(DotyposService, (dotypos) =>
-      dotypos.listActiveReservationsOverlapping({
-        startDate: new Date(interval.startsAt),
-        endDate: new Date(interval.endsAt),
-      })
-    ).pipe(
-      Effect.map((reservations) => reservations.map(toReservationRecord)),
-      Effect.provide(WorkspaceDotyposLayer)
-    ),
+    Effect.gen(function* () {
+      const { transport, preview } = yield* reservationReadsBackend;
+      if (transport === "local") {
+        return yield* Effect.flatMap(DotyposService, (dotypos) =>
+          dotypos.listActiveReservationsOverlapping({
+            startDate: new Date(interval.startsAt),
+            endDate: new Date(interval.endsAt),
+          })
+        ).pipe(
+          Effect.map((reservations) => reservations.map(toReservationRecord)),
+          Effect.provide(WorkspaceDotyposLayer)
+        );
+      }
+      return yield* withWorkspaceRpcClient(
+        RequestCaller.public(baseLocale),
+        preview,
+        (client) => client.activeReservations(interval)
+      ).pipe(
+        Effect.flatMap(
+          Schema.decodeEffect(Schema.Array(ReservationRecordSchema))
+        )
+      );
+    }),
     {
       complete: {
         lifetime: "availabilityReservations",
@@ -99,9 +137,20 @@ export async function loadSharedLimitations(
 
   return await readSharedSnapshot(
     "reservation.availability.limitations.load",
-    Effect.flatMap(GoogleCalendarWorkspaceLimitationsService, (calendar) =>
-      calendar.listLimitations(query)
-    ).pipe(Effect.provide(GoogleCalendarWorkspaceLimitationsService.Live)),
+    Effect.gen(function* () {
+      const { transport, preview } = yield* reservationReadsBackend;
+      if (transport === "local") {
+        return yield* Effect.flatMap(
+          GoogleCalendarWorkspaceLimitationsService,
+          (calendar) => calendar.listLimitations(query)
+        ).pipe(Effect.provide(GoogleCalendarWorkspaceLimitationsLive));
+      }
+      return yield* withWorkspaceRpcClient(
+        RequestCaller.public(baseLocale),
+        preview,
+        (client) => client.calendarLimitations(query)
+      );
+    }),
     {
       complete: {
         lifetime: "availabilityCalendar",

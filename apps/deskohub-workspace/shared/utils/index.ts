@@ -16,7 +16,6 @@ export {
 export {
   currentInstant,
   localDateTimeToTemporalInstantString,
-  plainDateStringSchema,
   TemporalInstantSchema,
   temporalInstantToDate,
   temporalInstantToIsoString,

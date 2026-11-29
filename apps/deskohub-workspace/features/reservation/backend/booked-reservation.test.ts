@@ -1,13 +1,13 @@
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, test } from "bun:test";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Option } from "effect";
 import {
   type BookedReservation,
   decodeBookedReservation,
   decodeBookedStart,
 } from "@/features/reservation/backend/booked-reservation";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 
 const makeRecord = (
   input: Partial<ReservationRecord> = {}

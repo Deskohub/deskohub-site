@@ -3,6 +3,7 @@ import type {
   DotyposReservationId,
   DotyposTableId,
 } from "@deskohub/dotypos";
+import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   and,
   asc,
@@ -80,7 +81,6 @@ import {
   recordAmbiguousPassDayHolds,
   type UnboundPassDayHold,
 } from "@/features/passes/backend/pass-day-hold-ownership";
-import { ambiguousPassDayHoldCode } from "@/features/passes/pass-day-marker";
 import type { PassTier } from "@/features/passes/pass-offer";
 import { ReferralInvitationLedger } from "@/features/referrals/referral-invitation-ledger";
 import type { AgentSelectionKey } from "@/features/reservation/backend/booking-agent";

@@ -3,6 +3,8 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   EdgeGatewayRpcHandlers,
+  ReservationAvailabilityRpcHandlers,
+  ReservationPricingRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -59,6 +61,8 @@ const rpcRoutes = RpcServer.layerHttp({
       WorkspaceRpcHandlers,
       CapabilityRpcHandlers,
       EdgeGatewayRpcHandlers,
+      ReservationAvailabilityRpcHandlers,
+      ReservationPricingRpcHandlers,
       CallerContextLive,
       WorkspaceRpcSerialization,
       probeHandlers,

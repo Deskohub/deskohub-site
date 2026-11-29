@@ -1,3 +1,4 @@
+import type { DiscountProviderError } from "@deskohub/workspace-domain/features/discounts/discount-provider-error";
 import { Data, Match } from "effect";
 import type { DiscountId } from "./contracts";
 import type { DiscountCodeId, VoucherId } from "./persistence-contracts";
@@ -41,25 +42,7 @@ export class PromotionCodeUnavailableError extends Data.TaggedError(
   readonly cause?: unknown;
 }> {}
 
-export type DiscountProviderFailureReason =
-  | "malformed_configuration"
-  | "provider_failure";
-
-export class DiscountProviderError extends Data.TaggedError(
-  "DiscountProviderError"
-)<{
-  readonly reason: DiscountProviderFailureReason;
-  readonly message: string;
-  readonly cause?: unknown;
-}> {
-  static fromCause =
-    (input: {
-      readonly reason: DiscountProviderFailureReason;
-      readonly message: string;
-    }) =>
-    (cause: unknown) =>
-      new DiscountProviderError({ ...input, cause });
-}
+export { DiscountProviderError } from "@deskohub/workspace-domain/features/discounts/discount-provider-error";
 
 /**
  * A discount the customer was already shown could be neither affirmed nor

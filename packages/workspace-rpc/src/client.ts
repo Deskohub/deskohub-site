@@ -31,6 +31,8 @@ import {
   unsubscribeOneClick,
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
+import type { ReservationAvailabilityUnavailable } from "./reservation-availability";
+import type { ReservationPricingUnavailable } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
 import { WorkspaceRpcs } from "./workspace-rpcs";
 
@@ -244,7 +246,9 @@ const withBackendFailures = <
   E extends
     | CampaignUnsubscribeRejected
     | CapabilityExchangeRejected
-    | GatewaySurfaceRejected,
+    | GatewaySurfaceRejected
+    | ReservationAvailabilityUnavailable
+    | ReservationPricingUnavailable,
   R,
 >(
   effect: Effect.Effect<
@@ -297,6 +301,28 @@ const withBackendFailures = <
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      reservationTables: () =>
+        withBackendFailures(
+          client("ReservationAvailability.tables", undefined)
+        ),
+      activeReservations: (payload: {
+        readonly startsAt: string;
+        readonly endsAt: string;
+      }) =>
+        withBackendFailures(
+          client("ReservationAvailability.activeReservations", payload)
+        ),
+      calendarLimitations: (payload: {
+        readonly from: string;
+        readonly to: string;
+      }) =>
+        withBackendFailures(
+          client("ReservationAvailability.calendarLimitations", payload)
+        ),
+      calendarDiscounts: (payload: { readonly bookingDate: string }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarDiscounts", payload)
+        ),
       forward: (payload: typeof HttpExchangeRequest.Type) =>
         withBackendFailures(client("EdgeGateway.forward", payload)),
       exchange: (payload: typeof CapabilityExchange.Type) =>

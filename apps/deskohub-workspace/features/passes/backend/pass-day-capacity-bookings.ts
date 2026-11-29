@@ -1,4 +1,6 @@
 import type { DotyposReservation } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { readPassDayMarkers } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { Effect, Array as EffectArray } from "effect";
 import {
   getOccupancyWindow,
@@ -12,13 +14,11 @@ import {
   isTeamTableCapacityClaim,
   type LocalTableCapacityClaim,
 } from "@/features/reservation/backend/open-space-move-capacity";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import type {
   PendingPassDayCapacity,
   WorkspaceReservationRepository,
 } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import { readPassDayMarkers } from "../pass-day-marker";
 import type { UnboundPassDayHold } from "./pass-day-hold-ownership";
 import { matchesUnlimitedPassDayHold } from "./unlimited-pass-dotypos-holds";
 

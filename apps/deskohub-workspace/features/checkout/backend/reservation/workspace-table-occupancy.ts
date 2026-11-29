@@ -4,9 +4,9 @@ import type {
   DotyposReservationInterval,
   DotyposTableId,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Option } from "effect";
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import type { ReservationInterval } from "@/features/reservation/reservation-interval";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { plainDateSpanToInstants } from "@/shared/utils/temporal";

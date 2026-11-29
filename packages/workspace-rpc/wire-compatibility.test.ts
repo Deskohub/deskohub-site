@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
+import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
 import recorded from "./fixtures/wire-baseline.json";
 import {
   CallerHeaders,
@@ -11,6 +12,8 @@ import {
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
+  ReservationAvailabilityUnavailable,
+  ReservationPricingUnavailable,
   WorkspaceCacheTag,
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
@@ -18,7 +21,10 @@ import {
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
 
-const baseline: Readonly<Record<string, string>> = recorded;
+const baseline: Readonly<Record<string, string>> = {
+  ...recorded,
+  ...reservationReadsRecorded,
+};
 
 const requestId = "17";
 const baselineHeaders = {
@@ -59,7 +65,77 @@ const gatewayRequest = {
   body: new TextEncoder().encode("{}"),
 };
 
+const limitationsRequest = { from: "2026-06-10", to: "2026-06-11" };
+const activeReservationsRequest = {
+  startsAt: "2026-06-10T00:00:00.000Z",
+  endsAt: "2026-06-12T00:00:00.000Z",
+};
+const calendarDiscountRequest = { bookingDate: "2026-06-10" };
+
 const successValues = {
+  "ReservationPricing.calendarDiscounts": [
+    {
+      complete: true,
+      sales: [
+        {
+          sale: {
+            calendarId: "sales-calendar",
+            eventReference: "calendar-event",
+            occurrenceReference: "calendar-occurrence",
+            occurrenceDate: "2026-06-10",
+            discountId: "summer",
+            startsAt: "2026-06-09T22:00:00Z",
+            expiresAt: "2026-06-11T22:00:00Z",
+            countdownStartsAt: "2026-06-09T22:00:00Z",
+            lastDay: "2026-06-11",
+          },
+          definition: {
+            id: "summer",
+            labels: { "cs-CZ": "Léto", "en-US": "Summer" },
+            adjustment: { kind: "percentage", basisPoints: 2000 },
+            products: [{ kind: "cowork", tier: "open-space" }],
+          },
+        },
+      ],
+    },
+  ],
+  "ReservationAvailability.tables": [
+    [
+      {
+        id: "table-a",
+        _cloudId: "cloud-a",
+        name: "Cowork A",
+        seats: "4",
+        enabled: true,
+      },
+    ],
+  ],
+  "ReservationAvailability.activeReservations": [
+    [
+      {
+        id: "reservation-a",
+        status: "CONFIRMED",
+        _tableId: "table-a",
+        startDate: "2026-06-10T09:00:00Z",
+        endDate: "2026-06-10T11:00:00Z",
+        seats: "1",
+        unlimitedPassDay: true,
+      },
+    ],
+  ],
+  "ReservationAvailability.calendarLimitations": [
+    [
+      { _tag: "FullyOccupied", date: "2026-06-10", sourceEventId: "holiday" },
+      {
+        _tag: "PartiallyOccupied",
+        date: "2026-06-11",
+        startsAt: "09:00",
+        endsAt: "11:00",
+        sourceEventId: "maintenance",
+        summary: "Maintenance",
+      },
+    ],
+  ],
   "EdgeGateway.forward": [
     {
       status: 200,
@@ -81,6 +157,46 @@ const successValues = {
     { accessToken: "synthetic-management-access-token" },
   ],
   "EmailPreferences.unsubscribeOneClick": ["withdrawn", "unchanged"],
+};
+
+const getCallSample = (tag: string) => {
+  switch (tag) {
+    case "EdgeGateway.forward":
+      return {
+        request: gatewayRequest,
+        rejected: new GatewaySurfaceRejected(),
+      };
+    case "Capabilities.exchange":
+      return {
+        request: capabilityRequest,
+        rejected: new CapabilityExchangeRejected(),
+      };
+    case "ReservationPricing.calendarDiscounts":
+      return {
+        request: calendarDiscountRequest,
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationAvailability.tables":
+      return {
+        request: undefined,
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    case "ReservationAvailability.activeReservations":
+      return {
+        request: activeReservationsRequest,
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    case "ReservationAvailability.calendarLimitations":
+      return {
+        request: limitationsRequest,
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    default:
+      return {
+        request: campaignRequest,
+        rejected: new CampaignUnsubscribeRejected(),
+      };
+  }
 };
 
 type ExpectedExit =
@@ -180,15 +296,9 @@ const getSamples = Effect.gen(function* () {
         readCandidate,
       });
     };
-    const isCapability = tag === "Capabilities.exchange";
-    const isGateway = tag === "EdgeGateway.forward";
-    const ordinaryRequest = isCapability ? capabilityRequest : campaignRequest;
-    const request = isGateway ? gatewayRequest : ordinaryRequest;
-    const ordinaryRejection = isCapability
-      ? new CapabilityExchangeRejected()
-      : new CampaignUnsubscribeRejected();
+    const { request, rejected } = getCallSample(tag);
     const failures = {
-      rejected: isGateway ? new GatewaySurfaceRejected() : ordinaryRejection,
+      rejected,
       "invalid-caller": new InvalidCallerHeaders(),
     };
     const payloadBytes = binary(encode(rpc.payloadSchema)(request));

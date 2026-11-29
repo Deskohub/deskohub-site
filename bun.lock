@@ -793,6 +793,7 @@
         "@deskohub/dotypos": "workspace:*",
         "@deskohub/email": "workspace:*",
         "@deskohub/email-resend": "workspace:*",
+        "@deskohub/google-calendar": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "@deskohub/igloohome": "workspace:*",
         "@deskohub/nexi": "workspace:*",

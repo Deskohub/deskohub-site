@@ -1,10 +1,10 @@
+import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { workspaceReservations } from "@/db/schema";
 import type { OrderId } from "@/features/order";
 import { currentInstant, type PlainDate } from "@/shared/utils/temporal";
-import { ambiguousPassDayHoldCode } from "../pass-day-marker";
 
 export type UnboundPassDayHold = {
   readonly passId: OrderId;

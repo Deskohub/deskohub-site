@@ -4,6 +4,7 @@ import {
   DotyposService,
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
   and,
   arrayOverlaps,
@@ -38,7 +39,6 @@ import {
   ReservationOnSite,
   type ReservationOnSiteDetails,
 } from "@/features/reservation/backend/reservation-on-site-details";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import {
   ReservationRecords,
   type ReservationRecordsError,

@@ -58,5 +58,13 @@ export {
   reservationInvitationTokenQueryParam,
   reservationInvitationTokenSchema,
 } from "./reservation-access-token";
+export {
+  ReservationAvailabilityRpcs,
+  ReservationAvailabilityUnavailable,
+} from "./reservation-availability";
+export {
+  ReservationPricingRpcs,
+  ReservationPricingUnavailable,
+} from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
 export { WorkspaceRpcs } from "./workspace-rpcs";

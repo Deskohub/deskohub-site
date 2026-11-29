@@ -8,13 +8,13 @@ import type {
   GoogleCalendarError,
   GoogleCalendarEventQuery,
 } from "@deskohub/google-calendar";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Context, Effect, Layer } from "effect";
 import type { SharedSnapshotLoadFailure } from "@/shared/backend/shared-snapshot";
 import {
   GoogleCalendarWorkspaceLimitationsService,
   type WorkspaceCalendarLimitation,
 } from "./google-calendar-workspace-limitations.service";
-import type { ReservationRecord } from "./reservation-record";
 
 export type AvailabilityInventoryError =
   | DotyposReadFailure

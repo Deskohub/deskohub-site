@@ -3,6 +3,7 @@ import {
   DotyposService,
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
@@ -13,7 +14,6 @@ import {
   ReservationAuthorizationService,
   type ReservationViewer,
 } from "@/features/reservation/backend/reservation-authorization.service";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,

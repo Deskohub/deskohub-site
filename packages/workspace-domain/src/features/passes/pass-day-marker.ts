@@ -1,4 +1,4 @@
-import type { OrderId } from "@/features/order";
+import type { OrderId } from "../order/order";
 
 export const ambiguousPassDayHoldCode = "ambiguous_pass_day_hold";
 export const rejectedPassDayHoldCode = "rejected_pass_day_hold";

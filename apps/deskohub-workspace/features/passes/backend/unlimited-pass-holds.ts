@@ -1,6 +1,10 @@
 import "server-only";
 
 import { type DotyposReservation, DotyposService } from "@deskohub/dotypos";
+import {
+  ambiguousPassDayHoldCode,
+  rejectedPassDayHoldCode,
+} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { Data, Effect, Array as EffectArray, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -12,10 +16,6 @@ import {
 import type { OrderId } from "@/features/order";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { currentInstant, type PlainDate } from "@/shared/utils/temporal";
-import {
-  ambiguousPassDayHoldCode,
-  rejectedPassDayHoldCode,
-} from "../pass-day-marker";
 import { type PassTier, unlimitedPassDays } from "../pass-offer";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
 import { recordAmbiguousPassDayHolds } from "./pass-day-hold-ownership";

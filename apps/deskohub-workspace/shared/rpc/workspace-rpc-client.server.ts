@@ -2,6 +2,7 @@ import "server-only";
 
 import { isIP } from "node:net";
 import { GoogleIdToken } from "@deskohub/google-oidc";
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import {
   type AnonymousCaller,
   allowlistCallerCookies,
@@ -82,7 +83,7 @@ export const authenticatedWorkspaceBackend = Effect.gen(function* () {
   };
 }).pipe(Effect.provide(googleIdTokens));
 
-export const workspaceRpcCaller = (request: Request): AnonymousCaller => {
+const requestCaller = (request: Request): AnonymousCaller => {
   const { headers } = request;
   const [trustedHeader] = trustedClientAddressHeaders(env);
   const clientAddress = trustedHeader ? headers.get(trustedHeader) : null;
@@ -107,6 +108,18 @@ export const workspaceRpcCaller = (request: Request): AnonymousCaller => {
     ),
   };
 };
+
+export const RequestCaller = {
+  request: requestCaller,
+  public: (locale: SupportedLocale): Omit<AnonymousCaller, "cookie"> => ({
+    correlationId: crypto.randomUUID(),
+    locale,
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  }),
+};
+
+export const workspaceRpcCaller = RequestCaller.request;
 
 /** Each inbound request gets its own client scope and caller headers. */
 export const withWorkspaceRpcClient = <A, E>(

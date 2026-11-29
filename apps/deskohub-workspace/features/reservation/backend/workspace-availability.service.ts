@@ -3,6 +3,7 @@ import type {
   DotyposReservationId,
   DotyposReservationInterval,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { tableReservationSlotMinutes } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -121,11 +122,10 @@ import {
 } from "./availability-inventory";
 import { SharedAvailabilityInventoryLive } from "./availability-inventory-cache.server";
 import {
-  GoogleCalendarWorkspaceLimitationsService,
+  GoogleCalendarWorkspaceLimitationsLive,
   type WorkspaceCalendarLimitation as WorkspaceCalendarLimitationType,
 } from "./google-calendar-workspace-limitations.service";
 import { isTeamTableCapacityClaim } from "./open-space-move-capacity";
-import type { ReservationRecord } from "./reservation-record";
 import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 /**
@@ -941,7 +941,7 @@ export class WorkspaceAvailabilityService extends Context.Service<
   /** Serves advisory availability from the shared inventory snapshot. */
   static Live = this.Default.pipe(
     Layer.provide(SharedAvailabilityInventoryLive),
-    Layer.provide(GoogleCalendarWorkspaceLimitationsService.Live),
+    Layer.provide(GoogleCalendarWorkspaceLimitationsLive),
     Layer.provide(WorkspaceDotyposLayer),
     Layer.provide(CoworkPassesReleaseGateForRun),
     Layer.provide(TeamTableReleaseGateForRun),

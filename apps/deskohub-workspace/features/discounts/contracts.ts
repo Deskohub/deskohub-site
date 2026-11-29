@@ -9,7 +9,6 @@ export {
   type CanonicalPromotionCode,
   canonicalPromotionCodeSchema,
   type DiscountId,
-  discountAdjustmentSchema,
   discountBasisPointsSchema,
   discountCodec,
   discountIdSchema,

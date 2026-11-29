@@ -1,4 +1,5 @@
 import { DotyposService } from "@deskohub/dotypos";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { and, asc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
@@ -31,7 +32,6 @@ import {
   releaseUnlimitedPassDays,
 } from "../backend/unlimited-pass-holds";
 import { requireUnlimitedPassWindow } from "../backend/unlimited-pass-orders";
-import { formatPassDayMarker } from "../pass-day-marker";
 import { savePassHolder } from "./apply-pass-adjustment";
 import { passValidityEnd } from "./pass-adjustments";
 import { lockPassForChange, PassChangeRefused } from "./pass-change-records";

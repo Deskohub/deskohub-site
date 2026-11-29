@@ -109,6 +109,10 @@ export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
 export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+export const reservationReadsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
+);
+
 // This is the immutable deployment hostname that preview provisioning verifies.
 const previewAuthHost = Config.schema(
   Schema.String.check(

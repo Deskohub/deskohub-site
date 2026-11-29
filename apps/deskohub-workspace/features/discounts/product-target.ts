@@ -1,8 +1,14 @@
-import type { WorkspaceProductTarget } from "@deskohub/workspace-domain/features/discounts/product-target";
+import {
+  getWorkspaceProductTargetKey,
+  type WorkspaceProductTarget,
+} from "@deskohub/workspace-domain/features/discounts/product-target";
 import { workspaceTableProductTargetSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
 export {
+  findWorkspaceProductTargetsIssue,
+  getWorkspaceProductTargetKey,
   type WorkspaceProductTarget,
+  type WorkspaceProductTargetKey,
   workspaceProductTargetSchema,
 } from "@deskohub/workspace-domain/features/discounts/product-target";
 
@@ -11,7 +17,6 @@ import { workspaceCoworkCurrentTiers } from "@/features/checkout/product-catalog
 import type { WorkspaceProductIdentity } from "@/features/checkout/product-identity";
 import {
   entryPackOffers,
-  getPassProductKey,
   unlimitedPassOffers,
 } from "@/features/passes/pass-offer";
 import { workspaceCoworkProductTargetSchema } from "@/features/reservation/cowork-reservation-product";
@@ -61,26 +66,6 @@ export const workspaceCoworkTierProductTargets =
     kind: "cowork" as const,
     tier,
   })) satisfies readonly WorkspaceProductTarget[];
-
-export type WorkspaceProductTargetKey =
-  | WorkspaceProductFamily
-  | `cowork:${(typeof workspaceCoworkCurrentTiers)[number]}`
-  | ReturnType<typeof getPassProductKey>;
-
-export const getWorkspaceProductTargetKey = (
-  target: WorkspaceProductTarget
-): WorkspaceProductTargetKey => {
-  if (target.kind === "cowork" && target.tier !== undefined) {
-    return `cowork:${target.tier}`;
-  }
-  if (
-    (target.kind === "entry-pack" || target.kind === "unlimited") &&
-    target.tier !== undefined
-  ) {
-    return getPassProductKey(target);
-  }
-  return target.kind;
-};
 
 /**
  * Every target value that covers the product: its family target and, for a
@@ -147,28 +132,4 @@ export const workspaceProductTargetsCoverFamily = (
         .filter((target) => target.kind === family)
         .every((target) => keys.has(getWorkspaceProductTargetKey(target))))
   );
-};
-
-/**
- * Describes why a discount's targets are incoherent: a repeated target, or a
- * family target alongside one of its tier targets.
- */
-export const findWorkspaceProductTargetsIssue = (
-  targets: readonly WorkspaceProductTarget[]
-): string | undefined => {
-  const keys = targets.map(getWorkspaceProductTargetKey);
-  if (new Set(keys).size !== keys.length) {
-    return "product targets must be unique";
-  }
-  for (const target of targets) {
-    if (
-      keys.includes(target.kind) &&
-      getWorkspaceProductTargetKey(target) !== target.kind
-    ) {
-      return target.kind === "cowork"
-        ? "a cowork target covering every tier cannot be combined with cowork tier targets"
-        : "a pass family target cannot be combined with its offer targets";
-    }
-  }
-  return undefined;
 };

@@ -69,12 +69,10 @@ mock.module("@/shared/backend/config/dotypos.config", () => ({
 }));
 mock.module("./google-calendar-workspace-limitations.service", () => ({
   ...limitationsModule,
-  GoogleCalendarWorkspaceLimitationsService: class extends GoogleCalendarWorkspaceLimitationsService {
-    static override Live = Layer.succeed(
-      GoogleCalendarWorkspaceLimitationsService,
-      { listLimitations }
-    );
-  },
+  GoogleCalendarWorkspaceLimitationsLive: Layer.succeed(
+    GoogleCalendarWorkspaceLimitationsService,
+    { listLimitations }
+  ),
 }));
 
 const {
