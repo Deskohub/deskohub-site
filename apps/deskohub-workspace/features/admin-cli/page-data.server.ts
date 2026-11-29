@@ -1,13 +1,15 @@
 import "server-only";
 
 import { CliAuthenticationCode } from "@deskohub/workspace-admin-api";
-import { Effect, Option, Schema } from "effect";
-import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type {
   CliApprovalRequest,
   CliSessionAdministrationItem,
-} from "./cli-authentication.service";
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer, Option, Schema } from "effect";
+import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
+import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
+import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
 import { CliAuthentication } from "./cli-authentication.service";
 
 type CliAuthenticationCodeInput = FormDataEntryValue | null | undefined;
@@ -24,34 +26,49 @@ export type CliSessionsPageData = {
   readonly sessions: ReadonlyArray<CliSessionAdministrationItem>;
 };
 
-export const loadCliAuthenticationApproval = (
+export const loadCliAuthenticationApproval = async (
   code: CliAuthenticationCodeInput
-): Promise<CliApprovalPageData | null> =>
-  runAdministrationPage(
+): Promise<CliApprovalPageData | null> => {
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
     "cli-authentication.inspect-approval",
     Effect.gen(function* () {
-      const administrator = yield* CurrentAdministrator;
       const decoded = Schema.decodeUnknownOption(CliAuthenticationCode)(code);
       if (Option.isNone(decoded)) return null;
-      const authentication = yield* CliAuthentication;
-      return {
-        administratorEmail: administrator.email,
-        request: yield* authentication.inspectApproval(decoded.value),
-      };
+      // The code travels to the backend only in the request body.
+      return yield* withAdminAccessTransport(
+        locale,
+        Effect.gen(function* () {
+          const administrator = yield* CurrentAdministrator;
+          const authentication = yield* CliAuthentication;
+          return {
+            administratorEmail: administrator.email,
+            request: yield* authentication.inspectApproval(decoded.value),
+          };
+        }).pipe(Effect.provide(CliAuthentication.Live)),
+        (client) => client.describeCliApproval({ code: decoded.value })
+      );
     }),
-    CliAuthentication.Live
+    Layer.empty
   );
+};
 
-export const loadCliSessions = (): Promise<CliSessionsPageData> =>
-  runAdministrationPage(
+export const loadCliSessions = async (): Promise<CliSessionsPageData> => {
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
     "cli-authentication.list-sessions",
-    Effect.gen(function* () {
-      const administrator = yield* CurrentAdministrator;
-      const authentication = yield* CliAuthentication;
-      return {
-        administratorEmail: administrator.email,
-        sessions: yield* authentication.listSessions(administrator.accountId),
-      };
-    }),
-    CliAuthentication.Live
+    withAdminAccessTransport(
+      locale,
+      Effect.gen(function* () {
+        const administrator = yield* CurrentAdministrator;
+        const authentication = yield* CliAuthentication;
+        return {
+          administratorEmail: administrator.email,
+          sessions: yield* authentication.listSessions(administrator.accountId),
+        };
+      }).pipe(Effect.provide(CliAuthentication.Live)),
+      (client) => client.listCliSessions()
+    ),
+    Layer.empty
   );
+};

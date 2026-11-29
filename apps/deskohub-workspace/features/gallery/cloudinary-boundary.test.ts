@@ -14,7 +14,6 @@ const allowedServerImports = new Set([
   "features/account/backend/customer-avatar.service.ts",
   // The avatar test supplies a mock layer for the Cloudinary service tag.
   "features/account/backend/customer-avatar.service.test.ts",
-  "features/email-campaigns/backend/campaign-image.service.ts",
   "features/email-campaigns/backend/campaign-image.service.test.ts",
 ]);
 

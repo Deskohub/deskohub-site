@@ -16,7 +16,7 @@ import {
 
 const apiSecret = "synthetic-api-secret";
 
-const campaignImages = CampaignImageService.Default.pipe(
+const campaignImages = CampaignImageService.layerFor(env.VERCEL_ENV).pipe(
   Layer.provide(CloudinaryService.Default),
   Layer.provide(
     Layer.mergeAll(
