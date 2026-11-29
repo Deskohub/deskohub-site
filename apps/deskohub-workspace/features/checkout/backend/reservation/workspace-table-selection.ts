@@ -1,7 +1,6 @@
 export {
   decodeTableSeatCapacity,
   getWorkspaceTableCandidates,
-  getWorkspaceTableCandidatesByPredicate,
   getWorkspaceTableSeatCapacity,
   hasAvailableWorkspaceTableCandidate,
   InvalidDotyposTableSeats,
