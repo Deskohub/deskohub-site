@@ -19,20 +19,16 @@ afterEach(() => {
 
 test("mints for the exact frontend origin and posts tags with the preview bypass header", async () => {
   const fetchRequest = spyOn(globalThis, "fetch");
-  const requests: Request[] = [];
-  fetchRequest.mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return requests.length === 1
-      ? new Response(identity)
-      : new Response(null, { status: 204 });
-  });
+  fetchRequest.mockResolvedValueOnce(new Response(identity));
+  fetchRequest.mockResolvedValueOnce(new Response(null, { status: 204 }));
 
   await Effect.runPromise(
     deliverFrontendInvalidation(payload, { origin, preview: true, bypass })
   );
 
-  const [metadata, delivery] = requests;
+  const [metadataCall, deliveryCall] = fetchRequest.mock.calls;
+  const metadata = metadataCall && new Request(...metadataCall);
+  const delivery = deliveryCall && new Request(...deliveryCall);
   expect(metadata?.headers.get("metadata-flavor")).toBe("Google");
   expect(metadata && new URL(metadata.url).searchParams.get("audience")).toBe(
     origin

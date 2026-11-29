@@ -282,7 +282,7 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
     test(sample.name, () => {
       const hex = baseline[sample.name];
       if (!hex) throw new Error(`Missing baseline: ${sample.name}`);
-      expect(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
+      expect<unknown>(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
         sample.expected
       );
       expect(readCacheBaseline(sample.name, sample.encoded)).toEqual(
