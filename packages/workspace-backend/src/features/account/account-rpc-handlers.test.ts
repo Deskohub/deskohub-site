@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerAccountAccessError,
   customerAccountUnavailable,
@@ -8,6 +9,7 @@ import {
   AccountRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
+import { APIError } from "better-auth";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -23,7 +25,14 @@ import {
   AccountRpcHandlers,
   accountAccessRefused,
 } from "./account-rpc-handlers";
-import { RequireCustomerLive } from "./auth/rpc-session";
+import {
+  AccountDeletionAuthority,
+  type DeleteUserThroughBetterAuth,
+} from "./auth/delete-account-endpoint";
+import {
+  RequireCustomerLive,
+  WorkspaceSessionAuthority,
+} from "./auth/rpc-session";
 
 test.each([
   {
@@ -152,4 +161,181 @@ test("refuses a signed-out profile save at the customer middleware", async () =>
     )
   );
   expect(failure._tag).toBe("CallerUnauthenticated");
+});
+
+const sessionCookie = "__Secure-better-auth.session_token=synthetic-session";
+const clearingCookie =
+  "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
+
+const verifiedSession = {
+  user: {
+    id: "synthetic-account",
+    email: testEmailAddress("account-deletion"),
+    emailVerified: true,
+    name: "Synthetic customer",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    deletionRequestedAt: null,
+  },
+};
+
+/**
+ * Deletes the account of a caller with `cookie` through the handler, against
+ * a Better Auth instance whose delete-user call is `deleteUser`.
+ */
+const deleteAccount = (options: {
+  readonly cookie?: string;
+  readonly deletionRequested?: boolean;
+  readonly deleteUser?: DeleteUserThroughBetterAuth;
+}) => {
+  const session = Layer.succeed(WorkspaceSessionAuthority, {
+    getSession: async () => ({
+      ...verifiedSession,
+      user: {
+        ...verifiedSession.user,
+        deletionRequestedAt: options.deletionRequested ? new Date(0) : null,
+      },
+    }),
+  });
+  const authority =
+    options.deleteUser === undefined
+      ? Layer.empty
+      : Layer.succeed(AccountDeletionAuthority, {
+          deleteUser: options.deleteUser,
+        });
+  const anonymous = {
+    correlationId: crypto.randomUUID(),
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  } as const;
+  return Effect.runPromise(
+    RpcTest.makeClient(AccountRpcs).pipe(
+      Effect.flatMap((client) => client["Account.deleteAccount"]()),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          AccountRpcHandlers,
+          CallerContextLive,
+          RequireCustomerLive,
+          layerCallerContextClient(
+            options.cookie === undefined
+              ? anonymous
+              : { ...anonymous, cookie: options.cookie }
+          )
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              untouchedDatabase,
+              session,
+              authority,
+              Layer.mock(ReviewAccounts)({
+                isReviewAccount: () => Effect.succeed(false),
+              })
+            )
+          )
+        )
+      )
+    )
+  );
+};
+
+test("returns Better Auth's cookie-clearing Set-Cookie headers with a deletion", async () => {
+  const forwarded: Array<string | null> = [];
+  const result = await deleteAccount({
+    cookie: sessionCookie,
+    deleteUser: async (headers) => {
+      forwarded.push(headers.get("cookie"));
+      return new Headers([["set-cookie", clearingCookie]]);
+    },
+  });
+  expect(forwarded).toEqual([sessionCookie]);
+  expect(result).toEqual({
+    result: {
+      deletion: { status: "deleted" },
+      setCookies: [clearingCookie],
+      personAnonymisation: {
+        reason: "deleted-account",
+        accountId: "synthetic-account",
+      },
+    },
+    invalidated: [],
+  });
+});
+
+test("retries a deletion an earlier attempt left pending", async () => {
+  const result = await deleteAccount({
+    cookie: sessionCookie,
+    deletionRequested: true,
+    deleteUser: async () => new Headers([["set-cookie", clearingCookie]]),
+  });
+  expect(result.result).toEqual({
+    deletion: { status: "deleted" },
+    setCookies: [clearingCookie],
+    personAnonymisation: {
+      reason: "deleted-account",
+      accountId: "synthetic-account",
+    },
+  });
+});
+
+test.each([
+  {
+    rejection: new APIError("BAD_REQUEST", { code: "SESSION_EXPIRED" }),
+    status: "reauthentication-required",
+  },
+  {
+    rejection: new APIError("FORBIDDEN", {
+      code: "REVIEW_ACCOUNT_DELETION_REFUSED",
+    }),
+    status: "refused",
+  },
+  {
+    rejection: new APIError("INTERNAL_SERVER_ERROR", { code: "PROVIDER" }),
+    status: "failed",
+  },
+  { rejection: new Error("Synthetic failure"), status: "failed" },
+])(
+  "answers a rejected deletion as $status without cookies",
+  async ({ rejection, status }) => {
+    const result = await deleteAccount({
+      cookie: sessionCookie,
+      deleteUser: async () => {
+        throw rejection;
+      },
+    });
+    expect(result).toEqual({
+      result: {
+        deletion: { status },
+        setCookies: [],
+        personAnonymisation: null,
+      },
+      invalidated: [],
+    });
+  }
+);
+
+test("asks a signed-out caller to reauthenticate without deleting", async () => {
+  let deletions = 0;
+  const result = await deleteAccount({
+    deleteUser: async () => {
+      deletions += 1;
+      return new Headers();
+    },
+  });
+  expect(deletions).toBe(0);
+  expect(result.result).toEqual({
+    deletion: { status: "reauthentication-required" },
+    setCookies: [],
+    personAnonymisation: null,
+  });
+});
+
+test("reports a retryable failure without the container's Better Auth", async () => {
+  const result = await deleteAccount({ cookie: sessionCookie });
+  expect(result.result).toEqual({
+    deletion: { status: "failed" },
+    setCookies: [],
+    personAnonymisation: null,
+  });
 });

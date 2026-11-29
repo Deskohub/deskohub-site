@@ -1,10 +1,10 @@
 import type { CliSessionIdType } from "@deskohub/workspace-admin-api";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { cliAuthenticationRequests, cliSessions } from "@/db/schema";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import { currentInstant } from "@/shared/utils/temporal";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { cliAuthenticationRequests, cliSessions } from "../../db/schema";
 
 /**
  * Revokes the unrevoked CLI sessions `owner` approved, or only `sessionId`

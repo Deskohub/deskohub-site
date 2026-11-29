@@ -2,6 +2,7 @@ import "server-only";
 
 import { buildVersionedDeliveryUrl } from "@deskohub/cloudinary/delivery";
 import { CloudinaryService } from "@deskohub/cloudinary/server";
+import { destroyCustomerAvatar } from "@deskohub/workspace-backend/features/account/backend/customer-avatar-assets";
 import {
   type CustomerAvatar,
   type CustomerAvatarError,
@@ -9,8 +10,6 @@ import {
   CustomerAvatarRejectedError,
   CustomerAvatarSettings as CustomerAvatarSettingsCapability,
   CustomerAvatarUnavailableError,
-  destroyAssetById,
-  destroyStaging,
   livePublicIdFor,
   promoteStaged,
   recoverRetainedStaging,
@@ -121,9 +120,6 @@ export class CustomerAvatarService extends Context.Service<
         onNone: () => Effect.fail(new CustomerAvatarUnavailableError({})),
       });
 
-      const destroyById = (publicId: Parameters<typeof destroyAssetById>[1]) =>
-        destroyAssetById(cloudinary, publicId);
-
       /**
        * Runs an avatar mutation in the account's section, which re-reads the
        * verified session and the authoritative account state under the
@@ -160,14 +156,7 @@ export class CustomerAvatarService extends Context.Service<
        * lock is released.
        */
       const destroy: ICustomerAvatarService["destroy"] = (accountId) =>
-        requireNamespace.pipe(
-          Effect.andThen((namespace) =>
-            destroyById(livePublicIdFor(namespace, accountId)).pipe(
-              Effect.andThen(destroyStaging(cloudinary, namespace, accountId))
-            )
-          ),
-          Effect.uninterruptible
-        );
+        destroyCustomerAvatar(cloudinary, settings.namespace, accountId);
 
       const remove: ICustomerAvatarService["remove"] = (accountId) =>
         guarded(accountId, destroy(accountId));

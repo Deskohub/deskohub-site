@@ -10,8 +10,9 @@ import { DotyposUnavailable } from "@deskohub/dotypos";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import { Context, Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
+import type { CustomerAccountDeletionOutcome } from "@/features/account/backend/current-account-deletion";
 import type { saveAccountLocalePreference } from "@/features/account/backend/customer-locale-preference";
-import { m } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { ReferralError } from "@/features/referrals/contracts";
 import { ReferralService as Referrals } from "@/features/referrals/referral.service";
 import { referralCodeCookieName } from "@/features/referrals/referral-code-cookie";
@@ -400,6 +401,22 @@ const activeSession = {
   ...testSessionProfile,
 } satisfies CustomerAccountSession;
 
+const transportPath = "@/features/account/backend/account-transport.server";
+const realTransport = await import(
+  "@/features/account/backend/account-transport.server"
+);
+// Bun patches the imported namespace too, so keep the real function first.
+const { deleteAccountWithTransport: deleteLocally } = realTransport;
+// The backend's answer in rpc mode; local mode deletes in-process.
+let remoteDeletion: CustomerAccountDeletionOutcome | undefined;
+mock.module(transportPath, () => ({
+  ...realTransport,
+  deleteAccountWithTransport: (locale: Locale) =>
+    remoteDeletion === undefined
+      ? deleteLocally(locale)
+      : Effect.succeed(remoteDeletion),
+}));
+
 describe("account actions", () => {
   beforeEach(() => {
     profileCalls.length = 0;
@@ -424,6 +441,7 @@ describe("account actions", () => {
     });
     deleteUser = () => Promise.resolve({ headers: new Headers() });
     deletionCookieWriteFails = false;
+    remoteDeletion = undefined;
     preferenceSaveEffect = Effect.succeed(undefined);
     preferenceSaveCalls = [];
     request.reset();
@@ -938,6 +956,41 @@ describe("account actions", () => {
     expect(request.cookieWrites()).toEqual([
       { name: "__Secure-better-auth.session_token", value: "" },
     ]);
+    expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
+  });
+
+  test("applies the backend's cookie-clearing headers in rpc mode and revalidates", async () => {
+    let localDeletions = 0;
+    deleteUser = async () => {
+      localDeletions += 1;
+      return { headers: new Headers() };
+    };
+    remoteDeletion = {
+      status: "deleted",
+      setCookies: [
+        "__Secure-better-auth.session_token=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
+      ],
+    };
+    const { deleteCustomerAccount } = await importActions();
+
+    expect(await deleteCustomerAccount({ confirmed: true })).toEqual({
+      data: { status: "deleted" },
+    });
+    expect(localDeletions).toBe(0);
+    expect(request.cookieWrites()).toEqual([
+      { name: "__Secure-better-auth.session_token", value: "" },
+    ]);
+    expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
+  });
+
+  test("revalidates without writing cookies when the backend asks for reauthentication", async () => {
+    remoteDeletion = { status: "reauthentication-required" };
+    const { deleteCustomerAccount } = await importActions();
+
+    expect(await deleteCustomerAccount({ confirmed: true })).toEqual({
+      data: { status: "reauthentication-required" },
+    });
+    expect(request.cookieWrites()).toEqual([]);
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
 
