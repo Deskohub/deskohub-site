@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./runtime": "./src/runtime.ts",
     "./server": "./src/server.ts",
     "./cache-tags": "./src/cache-tags.ts",
     "./delivery": "./src/delivery.ts",

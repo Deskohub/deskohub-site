@@ -1,16 +1,16 @@
+import "server-only";
+
 export {
   type CloudinaryConfig,
-  CloudinaryRuntimeConfig,
-  makeCloudinaryRuntimeConfigLayer,
-} from "./config";
-export {
   type CloudinaryImageUploadInput,
+  CloudinaryRuntimeConfig,
   CloudinaryService,
   type CloudinarySignedImageUpload,
   type CloudinarySignedImageUploadInput,
   getGalleryImages,
   type ICloudinaryService,
-} from "./service";
+  makeCloudinaryRuntimeConfigLayer,
+} from "./runtime";
 export {
   CloudinaryWebhookVerifier,
   type VerifiedCloudinaryWebhook,

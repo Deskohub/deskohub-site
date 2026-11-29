@@ -4,6 +4,9 @@ import { extname, relative, resolve } from "node:path";
 
 const workspaceRoot = resolve(import.meta.dir, "../..");
 const cloudinaryServerModule = "@deskohub/cloudinary" + "/server";
+const cloudinaryRuntimeModule = "@deskohub/cloudinary" + "/runtime";
+const runtimeTest =
+  "features/gallery/backend/load-venue-photos.control-flow.test.ts";
 
 const allowedServerImports = new Set([
   "app/api/webhooks/cloudinary/route.ts",
@@ -13,9 +16,6 @@ const allowedServerImports = new Set([
   "features/account/backend/customer-avatar.service.test.ts",
   "features/email-campaigns/backend/campaign-image.service.ts",
   "features/email-campaigns/backend/campaign-image.service.test.ts",
-  "shared/backend/cloudinary.ts",
-  "features/gallery/backend/get-cloudinary-images.server.ts",
-  "features/gallery/backend/load-venue-photos.control-flow.test.ts",
 ]);
 
 const gallerySearchModule =
@@ -31,10 +31,15 @@ test("Cloudinary server reads stay behind cached workspace boundaries", async ()
   for (const filePath of await listSourceFiles(workspaceRoot)) {
     const contents = await readFile(filePath, "utf8");
 
-    if (!contents.includes(cloudinaryServerModule)) continue;
-
     const relativePath = relative(workspaceRoot, filePath);
-    if (!allowedServerImports.has(relativePath)) offenders.push(relativePath);
+    if (
+      (contents.includes(cloudinaryServerModule) &&
+        !allowedServerImports.has(relativePath)) ||
+      (contents.includes(cloudinaryRuntimeModule) &&
+        relativePath !== runtimeTest)
+    ) {
+      offenders.push(relativePath);
+    }
   }
 
   expect(offenders).toEqual([]);
@@ -86,7 +91,7 @@ test("gallery searches stay server-only and cannot enumerate avatar assets", asy
     }
   }
 
-  expect(galleryProviderCalls).toEqual([gallerySearchModule]);
+  expect(galleryProviderCalls).toEqual([]);
   expect(avatarStagingListings).toEqual([customerAvatarService]);
   expect(broadSearches).toEqual([]);
 

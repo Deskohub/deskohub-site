@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./gallery": "./src/gallery.ts",
     ".": "./src/index.ts",
     "./cache-tags": "./src/cache-tags.ts",
     "./testing": "./src/testing.ts"

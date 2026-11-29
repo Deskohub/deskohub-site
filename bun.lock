@@ -191,8 +191,6 @@
       "dependencies": {
         "@better-auth/cimd": "1.7.2",
         "@better-auth/drizzle-adapter": "1.7.2",
-        "@better-auth/expo": "1.7.2",
-        "@better-auth/mcp": "1.7.2",
         "@better-auth/oauth-provider": "1.7.2",
         "@better-auth/passkey": "1.7.2",
         "@deskohub/analytics-posthog": "workspace:*",
@@ -789,6 +787,7 @@
         "@better-auth/mcp": "1.7.2",
         "@better-auth/oauth-provider": "1.7.2",
         "@better-auth/passkey": "1.7.2",
+        "@deskohub/cloudinary": "workspace:*",
         "@deskohub/dotypos": "workspace:*",
         "@deskohub/email": "workspace:*",
         "@deskohub/email-resend": "workspace:*",

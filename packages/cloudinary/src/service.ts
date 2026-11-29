@@ -1,5 +1,3 @@
-import "server-only";
-
 import { type AdminApiOptions, v2 as cloudinary } from "cloudinary";
 import {
   Clock,
