@@ -12,7 +12,15 @@ import {
   makeWorkspaceRpcClient,
 } from "@deskohub/workspace-rpc";
 import { getVercelOidcToken } from "@vercel/oidc";
-import { Config, Effect, Layer, Option, type Redacted, Schema } from "effect";
+import {
+  Config,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  type Redacted,
+  Schema,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { cookieStoreFromHeader } from "posthog-node";
 import { env } from "@/env";
@@ -142,7 +150,8 @@ export const withWorkspaceRpcClient = <A, E>(
   use: (
     client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>
   ) => Effect.Effect<A, E>,
-  policy: "standard" | "protected-reservation" = "standard"
+  policy: "standard" | "protected-reservation" = "standard",
+  previewDeadline?: Duration.Input
 ) => {
   const call = Effect.gen(function* () {
     const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
@@ -174,7 +183,8 @@ export const withWorkspaceRpcClient = <A, E>(
               : error
           )
         ),
-        policy === "protected-reservation" ? "25 seconds" : "5 seconds"
+        previewDeadline ??
+          (policy === "protected-reservation" ? "25 seconds" : "5 seconds")
       )
     : call;
 };

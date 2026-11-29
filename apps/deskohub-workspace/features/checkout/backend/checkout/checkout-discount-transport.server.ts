@@ -7,6 +7,7 @@ import {
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Schema } from "effect";
 import { updateTag } from "next/cache";
+import { env } from "@/env";
 import { DiscountReleaseGateService } from "@/features/discounts/discount-release-gate.service";
 import { normalizeSubmittedPromotionCode } from "@/features/discounts/promotion-code";
 import type { Locale } from "@/features/i18n";
@@ -18,6 +19,7 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
+import { getDiscountCodeChangeDeadline } from "./pay-state-discount-code";
 import type {
   ApplyDiscountCodeInput,
   ClearDiscountCodeInput,
@@ -52,7 +54,8 @@ export const applyRemoteDiscountCode = Effect.fnUntraced(function* (
     preview,
     (client) =>
       client.applyDiscountCode({ payStateToken, submittedCode, release }),
-    "protected-reservation"
+    "protected-reservation",
+    getDiscountCodeChangeDeadline(env.VERCEL_ENV)
   );
   for (const tag of invalidated) updateTag(tag);
   const decoded = yield* Schema.decodeUnknownEffect(
@@ -86,7 +89,8 @@ export const clearRemoteDiscountCode = Effect.fnUntraced(function* (
     caller,
     preview,
     (client) => client.clearDiscountCode({ payStateToken, release }),
-    "protected-reservation"
+    "protected-reservation",
+    getDiscountCodeChangeDeadline(env.VERCEL_ENV)
   );
   for (const tag of invalidated) updateTag(tag);
   return yield* Schema.decodeUnknownEffect(clearDiscountCodeResultSchema)(

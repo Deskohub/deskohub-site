@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import {
   ContainerCalendarResources,
-  ContainerGoogleCalendar,
+  ContainerCheckoutGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
@@ -64,7 +64,7 @@ const discountProviders = Layer.mergeAll(
   Layer.provide(
     Layer.mergeAll(
       ContainerCalendarResources,
-      ContainerGoogleCalendar,
+      ContainerCheckoutGoogleCalendar,
       ContainerDotypos,
       DiscountDefinitionRepository.Default,
       PromotionCodeRepository.Default

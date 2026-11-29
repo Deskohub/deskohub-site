@@ -7,21 +7,29 @@ import {
   CalendarResourceConfigSchema,
 } from "./calendar-resource-config";
 
-const calendarRuntime = Layer.effect(
-  GoogleCalendarRuntimeConfig,
-  Effect.gen(function* () {
-    const serviceAccountEmail = yield* Config.String(
-      "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL"
-    );
-    const privateKey = yield* Config.Redacted("GOOGLE_CALENDAR_PRIVATE_KEY");
-    return {
-      serviceAccountEmail,
-      privateKey: Redacted.value(privateKey),
-      timeZone: workspaceSiteConstants.location.timeZone,
-      requestTimeout: Duration.seconds(5),
-    };
-  })
-);
+import { getGoogleCalendarRequestTimeout } from "./google-calendar-request-timeout";
+
+const calendarRuntime = (stageAware: boolean) =>
+  Layer.effect(
+    GoogleCalendarRuntimeConfig,
+    Effect.gen(function* () {
+      const serviceAccountEmail = yield* Config.String(
+        "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL"
+      );
+      const privateKey = yield* Config.Redacted("GOOGLE_CALENDAR_PRIVATE_KEY");
+      const deploymentStage = yield* Config.String(
+        "WORKSPACE_DEPLOYMENT_STAGE"
+      ).pipe(Config.withDefault(""));
+      return {
+        serviceAccountEmail,
+        privateKey: Redacted.value(privateKey),
+        timeZone: workspaceSiteConstants.location.timeZone,
+        requestTimeout: stageAware
+          ? getGoogleCalendarRequestTimeout(deploymentStage)
+          : Duration.seconds(5),
+      };
+    })
+  );
 
 export const ContainerCalendarResources = Layer.effect(
   CalendarResourceConfig,
@@ -38,5 +46,10 @@ export const ContainerCalendarResources = Layer.effect(
 );
 
 export const ContainerGoogleCalendar = GoogleCalendarService.Default.pipe(
-  Layer.provide(calendarRuntime)
+  Layer.provide(calendarRuntime(false))
 );
+
+export const checkoutCalendarRuntime = calendarRuntime(true);
+
+export const ContainerCheckoutGoogleCalendar =
+  GoogleCalendarService.Default.pipe(Layer.provide(checkoutCalendarRuntime));
