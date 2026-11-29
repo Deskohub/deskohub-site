@@ -31,8 +31,19 @@ import {
   unsubscribeOneClick,
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
-import type { ReservationAvailabilityUnavailable } from "./reservation-availability";
-import type { ReservationPricingUnavailable } from "./reservation-pricing";
+import type {
+  ReservationAvailabilityQuery,
+  ReservationAvailabilityQueryRejected,
+  ReservationAvailabilityUnavailable,
+  ReservationMeetingDates,
+  ReservationMeetingStarts,
+  ReservationTableSlots,
+} from "./reservation-availability";
+import type {
+  ReservationAdvertisement,
+  ReservationPricingUnavailable,
+  ReservationPromotionPreview,
+} from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
 import { WorkspaceRpcs } from "./workspace-rpcs";
 
@@ -247,6 +258,7 @@ const withBackendFailures = <
     | CampaignUnsubscribeRejected
     | CapabilityExchangeRejected
     | GatewaySurfaceRejected
+    | ReservationAvailabilityQueryRejected
     | ReservationAvailabilityUnavailable
     | ReservationPricingUnavailable,
   R,
@@ -301,6 +313,24 @@ const withBackendFailures = <
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      reservationAvailability: (
+        payload: typeof ReservationAvailabilityQuery.Type
+      ) =>
+        withBackendFailures(client("ReservationAvailability.query", payload)),
+      meetingRoomStartTimes: (payload: typeof ReservationMeetingStarts.Type) =>
+        withBackendFailures(
+          client("ReservationAvailability.meetingStartTimes", payload)
+        ),
+      tableSlots: (payload: typeof ReservationTableSlots.Type) =>
+        withBackendFailures(
+          client("ReservationAvailability.tableSlots", payload)
+        ),
+      meetingRoomUnavailableDates: (
+        payload: typeof ReservationMeetingDates.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationAvailability.meetingDates", payload)
+        ),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)
@@ -319,6 +349,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("ReservationAvailability.calendarLimitations", payload)
         ),
+      advertisedDiscountQuote: (
+        payload: typeof ReservationAdvertisement.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationPricing.advertisement", payload)
+        ),
+      previewDiscountCode: (payload: typeof ReservationPromotionPreview.Type) =>
+        withBackendFailures(client("ReservationPricing.previewCode", payload)),
       calendarDiscounts: (payload: { readonly bookingDate: string }) =>
         withBackendFailures(
           client("ReservationPricing.calendarDiscounts", payload)

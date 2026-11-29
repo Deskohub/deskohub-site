@@ -1,48 +1,14 @@
+import type { DiscountCalculationError } from "@deskohub/workspace-domain/features/discounts/discount-calculation-error";
 import type { DiscountProviderError } from "@deskohub/workspace-domain/features/discounts/discount-provider-error";
+import type { PromotionCodeUnavailableError } from "@deskohub/workspace-domain/features/discounts/promotion-code-unavailable";
 import { Data, Match } from "effect";
 import type { DiscountId } from "./contracts";
 import type { DiscountCodeId, VoucherId } from "./persistence-contracts";
 import type { DiscountClaimInstruction } from "./provider";
 
-export type DiscountCalculationFailureReason =
-  | "invalid_discountable_subtotal"
-  | "currency_mismatch"
-  | "exponent_mismatch";
-
-export class DiscountCalculationError extends Data.TaggedError(
-  "DiscountCalculationError"
-)<{
-  readonly reason: DiscountCalculationFailureReason;
-  readonly message: string;
-  readonly discountId?: DiscountId;
-  readonly cause?: unknown;
-}> {}
-
-export type PromotionCodeUnavailableReason =
-  | "invalid_syntax"
-  | "feature_disabled"
-  | "unknown_code"
-  | "inactive"
-  | "not_started"
-  | "expired"
-  | "usage_limit_reached"
-  | "already_redeemed"
-  | "claim_conflict"
-  | "customer_ineligible"
-  | "product_ineligible"
-  | "service_date_ineligible"
-  | "no_eligible_subtotal";
-
-export class PromotionCodeUnavailableError extends Data.TaggedError(
-  "PromotionCodeUnavailableError"
-)<{
-  readonly reason: PromotionCodeUnavailableReason;
-  readonly message: string;
-  readonly codeId?: DiscountCodeId | VoucherId;
-  readonly cause?: unknown;
-}> {}
-
+export { DiscountCalculationError } from "@deskohub/workspace-domain/features/discounts/discount-calculation-error";
 export { DiscountProviderError } from "@deskohub/workspace-domain/features/discounts/discount-provider-error";
+export { PromotionCodeUnavailableError } from "@deskohub/workspace-domain/features/discounts/promotion-code-unavailable";
 
 /**
  * A discount the customer was already shown could be neither affirmed nor

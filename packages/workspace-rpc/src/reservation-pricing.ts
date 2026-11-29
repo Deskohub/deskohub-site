@@ -71,12 +71,107 @@ const CalendarDiscountSource = Schema.Struct({
   ),
 });
 
+const Money = Schema.Struct({
+  value: Schema.Int,
+  exponent: Schema.Int,
+  currency: Schema.String,
+});
+
+const Product = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("cowork"),
+    tier: Schema.Literals([
+      "basic",
+      "plus",
+      "profi",
+      "open-space",
+      "reserved-desk",
+    ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("meeting-room"),
+    duration: Schema.Union([
+      Schema.Struct({ unit: Schema.Literal("day"), amount: Schema.Literal(1) }),
+      Schema.Struct({
+        unit: Schema.Literal("hour"),
+        amount: Schema.Literals([1, 4]),
+      }),
+    ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("office"),
+    seats: Schema.Int,
+    dayCount: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("table"),
+    seats: Schema.Int,
+    durationMinutes: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    tier: passTier,
+    size: Schema.Literals([5, 10]),
+  }),
+  Schema.Struct({ kind: Schema.Literal("unlimited"), tier: passTier }),
+]);
+
+const Discount = Schema.Struct({
+  id: Schema.NonEmptyString,
+  label: Schema.String,
+  staffLabel: Schema.optionalKey(Schema.String),
+  adjustment: DiscountAdjustment,
+  expiresAt: Schema.optionalKey(Schema.String),
+  countdownStartsAt: Schema.optionalKey(Schema.String),
+});
+
+const AppliedDiscount = Schema.Struct({
+  discount: Discount,
+  subtotalBefore: Money,
+  amount: Money,
+  subtotalAfter: Money,
+});
+
+const DiscountQuote = Schema.Struct({
+  product: Product,
+  discountableSubtotal: Money,
+  discounts: Schema.Array(AppliedDiscount),
+  totalDiscount: Money,
+  discountedSubtotal: Money,
+});
+
+export const ReservationAdvertisement = Schema.Struct({
+  product: Product,
+  discountableSubtotal: Money,
+  lastServiceDate: date,
+  calendarSales: Schema.Boolean,
+  bookedAt: Schema.String,
+});
+
+export const ReservationPromotionPreview = Schema.Struct({
+  baseQuote: DiscountQuote,
+  firstServiceDate: date,
+  submittedCode: Schema.String,
+});
+
 export class ReservationPricingUnavailable extends Schema.TaggedError<ReservationPricingUnavailable>()(
   "ReservationPricingUnavailable",
   {}
 ) {}
 
 export class ReservationPricingRpcs extends RpcGroup.make(
+  Rpc.make("ReservationPricing.advertisement", {
+    payload: ReservationAdvertisement,
+    success: Schema.Struct({ quote: DiscountQuote, complete: Schema.Boolean }),
+    error: ReservationPricingUnavailable,
+  }),
+  Rpc.make("ReservationPricing.previewCode", {
+    payload: ReservationPromotionPreview,
+    success: Schema.NullOr(
+      Schema.Struct({ quote: DiscountQuote, application: AppliedDiscount })
+    ),
+    error: ReservationPricingUnavailable,
+  }),
   Rpc.make("ReservationPricing.calendarDiscounts", {
     payload: Schema.Struct({ bookingDate: date }),
     success: CalendarDiscountSource,

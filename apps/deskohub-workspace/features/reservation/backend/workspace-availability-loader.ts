@@ -1,7 +1,13 @@
+import { baseLocale } from "@deskohub/i18n/locale-registry";
+import type { makeWorkspaceRpcClient } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer } from "effect";
 import { PayState } from "@/features/checkout/backend/checkout/pay-state";
 import { PayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "@/features/checkout/backend/checkout/replacement-pay-state";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@/features/passes/backend/cowork-passes-release-gate";
 import { isReservationSupersedable } from "@/features/reservation/backend/reservation-supersession";
 import { meetingRoomReservationKind } from "@/features/reservation/reservation-kind";
 import type {
@@ -11,9 +17,20 @@ import type {
   TableSlotsQuery,
   WorkspaceAvailabilityQuery,
 } from "@/features/reservation/workspace-availability";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
+import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 import { pagePreload } from "./page-preload";
-import { WorkspaceAvailabilityService } from "./workspace-availability.service";
+import {
+  AvailabilityQueryInvalid,
+  TeamTableAvailabilityClosed,
+  WorkspaceAvailabilityService,
+} from "./workspace-availability.service";
 import { recoverReplacementOccupancyExclusion } from "./workspace-availability-replacement";
 
 /** The services availability loads with replacement exclusion depend on. */
@@ -56,6 +73,46 @@ const verifyReplacementOccupancyExclusion = Effect.fn(
   );
 });
 
+const availabilityViaTransport = <A, E, R, RpcError>(
+  local: Effect.Effect<A, E, R>,
+  remote: (
+    client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>,
+    gates: { readonly coworkPasses: boolean; readonly teamTable: boolean }
+  ) => Effect.Effect<A, RpcError>
+) =>
+  Effect.gen(function* () {
+    const { transport, preview } = yield* reservationReadsBackend;
+    if (transport === "local") return yield* local;
+
+    const [coworkPasses, teamTable] = yield* Effect.all([
+      CoworkPassesReleaseGate.isOpen.pipe(
+        Effect.provide(CoworkPassesReleaseGateForRun)
+      ),
+      TeamTableReleaseGate.isOpen.pipe(
+        Effect.provide(TeamTableReleaseGateForRun)
+      ),
+    ]);
+    return yield* withWorkspaceRpcClient(
+      RequestCaller.public(baseLocale),
+      preview,
+      (client) => remote(client, { coworkPasses, teamTable })
+    );
+  });
+
+const handleAvailabilityQueryRejection = (error: {
+  readonly reason: "invalid" | "team-table-closed";
+}): Effect.Effect<
+  never,
+  AvailabilityQueryInvalid | TeamTableAvailabilityClosed
+> =>
+  error.reason === "invalid"
+    ? Effect.fail(
+        new AvailabilityQueryInvalid({
+          message: "Invalid workspace availability query",
+        })
+      )
+    : Effect.fail(new TeamTableAvailabilityClosed());
+
 /**
  * Advisory availability for one query, excluding a verified replacement.
  * While the replacement's hold cannot be looked up it loads ordinary
@@ -69,12 +126,29 @@ export const loadAvailability = Effect.fn("workspaceAvailability.load")(
     readonly query: WorkspaceAvailabilityQuery;
     readonly replacementToken?: string;
   }) {
-    const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-      kind: query.kind,
-      replacementToken,
-    }).pipe(recoverReplacementOccupancyExclusion);
-    const service = yield* WorkspaceAvailabilityService;
-    return yield* service.getAvailability({ query, occupancyExclusion });
+    return yield* availabilityViaTransport(
+      Effect.gen(function* () {
+        const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
+          kind: query.kind,
+          replacementToken,
+        }).pipe(recoverReplacementOccupancyExclusion);
+        const service = yield* WorkspaceAvailabilityService;
+        return yield* service.getAvailability({ query, occupancyExclusion });
+      }),
+      (client, gates) =>
+        client
+          .reservationAvailability({
+            ...gates,
+            query,
+            ...(replacementToken && { replacementToken }),
+          })
+          .pipe(
+            Effect.catchTag(
+              "ReservationAvailabilityQueryRejected",
+              handleAvailabilityQueryRejection
+            )
+          )
+    );
   }
 );
 
@@ -91,12 +165,32 @@ export const loadMeetingRoomStartTimes = Effect.fn(
   readonly query: MeetingRoomStartTimesQuery;
   readonly replacementToken?: string;
 }) {
-  const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-    kind: query.kind,
-    replacementToken,
-  }).pipe(recoverReplacementOccupancyExclusion);
-  const service = yield* WorkspaceAvailabilityService;
-  return yield* service.getMeetingRoomStartTimes({ query, occupancyExclusion });
+  return yield* availabilityViaTransport(
+    Effect.gen(function* () {
+      const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
+        kind: query.kind,
+        replacementToken,
+      }).pipe(recoverReplacementOccupancyExclusion);
+      const service = yield* WorkspaceAvailabilityService;
+      return yield* service.getMeetingRoomStartTimes({
+        query,
+        occupancyExclusion,
+      });
+    }),
+    (client, gates) =>
+      client
+        .meetingRoomStartTimes({
+          ...gates,
+          query,
+          ...(replacementToken && { replacementToken }),
+        })
+        .pipe(
+          Effect.catchTag(
+            "ReservationAvailabilityQueryRejected",
+            handleAvailabilityQueryRejection
+          )
+        )
+  );
 });
 
 export const loadTableSlots = Effect.fn("workspaceAvailability.loadTableSlots")(
@@ -107,12 +201,29 @@ export const loadTableSlots = Effect.fn("workspaceAvailability.loadTableSlots")(
     readonly query: TableSlotsQuery;
     readonly replacementToken?: string;
   }) {
-    const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-      kind: query.kind,
-      replacementToken,
-    }).pipe(recoverReplacementOccupancyExclusion);
-    const service = yield* WorkspaceAvailabilityService;
-    return yield* service.getTableSlots({ query, occupancyExclusion });
+    return yield* availabilityViaTransport(
+      Effect.gen(function* () {
+        const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
+          kind: query.kind,
+          replacementToken,
+        }).pipe(recoverReplacementOccupancyExclusion);
+        const service = yield* WorkspaceAvailabilityService;
+        return yield* service.getTableSlots({ query, occupancyExclusion });
+      }),
+      (client, gates) =>
+        client
+          .tableSlots({
+            ...gates,
+            query,
+            ...(replacementToken && { replacementToken }),
+          })
+          .pipe(
+            Effect.catchTag(
+              "ReservationAvailabilityQueryRejected",
+              handleAvailabilityQueryRejection
+            )
+          )
+    );
   }
 );
 
@@ -129,15 +240,32 @@ export const loadMeetingRoomUnavailableDates = Effect.fn(
   readonly query: MeetingRoomUnavailableDatesQuery;
   readonly replacementToken?: string;
 }) {
-  const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-    kind: meetingRoomReservationKind,
-    replacementToken,
-  }).pipe(recoverReplacementOccupancyExclusion);
-  const service = yield* WorkspaceAvailabilityService;
-  return yield* service.getMeetingRoomUnavailableDates({
-    query,
-    occupancyExclusion,
-  });
+  return yield* availabilityViaTransport(
+    Effect.gen(function* () {
+      const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
+        kind: meetingRoomReservationKind,
+        replacementToken,
+      }).pipe(recoverReplacementOccupancyExclusion);
+      const service = yield* WorkspaceAvailabilityService;
+      return yield* service.getMeetingRoomUnavailableDates({
+        query,
+        occupancyExclusion,
+      });
+    }),
+    (client, gates) =>
+      client
+        .meetingRoomUnavailableDates({
+          ...gates,
+          query,
+          ...(replacementToken && { replacementToken }),
+        })
+        .pipe(
+          Effect.catchTag(
+            "ReservationAvailabilityQueryRejected",
+            handleAvailabilityQueryRejection
+          )
+        )
+  );
 });
 
 type AvailabilityPreload = {

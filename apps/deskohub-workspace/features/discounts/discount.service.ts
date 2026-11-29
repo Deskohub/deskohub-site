@@ -16,6 +16,11 @@ import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
 import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 import { moneyWithValue, positiveMoneyCodec } from "@/shared/money/money";
+import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 import { appendDiscounts, calculateDiscounts } from "./calculator";
 import { CalendarDiscountProvider } from "./calendar-discount-provider.service";
 import {
@@ -38,6 +43,7 @@ import {
   type DiscountQuoteInput,
   discountAdvertisementQuoteCodec,
   discountCodec,
+  discountQuoteCodec,
 } from "./contracts";
 import { CustomerDiscountProvider } from "./customer-discount-provider.service";
 import { DiscountDefinitionRepository } from "./discount-definition.repository";
@@ -48,6 +54,7 @@ import {
 import {
   DiscountAffirmationUnavailableError,
   type DiscountCalculationError,
+  DiscountProviderError,
   type DiscountResolutionError,
   PromotionCodeUnavailableError,
 } from "./errors";
@@ -415,34 +422,61 @@ export class DiscountService extends Context.Service<
 
       const discoverAdvertisedDiscounts = Effect.fn(
         "DiscountService.discoverAdvertisedDiscounts"
-      )(
-        (input: DiscountAdvertisementInput) =>
-          Effect.succeed(input).pipe(
-            Effect.bind("releaseGates", () =>
-              releaseGates.evaluate({
-                operation: "discover_advertised_discounts",
+      )(function* (input: DiscountAdvertisementInput) {
+        const release = yield* releaseGates.evaluate({
+          operation: "discover_advertised_discounts",
+        });
+        const backend = yield* reservationReadsBackend.pipe(Effect.option);
+        if (Option.isSome(backend) && backend.value.transport !== "local") {
+          const remote = yield* withWorkspaceRpcClient(
+            RequestCaller.public(input.locale),
+            backend.value.preview,
+            (client) =>
+              client.advertisedDiscountQuote({
+                product: input.product,
+                discountableSubtotal: input.discountableSubtotal,
+                lastServiceDate: input.lastServiceDate,
+                bookedAt: input.bookedAt.toString(),
+                calendarSales: release.calendarSales,
               })
+          ).pipe(
+            Effect.flatMap(({ quote, complete }) =>
+              Schema.decodeUnknownEffect(discountQuoteCodec)(quote).pipe(
+                Effect.map((decoded) => ({
+                  quote: makeDiscountAdvertisementQuote(decoded),
+                  complete,
+                }))
+              )
             ),
-            Effect.bind("resolution", ({ releaseGates }) =>
-              resolveGatedCandidates({
-                enabled: releaseGates.calendarSales,
-                operation: "discover_advertised_discounts",
-                provider: "calendar",
-                resolve: () => calendar.discover(input),
-              })
-            ),
-            Effect.let("candidates", ({ resolution }) => resolution.candidates),
-            Effect.bind("calculation", calculateDiscounts),
-            Effect.tap(logDiscountResolution),
-            Effect.map(
-              ({ calculation, resolution }): DiscountAdvertisement => ({
-                quote: makeDiscountAdvertisementQuote(calculation.quote),
-                complete: resolution.complete,
-              })
-            )
-          ),
-        withServiceAnnotations("discover_advertised_discounts")
-      );
+            Effect.option
+          );
+          if (Option.isSome(remote)) return remote.value;
+          const { quote } = yield* calculateDiscounts({
+            ...input,
+            candidates: [],
+          });
+          return {
+            quote: makeDiscountAdvertisementQuote(quote),
+            complete: false,
+          };
+        }
+
+        const resolution = yield* resolveGatedCandidates({
+          enabled: release.calendarSales,
+          operation: "discover_advertised_discounts",
+          provider: "calendar",
+          resolve: () => calendar.discover(input),
+        });
+        const calculation = yield* calculateDiscounts({
+          ...input,
+          candidates: resolution.candidates,
+        });
+        yield* logDiscountResolution({ calculation });
+        return {
+          quote: makeDiscountAdvertisementQuote(calculation.quote),
+          complete: resolution.complete,
+        } satisfies DiscountAdvertisement;
+      }, withServiceAnnotations("discover_advertised_discounts"));
 
       const affirmAdvertisement = Effect.fn(
         "DiscountService.affirmAdvertisement"
@@ -607,35 +641,66 @@ export class DiscountService extends Context.Service<
 
       const previewDiscountCode = Effect.fn(
         "DiscountService.previewDiscountCode"
-      )(
-        (input: PreviewDiscountCodeInput) =>
-          Effect.succeed(input).pipe(
-            Effect.bind("releaseGates", () =>
-              releaseGates.evaluate({ operation: "apply_discount_code" })
-            ),
-            Effect.tap(({ releaseGates }) =>
-              requireDiscountCodesEnabled(releaseGates)
-            ),
-            Effect.tap(requireEligibleSubtotal),
-            Effect.bind("candidates", () =>
-              code.preview({
-                product: input.baseQuote.product,
-                discountableSubtotal: input.baseQuote.discountableSubtotal,
+      )(function* (input: PreviewDiscountCodeInput) {
+        const release = yield* releaseGates.evaluate({
+          operation: "apply_discount_code",
+        });
+        yield* requireDiscountCodesEnabled(release);
+        yield* requireEligibleSubtotal(input);
+        const backend = yield* reservationReadsBackend.pipe(Effect.option);
+        if (Option.isSome(backend) && backend.value.transport !== "local") {
+          const remote = yield* withWorkspaceRpcClient(
+            RequestCaller.public(input.locale),
+            backend.value.preview,
+            (client) =>
+              client.previewDiscountCode({
+                baseQuote: input.baseQuote,
                 firstServiceDate: input.firstServiceDate,
-                locale: input.locale,
                 submittedCode: input.submittedCode,
               })
+          ).pipe(
+            Effect.flatMap((result) =>
+              result === null
+                ? Effect.succeed(null)
+                : Schema.decodeUnknownEffect(
+                    Schema.Struct({
+                      quote: discountQuoteCodec,
+                      application: appliedDiscountCodec,
+                    })
+                  )(result)
             ),
-            Effect.bind("quote", ({ candidates }) =>
-              appendDiscounts({ baseQuote: input.baseQuote, candidates })
-            ),
-            Effect.bind("application", ({ quote }) =>
-              requireAppliedCode({ baseQuote: input.baseQuote, quote })
-            ),
-            Effect.map(({ application, quote }) => ({ application, quote }))
-          ),
-        withApplyDiscountCodeAnnotations
-      );
+            Effect.mapError(
+              (cause) =>
+                new DiscountProviderError({
+                  reason: "provider_failure",
+                  message: "The remote discount code preview was unavailable.",
+                  cause,
+                })
+            )
+          );
+          if (remote !== null) return remote;
+          return yield* new PromotionCodeUnavailableError({
+            reason: "no_eligible_subtotal",
+            message: "The discount code has no applicable amount.",
+          });
+        }
+        const candidates = yield* code.preview({
+          product: input.baseQuote.product,
+          discountableSubtotal: input.baseQuote.discountableSubtotal,
+          firstServiceDate: input.firstServiceDate,
+          locale: input.locale,
+          submittedCode: input.submittedCode,
+        });
+        const quote = yield* appendDiscounts({
+          baseQuote: input.baseQuote,
+          candidates,
+        });
+        const application = yield* requireAppliedCode({
+          baseQuote: input.baseQuote,
+          quote,
+        });
+        return { application, quote };
+      }, withApplyDiscountCodeAnnotations);
 
       const affirmDisplayedDiscounts = Effect.fn(
         "DiscountService.affirmDisplayedDiscounts"

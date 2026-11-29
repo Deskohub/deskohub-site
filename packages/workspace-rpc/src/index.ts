@@ -59,12 +59,15 @@ export {
   reservationInvitationTokenSchema,
 } from "./reservation-access-token";
 export {
+  ReservationAvailabilityQueryRejected,
   ReservationAvailabilityRpcs,
   ReservationAvailabilityUnavailable,
 } from "./reservation-availability";
 export {
+  ReservationAdvertisement,
   ReservationPricingRpcs,
   ReservationPricingUnavailable,
+  ReservationPromotionPreview,
 } from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
 export { WorkspaceRpcs } from "./workspace-rpcs";

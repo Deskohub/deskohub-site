@@ -3,6 +3,8 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect-rpc-baseline";
 import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 
+import { readAvailabilityBaselineSchemas } from "./availability-query-baseline";
+
 const Request = Schema.Struct({ token: Schema.String });
 const CapabilityRequest = Schema.Struct({
   kind: Schema.Literals(["reservation-access", "invitation", "unlimited-pass"]),
@@ -217,6 +219,100 @@ const CalendarDiscountUnavailable = Schema.TaggedStruct(
   {}
 );
 
+const Money = Schema.Struct({
+  value: Schema.Int,
+  exponent: Schema.Int,
+  currency: Schema.String,
+});
+
+const Product = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("cowork"),
+    tier: Schema.Literals([
+      "basic",
+      "plus",
+      "profi",
+      "open-space",
+      "reserved-desk",
+    ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("meeting-room"),
+    duration: Schema.Union([
+      Schema.Struct({ unit: Schema.Literal("day"), amount: Schema.Literal(1) }),
+      Schema.Struct({
+        unit: Schema.Literal("hour"),
+        amount: Schema.Literals([1, 4]),
+      }),
+    ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("office"),
+    seats: Schema.Int,
+    dayCount: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("table"),
+    seats: Schema.Int,
+    durationMinutes: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    tier: passTier,
+    size: Schema.Literals([5, 10]),
+  }),
+  Schema.Struct({ kind: Schema.Literal("unlimited"), tier: passTier }),
+]);
+
+const Discount = Schema.Struct({
+  id: Schema.NonEmptyString,
+  label: Schema.String,
+  staffLabel: Schema.optionalKey(Schema.String),
+  adjustment: DiscountAdjustment,
+  expiresAt: Schema.optionalKey(Schema.String),
+  countdownStartsAt: Schema.optionalKey(Schema.String),
+});
+
+const AppliedDiscount = Schema.Struct({
+  discount: Discount,
+  subtotalBefore: Money,
+  amount: Money,
+  subtotalAfter: Money,
+});
+
+const DiscountQuote = Schema.Struct({
+  product: Product,
+  discountableSubtotal: Money,
+  discounts: Schema.Array(AppliedDiscount),
+  totalDiscount: Money,
+  discountedSubtotal: Money,
+});
+
+const ReservationAdvertisement = Schema.Struct({
+  product: Product,
+  discountableSubtotal: Money,
+  lastServiceDate: date,
+  calendarSales: Schema.Boolean,
+  bookedAt: Schema.String,
+});
+
+const ReservationPromotionPreview = Schema.Struct({
+  baseQuote: DiscountQuote,
+  firstServiceDate: date,
+  submittedCode: Schema.String,
+});
+
+const Advertisement = Schema.Struct({
+  quote: DiscountQuote,
+  complete: Schema.Boolean,
+});
+const PromotionPreview = Schema.NullOr(
+  Schema.Struct({
+    quote: DiscountQuote,
+    application: AppliedDiscount,
+  })
+);
+
 const baselineSchemas = (tag: string) => {
   switch (tag) {
     case "Capabilities.exchange":
@@ -248,6 +344,18 @@ const baselineSchemas = (tag: string) => {
         requestSchema: LimitationsRequest,
         successSchema: LimitationsSuccess,
         rejectedSchema: AvailabilityUnavailable,
+      };
+    case "ReservationPricing.advertisement":
+      return {
+        requestSchema: ReservationAdvertisement,
+        successSchema: Advertisement,
+        rejectedSchema: CalendarDiscountUnavailable,
+      };
+    case "ReservationPricing.previewCode":
+      return {
+        requestSchema: ReservationPromotionPreview,
+        successSchema: PromotionPreview,
+        rejectedSchema: CalendarDiscountUnavailable,
       };
     case "ReservationPricing.calendarDiscounts":
       return {
@@ -292,7 +400,7 @@ export const readBaseline = Effect.runSync(
       ) => Schema.decodeUnknownSync(codecFor(schema));
 
       const { requestSchema, successSchema, rejectedSchema } =
-        baselineSchemas(tag);
+        readAvailabilityBaselineSchemas(tag) ?? baselineSchemas(tag);
       const failure = Schema.Union([rejectedSchema, InvalidCaller]);
       switch (kind) {
         case "request-payload":

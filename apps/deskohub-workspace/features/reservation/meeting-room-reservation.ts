@@ -1,12 +1,6 @@
-import {
-  workspaceMeetingRoomProductIdentitySchema,
-  type workspaceMeetingRoomProductTargetSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
+import { workspaceMeetingRoomProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
 
-export {
-  workspaceMeetingRoomProductIdentitySchema,
-  workspaceMeetingRoomProductTargetSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
+export { workspaceMeetingRoomProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
 
 import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
@@ -54,9 +48,6 @@ const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
 
 export type WorkspaceMeetingRoomProductIdentity =
   typeof workspaceMeetingRoomProductIdentitySchema.Type;
-
-export type WorkspaceMeetingRoomProductTarget =
-  typeof workspaceMeetingRoomProductTargetSchema.Type;
 
 export const workspaceMeetingRoomProductKeySchema = Schema.TemplateLiteral([
   workspaceMeetingRoomProductIdentitySchema.fields.kind,

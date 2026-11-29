@@ -1,9 +1,39 @@
 import type { DotyposTable, DotyposTableId } from "@deskohub/dotypos";
+import {
+  isWorkspaceCoworkCurrentProductTier,
+  type WorkspaceCoworkProductTier,
+  workspaceCoworkCurrentTiers,
+  workspaceProductMonitorOptions,
+  workspaceProductMonitorOptionTableTags,
+} from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import {
+  type CoworkStay,
+  isOvernightCoworkStay,
+} from "@deskohub/workspace-domain/features/reservation/cowork-stay";
+import {
+  isCoworkReservationInterval,
+  isSingleDayReservationInterval,
+  type ReservationInterval,
+} from "@deskohub/workspace-domain/features/reservation/reservation-interval";
+import {
+  coworkReservationKind,
+  officeReservationKind,
+} from "@deskohub/workspace-domain/features/reservation/reservation-kind";
+import type {
+  WorkspaceAvailability,
+  WorkspaceAvailabilityQuery,
+} from "@deskohub/workspace-domain/features/reservation/workspace-availability";
 import { Match, Result } from "effect";
 import {
-  decodeTableCandidates,
   getOccupancyWindow,
   getTableBookingOccupancyById,
+  type OccupancyWindow,
+  type TableBooking,
+  workspaceBookingSeatCount,
+} from "../../checkout/backend/reservation/workspace-table-occupancy";
+import {
+  decodeTableCandidates,
   getWorkspaceTableCandidates,
   getWorkspaceTableCandidatesByPredicate,
   hasCandidateCapacity,
@@ -11,43 +41,13 @@ import {
   isWorkspaceCoworkTableCandidate,
   type WorkspaceCoworkTableCandidateQuery,
   type WorkspaceTableCandidate,
-  workspaceBookingSeatCount,
   workspaceMeetingRoomReservationTableTag,
   workspaceOfficeReservationTableTag,
-} from "@/features/checkout/backend/reservation";
-import type {
-  OccupancyWindow,
-  TableBooking,
-} from "@/features/checkout/backend/reservation/workspace-table-occupancy";
-import {
-  isWorkspaceCoworkCurrentProductTier,
-  type WorkspaceCoworkProductTier,
-  workspaceCoworkCurrentTiers,
-  workspaceProductMonitorOptions,
-  workspaceProductMonitorOptionTableTags,
-} from "@/features/checkout/product-catalog";
+} from "../../checkout/backend/reservation/workspace-table-selection";
 import {
   type MovablePassDay,
   planPassDayMove,
-} from "@/features/passes/backend/pass-day-move-plan";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import {
-  type CoworkStay,
-  isOvernightCoworkStay,
-} from "@/features/reservation/cowork-stay";
-import {
-  coworkReservationKind,
-  officeReservationKind,
-} from "@/features/reservation/reservation-kind";
-import {
-  isCoworkReservationInterval,
-  isSingleDayReservationInterval,
-  type ReservationInterval,
-} from "../reservation-interval";
-import type {
-  WorkspaceAvailability,
-  WorkspaceAvailabilityQuery,
-} from "../workspace-availability";
+} from "../../passes/backend/pass-day-move-plan";
 
 export type AvailabilityEvaluationInput = {
   readonly query: Exclude<

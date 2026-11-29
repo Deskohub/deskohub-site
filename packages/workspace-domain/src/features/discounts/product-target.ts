@@ -1,4 +1,6 @@
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
+import { workspaceCoworkCurrentTiers } from "../checkout/product-catalog";
+import type { WorkspaceProductIdentity } from "../checkout/product-identity";
 import {
   entryPackProductSchema,
   getPassProductKey,
@@ -72,3 +74,54 @@ export const findWorkspaceProductTargetsIssue = (
   }
   return undefined;
 };
+
+/**
+ * Every target value that covers the product: its family target and, for a
+ * saleable cowork tier, that tier's target.
+ */
+export const getWorkspaceProductTargetsCovering = (
+  product: WorkspaceProductIdentity
+): readonly [WorkspaceProductTarget, ...WorkspaceProductTarget[]] =>
+  Match.value(product).pipe(
+    Match.discriminatorsExhaustive("kind")({
+      cowork: ({ tier }) => {
+        const family = workspaceCoworkProductTargetSchema.make({
+          kind: "cowork",
+        });
+        const tierTarget = workspaceCoworkCurrentTiers.find(
+          (current) => current === tier
+        );
+        return tierTarget
+          ? ([
+              family,
+              workspaceCoworkProductTargetSchema.make({
+                kind: "cowork",
+                tier: tierTarget,
+              }),
+            ] as const)
+          : ([family] as const);
+      },
+      "meeting-room": () =>
+        [
+          workspaceMeetingRoomProductTargetSchema.make({
+            kind: "meeting-room",
+          }),
+        ] as const,
+      office: () =>
+        [workspaceOfficeProductTargetSchema.make({ kind: "office" })] as const,
+      table: () =>
+        [workspaceTableProductTargetSchema.make({ kind: "table" })] as const,
+      "entry-pack": (product) => [{ kind: "entry-pack" }, product] as const,
+      unlimited: (product) => [{ kind: "unlimited" }, product] as const,
+    })
+  );
+
+export const workspaceProductTargetMatches = (
+  target: WorkspaceProductTarget,
+  product: WorkspaceProductIdentity
+): boolean =>
+  getWorkspaceProductTargetsCovering(product).some(
+    (covering) =>
+      getWorkspaceProductTargetKey(covering) ===
+      getWorkspaceProductTargetKey(target)
+  );

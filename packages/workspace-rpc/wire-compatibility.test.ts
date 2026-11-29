@@ -72,7 +72,136 @@ const activeReservationsRequest = {
 };
 const calendarDiscountRequest = { bookingDate: "2026-06-10" };
 
+const dynamicDate = "2026-06-10";
+const dynamicGates = { coworkPasses: true, teamTable: true };
+const dynamicRange = { from: dynamicDate, to: "2026-06-11" };
+const dynamicRequests = {
+  "ReservationAvailability.query": {
+    ...dynamicGates,
+    query: {
+      kind: "cowork",
+      ...dynamicRange,
+      date: dynamicDate,
+      entryTier: "open-space",
+    },
+    replacementToken: "synthetic.header.ciphertext.tag",
+  },
+  "ReservationAvailability.meetingStartTimes": {
+    ...dynamicGates,
+    query: {
+      kind: "meeting-room",
+      mode: "start-times",
+      date: dynamicDate,
+      duration: "hour:1",
+    },
+  },
+  "ReservationAvailability.tableSlots": {
+    ...dynamicGates,
+    query: { kind: "table", mode: "table-slots", date: dynamicDate, seats: 4 },
+  },
+  "ReservationAvailability.meetingDates": {
+    ...dynamicGates,
+    query: dynamicRange,
+  },
+};
+
+const listedSubtotal = { value: 35000, exponent: 2, currency: "CZK" };
+const listedProduct = {
+  kind: "meeting-room",
+  duration: { unit: "hour", amount: 1 },
+};
+const clearPriceQuote = {
+  product: listedProduct,
+  discountableSubtotal: listedSubtotal,
+  discountedSubtotal: listedSubtotal,
+  totalDiscount: { ...listedSubtotal, value: 0 },
+  discounts: [],
+};
+const previewApplication = {
+  discount: {
+    id: "synthetic-code-discount",
+    label: "Code discount",
+    adjustment: { kind: "percentage", basisPoints: 2000 },
+  },
+  subtotalBefore: listedSubtotal,
+  subtotalAfter: { ...listedSubtotal, value: 28000 },
+  amount: { ...listedSubtotal, value: 7000 },
+};
+const advertisementRequest = {
+  product: listedProduct,
+  discountableSubtotal: listedSubtotal,
+  lastServiceDate: dynamicDate,
+  bookedAt: "2026-06-10T06:00:00Z",
+  calendarSales: true,
+};
+const promotionPreviewRequest = {
+  baseQuote: clearPriceQuote,
+  firstServiceDate: dynamicDate,
+  submittedCode: "SYNTHETIC",
+};
+
 const successValues = {
+  "ReservationPricing.advertisement": [
+    { quote: clearPriceQuote, complete: true },
+  ],
+  "ReservationPricing.previewCode": [
+    {
+      quote: {
+        ...clearPriceQuote,
+        discounts: [previewApplication],
+        discountedSubtotal: previewApplication.subtotalAfter,
+        totalDiscount: previewApplication.amount,
+      },
+      application: previewApplication,
+    },
+    null,
+  ],
+  "ReservationAvailability.query": [
+    {
+      ...dynamicRange,
+      date: dynamicDate,
+      unavailableDates: [],
+      reservedDeskWorkstationRequiredDates: [],
+      unavailableCoworkTiers: [],
+      meetingRoomUnavailable: false,
+      officeUnavailable: false,
+      unavailableMonitorOptions: [],
+      notices: [],
+    },
+  ],
+  "ReservationAvailability.meetingStartTimes": [
+    {
+      date: dynamicDate,
+      duration: "hour:1",
+      startTimes: [
+        {
+          startDateTime: "2026-06-10T09:00",
+          startsAt: "2026-06-10T07:00:00Z",
+          endsAt: "2026-06-10T08:00:00Z",
+          earlySetupAvailable: true,
+        },
+      ],
+      unavailableStartTimes: [],
+    },
+  ],
+  "ReservationAvailability.tableSlots": [
+    {
+      date: dynamicDate,
+      seats: 4,
+      slotMinutes: 15,
+      usableFrom: "00:00",
+      usableUntil: "17:00",
+      availableStarts: ["09:00"],
+      availableEndsByStart: [{ startTime: "09:00", endTimes: ["10:00"] }],
+    },
+  ],
+  "ReservationAvailability.meetingDates": [
+    {
+      ...dynamicRange,
+      unavailableDates: [],
+      durations: [{ duration: "hour:1", unavailableDates: [] }],
+    },
+  ],
   "ReservationPricing.calendarDiscounts": [
     {
       complete: true,
@@ -161,6 +290,14 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "ReservationAvailability.query":
+    case "ReservationAvailability.meetingStartTimes":
+    case "ReservationAvailability.tableSlots":
+    case "ReservationAvailability.meetingDates":
+      return {
+        request: dynamicRequests[tag],
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
     case "EdgeGateway.forward":
       return {
         request: gatewayRequest,
@@ -170,6 +307,16 @@ const getCallSample = (tag: string) => {
       return {
         request: capabilityRequest,
         rejected: new CapabilityExchangeRejected(),
+      };
+    case "ReservationPricing.advertisement":
+      return {
+        request: advertisementRequest,
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationPricing.previewCode":
+      return {
+        request: promotionPreviewRequest,
+        rejected: new ReservationPricingUnavailable(),
       };
     case "ReservationPricing.calendarDiscounts":
       return {

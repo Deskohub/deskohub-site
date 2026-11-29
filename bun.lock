@@ -847,6 +847,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@deskohub/i18n": "workspace:*",
+        "@deskohub/standard-schema": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
         "effect": "4.1.4",
       },
