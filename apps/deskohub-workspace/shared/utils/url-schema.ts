@@ -1,7 +1,1 @@
-import { Schema } from "effect";
-
-export const urlStringSchema = Schema.String.check(
-  Schema.makeFilter((value) => URL.canParse(value), {
-    expected: "a URL",
-  })
-);
+export { urlStringSchema } from "@deskohub/workspace-domain/shared/utils/url-schema";
