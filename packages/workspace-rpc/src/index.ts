@@ -7,6 +7,12 @@ export {
   AccountRpcs,
 } from "./account";
 export {
+  AdminAccessRpcs,
+  AdminCliSessionRpcs,
+  AdministratorRosterRpcs,
+  StandaloneAccessCodeRpcs,
+} from "./admin-access";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
