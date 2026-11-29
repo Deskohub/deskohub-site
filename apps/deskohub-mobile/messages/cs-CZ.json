@@ -293,6 +293,7 @@
   "signin_error_session_not_fresh": "Pro pokračování do aplikace se přihlas znovu.",
   "signin_error_invalid_email": "Zadej platnou e-mailovou adresu.",
   "signin_error_failed": "Něco se pokazilo. Zkus to znovu.",
+  "update_launching": "Aktualizujeme…",
   "update_ready": "Aktualizace aplikace je připravená. Po restartu se projeví.",
   "update_ready_restart": "Restartovat",
   "native_update_available": "Je k dispozici nová verze aplikace {versionName}.",

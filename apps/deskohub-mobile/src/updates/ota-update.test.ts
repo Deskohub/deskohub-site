@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { findReadyUpdate, type OtaUpdateSource } from "./ota-update";
+import { color } from "../ui/tokens";
+import {
+  findReadyUpdate,
+  type OtaUpdateSource,
+  reloadIntoUpdate,
+  updateReloadScreenOptions,
+} from "./ota-update";
 
 type CheckResult = Awaited<ReturnType<OtaUpdateSource["checkForUpdateAsync"]>>;
 type FetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
@@ -168,5 +174,23 @@ describe("findReadyUpdate", () => {
       () => Promise.reject(new Error("signature rejected"))
     );
     expect(await Effect.runPromise(findReadyUpdate(updates))).toBeUndefined();
+  });
+});
+
+describe("reloadIntoUpdate", () => {
+  test("reloads over the navy backdrop with the native system spinner disabled", async () => {
+    const received: unknown[] = [];
+    await Effect.runPromise(
+      reloadIntoUpdate({
+        reloadAsync: async (options) => {
+          received.push(options);
+        },
+      })
+    );
+    expect(received).toEqual([
+      { reloadScreenOptions: updateReloadScreenOptions },
+    ]);
+    expect(updateReloadScreenOptions.backgroundColor).toBe(color.navy);
+    expect(updateReloadScreenOptions.spinner?.enabled).toBeFalse();
   });
 });

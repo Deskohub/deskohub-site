@@ -11,7 +11,7 @@ import { useAnalyticsConsent } from "../consent/use-analytics-consent";
 import { deviceCapabilitiesLayer } from "../customer-api/device-capabilities-layer";
 import { recordAppliedUpdate } from "./applied-update";
 import { type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
-import type { ReadyUpdate } from "./ota-update";
+import { type ReadyUpdate, reloadIntoUpdate } from "./ota-update";
 import {
   planUpdateCheck,
   runUpdateCheck,
@@ -46,7 +46,7 @@ const openNativeDownload = (versionName: string) =>
     Linking.openURL(configuredWorkspaceUpdateUrls.androidApkUrl(versionName))
   );
 
-const restartIntoUpdate = Effect.tryPromise(() => Updates.reloadAsync());
+const restartIntoUpdate = reloadIntoUpdate(Updates);
 
 /**
  * Records an update this launch applied, checks for a newer APK on launch,
@@ -56,7 +56,7 @@ const restartIntoUpdate = Effect.tryPromise(() => Updates.reloadAsync());
  * the downloaded or embedded update, or downloads the offered APK;
  * dismissing hides that offer for the rest of the session.
  */
-export function useUpdatePrompt(): {
+export function useUpdatePrompt(initialReadyUpdate?: ReadyUpdate): {
   readonly prompt: UpdatePrompt | undefined;
   readonly accept: () => void;
   readonly dismiss: () => void;
@@ -114,7 +114,7 @@ export function useUpdatePrompt(): {
     ? undefined
     : selectUpdatePrompt({
         nativeUpdate,
-        readyUpdate,
+        readyUpdate: readyUpdate ?? initialReadyUpdate,
         runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
         dismissals,
       });
