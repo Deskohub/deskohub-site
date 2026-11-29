@@ -12,7 +12,7 @@ import {
 } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -174,11 +174,22 @@ const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
   readonly publications: Parameters<typeof replayQueuePublications>[0];
   readonly fulfillments: readonly string[];
 }) {
-  yield* replayQueuePublications(effects.publications);
-  yield* capturePaymentAnalytics(effects.analytics);
-  yield* fulfillPassPurchases(
-    effects.fulfillments.map((id) => orderIdSchema.make(id))
+  // Each runs even when another fails: a queue outage must not hold back a
+  // paid pass's delivery, and the caller still sees the first failure.
+  const outcomes = yield* Effect.all(
+    [
+      replayQueuePublications(effects.publications),
+      capturePaymentAnalytics(effects.analytics),
+      fulfillPassPurchases(
+        effects.fulfillments.map((id) => orderIdSchema.make(id))
+      ),
+    ],
+    { concurrency: "unbounded", mode: "result" }
   );
+  const [queued, captured, delivered] = outcomes;
+  if (Result.isFailure(queued)) return yield* Effect.fail(queued.failure);
+  if (Result.isFailure(captured)) return yield* Effect.fail(captured.failure);
+  if (Result.isFailure(delivered)) return yield* Effect.fail(delivered.failure);
 });
 
 const encodeBuyerProfile = (
