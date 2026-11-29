@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
+import { readAccountBaseline } from "./fixtures/account-baseline";
+import accountRecorded from "./fixtures/account-baseline.json" with {
+  type: "json",
+};
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
@@ -11,12 +15,20 @@ import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-basel
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json" with {
   type: "json",
 };
+import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baseline";
+import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
+  type: "json",
+};
 import { readCheckoutStatusBaseline } from "./fixtures/checkout-status-baseline";
 import checkoutStatusRecorded from "./fixtures/checkout-status-baseline.json" with {
   type: "json",
 };
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
 import galleryRecorded from "./fixtures/gallery-baseline.json" with {
+  type: "json",
+};
+import { readLegalBaseline } from "./fixtures/legal-baseline";
+import legalRecorded from "./fixtures/legal-baseline.json" with {
   type: "json",
 };
 import { readMobileBaseline } from "./fixtures/mobile-baseline";
@@ -62,6 +74,7 @@ import {
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
+  NexiWebhookRefused,
   PayStateRejected,
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
@@ -71,8 +84,10 @@ import {
   WorkspaceRpcs,
   workspaceCacheTags,
 } from "./src";
+import { AccountAccessRefused } from "./src/account";
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
+import { LegalUnavailable } from "./src/legal";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
 import {
   ReferralNoticeAccessRefused,
@@ -83,11 +98,14 @@ import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...referralsRecorded,
+  ...legalRecorded,
+  ...accountRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
+  ...checkoutWebhookRecorded,
   ...preparePaymentRetryRecorded,
   ...reservationPaymentRecorded,
   ...checkoutDiscountRecorded,
@@ -97,6 +115,27 @@ const baseline: Readonly<Record<string, string>> = {
 };
 
 const requestId = "17";
+const webhookAttempt = {
+  id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
+  workspaceReservationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
+  provider: "nexi",
+  amount: { value: 35_000, exponent: 2, currency: "CZK" },
+} as const;
+const webhookAt = "2099-07-01T09:30:00Z";
+
+/** The fields a typed error carries across the wire. */
+const errorFields = (error: { readonly _tag: string }) => {
+  if (
+    error instanceof ReferralNoticeAccessRefused ||
+    error instanceof AccountAccessRefused
+  )
+    return { _tag: error._tag, reason: error.reason };
+  if (error instanceof NexiWebhookRefused) {
+    const { _tag, failure, eventId, orderId, analytics, publications } = error;
+    return { _tag, failure, eventId, orderId, analytics, publications };
+  }
+  return { _tag: error._tag };
+};
 const baselineHeaders = {
   "x-deskohub-correlation-id": "72823c14-d2de-4a19-94ec-8b70ad590242",
   "x-deskohub-locale": "cs-CZ",
@@ -275,6 +314,25 @@ const preparedPayState = {
   redirectUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
   payStateToken: "fresh.iv.ciphertext.tag",
   expiresAt: "2026-06-10T09:30:00Z",
+};
+
+const marketingManagement = {
+  pending: "synthetic-pending-credential",
+  session: "synthetic-session-credential",
+};
+const analyticsGrantedAt = "2026-06-10T09:30:00.123Z";
+
+const syntheticProfile = {
+  firstName: "Fixture",
+  lastName: "Visitor",
+  phone: "+420777555222",
+  billing: {
+    kind: "business",
+    companyName: "Fixture s.r.o.",
+    companyId: "27074358",
+    vatId: "CZ27074358",
+    city: "Praha",
+  },
 };
 
 const paymentDocuments = {
@@ -483,6 +541,46 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "Account.updateProfile": [
+    {
+      result: { status: "updated" },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+  ],
+  "Account.completeProfile": [
+    {
+      result: {
+        completion: { status: "completed", referral: { status: "applied" } },
+        forgetRememberedReferral: true,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        completion: { status: "referral-code-unavailable" },
+        forgetRememberedReferral: false,
+      },
+      invalidated: [],
+    },
+  ],
+  "Account.updateLocalePreference": [
+    { result: { status: "saved" }, invalidated: [] },
+  ],
+  "Account.lookupAresBusiness": [
+    {
+      status: "found",
+      company: {
+        companyName: "Fixture s.r.o.",
+        companyId: "27074358",
+        country: "CZ",
+      },
+    },
+    { status: "not-found" },
+  ],
+  "Account.customerLink": [
+    { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
+    { accountId: null, dotyposCustomerId: null },
+  ],
   "Checkout.submitReservation": [
     {
       result: {
@@ -609,6 +707,110 @@ const successValues = {
       invalidated: [workspaceCacheTags.reservationRecords],
     },
   ],
+  "Legal.marketingPreferences": [
+    {
+      result: {
+        status: "active",
+        source: "link",
+        context: "synthetic-context",
+        dismissalContext: "synthetic-dismissal",
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "absent",
+        source: "account",
+        context: "synthetic-context",
+      },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+    {
+      result: {
+        status: "pending-link",
+        context: "synthetic-context",
+        dismissalContext: "synthetic-dismissal",
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "invalid-link",
+        dismissalContext: "synthetic-dismissal",
+      },
+      invalidated: [],
+    },
+    { result: { status: "unavailable" }, invalidated: [] },
+  ],
+  "Legal.saveMarketingPreferences": [
+    { result: { status: "saved" }, invalidated: [] },
+    {
+      result: { status: "rejected", reason: "pending-confirmation-required" },
+      invalidated: [],
+    },
+  ],
+  "Legal.confirmMarketingManagement": [
+    {
+      result: {
+        outcome: { status: "confirmed" },
+        cookieWrites: [
+          {
+            kind: "session",
+            token: "synthetic-session-credential",
+            expiresAt: "2026-06-11T09:30:00.000Z",
+          },
+        ],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: { status: "rejected", reason: "invalid-link" },
+        cookieWrites: [],
+      },
+      invalidated: [],
+    },
+  ],
+  "Legal.clearMarketingManagement": [
+    {
+      result: {
+        outcome: { status: "cleared" },
+        cookieWrites: [{ kind: "clear" }],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: { status: "rejected", reason: "stale-context" },
+        cookieWrites: [],
+      },
+      invalidated: [],
+    },
+  ],
+  "Legal.analyticsPreference": [
+    { status: "available", granted: true },
+    { status: "signed-out" },
+  ],
+  "Legal.saveAnalyticsPreference": [
+    {
+      result: {
+        status: "recorded",
+        accountId: "synthetic-account",
+        decidedAt: analyticsGrantedAt,
+        personAnonymisation: { reason: "withdrawn-account" },
+      },
+      invalidated: [],
+    },
+    { result: { status: "signed-out" }, invalidated: [] },
+  ],
+  "Legal.recordDeviceAnalyticsConsent": [
+    { result: { withdrawnAt: analyticsGrantedAt }, invalidated: [] },
+    { result: { withdrawnAt: null }, invalidated: [] },
+  ],
+  "Legal.resolveSilentAnalyticsGrant": [
+    { grantedAt: analyticsGrantedAt },
+    { grantedAt: null },
+  ],
   "Referrals.accountSummary": [
     {
       result: {
@@ -685,6 +887,41 @@ const successValues = {
   "Referrals.acknowledgeSignupNotice": [
     {
       result: { status: "acknowledged" },
+      invalidated: [],
+    },
+  ],
+  "Checkout.processNexiWebhook": [
+    {
+      result: {
+        result: {
+          status: "accepted",
+          orderId: "synthetic-provider-order",
+          eventId: "synthetic-event",
+        },
+        analytics: [
+          { kind: "completed", attempt: webhookAttempt, timestamp: webhookAt },
+          { kind: "abandoned", attempt: webhookAttempt, timestamp: webhookAt },
+        ],
+        publications: [
+          {
+            topic: "workspace-paid-fulfillment",
+            message: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
+            options: {
+              idempotencyKey:
+                "paid-fulfillment:72823c14-d2de-4a19-94ec-8b70ad590242",
+              retentionSeconds: 86_400,
+            },
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        result: { status: "duplicate" },
+        analytics: [],
+        publications: [],
+      },
       invalidated: [],
     },
   ],
@@ -1027,6 +1264,40 @@ const getCallSample = (tag: string) => {
         },
         rejected: new PayStateRejected(),
       };
+    case "Checkout.processNexiWebhook":
+      return {
+        request: {
+          notification: {
+            eventId: "synthetic-event",
+            securityToken: "synthetic-token",
+            operation: {
+              orderId: "synthetic-provider-order",
+              operationType: "CAPTURE",
+              operationResult: "EXECUTED",
+              operationAmount: "35000",
+              operationCurrency: "CZK",
+              additionalData: null,
+              warnings: [],
+              finalised: true,
+            },
+          },
+        },
+        rejected: new NexiWebhookRefused({
+          failure: "late_payment_recovery_failed",
+          eventId: "synthetic-event",
+          orderId: "synthetic-provider-order",
+          analytics: [],
+          publications: [
+            {
+              topic: "workspace-late-payment-recovery",
+              message: { paymentAttemptId: webhookAttempt.id },
+              options: {
+                idempotencyKey: `late-payment-recovery:${webhookAttempt.id}`,
+              },
+            },
+          ],
+        }),
+      };
     case "Checkout.refreshReservationStatus":
       return {
         request: {
@@ -1076,6 +1347,104 @@ const getCallSample = (tag: string) => {
       return {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
+      };
+    case "Legal.marketingPreferences":
+      return {
+        request: { management: marketingManagement },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.saveMarketingPreferences":
+      return {
+        request: {
+          management: { session: marketingManagement.session },
+          source: "link",
+          context: "synthetic-context",
+          granted: true,
+          locale: "cs-CZ",
+          documentHash: "synthetic-marketing-document",
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.confirmMarketingManagement":
+    case "Legal.clearMarketingManagement":
+      return {
+        request: {
+          management: { pending: marketingManagement.pending },
+          context: "synthetic-context",
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.analyticsPreference":
+      return { request: {}, rejected: new LegalUnavailable() };
+    case "Legal.saveAnalyticsPreference":
+      return {
+        request: {
+          granted: false,
+          locale: "en-US",
+          documentHash: "synthetic-privacy-notice",
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.recordDeviceAnalyticsConsent":
+      return {
+        request: {
+          occasion: "hydration",
+          choice: {
+            decision: "grant",
+            locale: "cs-CZ",
+            decidedAt: analyticsGrantedAt,
+            documentHash: "synthetic-privacy-notice",
+          },
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Legal.resolveSilentAnalyticsGrant":
+      return {
+        request: {
+          deviceHoldsConsentCookie: false,
+          privacyNoticeVersions: { "cs-CZ": "synthetic-privacy-notice" },
+        },
+        rejected: new LegalUnavailable(),
+      };
+    case "Account.updateProfile":
+      return {
+        request: {
+          released: true,
+          phoneRegion: "CZ",
+          profile: syntheticProfile,
+        },
+        rejected: new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
+    case "Account.completeProfile":
+      return {
+        request: {
+          released: true,
+          phoneRegion: "CZ",
+          profile: { ...syntheticProfile, referralCode: "SYNTHETIC-REF" },
+          rememberedReferralCode: "SYNTHETIC-REF",
+        },
+        rejected: new AccountAccessRefused({
+          reason: "unavailable",
+          code: "dotypos.customer-lookup",
+        }),
+      };
+    case "Account.updateLocalePreference":
+      return {
+        request: { locale: "cs-CZ" },
+        rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
+      };
+    case "Account.lookupAresBusiness":
+      return {
+        request: { ico: "27074358" },
+        rejected: new AccountAccessRefused({ reason: "unverified-email" }),
+      };
+    case "Account.customerLink":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
     case "Referrals.accountSummary":
       return {
@@ -1368,14 +1737,10 @@ const getSamples = Effect.gen(function* () {
         `error/${kind}`,
         kind === "rejected" ? "rejected" : "invalid-caller",
         binary(encode(schema)(error)),
-        error instanceof ReferralNoticeAccessRefused
-          ? { _tag: error._tag, reason: error.reason }
-          : { _tag: error._tag },
+        errorFields(error),
         (bytes) => {
           const decoded = decode(schema)(bytes);
-          return decoded instanceof ReferralNoticeAccessRefused
-            ? { _tag: decoded._tag, reason: decoded.reason }
-            : { _tag: decoded._tag };
+          return errorFields(decoded);
         }
       );
       addExit(kind, Exit.fail(error), { _tag: "Failure", error: error._tag });
@@ -1430,8 +1795,12 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (sample.tag.startsWith("Referrals.")) {
+      if (sample.tag.startsWith("Account.")) {
+        reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
+      } else if (sample.tag.startsWith("Legal.")) {
+        reader = readLegalBaseline;
       } else if (
         sample.tag === "Checkout.applyDiscountCode" ||
         sample.tag === "Checkout.clearDiscountCode"
@@ -1450,6 +1819,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReservationPaymentBaseline;
       } else if (sample.tag === "Checkout.preparePaymentRetry") {
         reader = readPreparePaymentRetryBaseline;
+      } else if (sample.tag === "Checkout.processNexiWebhook") {
+        reader = readCheckoutWebhookBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;
       } else if (sample.tag === "Checkout.refreshReservationStatus") {

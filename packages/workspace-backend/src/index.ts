@@ -1,8 +1,10 @@
+export { AccountRpcHandlers } from "./features/account/account-rpc-handlers";
 export { EdgeGatewayRpcHandlers } from "./features/account/auth/edge-gateway-handlers";
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
+export { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";
 export { MobileRpcHandlers } from "./features/mobile/mobile-rpc-handlers";
 export { ReferralRpcHandlers } from "./features/referrals/referral-rpc-handlers";
 export { ReservationAccessRpcHandlers } from "./features/reservation/access-rpc-handlers";

@@ -1,4 +1,12 @@
 export {
+  AccountAccessRefused,
+  AccountAresLookupRequest,
+  AccountLocalePreferenceRequest,
+  AccountProfileCompletionRequest,
+  AccountProfileUpdateRequest,
+  AccountRpcs,
+} from "./account";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
@@ -36,6 +44,9 @@ export {
   CheckoutRpcs,
   CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,
+  NexiWebhookRefused,
+  NexiWebhookRequest,
+  nexiWebhookFailures,
   OpenPayStateRequest,
   PaymentAnalytics,
   PayStateRejected,
@@ -43,6 +54,7 @@ export {
   PreparePayStateRequest,
   RefreshReservationStatusRequest,
   SubmitReservationRequest,
+  WebhookPaymentAnalytics,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";
@@ -65,6 +77,14 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  DeviceAnalyticsChoice,
+  LegalRpcs,
+  LegalUnavailable,
+  MarketingManagementCookieWrite,
+  MarketingManagementCredentials,
+  MarketingPreferencesState,
+} from "./legal";
 export {
   ReferralNoticeAccessRefused,
   ReferralsRpcs,

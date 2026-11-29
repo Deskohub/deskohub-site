@@ -8,27 +8,13 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { accountReferralSummary } from "../account/backend/current-referral-summary";
-import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
-import { CustomerAccountSections } from "../account/backend/customer-account-sections";
-import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
+import { rpcCurrentCustomerAccount } from "../account/backend/rpc-current-customer-account";
 import { acknowledgeCurrentSignupReferral } from "../account/backend/signup-referral";
-import {
-  checkoutAccountAuthentication,
-  checkoutReferralService,
-} from "../checkout/checkout-discount-runtime";
+import { checkoutReferralService } from "../checkout/checkout-discount-runtime";
 import { ReferralRelease } from "./referral.service";
 import { ReferralReleaseGate } from "./referral-release-gate";
 import { ReferralSignupIntentRepository } from "./signup-intent.repository";
-
-const currentAccount = CurrentCustomerAccount.Default.pipe(
-  Layer.provide(CustomerAccountSections.Default),
-  Layer.provide(CustomerAccountLinkRepository.Default),
-  Layer.provide(CustomerDotyposAdapter.Default),
-  Layer.provide(checkoutAccountAuthentication),
-  Layer.provide(ContainerDotypos)
-);
 
 const referralGate = (released: boolean) => {
   const decision = Effect.succeed(released);
@@ -77,7 +63,7 @@ export const ReferralRpcHandlers = ReferralsRpcs.toLayer(
         acknowledgeCurrentSignupReferral().pipe(
           Effect.provide(
             Layer.mergeAll(
-              currentAccount,
+              rpcCurrentCustomerAccount,
               ReferralSignupIntentRepository.Default,
               referralGate(released)
             )

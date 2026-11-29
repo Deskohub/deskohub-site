@@ -18,7 +18,7 @@ import {
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { withReviewSandboxStatus } from "./checkout-status.service";
 import type { CheckoutStatusPageInput } from "./checkout-status-page.server";
-import { capturePaymentAnalytics } from "./reservation-payment-transport.server";
+import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 
 type Preview = Effect.Success<typeof checkoutBackend>["preview"];
 

@@ -18,9 +18,16 @@ export interface TeamTableDraft {
 export const openingTeamTableDraft = (
   initialSeats: number,
   preselection?: CustomerTeamTableSelection,
-  people: OfficePeople = youOnly
+  people: OfficePeople = youOnly,
+  preselectedDate?: PragueDate
 ): TeamTableDraft => {
-  if (preselection === undefined) return { seats: initialSeats, people };
+  if (preselection === undefined) {
+    return {
+      seats: initialSeats,
+      ...(preselectedDate === undefined ? {} : { date: preselectedDate }),
+      people,
+    };
+  }
   const { seats, date, startTime, endTime } = preselection;
   return { seats, date, startTime, endTime, people };
 };

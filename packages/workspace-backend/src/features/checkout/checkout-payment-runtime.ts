@@ -352,3 +352,39 @@ export const checkoutPaymentRuntime = (input: {
       );
     })
   );
+
+/**
+ * What settles a provider-reported payment: the order payment handlers and
+ * providers, with queue messages collected for the caller to publish.
+ */
+export const paymentSettlementRuntime = (input: {
+  readonly provider: PaymentProviderMode;
+  readonly analytics: ICheckoutAnalytics;
+  /** Collects the queue messages the caller publishes after the call. */
+  readonly publications: QueuePublication[];
+}) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const { providers } = yield* getProviderRuntime(input.provider);
+      const publisher = collectQueuePublications(input.publications);
+      return orderHandlers(publisher).pipe(
+        Layer.provide(queueServices(publisher)),
+        Layer.provideMerge(PaymentLifecycleRepository.Default),
+        Layer.provide(
+          AccountingDocumentSnapshots.Default.pipe(
+            Layer.provide(readAccountingSnapshotKeys)
+          )
+        ),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            WorkspaceReservationRepository.Default,
+            PaymentAttemptRepository.Default,
+            LatePaymentRecoveryRepository.Default,
+            Layer.succeed(CheckoutAnalytics, input.analytics)
+          )
+        ),
+        Layer.provideMerge(providers),
+        Layer.provide(ContainerDotypos)
+      );
+    })
+  );

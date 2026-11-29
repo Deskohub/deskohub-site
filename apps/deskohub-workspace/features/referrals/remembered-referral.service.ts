@@ -33,6 +33,9 @@ export class RememberedReferral extends RememberedReferralService {
     makeRememberedReferral(nextCookieJar(), catchRecoverableCause)
   );
 
+  /** The site's browser cookie itself, for a backend that reads it remotely. */
+  static browserCookie = nextCookieJar();
+
   /** The browser owns storage while remote checkout evaluates settlement. */
   static browserCode = RememberedReferralService.codeFromStorage(
     nextCookieJar(),

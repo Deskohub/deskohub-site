@@ -25,7 +25,6 @@ export {
 export { customerAgentAccountServices } from "./backend/customer-agent-account-services";
 export { CustomerEmailLocaleService } from "./backend/customer-email-locale.service";
 export { CustomerReservationHistoryService } from "./backend/customer-reservation-history.service";
-export { requireLinkedCustomerAccount } from "./backend/linked-customer-account";
 export {
   isCustomerOwnAuthor,
   type ReservationAuthor,

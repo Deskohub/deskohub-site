@@ -9,6 +9,9 @@ export const paymentWebhookDisposition = {
     severity: "error",
   },
   unknown_order: { kind: "declined", severity: "error" },
+  // Only a backend without the order kind's handler refuses this, and the
+  // route then processes the notification itself; a provider retry is safe.
+  unsupported_order_kind: { kind: "retry", severity: "error" },
   missing_security_token: { kind: "declined", severity: "error" },
   invalid_currency: { kind: "declined", severity: "error" },
   verification_failed: { kind: "retry", severity: "error" },

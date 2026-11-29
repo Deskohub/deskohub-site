@@ -1,8 +1,10 @@
+import { AccountRpcs } from "./account";
 import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
 import { EdgeGatewayRpcs } from "./edge-gateway";
 import { EmailPreferencesRpcs } from "./email-preferences";
 import { GalleryRpcs } from "./gallery";
+import { LegalRpcs } from "./legal";
 import { MobileRpcs } from "./mobile";
 import { ReferralsRpcs } from "./referrals";
 import { ReservationAccessRpcs } from "./reservation-access";
@@ -11,10 +13,12 @@ import { ReservationInvoiceRpcs } from "./reservation-invoice";
 import { ReservationPricingRpcs } from "./reservation-pricing";
 
 export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
+  AccountRpcs,
   CapabilitiesRpcs,
   CheckoutRpcs,
   EdgeGatewayRpcs,
   GalleryRpcs,
+  LegalRpcs,
   MobileRpcs,
   ReferralsRpcs,
   ReservationAvailabilityRpcs,

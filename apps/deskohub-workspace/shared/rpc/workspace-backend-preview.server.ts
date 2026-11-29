@@ -109,8 +109,14 @@ export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
 export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+export const accountBackend = resolveBackend(
+  resolveTransport("WORKSPACE_ACCOUNT_TRANSPORT")
+);
 export const referralsBackend = resolveBackend(
   resolveTransport("WORKSPACE_REFERRALS_TRANSPORT")
+);
+export const legalBackend = resolveBackend(
+  resolveTransport("WORKSPACE_LEGAL_TRANSPORT")
 );
 export const checkoutBackend = resolveBackend(
   resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")

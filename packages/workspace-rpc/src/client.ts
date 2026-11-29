@@ -15,12 +15,19 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
+import type {
+  AccountAresLookupRequest,
+  AccountLocalePreferenceRequest,
+  AccountProfileCompletionRequest,
+  AccountProfileUpdateRequest,
+} from "./account";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
   ContinueReservationPaymentRequest,
+  NexiWebhookRequest,
   OpenPayStateRequest,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
@@ -35,6 +42,14 @@ import {
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
 import type { GalleryImagesRequest } from "./gallery";
+import type {
+  MarketingManagementRequest,
+  MarketingPreferencesRequest,
+  RecordDeviceAnalyticsConsentRequest,
+  SaveAnalyticsPreferenceRequest,
+  SaveMarketingPreferencesRequest,
+  SilentAnalyticsGrantRequest,
+} from "./legal";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
 import type {
@@ -307,6 +322,55 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      marketingPreferences: (
+        payload: typeof MarketingPreferencesRequest.Type
+      ) => withBackendFailures(client("Legal.marketingPreferences", payload)),
+      saveMarketingPreferences: (
+        payload: typeof SaveMarketingPreferencesRequest.Type
+      ) =>
+        withBackendFailures(client("Legal.saveMarketingPreferences", payload)),
+      confirmMarketingManagement: (
+        payload: typeof MarketingManagementRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Legal.confirmMarketingManagement", payload)
+        ),
+      clearMarketingManagement: (
+        payload: typeof MarketingManagementRequest.Type
+      ) =>
+        withBackendFailures(client("Legal.clearMarketingManagement", payload)),
+      analyticsPreference: () =>
+        withBackendFailures(client("Legal.analyticsPreference", {})),
+      saveAnalyticsPreference: (
+        payload: typeof SaveAnalyticsPreferenceRequest.Type
+      ) =>
+        withBackendFailures(client("Legal.saveAnalyticsPreference", payload)),
+      recordDeviceAnalyticsConsent: (
+        payload: typeof RecordDeviceAnalyticsConsentRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Legal.recordDeviceAnalyticsConsent", payload)
+        ),
+      resolveSilentAnalyticsGrant: (
+        payload: typeof SilentAnalyticsGrantRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Legal.resolveSilentAnalyticsGrant", payload)
+        ),
+      updateAccountProfile: (
+        payload: typeof AccountProfileUpdateRequest.Type
+      ) => withBackendFailures(client("Account.updateProfile", payload)),
+      completeAccountProfile: (
+        payload: typeof AccountProfileCompletionRequest.Type
+      ) => withBackendFailures(client("Account.completeProfile", payload)),
+      updateAccountLocalePreference: (
+        payload: typeof AccountLocalePreferenceRequest.Type
+      ) =>
+        withBackendFailures(client("Account.updateLocalePreference", payload)),
+      lookupAresBusiness: (payload: typeof AccountAresLookupRequest.Type) =>
+        withBackendFailures(client("Account.lookupAresBusiness", payload)),
+      accountCustomerLink: () =>
+        withBackendFailures(client("Account.customerLink", undefined)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
@@ -335,6 +399,8 @@ export const makeWorkspaceRpcClient = () =>
         ),
       preparePaymentRetry: (payload: typeof PreparePaymentRetryRequest.Type) =>
         withBackendFailures(client("Checkout.preparePaymentRetry", payload)),
+      processNexiWebhook: (payload: typeof NexiWebhookRequest.Type) =>
+        withBackendFailures(client("Checkout.processNexiWebhook", payload)),
       reopenPaymentPage: (payload: {
         readonly orderId: string;
         readonly mockPayments?: true;
