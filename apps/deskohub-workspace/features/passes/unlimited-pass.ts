@@ -28,4 +28,3 @@ export function unlimitedPassRequiresEarlyStart(
     ) <= 0
   );
 }
-
