@@ -127,6 +127,9 @@ export const checkoutBackend = resolveBackend(
 export const mobileBackend = resolveBackend(
   resolveTransport("WORKSPACE_MOBILE_TRANSPORT")
 );
+export const passesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_PASSES_TRANSPORT")
+);
 export const galleryBackend = resolveBackend(
   resolveTransport("WORKSPACE_GALLERY_TRANSPORT")
 );

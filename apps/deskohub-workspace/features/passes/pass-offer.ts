@@ -12,7 +12,6 @@ export {
   type PassProduct,
   type PassTier,
   passTiers,
-  type UnlimitedPassProduct,
   unlimitedPassCoffeePrice,
   unlimitedPassDays,
   unlimitedPassOffers,
