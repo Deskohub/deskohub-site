@@ -15,6 +15,7 @@ import { TestClock } from "effect/testing";
 import {
   type PaymentPageProviderObservation,
   PaymentPageProviderStatus,
+  paymentPageProviderStatus,
 } from "./payment-page-provider-status";
 
 const reservation = {
@@ -34,7 +35,7 @@ const observeWith = (
       })
     ),
     Effect.provide(
-      PaymentPageProviderStatus.Default.pipe(
+      paymentPageProviderStatus.pipe(
         Layer.provide(
           PaymentProvidersFromNexi.pipe(
             Layer.provide(Layer.mock(NexiService, { getOrder }))

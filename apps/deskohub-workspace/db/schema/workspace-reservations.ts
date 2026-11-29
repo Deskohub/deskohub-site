@@ -1,5 +1,4 @@
 export {
-  activeCheckoutSessionIndex,
   type FulfillmentState,
   type PaymentState,
   type WorkspaceReservationRow,

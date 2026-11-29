@@ -23,7 +23,10 @@ import {
   ProviderPaymentFinalizationService,
   providerPaymentFinalizationLogFields,
 } from "../payment/provider-payment-finalization.service";
-import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
+import {
+  livePaymentLifecycleRepository,
+  PaymentLifecycleRepository,
+} from "../repositories/payment-lifecycle.repository";
 import { paymentAbandonedAfterProviderCutoffFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
@@ -148,7 +151,7 @@ export class ReservationHoldCleanupService extends Context.Service<
   static Live = this.Default.pipe(
     Layer.provide(UnpaidHoldRelease.Default),
     Layer.provide(ProviderPaymentFinalizationService.Live),
-    Layer.provide(PaymentLifecycleRepository.Live),
+    Layer.provide(livePaymentLifecycleRepository),
     Layer.provide(QrPaymentRepository.Default),
     Layer.provide(CheckoutAnalytics.Live),
     Layer.provide(WorkspaceReservationRepository.Default),

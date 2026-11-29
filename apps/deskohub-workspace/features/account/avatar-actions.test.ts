@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { CloudinaryConfigError } from "@deskohub/cloudinary";
+import { CurrentCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceFeatureFlagServiceMock } from "@/features/feature-flags/backend/workspace-feature-flag.service.mock";
 import { m } from "@/features/i18n";
@@ -91,7 +92,7 @@ let resolverCalls = 0;
 const Standing = Context.Service<
   Standing,
   { readonly resolve: typeof resolve }
->()("@test/AvatarActionsStanding");
+>()(CurrentCustomerAccount.key);
 Object.assign(Standing, {
   // The standing over the authentication the action provides.
   ForProvidedAuthentication: Layer.effect(

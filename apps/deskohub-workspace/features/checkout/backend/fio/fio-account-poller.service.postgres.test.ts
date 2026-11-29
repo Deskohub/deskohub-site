@@ -42,6 +42,7 @@ import {
   type FioPollJob,
   FioPollWake,
   fioPollJobSchema,
+  fioPollWake,
 } from "./fio-poll-wake.service";
 
 const database = await createWorkspacePostgresSuiteDatabase("fio_account_poll");
@@ -138,9 +139,7 @@ const createHarness = () => {
       )
     )
   );
-  const wake = FioPollWake.Default.pipe(
-    Layer.provide(Layer.merge(polls, queue.layer))
-  );
+  const wake = fioPollWake.pipe(Layer.provide(Layer.merge(polls, queue.layer)));
 
   const withDatabase = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
     Effect.runPromise(effect.pipe(Effect.provide(db)));
