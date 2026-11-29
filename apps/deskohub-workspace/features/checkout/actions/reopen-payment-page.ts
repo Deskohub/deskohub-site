@@ -1,9 +1,17 @@
 "use server";
 
 import { Effect } from "effect";
-import { CheckoutPaymentPageService } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
+import { updateTag } from "next/cache";
+import { liveCheckoutPaymentPage } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
+import { isMockPaymentEnabled } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
+import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 import {
   reopenPaymentPageForVisitor,
   reopenPaymentPageSchema,
@@ -15,10 +23,32 @@ const reopenPaymentPageAction = defineWorkspaceAction(
     fallback: m.checkoutStatusOpenPaymentPageError,
     schema: reopenPaymentPageSchema,
   },
-  (input) =>
-    reopenPaymentPageForVisitor(input).pipe(
-      Effect.provide(CheckoutPaymentPageService.Live)
-    )
+  Effect.fnUntraced(function* (input) {
+    const { transport, preview } = yield* checkoutBackend;
+    if (transport === "local") {
+      return yield* reopenPaymentPageForVisitor(input).pipe(
+        Effect.provide(liveCheckoutPaymentPage)
+      );
+    }
+    const caller = RequestCaller.protectedReservation(
+      yield* currentRequestHeaders,
+      input.locale
+    );
+    const { result, invalidated } = yield* withWorkspaceRpcClient(
+      caller,
+      preview,
+      (client) =>
+        client.reopenPaymentPage(
+          isMockPaymentEnabled()
+            ? { orderId: input.orderId, mockPayments: true }
+            : { orderId: input.orderId }
+        ),
+      "protected-reservation",
+      "40 seconds"
+    );
+    for (const tag of invalidated) updateTag(tag);
+    return result;
+  })
 );
 
 export const reopenPaymentPage: typeof reopenPaymentPageAction = async (

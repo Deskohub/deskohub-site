@@ -12,7 +12,7 @@ import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfill
 import { FioPaymentSettlementService } from "@/features/checkout/backend/payment/fio-payment-settlement.service";
 import { LatePaymentRecoveryQueueService } from "@/features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
-import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
+import { livePaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "@/features/checkout/backend/repositories/qr-payment.repository";
 import { defineQueueRoute } from "@/shared/backend/queue/queue-route";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
@@ -32,7 +32,7 @@ const SettlementsLive = FioPaymentSettlementService.Default.pipe(
       FioPaymentSettlementRepository.Default.pipe(
         Layer.provide(WorkspaceDatabase.Default)
       ),
-      PaymentLifecycleRepository.Live,
+      livePaymentLifecycleRepository,
       PaidFulfillmentQueueService.Default.pipe(
         Layer.provide(VercelQueuePublisher)
       ),

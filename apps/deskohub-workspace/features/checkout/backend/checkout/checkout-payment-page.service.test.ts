@@ -27,6 +27,7 @@ import {
 import { paymentAbandonedAfterProviderCutoffFailureCode } from "../repositories/payment-lifecycle-state";
 import {
   CheckoutPaymentPageService,
+  checkoutPaymentPage,
   type PaymentPageReopeningInput,
 } from "./checkout-payment-page.service";
 import type { PaymentPageProviderObservation } from "./payment-page-provider-status";
@@ -162,7 +163,7 @@ const createHarness = (harness: Harness = {}) => {
   const provider = observePaymentPagesAs(harness.observation ?? "unknown", {
     answersAfter: harness.providerAnswersAfter,
   });
-  const layer = CheckoutPaymentPageService.Default.pipe(
+  const layer = checkoutPaymentPage.pipe(
     Layer.provide(provider.layer),
     Layer.provide(
       Layer.mergeAll(

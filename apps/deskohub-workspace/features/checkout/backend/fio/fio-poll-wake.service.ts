@@ -1,13 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { Context, Duration, Effect, Layer, Schema } from "effect";
-import type { WorkspaceTransaction } from "@/db/database.service";
-import type { DatabaseQueryError } from "@/db/sql-constraint";
+import { FioPollWake } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-poll-wake.service";
+
+export { fioPollDeliveryExpiry } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-poll-wake.service";
+export { FioPollWake };
+
+import { Duration, Effect, Layer, Schema } from "effect";
 import {
   QueueMessageSendError,
   QueuePublisher,
 } from "@/shared/backend/queue/queue-publisher";
 import { defineQueueTopic } from "@/shared/backend/queue/queue-topic";
-import { FioAccountPollRepository } from "./fio-account-poll.repository";
 
 export const fioPollMaxWindowDays = 31;
 
@@ -28,9 +29,6 @@ export type FioPollJob = typeof fioPollJobSchema.Type;
 
 // Redelivery backs off up to 15 minutes. After an extended lack of progress,
 // new demand can replace a lost job without clearing the checkpoint or gate.
-export const fioPollDeliveryExpiry = (now: Temporal.Instant) =>
-  new Date(now.add({ minutes: 20 }).epochMilliseconds);
-
 export const fioPollTopic = defineQueueTopic({
   topic: "workspace-fio-account-poll",
   label: "Fio account polling",
@@ -49,57 +47,6 @@ export const fioPollTopic = defineQueueTopic({
   retention: Duration.hours(24),
 });
 
-interface IFioPollWake {
-  readonly wake: (
-    accountKey: string
-  ) => Effect.Effect<
-    void,
-    DatabaseQueryError | QueueMessageSendError,
-    WorkspaceTransaction
-  >;
-}
-
-export class FioPollWake extends Context.Service<FioPollWake, IFioPollWake>()(
-  "FioPollWake"
-) {
-  static Default = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const polls = yield* FioAccountPollRepository;
-      const publisher = yield* QueuePublisher;
-
-      return {
-        wake: Effect.fn("FioPollWake.wake")(function* (accountKey) {
-          yield* polls.initialize(accountKey);
-          const poll = yield* polls.lock(accountKey);
-          if (!poll)
-            return yield* Effect.die(
-              "Fio poll wake did not establish an account row"
-            );
-          const now = yield* polls.currentTime(accountKey);
-          if (
-            poll.deliveryId &&
-            poll.deliveryExpiresAt &&
-            poll.deliveryExpiresAt.getTime() > now.epochMilliseconds
-          )
-            return;
-
-          // Publish under the same lock the consumer takes before checking demand.
-          // A rolled-back delivery cannot match any later wake's freshly minted ID.
-          const deliveryId = randomUUID();
-          yield* polls.update(accountKey, {
-            deliveryId,
-            deliveryExpiresAt: fioPollDeliveryExpiry(now),
-          });
-          yield* publishFioPollJob({ accountKey, deliveryId }).pipe(
-            Effect.provideService(QueuePublisher, publisher)
-          );
-        }),
-      };
-    })
-  );
-}
-
 export const publishFioPollJob = (job: FioPollJob, delay?: Duration.Duration) =>
   fioPollTopic.publish(delay === undefined ? { job } : { job, delay }).pipe(
     Effect.timeoutOrElse({
@@ -108,3 +55,13 @@ export const publishFioPollJob = (job: FioPollJob, delay?: Duration.Duration) =>
         Effect.fail(new QueueMessageSendError({ topic: fioPollTopic.topic })),
     })
   );
+
+export const fioPollWake = Layer.unwrap(
+  Effect.map(QueuePublisher, (publisher) =>
+    FioPollWake.withPublication((job) =>
+      publishFioPollJob(job).pipe(
+        Effect.provideService(QueuePublisher, publisher)
+      )
+    )
+  )
+);

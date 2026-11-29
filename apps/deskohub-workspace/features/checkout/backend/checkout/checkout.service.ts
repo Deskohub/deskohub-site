@@ -54,8 +54,11 @@ import {
 } from "@/shared/utils/temporal";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { FioAccountPollRepository } from "../fio/fio-account-poll.repository";
-import { FioPollWake } from "../fio/fio-poll-wake.service";
-import { OrderPaymentHandlers } from "../payment/order-payment-handlers.service";
+import { FioPollWake, fioPollWake } from "../fio/fio-poll-wake.service";
+import {
+  liveOrderPaymentHandlers,
+  OrderPaymentHandlers,
+} from "../payment/order-payment-handlers.service";
 import { getPaymentCustomer } from "../payment/payment-customer";
 import {
   type PaymentCustomer,
@@ -69,7 +72,10 @@ import {
   PaymentAttemptRepository,
   paymentAttemptLogFields,
 } from "../repositories/payment-attempt.repository";
-import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
+import {
+  livePaymentLifecycleRepository,
+  PaymentLifecycleRepository,
+} from "../repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { formatWorkspaceReservationNote } from "../reservation/dotypos-reservation.adapter";
 import { CheckoutError } from "./checkout-error";
@@ -88,7 +94,10 @@ import {
   toFreshPayState,
 } from "./pay-state";
 import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
-import { PaymentPageProviderStatus } from "./payment-page-provider-status";
+import {
+  PaymentPageProviderStatus,
+  paymentPageProviderStatus,
+} from "./payment-page-provider-status";
 import type { PriceVerdict } from "./price-verdict";
 import { getReservationStatusPath } from "./reservation-status-url";
 import {
@@ -267,13 +276,13 @@ export class CheckoutService extends Context.Service<
     Layer.provide(payableCheckoutFromReservations),
     Layer.provide(LegalEvidenceEventRepository.Default),
     Layer.provide(CheckoutAnalytics.Live),
-    Layer.provide(OrderPaymentHandlers.Live),
+    Layer.provide(liveOrderPaymentHandlers),
     Layer.provide(PaymentAttemptRepository.Default),
-    Layer.provide(PaymentLifecycleRepository.Live),
+    Layer.provide(livePaymentLifecycleRepository),
     Layer.provide(QrPaymentRepository.Default),
     Layer.provide(AccountingStorage.Live),
     Layer.provide(
-      FioPollWake.Default.pipe(
+      fioPollWake.pipe(
         Layer.provide(
           Layer.mergeAll(FioAccountPollRepository.Default, VercelQueuePublisher)
         )
@@ -282,7 +291,7 @@ export class CheckoutService extends Context.Service<
     Layer.provide(WorkspaceReservationRepository.Default),
     Layer.provide(WorkspaceDatabase.Default),
     Layer.provide(WorkspaceDotyposLayer),
-    Layer.provide(PaymentPageProviderStatus.Default),
+    Layer.provide(paymentPageProviderStatus),
     Layer.provide(PaymentProvidersLive),
     Layer.provide(CheckoutPricingService.Live),
     Layer.provide(SealedStateKeys.Default)
