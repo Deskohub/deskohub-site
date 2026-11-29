@@ -2,6 +2,8 @@ import { collectCacheInvalidationExit } from "@deskohub/workspace-backend/shared
 import {
   CacheInvalidationRequest,
   type WorkspaceCacheTag,
+  workspaceCacheTag,
+  workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
 import { Config, Data, Effect, Exit, Layer, Option, Schema } from "effect";
 import { env } from "@/env";
@@ -37,6 +39,11 @@ export const CloudTasksInvalidationPublisher = Layer.succeed(QueuePublisher, {
     );
   }),
 });
+
+export const reservationInvalidationTags = [
+  workspaceCacheTag(workspaceCacheTags.reservations),
+  workspaceCacheTag(workspaceCacheTags.reservationRecords),
+] as const;
 
 export const cacheInvalidationTopic = "workspace-cache-invalidation";
 
@@ -75,7 +82,8 @@ export const enqueueFrontendInvalidation = Effect.fn(
 /** Finish a background mutation by publishing its deduplicated invalidations. */
 export const runWithFrontendInvalidation = <A, E, R>(
   mutation: Effect.Effect<A, E, R>,
-  generation: string
+  generation: string,
+  replayTags: readonly WorkspaceCacheTag[] = []
 ) =>
   Effect.uninterruptibleMask((restore) =>
     collectCacheInvalidationExit(restore(mutation)).pipe(
@@ -87,7 +95,10 @@ export const runWithFrontendInvalidation = <A, E, R>(
           exit: Exit.Exit<A, E>;
           invalidated: readonly WorkspaceCacheTag[];
         }) {
-          const publish = enqueueFrontendInvalidation(invalidated, generation);
+          const publish = enqueueFrontendInvalidation(
+            [...replayTags, ...invalidated],
+            generation
+          );
           if (Exit.isSuccess(exit)) {
             return yield* publish.pipe(Effect.as(exit.value));
           }

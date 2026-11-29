@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Config, Effect, Match, Option, Schema } from "effect";
+import { Effect, Match, Option, Schema } from "effect";
 import { NextResponse } from "next/server";
 import { env } from "@/env";
 import { cloudTasksInvoker } from "@/shared/backend/google-cloud/google-invokers";
@@ -10,6 +10,7 @@ import {
 } from "@/shared/backend/service-route";
 import {
   CloudTasksInvalidationPublisher,
+  reservationInvalidationTags,
   runWithFrontendInvalidation,
 } from "./frontend-invalidation-client";
 import {
@@ -41,6 +42,12 @@ const cloudTasksDeliveryMetadata = (
   deliveryCount:
     parseRetryCount(headers.get("x-cloudtasks-taskretrycount")) + 1,
 });
+
+const reservationWriteTopics = new Set<WorkspaceQueueTopic>([
+  "workspace-late-payment-recovery",
+  "workspace-paid-fulfillment",
+  "workspace-reservation-hold-cleanup",
+]);
 
 const cloudTasksLogAnnotations = (headers: Headers) => ({
   cloudTasksQueue: headers.get("x-cloudtasks-queuename") ?? undefined,
@@ -113,15 +120,16 @@ export const defineCloudTasksQueueRoute = (
                   { payload, ...metadata },
                   queueDeliveryModeForStage(env.VERCEL_ENV)
                 );
-                const project = yield* Config.option(
-                  Config.String("WORKSPACE_TASKS_PROJECT_ID")
-                );
-                if (Option.isNone(project)) {
+                if (!env.WORKSPACE_TASKS_PROJECT_ID) {
                   return yield* operation.pipe(Effect.map(cloudTasksResponse));
                 }
                 return yield* runWithFrontendInvalidation(
                   operation,
-                  `${metadata.topic}:${metadata.messageId}:${metadata.deliveryCount}`
+                  `${metadata.topic}:${metadata.messageId}:${metadata.deliveryCount}`,
+                  metadata.deliveryCount > 1 &&
+                    reservationWriteTopics.has(topic)
+                    ? reservationInvalidationTags
+                    : []
                 ).pipe(
                   Effect.provide(CloudTasksInvalidationPublisher),
                   Effect.map(cloudTasksResponse)

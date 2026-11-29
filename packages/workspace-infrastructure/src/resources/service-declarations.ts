@@ -137,6 +137,18 @@ const containers = (
         ? [
             { name: "WORKSPACE_TASKS_PROJECT_ID", value: config.projectId },
             { name: "WORKSPACE_TASKS_LOCATION", value: config.region },
+            ...(workload === "tasks-worker"
+              ? []
+              : [
+                  {
+                    name: "WORKSPACE_TASKS_AUDIENCE",
+                    value: workloadAudience(config, "tasks-worker"),
+                  },
+                  {
+                    name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+                    value: config.serviceAccounts.tasksInvoker,
+                  },
+                ]),
           ]
         : []),
       ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { Effect } from "effect";
+import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
+import { Effect, Layer, Option } from "effect";
 import {
   googleInvokerSettings,
   mockWorkerHost,
@@ -7,6 +8,7 @@ import {
   serveGoogleSigningKeys,
   tasksInvoker,
 } from "@/shared/testing/google-oidc.test-utils";
+import { type QueuePublication, QueuePublisher } from "./queue/queue-publisher";
 
 const nextServer = await import("next/server");
 // Outside a Next request, scheduling the telemetry flush would log a warning.
@@ -20,6 +22,17 @@ const containerHost = {
   ...googleInvokerSettings,
 } as const;
 const setHost = await mockWorkerHost(containerHost);
+
+const frontendInvalidation = await import(
+  "./queue/frontend-invalidation-client"
+);
+const publish = mock((_publication: QueuePublication) =>
+  Effect.succeed("published" as const)
+);
+mock.module("./queue/frontend-invalidation-client", () => ({
+  ...frontendInvalidation,
+  CloudTasksInvalidationPublisher: Layer.succeed(QueuePublisher, { publish }),
+}));
 
 const { defineWorkspaceCron } = await import("./service-route");
 
@@ -139,4 +152,31 @@ describe("cron routes on Vercel", () => {
     expect([secret.status, scheduler.status]).toEqual([200, 401]);
     expect(runs()).toBe(1);
   });
+});
+
+test("authenticated hold sweep publishes its replay tags with a request-scoped collector", async () => {
+  setHost({
+    ...containerHost,
+    WORKSPACE_TASKS_PROJECT_ID: "synthetic-project",
+  });
+  const GET = defineWorkspaceCron({
+    operation: "test.cron.holdSweep",
+    failureMessage: "Hold sweep failed",
+    replayInvalidationTags: frontendInvalidation.reservationInvalidationTags,
+    run: () =>
+      Effect.serviceOption(CacheInvalidation).pipe(
+        Effect.map((collector) => ({ collecting: Option.isSome(collector) }))
+      ),
+  });
+  const response = await GET(
+    cronRequest(`Bearer ${await google.token(schedulerInvoker)}`)
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ collecting: true });
+  expect(publish).toHaveBeenCalledWith(
+    expect.objectContaining({
+      topic: "workspace-cache-invalidation",
+      message: { tags: frontendInvalidation.reservationInvalidationTags },
+    })
+  );
 });

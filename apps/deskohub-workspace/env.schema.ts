@@ -382,6 +382,7 @@ export const workspaceServerEnvSchema = Schema.Struct({
   // The Cloud Tasks worker's OIDC audience and the service account whose
   // Google-signed token every queue delivery on a container host must carry.
   // Unset, a container host rejects every queue delivery.
+  WORKSPACE_TASKS_PROJECT_ID: optionalNonEmptyStringSchema,
   WORKSPACE_TASKS_AUDIENCE: toEnvSchema(Schema.optional(urlStringSchema)),
   WORKSPACE_TASKS_INVOKER_EMAIL: optionalEmailAddressSchema,
   // The lowercase header the trusted ingress sets to the client address on a

@@ -9,7 +9,7 @@ import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import * as Schema from "effect/Schema";
 
 export const previewProject = "deskohub-workspace-sandbox";
-const previewProjectNumber = "759037106024";
+export const previewProjectNumber = "759037106024";
 export const previewRegion = "europe-west1";
 export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
@@ -70,7 +70,9 @@ export const PreviewCandidate = Schema.Struct({
       ),
       bypassVersion: PreviewNumber,
       invokerEmail: Schema.String.check(
-        Schema.isPattern(/^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/)
+        Schema.isPattern(
+          /^[a-z0-9-]+@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/
+        )
       ),
     })
   ),
@@ -151,6 +153,11 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
     ? [
         { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
         { name: "WORKSPACE_TASKS_LOCATION", value: previewRegion },
+        { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
+        {
+          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+          value: target.cacheInvalidation.invokerEmail,
+        },
       ]
     : []),
   ...(role === "tasks-worker" && target.cacheInvalidation
@@ -158,11 +165,6 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
         {
           name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
           value: target.cacheInvalidation.frontendOrigin,
-        },
-        { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
-        {
-          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
-          value: target.cacheInvalidation.invokerEmail,
         },
         secretEnvironment(
           "VERCEL_AUTOMATION_BYPASS_SECRET",

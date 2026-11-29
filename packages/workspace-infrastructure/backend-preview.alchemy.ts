@@ -1,4 +1,4 @@
-import { providers, state } from "@alchemy.run/gcp";
+import { IAM, providers, state } from "@alchemy.run/gcp";
 import { Queue } from "@alchemy.run/gcp/CloudTasks";
 import { Service } from "@alchemy.run/gcp/Run/Service";
 import * as Alchemy from "alchemy";
@@ -16,6 +16,7 @@ import { workspaceGoogleApiAccess } from "./src/gcp-access";
 import {
   PreviewTarget,
   previewProject,
+  previewProjectNumber,
   previewRegion,
   previewRoles,
   previewServiceProps,
@@ -53,12 +54,12 @@ export default Alchemy.Stack(
         "WORKSPACE_PREVIEW_TARGET"
       )
     ).pipe(Effect.map(Option.getOrUndefined), Effect.orDie);
-    for (const role of previewRoles) {
+    const services = yield* Effect.forEach(previewRoles, (role) => {
       const service = previewServiceProps(role, target);
-      yield* Service(service.serviceId, service);
-    }
+      return Service(service.serviceId, service);
+    });
     if (target?.cacheInvalidation) {
-      yield* Queue("PreviewCacheInvalidationQueue", {
+      const queue = yield* Queue("PreviewCacheInvalidationQueue", {
         queueId: "workspace-cache-invalidation",
         location: previewRegion,
         retryConfig: {
@@ -69,6 +70,43 @@ export default Alchemy.Stack(
           maxDoublings: 4,
         },
       });
+      const worker = services[0];
+      const invoker = target.cacheInvalidation.invokerEmail;
+      yield* IAM.Member("PreviewCacheInvalidationInvoker", {
+        kind: "run.service",
+        name: worker.name,
+        role: "roles/run.invoker",
+        member: `serviceAccount:${invoker}`,
+      });
+      yield* IAM.Member("PreviewCloudTasksTokenCreator", {
+        kind: "iam.serviceAccount",
+        name: `projects/${previewProject}/serviceAccounts/${invoker}`,
+        role: "roles/iam.serviceAccountTokenCreator",
+        member: `serviceAccount:service-${previewProjectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`,
+      });
+      for (const [workload, runtime] of [
+        [
+          "Api",
+          `workspace-preview-api-runtime@${previewProject}.iam.gserviceaccount.com`,
+        ],
+        [
+          "Worker",
+          `workspace-preview-worker@${previewProject}.iam.gserviceaccount.com`,
+        ],
+      ]) {
+        yield* IAM.Member(`PreviewCacheInvalidationEnqueuer${workload}`, {
+          kind: "cloudtasks.queue",
+          name: queue.name,
+          role: "roles/cloudtasks.enqueuer",
+          member: `serviceAccount:${runtime}`,
+        });
+        yield* IAM.Member(`PreviewCacheInvalidationActAs${workload}`, {
+          kind: "iam.serviceAccount",
+          name: `projects/${previewProject}/serviceAccounts/${invoker}`,
+          role: "roles/iam.serviceAccountUser",
+          member: `serviceAccount:${runtime}`,
+        });
+      }
     }
     return {};
   })

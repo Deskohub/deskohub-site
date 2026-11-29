@@ -2,10 +2,15 @@ import "server-only";
 
 import { authenticateGoogleInvoker } from "@deskohub/google-oidc";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
+import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Data, Effect } from "effect";
 import { NextResponse } from "next/server";
 import { env } from "@/env";
 import { cloudSchedulerInvoker } from "./google-cloud/google-invokers";
+import {
+  CloudTasksInvalidationPublisher,
+  runWithFrontendInvalidation,
+} from "./queue/frontend-invalidation-client";
 import { defineWorkspaceRoute, WorkspaceRouteFailure } from "./workspace-route";
 
 /**
@@ -31,6 +36,7 @@ interface WorkspaceCronJobOptions {
   readonly operation: string;
   /** Public error of the 500 response when the job fails. */
   readonly failureMessage: string;
+  readonly replayInvalidationTags?: readonly WorkspaceCacheTag[];
 }
 
 /**
@@ -150,7 +156,26 @@ export const defineWorkspaceCron = <Input, Summary, E>(
       Effect.mapError(WorkspaceRouteFailure.internal(job.failureMessage))
     );
 
-    return authorizeCronRequest(request).pipe(Effect.andThen(run));
+    const execute = Effect.gen(function* () {
+      if (
+        env.WORKSPACE_RUNTIME_HOST !== "container" ||
+        !env.WORKSPACE_TASKS_PROJECT_ID
+      ) {
+        return yield* run;
+      }
+      // Cloud Scheduler does not expose an attempt counter. A sweep that
+      // can replay committed writes supplies its tags for every delivery.
+      const generation = crypto.randomUUID();
+      return yield* runWithFrontendInvalidation(
+        run,
+        `cron:${job.operation}:${generation}`,
+        job.replayInvalidationTags
+      ).pipe(
+        Effect.provide(CloudTasksInvalidationPublisher),
+        Effect.mapError(WorkspaceRouteFailure.internal(job.failureMessage))
+      );
+    });
+    return authorizeCronRequest(request).pipe(Effect.andThen(execute));
   });
 
 type WebhookFailureSeverity = "warning" | "error" | "fatal";

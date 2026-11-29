@@ -13,6 +13,7 @@ import {
 } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import {
+  QueueMessageSendError,
   type QueuePublication,
   QueuePublisher,
 } from "@/shared/backend/queue/queue-publisher";
@@ -182,4 +183,48 @@ test("a failed background reservation write still enqueues one deduplicated batc
     ],
   ]);
   expect(revalidateTag).not.toHaveBeenCalled();
+});
+
+test("redelivery publishes reservation tags when a prior write committed before enqueue failed", async () => {
+  await mockWorkerHost({
+    WORKSPACE_RUNTIME_HOST: "container",
+    VERCEL_ENV: "production",
+  });
+  const { runWithFrontendInvalidation, reservationInvalidationTags } =
+    await import("@/shared/backend/queue/frontend-invalidation-client");
+  let committed = false;
+  const publish = mock<QueuePublisher["Service"]["publish"]>(() =>
+    Effect.succeed("published" as const)
+  );
+  publish.mockImplementationOnce((publication) =>
+    Effect.fail(new QueueMessageSendError({ topic: publication.topic }))
+  );
+  const run = (generation: string, replay: boolean) =>
+    runWithDotypos((service) =>
+      runWithFrontendInvalidation(
+        Effect.suspend(() =>
+          committed
+            ? Effect.void
+            : service.confirmReservation(reservationId).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    committed = true;
+                  })
+                )
+              )
+        ),
+        generation,
+        replay ? reservationInvalidationTags : []
+      ).pipe(Effect.provideService(QueuePublisher, { publish }))
+    );
+
+  const failed = await run("first-delivery", false);
+  expect(failed._tag).toBe("Failure");
+  expect(committed).toBe(true);
+  expect((await run("redelivery", true))._tag).toBe("Success");
+  expect(publish).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      message: { tags: reservationInvalidationTags },
+    })
+  );
 });
