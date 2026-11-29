@@ -2069,5 +2069,9 @@
   "entryPackStatusAdditionalRefundLead": "Phần còn lại của khoản hoàn tiền vẫn đang chờ xử lý.",
   "entryPackStatusRefundLead": "Khoản thanh toán đến sau khi đơn hàng đã đóng. Chúng tôi không thể hoàn tất giao dịch và sẽ hoàn tiền cho bạn.",
   "entryPackStatusRefundedTitle": "Khoản thanh toán của bạn đã được hoàn lại.",
-  "entryPackStatusRefundedLead": "Chúng tôi đã hoàn tiền qua phương thức thanh toán ban đầu của bạn."
+  "entryPackStatusRefundedLead": "Chúng tôi đã hoàn tiền qua phương thức thanh toán ban đầu của bạn.",
+  "coworkTeamTableCtaHeading": "Cần cả một bàn?",
+  "coworkTeamTableCtaAction": "Bàn nhóm",
+  "coworkTeamTableCtaFromPrice": "từ {price}",
+  "coworkTeamTableCtaSeatsLabel": "Số chỗ: {seats}"
 }

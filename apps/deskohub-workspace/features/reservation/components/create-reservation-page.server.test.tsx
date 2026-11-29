@@ -94,6 +94,16 @@ mock.module(
   "@/features/public-pages/backend/team-table-public-release.server",
   () => ({
     TeamTableReleaseGateRequest: TeamTableReleaseGate.fromDecision(true),
+    isTeamTablePageOpenAfterConnection: () => Promise.resolve(teamTableOpen),
+  })
+);
+let teamTableOpen = false;
+// The Cowork page offers the Team Tables its inventory preload reads.
+let teamTableCapacities: ReadonlyArray<number> | null = null;
+mock.module(
+  "@/features/team-table/backend/team-table-capacity-preload.server",
+  () => ({
+    preloadTeamTableSeatCapacities: () => Promise.resolve(teamTableCapacities),
   })
 );
 beforeEach(() => {
@@ -430,6 +440,53 @@ describe("the Cowork page's pass offers", () => {
         bookingPasses: noCoworkBookingPasses,
         passPurchaseOffered: true,
       });
+    }
+  });
+});
+
+describe("the Cowork page's Team Table offer", () => {
+  /** The Team Table offer the page hands the Cowork form. */
+  const renderTeamTableOffer = async () => {
+    const { coworkReservationPage } = await import(
+      "@/features/cowork/components/cowork-reservation-page"
+    );
+    const page = await coworkReservationPage.Page({
+      searchParams: Promise.resolve({}),
+    });
+    const { props } = requireElement(await renderContent(page));
+    assert(Predicate.hasProperty(props, "children"));
+    for (const child of [props.children].flat()) {
+      if (
+        Predicate.isObject(child) &&
+        isValidElement(child) &&
+        Predicate.hasProperty(child.props, "bookingPasses")
+      ) {
+        return Predicate.hasProperty(child.props, "teamTableOffer")
+          ? child.props.teamTableOffer
+          : undefined;
+      }
+    }
+    throw new Error("Expected the Cowork form");
+  };
+
+  test.each([
+    ["offers the Team Tables the inventory reads", true, [4, 2], true],
+    ["withholds the offer while Team Tables are closed", false, [4, 2], false],
+    [
+      "withholds the offer when the inventory is unavailable",
+      true,
+      null,
+      false,
+    ],
+  ] as const)("%s", async (_, open, capacities, offered) => {
+    teamTableOpen = open;
+    teamTableCapacities = capacities;
+    try {
+      const offer = await renderTeamTableOffer();
+      expect(offer !== undefined).toBe(offered);
+    } finally {
+      teamTableOpen = false;
+      teamTableCapacities = null;
     }
   });
 });

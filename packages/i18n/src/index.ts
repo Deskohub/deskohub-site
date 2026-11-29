@@ -9,6 +9,7 @@ export {
   resolveLocaleFromPolicy,
   resolvePreferredLocale,
 } from "./core";
+export { formatDisjunctiveList } from "./list-format";
 export {
   getLocaleFromPathname,
   getLocalizedPathVariants,

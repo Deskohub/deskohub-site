@@ -1,11 +1,13 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { NextResponse } from "next/server";
 import {
   NexiWebhookProcessingError,
   NexiWebhookService,
   nexiWebhookRefusal,
   nexiWebhookResultLogFields,
+  nexiWebhookServiceLive,
 } from "@/features/checkout/backend/payment";
+import { processNexiWebhookOnBackend } from "@/features/checkout/backend/payment/nexi-webhook-transport.server";
 import { configuredPaymentProvider } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { defineWebhookRoute } from "@/shared/backend/service-route";
 import { isParsedJson } from "@/shared/utils/parsed-json";
@@ -30,8 +32,12 @@ const processWebhookRequest = Effect.fn("processNexiWebhookRequest")(function* (
   );
   yield* Effect.logInfo("Nexi webhook request body parsed");
 
-  const webhooks = yield* NexiWebhookService;
-  const result = yield* webhooks.processNotification(payload);
+  const remote = yield* processNexiWebhookOnBackend(payload);
+  const result = Option.isSome(remote)
+    ? remote.value
+    : yield* Effect.flatMap(NexiWebhookService, (webhooks) =>
+        webhooks.processNotification(payload)
+      ).pipe(Effect.provide(nexiWebhookServiceLive));
   yield* Effect.annotateLogsScoped(nexiWebhookResultLogFields(result));
   yield* Effect.logInfo("Nexi webhook request processed");
 
@@ -53,8 +59,12 @@ export const POST = defineWebhookRoute(
       Effect.tap((result) =>
         Effect.logInfo("Nexi webhook response ready", { result })
       ),
-      Effect.mapError(nexiWebhookRefusal),
-      Effect.provide(NexiWebhookService.Live)
+      // Local service construction failures keep their own route handling.
+      Effect.mapError((error) =>
+        error instanceof NexiWebhookProcessingError
+          ? nexiWebhookRefusal(error)
+          : error
+      )
     )
 );
 

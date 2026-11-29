@@ -49,12 +49,16 @@ export {
   CheckoutQueuePublication,
   CheckoutRpcs,
   ContinueReservationPaymentRequest,
+  NexiWebhookRefused,
+  NexiWebhookRequest,
+  nexiWebhookFailures,
   OpenPayStateRequest,
   PaymentAnalytics,
   PayStateRejected,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
   SubmitReservationRequest,
+  WebhookPaymentAnalytics,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";
@@ -77,6 +81,14 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  DeviceAnalyticsChoice,
+  LegalRpcs,
+  LegalUnavailable,
+  MarketingManagementCookieWrite,
+  MarketingManagementCredentials,
+  MarketingPreferencesState,
+} from "./legal";
 export {
   ReferralNoticeAccessRefused,
   ReferralsRpcs,

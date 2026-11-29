@@ -236,6 +236,61 @@ const PaymentPageReopening = Schema.Union([
   }),
 ]);
 
+/** Why the backend declined to process a Nexi notification. */
+export const nexiWebhookFailures = [
+  "inactive_provider",
+  "parse_failed",
+  "unknown_order",
+  "unsupported_order_kind",
+  "missing_security_token",
+  "invalid_currency",
+  "verification_failed",
+  "verification_mismatch",
+  "late_payment",
+  "late_payment_recovery_failed",
+  "refund_reconciliation_failed",
+  "transition_failed",
+  "fulfillment_failed",
+] as const;
+
+export const NexiWebhookRequest = Schema.Struct({
+  /** The notification body exactly as Nexi sent it. */
+  notification: Schema.Json,
+});
+
+/** A webhook also records payments that ended abandoned. */
+export const WebhookPaymentAnalytics = Schema.Union([
+  PaymentAnalytics,
+  Schema.Struct({
+    kind: Schema.Literal("abandoned"),
+    attempt: paymentAnalyticsAttempt,
+    timestamp: Schema.NonEmptyString,
+  }),
+]);
+
+const NexiWebhookResult = Schema.Struct({
+  status: Schema.Literals(["accepted", "duplicate"]),
+  orderId: Schema.optionalKey(Schema.String),
+  eventId: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * The backend refused a Nexi notification. Queue messages and analytics
+ * recorded before the refusal still reach the caller, which publishes them.
+ * `unsupported_order_kind` means the backend wrote nothing, and the caller
+ * processes the notification itself.
+ */
+export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()(
+  "NexiWebhookRefused",
+  {
+    failure: Schema.Literals(nexiWebhookFailures),
+    eventId: Schema.optionalKey(Schema.String),
+    orderId: Schema.optionalKey(Schema.String),
+    analytics: Schema.Array(WebhookPaymentAnalytics),
+    publications: Schema.Array(CheckoutQueuePublication),
+  }
+) {}
+
 export class CheckoutRpcs extends RpcGroup.make(
   Rpc.make("Checkout.submitReservation", {
     payload: SubmitReservationRequest,
@@ -274,6 +329,17 @@ export class CheckoutRpcs extends RpcGroup.make(
       })
     ),
     error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.processNexiWebhook", {
+    payload: NexiWebhookRequest,
+    success: Mutation(
+      Schema.Struct({
+        result: NexiWebhookResult,
+        analytics: Schema.Array(WebhookPaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: NexiWebhookRefused,
   }),
   Rpc.make("Checkout.reopenPaymentPage", {
     payload: Schema.Struct({
