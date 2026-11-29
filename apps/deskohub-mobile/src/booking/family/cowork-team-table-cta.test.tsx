@@ -75,6 +75,10 @@ describe("CoworkTeamTableCta", () => {
     expect(String(button.props.accessibilityLabel)).toContain("Seats: 2, 4");
     expect(String(button.props.accessibilityLabel)).toContain("Team Table");
 
+    const serialized = JSON.stringify(button);
+    expect(serialized).toContain('"size":26,"stroke":"#b83b06"');
+    expect(serialized).toContain('"size":14,"stroke":"#b83b06"');
+
     const pressHandler = button.props.onPress as (() => void) | undefined;
     pressHandler?.();
     expect(onPress).toHaveBeenCalledTimes(1);

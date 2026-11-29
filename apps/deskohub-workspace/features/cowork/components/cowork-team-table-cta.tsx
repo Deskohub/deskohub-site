@@ -1,9 +1,51 @@
-import { Armchair, ArrowRight, Table2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import { getReservationStartPath } from "@/features/reservation/routes";
 import { formatMoney, type Money } from "@/shared/money/money";
+
+function PhysicalTableIcon({ className }: { readonly className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.85}
+      viewBox="0 0 24 24"
+    >
+      <rect x="2" y="7" width="20" height="3.5" rx="1" />
+      <path d="M4 10.5V19" />
+      <path d="M20 10.5V19" />
+      <path d="M7.5 10.5V16" />
+      <path d="M16.5 10.5V16" />
+    </svg>
+  );
+}
+
+function ChairIcon({ className }: { readonly className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={2.1}
+      viewBox="0 0 24 24"
+    >
+      <path d="M6 3l1.5 10" />
+      <path d="M7.5 13h9.5" />
+      <path d="M7.5 13v8" />
+      <path d="M17 13v8" />
+      <path d="M7.5 17.5h9.5" />
+    </svg>
+  );
+}
 
 export type CoworkTeamTableOffer = {
   readonly seatCounts: ReadonlyArray<number>;
@@ -58,20 +100,14 @@ export function CoworkTeamTableCta({
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-2xl border border-sunset-yellow/55 bg-sunset-yellow/15 px-4 py-3 text-navy-blue"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <Table2
-          aria-hidden="true"
-          className="size-5 shrink-0 text-burned-orange"
-        />
+        <PhysicalTableIcon className="h-6 w-6 shrink-0 text-burned-orange sm:h-7 sm:w-7" />
         <div className="min-w-0">
           <p className="text-sm font-semibold leading-snug text-navy-blue">
             {m.coworkTeamTableCtaHeading({}, { locale })}
           </p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-navy-blue/75">
             <span className="inline-flex items-center gap-1">
-              <Armchair
-                aria-hidden="true"
-                className="size-3.5 shrink-0 text-burned-orange"
-              />
+              <ChairIcon className="size-3.5 shrink-0 text-burned-orange sm:size-[15px]" />
               <span aria-hidden="true">{seatList}</span>
               <span className="sr-only">
                 {m.coworkTeamTableCtaSeatsLabel(

@@ -43,6 +43,9 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain('href="/en-US/reservation/table?date=2026-12-01"');
     expect(html).toContain("Team Table");
     expect(html).not.toContain("<label");
+    expect(html).toContain('<rect x="2" y="7" width="20" height="3.5" rx="1"');
+    expect(html).toContain('<path d="M6 3l1.5 10"');
+    expect(html).toContain("h-6 w-6 shrink-0 text-burned-orange sm:h-7 sm:w-7");
   });
 
   test("omits date query param when no date is selected and formats Czech locale", () => {

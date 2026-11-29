@@ -1,14 +1,125 @@
-import Armchair from "lucide-react-native/icons/armchair";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
-import Table2 from "lucide-react-native/icons/table-2";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
+import Svg, { Path, Rect } from "react-native-svg";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
-import { Icon } from "../../ui/icon";
+import { Icon, iconHiddenProps } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
 import type { TeamTableOfferSummary } from "./team-table-offerings";
+
+function PhysicalTableIcon({
+  size,
+  stroke,
+}: {
+  readonly size: number;
+  readonly stroke: string;
+}) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      {...iconHiddenProps(Platform.OS)}
+    >
+      <Rect
+        x="2"
+        y="7"
+        width="20"
+        height="3.5"
+        rx="1"
+        stroke={stroke}
+        strokeWidth={1.85}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M4 10.5V19"
+        stroke={stroke}
+        strokeWidth={1.85}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M20 10.5V19"
+        stroke={stroke}
+        strokeWidth={1.85}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M7.5 10.5V16"
+        stroke={stroke}
+        strokeWidth={1.85}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M16.5 10.5V16"
+        stroke={stroke}
+        strokeWidth={1.85}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function ChairIcon({
+  size,
+  stroke,
+}: {
+  readonly size: number;
+  readonly stroke: string;
+}) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      {...iconHiddenProps(Platform.OS)}
+    >
+      <Path
+        d="M6 3l1.5 10"
+        stroke={stroke}
+        strokeWidth={2.1}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M7.5 13h9.5"
+        stroke={stroke}
+        strokeWidth={2.1}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M7.5 13v8"
+        stroke={stroke}
+        strokeWidth={2.1}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M17 13v8"
+        stroke={stroke}
+        strokeWidth={2.1}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M7.5 17.5h9.5"
+        stroke={stroke}
+        strokeWidth={2.1}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
 
 export function CoworkTeamTableCta({
   locale,
@@ -40,14 +151,14 @@ export function CoworkTeamTableCta({
       testID="cowork-team-table-cta"
     >
       <View style={styles.leading}>
-        <Icon icon={Table2} size={20} color={color.action} />
+        <PhysicalTableIcon size={26} stroke={color.action} />
         <View style={styles.copy}>
           <Text variant="label" tone="default">
             {heading}
           </Text>
           <View style={styles.meta}>
             <View style={styles.seats}>
-              <Icon icon={Armchair} size={14} color={color.action} />
+              <ChairIcon size={14} stroke={color.action} />
               <Text variant="caption" tone="muted">
                 {seatList}
               </Text>
