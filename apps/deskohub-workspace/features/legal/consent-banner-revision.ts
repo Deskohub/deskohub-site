@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { type Locale, locales } from "@/features/i18n";
+import {
+  type SupportedLocale as Locale,
+  supportedLocales as locales,
+} from "@deskohub/i18n/locale-registry";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 
 /** The documents a cookie consent choice is made under. */

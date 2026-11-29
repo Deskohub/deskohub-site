@@ -6,7 +6,6 @@ import {
 import { withReservationWriteInvalidation } from "@deskohub/workspace-backend/shared/dotypos-reservation-write-invalidation";
 import { Effect, Layer, Schema } from "effect";
 import { env } from "@/env";
-import { expireCacheTag } from "@/shared/backend/cache-invalidation";
 import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 
 export const WorkspaceDotyposRuntimeConfigLayer = Layer.effect(
@@ -24,9 +23,17 @@ export const WorkspaceDotyposRuntimeConfigLayer = Layer.effect(
   })
 );
 
+/**
+ * Outside a backend collector, writes expire the Next cache tags in place. The
+ * Next adapter loads lazily so this config stays free of `next/cache`.
+ */
 export const ReservationWritesExpireSharedReads =
   withReservationWriteInvalidation((tags) =>
-    Effect.forEach(tags, expireCacheTag, { discard: true })
+    Effect.promise(() => import("@/shared/backend/cache-invalidation")).pipe(
+      Effect.flatMap(({ expireCacheTag }) =>
+        Effect.forEach(tags, expireCacheTag, { discard: true })
+      )
+    )
   );
 
 /** One Dotypos adapter, and its token cache, for the whole process. */
