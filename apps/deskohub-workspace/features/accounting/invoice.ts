@@ -14,13 +14,11 @@ export {
   type EntryPackInvoiceDocument,
   type InvoiceDocument,
   invoiceDocumentSchema,
-  invoiceSupplierSchema,
   isEntryPackInvoiceDocument,
   isLineItemInvoiceDocument,
   isManualInvoiceDocument,
   type ManualInvoiceDocument,
   type ReservationInvoiceDocument,
-  storedInvoiceBuyerSchema,
 } from "@deskohub/workspace-backend/features/accounting/invoice-document-schema";
 
 import {

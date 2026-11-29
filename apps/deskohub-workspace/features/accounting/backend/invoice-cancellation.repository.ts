@@ -1,6 +1,7 @@
 import "@/shared/polyfills/temporal";
 
 import type { EmailDeliveryId } from "@deskohub/email";
+import { sealedCorrectiveDocuments } from "@deskohub/workspace-backend/features/accounting/corrective-document-reads";
 import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
@@ -17,7 +18,6 @@ import {
 import type { DatabaseQueryError } from "@/db/sql-constraint";
 import {
   type CorrectiveDocument,
-  correctiveDocumentSchema,
   decodeCorrectiveDocument,
   formatCorrectiveDocumentNumber,
   makeCorrectiveDocument,
@@ -39,18 +39,6 @@ import { censorLogValue } from "@/shared/backend/logging/censorship";
 import { isStaleDeliveryClaim } from "./delivery-claim-lease";
 import { allocateAnnualNumber } from "./document-numbering";
 import { makeInvoiceReads } from "./invoice-reads";
-import { sealedAccountingJson } from "./sealed-accounting-json";
-
-/** Corrective documents, sealed beside their numbering. */
-const sealedCorrectiveDocuments = sealedAccountingJson({
-  label: "Corrective document",
-  table: correctiveDocuments,
-  keyId: correctiveDocuments.keyId,
-  ciphertext: correctiveDocuments.encryptedDocument,
-  plaintext: { cancelledInvoiceId: correctiveDocuments.cancelledInvoiceId },
-  encode: (document: CorrectiveDocument) => document,
-  schema: correctiveDocumentSchema,
-});
 
 /** A cancellation notice this worker may send: its audience and attempt. */
 export interface InvoiceNoticeClaim {
