@@ -13,6 +13,15 @@ export {
   StandaloneAccessCodeRpcs,
 } from "./admin-access";
 export {
+  AdministratorAccountNotFound,
+  AdministratorReviewAccount,
+  AdministratorRosterEntry,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,

@@ -21,6 +21,10 @@ import type {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
 } from "./account";
+import type {
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -368,6 +372,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.updateLocalePreference", payload)),
       lookupAresBusiness: (payload: typeof AccountAresLookupRequest.Type) =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
+      listAdministrators: () =>
+        withBackendFailures(
+          client("AdminAccess.listAdministrators", undefined)
+        ),
+      grantAdministrator: (payload: typeof GrantAdministratorRequest.Type) =>
+        withBackendFailures(client("AdminAccess.grantAdministrator", payload)),
+      revokeAdministrator: (payload: typeof RevokeAdministratorRequest.Type) =>
+        withBackendFailures(client("AdminAccess.revokeAdministrator", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
