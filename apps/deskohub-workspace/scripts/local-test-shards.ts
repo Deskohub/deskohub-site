@@ -197,9 +197,13 @@ const waitUntilReady = async (
   }
 };
 
+export const removeContainersCommand = (
+  containers: ReadonlyArray<string>
+): readonly string[] => ["docker", "rm", "--force", "--volumes", ...containers];
+
 const removeContainers = async (containers: ReadonlyArray<string>) => {
   if (containers.length === 0) return;
-  await runCommand(["docker", "rm", "--force", "--volumes", ...containers], {
+  await runCommand(removeContainersCommand(containers), {
     timeoutMs: 60_000,
   });
 };

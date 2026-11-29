@@ -7,7 +7,7 @@ container=""
 
 cleanup() {
   if [[ -n "$container" ]]; then
-    docker rm -f "$container" >/dev/null
+    docker rm --force --volumes "$container" >/dev/null
   fi
   docker image rm "$image" >/dev/null 2>&1 || true
 }
@@ -25,7 +25,7 @@ create_container() {
 }
 
 remove_container() {
-  docker rm -f "$container" >/dev/null
+  docker rm --force --volumes "$container" >/dev/null
   container=""
 }
 

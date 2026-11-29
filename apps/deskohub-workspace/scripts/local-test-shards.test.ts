@@ -4,6 +4,7 @@ import {
   abandonedContainers,
   databaseUrl,
   publishedPort,
+  removeContainersCommand,
   shardJobDatabase,
   shardTasks,
   turboCommand,
@@ -98,6 +99,17 @@ describe("local test shards", () => {
         running.has(pid)
       )
     ).toEqual(["bbb", "ccc"]);
+  });
+
+  test("removes anonymous volumes when forcing shard container teardown", () => {
+    expect(removeContainersCommand(["aaa", "bbb"])).toEqual([
+      "docker",
+      "rm",
+      "--force",
+      "--volumes",
+      "aaa",
+      "bbb",
+    ]);
   });
 
   test("reads the dynamic loopback port Docker published", () => {
