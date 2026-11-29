@@ -128,6 +128,10 @@ run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-sch
   --project "$project_id" --role roles/iam.serviceAccountTokenCreator --format=none \
   --member "serviceAccount:service-${project_number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
 
+run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-tasks-worker)" \
+  --project "$project_id" --role roles/iam.serviceAccountOpenIdTokenCreator --format=none \
+  --member "serviceAccount:$deployer"
+
 # Creates the pool and its OIDC provider, then converges the provider's
 # issuer, audiences, mapping and condition (the remaining arguments) on
 # reruns.

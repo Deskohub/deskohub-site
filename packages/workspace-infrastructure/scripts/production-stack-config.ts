@@ -1,3 +1,4 @@
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { withLogsOnStderr } from "../src/command-line";
 import {
@@ -12,10 +13,16 @@ const account = (name: string) =>
     "@"
   );
 
+class CapabilitySigningReferenceMissing extends Data.TaggedError(
+  "CapabilitySigningReferenceMissing"
+)<Record<never, never>> {}
+
 interface ProductionInputs {
   readonly stateBucket: string;
   readonly databaseVersion: string;
   readonly authVersion: string;
+  readonly cacheInvalidationEnabled?: boolean | undefined;
+  readonly capabilitiesTransport?: string | undefined;
   readonly reservationAccessVersion?: string | undefined;
   readonly alertChannels: readonly string[];
   readonly posthogOtlp?: {
@@ -26,6 +33,12 @@ interface ProductionInputs {
 
 export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
   function* (inputs: ProductionInputs) {
+    if (
+      inputs.capabilitiesTransport === "rpc" &&
+      !inputs.reservationAccessVersion
+    ) {
+      return yield* new CapabilitySigningReferenceMissing();
+    }
     const config = {
       stage: "production",
       projectId: productionProjectId,
@@ -43,7 +56,6 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
         schedulerInvoker: account("scheduler-invoker"),
         mobileUpdatesPublisher: account("mobile-publisher"),
       },
-      cacheInvalidationFrontendOrigin: "https://workspace.deskohub.cz",
       secrets: [
         ...(inputs.reservationAccessVersion
           ? [
@@ -77,10 +89,16 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
       schedulesEnabled: false,
       alertNotificationChannels: inputs.alertChannels,
     };
+    const backendConfig = inputs.cacheInvalidationEnabled
+      ? {
+          ...config,
+          cacheInvalidationFrontendOrigin: "https://workspace.deskohub.cz",
+        }
+      : config;
     const input =
       inputs.posthogOtlp === undefined
-        ? config
-        : { ...config, posthogOtlp: inputs.posthogOtlp };
+        ? backendConfig
+        : { ...backendConfig, posthogOtlp: inputs.posthogOtlp };
     const decoded = yield* decodeWorkspaceStackConfig(input);
     return serializeWorkspaceStackConfig(decoded);
   }
@@ -110,7 +128,10 @@ if (import.meta.main) {
   const reservationAccessVersion =
     process.env.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION;
   const config = productionStackConfig({
+    cacheInvalidationEnabled:
+      process.env.WORKSPACE_CACHE_INVALIDATION_ENABLED === "true",
     reservationAccessVersion,
+    capabilitiesTransport: process.env.WORKSPACE_CAPABILITIES_TRANSPORT,
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),
     authVersion: required("GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION"),

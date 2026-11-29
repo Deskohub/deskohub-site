@@ -3,7 +3,9 @@ import {
   DotyposRuntimeConfigSchema,
   DotyposService,
 } from "@deskohub/dotypos";
-import { Effect, Layer, Schema } from "effect";
+import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
+import { workspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
+import { Effect, Layer, Option, Schema } from "effect";
 import { env } from "@/env";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
 import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
@@ -65,11 +67,18 @@ export const WorkspaceDotyposLayer = shareAcrossRequests(
 );
 
 function expiringTags(...tags: readonly string[]) {
+  const validatedTags = tags.map((tag) => workspaceCacheTag(tag));
+  const invalidate = Effect.serviceOption(CacheInvalidation).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.forEach(tags, expireCacheTag, { discard: true }),
+        onSome: (cache) => cache.invalidate(validatedTags),
+      })
+    )
+  );
   return <Args extends readonly unknown[], A, E, R>(
     write: (...args: Args) => Effect.Effect<A, E, R>
   ) =>
     (...args: Args) =>
-      write(...args).pipe(
-        Effect.ensuring(Effect.forEach(tags, expireCacheTag, { discard: true }))
-      );
+      write(...args).pipe(Effect.ensuring(invalidate));
 }

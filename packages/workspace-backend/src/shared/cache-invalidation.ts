@@ -1,5 +1,5 @@
 import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
-import { Context, Effect } from "effect";
+import { Context, Effect, Exit } from "effect";
 
 export class CacheInvalidation extends Context.Service<
   CacheInvalidation,
@@ -10,7 +10,7 @@ export class CacheInvalidation extends Context.Service<
   }
 >()("@deskohub-workspace/CacheInvalidation") {}
 
-export const collectCacheInvalidation = <A, E, R>(
+export const collectCacheInvalidationExit = <A, E, R>(
   mutation: Effect.Effect<A, E, R>
 ) =>
   Effect.suspend(() => {
@@ -24,6 +24,16 @@ export const collectCacheInvalidation = <A, E, R>(
             }
           }),
       }),
-      Effect.map((result) => ({ result, invalidated: [...invalidated] }))
+      Effect.exit,
+      Effect.map((exit) => ({ exit, invalidated: [...invalidated] }))
     );
   });
+
+export const collectCacheInvalidation = <A, E, R>(
+  mutation: Effect.Effect<A, E, R>
+) =>
+  collectCacheInvalidationExit(mutation).pipe(
+    Effect.flatMap(({ exit, invalidated }) =>
+      Exit.map(exit, (result) => ({ result, invalidated }))
+    )
+  );

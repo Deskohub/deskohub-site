@@ -133,6 +133,12 @@ const containers = (
           ]
         : []),
       ...invokerEnvironment(config, workload),
+      ...(config.cacheInvalidationFrontendOrigin
+        ? [
+            { name: "WORKSPACE_TASKS_PROJECT_ID", value: config.projectId },
+            { name: "WORKSPACE_TASKS_LOCATION", value: config.region },
+          ]
+        : []),
       ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin
         ? [
             {

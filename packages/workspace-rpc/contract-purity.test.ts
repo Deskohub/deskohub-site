@@ -4,6 +4,7 @@ import ts from "typescript";
 import manifest from "./package.json";
 
 const allowedDependencies = new Set([
+  "@deskohub/cache-tag-hash",
   "effect",
   "@deskohub/i18n",
   "@deskohub/standard-schema",
@@ -12,7 +13,7 @@ const allowedDependencies = new Set([
 ]);
 
 const forbidden =
-  /^(?:node:|bun:|server-only$|(?:bun|effect-rpc-baseline|next|react|react-dom|better-auth|jose|drizzle-orm|pg|postgres)(?:\/|$)|@\/|@(?:better-auth|google-cloud|vercel)\/|@deskohub\/(?!(?:i18n\/locale-registry$|(?:standard-schema|workspace-admin-api|workspace-customer-api)(?:\/|$)))|(?:.*\/)?apps\/)/;
+  /^(?:node:|bun:|server-only$|(?:bun|effect-rpc-baseline|next|react|react-dom|better-auth|jose|drizzle-orm|pg|postgres)(?:\/|$)|@\/|@(?:better-auth|google-cloud|vercel)\/|@deskohub\/(?!(?:i18n\/locale-registry$|cache-tag-hash$|(?:standard-schema|workspace-admin-api|workspace-customer-api)(?:\/|$)))|(?:.*\/)?apps\/)/;
 
 type DependencyMap = Readonly<Record<string, string>>;
 

@@ -454,10 +454,18 @@
         "typescript": "npm:@typescript/typescript6@6.0.2",
       },
     },
+    "packages/cache-tag-hash": {
+      "name": "@deskohub/cache-tag-hash",
+      "version": "0.1.0",
+      "dependencies": {
+        "effect": "4.1.4",
+      },
+    },
     "packages/cloudinary": {
       "name": "@deskohub/cloudinary",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/cache-tag-hash": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "@deskohub/provider-request": "workspace:*",
         "@opentelemetry/api": "^1.9.0",
@@ -854,6 +862,7 @@
       "name": "@deskohub/workspace-rpc",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/cache-tag-hash": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "effect": "4.1.4",
       },
@@ -1223,6 +1232,8 @@
     "@deskohub/brand-motion": ["@deskohub/brand-motion@workspace:packages/brand-motion"],
 
     "@deskohub/brand-tokens": ["@deskohub/brand-tokens@workspace:packages/brand-tokens"],
+
+    "@deskohub/cache-tag-hash": ["@deskohub/cache-tag-hash@workspace:packages/cache-tag-hash"],
 
     "@deskohub/cloudinary": ["@deskohub/cloudinary@workspace:packages/cloudinary"],
 

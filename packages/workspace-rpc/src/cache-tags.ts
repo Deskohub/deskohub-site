@@ -1,3 +1,4 @@
+import { createStableHash } from "@deskohub/cache-tag-hash";
 import { Schema } from "effect";
 
 export const workspaceCacheTags = {
@@ -44,9 +45,9 @@ export const workspaceCacheTag = Schema.decodeUnknownSync(WorkspaceCacheTag);
 export const cloudinaryImageTag = (publicId: string) =>
   workspaceCacheTag(`workspace-cdn:img:${publicId}`);
 
-export const cloudinarySearchTag = (tagHash?: string, limit?: number) =>
+export const cloudinarySearchTag = <Tags>(tags?: Tags, limit?: number) =>
   workspaceCacheTag(
-    `workspace-cdn:search${tagHash === undefined ? "" : `:tags:${tagHash}`}${limit === undefined ? "" : `:limit:${limit}`}`
+    `workspace-cdn:search${tags ? `:tags:${createStableHash(tags)}` : ""}${limit ? `:limit:${limit}` : ""}`
   );
 
 export const Mutation = <T extends Schema.Constraint>(result: T) =>

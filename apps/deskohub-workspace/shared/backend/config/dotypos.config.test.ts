@@ -13,6 +13,11 @@ import {
 } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import {
+  type QueuePublication,
+  QueuePublisher,
+} from "@/shared/backend/queue/queue-publisher";
+import { mockWorkerHost } from "@/shared/testing/google-oidc.test-utils";
+import {
   availabilityTags,
   reservationRecordTags,
 } from "@/shared/utils/cache-tags";
@@ -142,4 +147,39 @@ describe("Dotypos reservation writes", () => {
     expect(getTables).toHaveBeenCalledTimes(1);
     expect(revalidateTag).not.toHaveBeenCalled();
   });
+});
+
+test("a failed background reservation write still enqueues one deduplicated batch", async () => {
+  await mockWorkerHost({
+    WORKSPACE_RUNTIME_HOST: "container",
+    VERCEL_ENV: "production",
+  });
+  const { runWithFrontendInvalidation } = await import(
+    "@/shared/backend/queue/frontend-invalidation-client"
+  );
+  const publish = mock((_publication: QueuePublication) =>
+    Effect.succeed("published" as const)
+  );
+  const result = await runWithDotypos((service) =>
+    runWithFrontendInvalidation(
+      service
+        .confirmReservation(reservationId)
+        .pipe(Effect.andThen(service.cancelReservation(reservationId))),
+      "synthetic-generation"
+    ).pipe(Effect.provideService(QueuePublisher, { publish }))
+  );
+  expect(result._tag).toBe("Failure");
+  expect(result).toMatchObject({ failure });
+  expect(publish.mock.calls).toEqual([
+    [
+      {
+        topic: "workspace-cache-invalidation",
+        message: {
+          tags: [reservationRecordTags.records, availabilityTags.reservations],
+        },
+        options: { idempotencyKey: "synthetic-generation" },
+      },
+    ],
+  ]);
+  expect(revalidateTag).not.toHaveBeenCalled();
 });

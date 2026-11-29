@@ -1,4 +1,5 @@
 import { providers, state } from "@alchemy.run/gcp";
+import { Queue } from "@alchemy.run/gcp/CloudTasks";
 import { Service } from "@alchemy.run/gcp/Run/Service";
 import * as Alchemy from "alchemy";
 import * as Config from "effect/Config";
@@ -55,6 +56,19 @@ export default Alchemy.Stack(
     for (const role of previewRoles) {
       const service = previewServiceProps(role, target);
       yield* Service(service.serviceId, service);
+    }
+    if (target?.cacheInvalidation) {
+      yield* Queue("PreviewCacheInvalidationQueue", {
+        queueId: "workspace-cache-invalidation",
+        location: previewRegion,
+        retryConfig: {
+          maxAttempts: 5,
+          maxRetryDuration: "3600s",
+          minBackoff: "60s",
+          maxBackoff: "900s",
+          maxDoublings: 4,
+        },
+      });
     }
     return {};
   })

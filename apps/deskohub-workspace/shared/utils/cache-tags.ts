@@ -1,9 +1,13 @@
 import { createCloudinaryCacheTags } from "@deskohub/cloudinary";
-import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
+import {
+  cloudinarySearchTag,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc/cache-tags";
 
-export const cloudinaryTags = createCloudinaryCacheTags({
-  namespace: "workspace-cdn",
-});
+export const cloudinaryTags = {
+  ...createCloudinaryCacheTags({ namespace: "workspace-cdn" }),
+  search: cloudinarySearchTag,
+};
 
 /** Shared snapshots behind advisory reservation availability. */
 export const availabilityTags = {

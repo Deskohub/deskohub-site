@@ -147,6 +147,12 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
       previewWorkerTag(target)
     ),
   },
+  ...(target.cacheInvalidation
+    ? [
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
+        { name: "WORKSPACE_TASKS_LOCATION", value: previewRegion },
+      ]
+    : []),
   ...(role === "tasks-worker" && target.cacheInvalidation
     ? [
         {
