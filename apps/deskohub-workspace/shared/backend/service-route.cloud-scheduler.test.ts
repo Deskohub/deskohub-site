@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
-import { Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import {
   googleInvokerSettings,
   mockWorkerHost,
@@ -8,7 +8,7 @@ import {
   serveGoogleSigningKeys,
   tasksInvoker,
 } from "@/shared/testing/google-oidc.test-utils";
-import { type QueuePublication, QueuePublisher } from "./queue/queue-publisher";
+import { QueueMessageSendError, QueuePublisher } from "./queue/queue-publisher";
 
 const nextServer = await import("next/server");
 // Outside a Next request, scheduling the telemetry flush would log a warning.
@@ -26,7 +26,7 @@ const setHost = await mockWorkerHost(containerHost);
 const frontendInvalidation = await import(
   "./queue/frontend-invalidation-client"
 );
-const publish = mock((_publication: QueuePublication) =>
+const publish = mock<QueuePublisher["Service"]["publish"]>(() =>
   Effect.succeed("published" as const)
 );
 mock.module("./queue/frontend-invalidation-client", () => ({
@@ -40,6 +40,7 @@ const google = await serveGoogleSigningKeys();
 afterAll(() => google.restore());
 afterEach(() => {
   setHost(containerHost);
+  publish.mockClear();
 });
 
 const countingCron = () => {
@@ -180,3 +181,69 @@ test("authenticated hold sweep publishes its replay tags with a request-scoped c
     })
   );
 });
+
+const settleOnce = () => {
+  let settled = false;
+  return Effect.fnUntraced(function* () {
+    if (settled) {
+      return { settled: 0 };
+    }
+    settled = true;
+    const cache = yield* CacheInvalidation;
+    yield* cache.invalidate(frontendInvalidation.reservationInvalidationTags);
+    return { settled: 1 };
+  });
+};
+
+const runPassPurchaseReconciliation = settleOnce();
+const settleDue = settleOnce();
+
+class TestWithdrawalService extends Context.Service<
+  TestWithdrawalService,
+  { readonly settleDue: typeof settleDue }
+>()("test/WithdrawalService") {
+  static readonly Live = Layer.succeed(this, { settleDue });
+}
+
+mock.module("@/features/passes/backend/pass-purchase-reconciliation", () => ({
+  runPassPurchaseReconciliation,
+}));
+mock.module("@/features/withdrawal/backend/withdrawal.service", () => ({
+  WithdrawalService: TestWithdrawalService,
+}));
+
+const { GET: passPurchaseSweep } = await import(
+  "@/app/api/cron/workspace/pass-purchases/route"
+);
+const { GET: withdrawalSweep } = await import(
+  "@/app/api/cron/workspace/contract-withdrawals/route"
+);
+
+test.each([
+  { name: "Pass-purchase reconciliation", get: passPurchaseSweep },
+  { name: "Withdrawal settlement", get: withdrawalSweep },
+])(
+  "$name republishes reservation tags after enqueue fails",
+  async ({ get }) => {
+    setHost({
+      ...containerHost,
+      WORKSPACE_TASKS_PROJECT_ID: "synthetic-project",
+    });
+    publish.mockImplementationOnce(({ topic }) =>
+      Effect.fail(new QueueMessageSendError({ topic }))
+    );
+    const authorization = `Bearer ${await google.token(schedulerInvoker)}`;
+    expect((await get(cronRequest(authorization))).status).toBe(500);
+
+    const retry = await get(cronRequest(authorization));
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ settled: 0 });
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        topic: "workspace-cache-invalidation",
+        message: { tags: frontendInvalidation.reservationInvalidationTags },
+      })
+    );
+  }
+);
