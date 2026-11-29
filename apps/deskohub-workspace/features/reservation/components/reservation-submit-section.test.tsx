@@ -70,16 +70,18 @@ describe("ReservationSubmitSection", () => {
     expect(next.button.type).toBe("submit");
   });
 
-  test("marks the button with what blocks it", () => {
+  test("marks the button with what blocks it and its pending state", () => {
     const { button } = renderSection({
       disabled: true,
       isAvailabilityLoading: true,
       isPriceLoading: true,
+      pending: true,
       priceError: true,
       unavailableMessage: "Taken",
     });
 
     expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
     expect(button.dataset).toMatchObject({
       reservationAvailabilityLoading: "true",
       reservationPriceError: "true",
@@ -92,6 +94,7 @@ describe("ReservationSubmitSection", () => {
     const { button, messages } = renderSection();
 
     expect(messages()).toEqual([]);
+    expect(button.getAttribute("aria-busy")).toBeNull();
     expect(button.dataset).toMatchObject({
       reservationAvailabilityLoading: "false",
       reservationPriceError: "false",
@@ -100,7 +103,7 @@ describe("ReservationSubmitSection", () => {
     });
   });
 
-  test("announces the unavailable selection and what still loads", () => {
+  test("announces the unavailable selection and price loading without showing availability loading copy", () => {
     const { messages } = renderSection({
       isAvailabilityLoading: true,
       isPriceLoading: true,
@@ -109,11 +112,6 @@ describe("ReservationSubmitSection", () => {
 
     expect(messages()).toEqual([
       { live: "polite", role: null, text: "Taken" },
-      {
-        live: "polite",
-        role: null,
-        text: m.reservationAvailabilityLoading({}, en),
-      },
       {
         live: "polite",
         role: null,
