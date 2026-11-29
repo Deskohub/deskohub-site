@@ -7,7 +7,6 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 
 export {
-  type CliApprovalRequest,
   type CliSessionAdministrationItem,
   cliAuthenticationApprovalPath,
 } from "@deskohub/workspace-backend/features/admin-cli/cli-authentication.service";

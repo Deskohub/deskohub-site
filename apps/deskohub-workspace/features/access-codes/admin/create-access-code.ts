@@ -58,10 +58,7 @@ export type CreateStandaloneAccessCodeInput = StandardSchemaV1.InferOutput<
   typeof createStandaloneAccessCodeInputSchema
 >;
 
-export {
-  type StandaloneAccessCodeCreationFailure,
-  toStandaloneAccessCodeCreationFailure,
-} from "@deskohub/workspace-domain/features/access-codes/standalone-access-code-creation-failure";
+export { toStandaloneAccessCodeCreationFailure } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code-creation-failure";
 
 export type CreateStandaloneAccessCodeResult = Result.Result<
   AdministrationStandaloneAccessCodeCreationOutcome,

@@ -6,8 +6,6 @@ export {
   type IStandaloneAccessCodeAttemptLogRepository,
   type StandaloneAccessCodeAttempt,
   StandaloneAccessCodeAttemptLogStorageError,
-  type StandaloneAccessCodeAttemptTerminalResolution,
-  type StandaloneAccessCodeCreatedAttemptTerminal,
 } from "@deskohub/workspace-backend/features/access-codes/backend/standalone-access-code-attempt-log.repository";
 
 export class StandaloneAccessCodeAttemptLogRepository extends Capability {
