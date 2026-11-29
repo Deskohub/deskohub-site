@@ -61,7 +61,13 @@ describe("requestCurrentAccountDeletion", () => {
   test("deletes through the endpoint with the request's headers", async () => {
     const { exit, endpointCalls } = await run({});
 
-    expect(exit).toEqual(Exit.succeed({ status: "deleted", setCookies: [] }));
+    expect(exit).toEqual(
+      Exit.succeed({
+        status: "deleted",
+        accountId: testCustomerSession.accountId,
+        setCookies: [],
+      })
+    );
     expect(endpointCalls).toEqual([requestHeaders]);
   });
 

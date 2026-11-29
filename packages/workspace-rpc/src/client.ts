@@ -390,6 +390,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.updateLocalePreference", payload)),
       lookupAresBusiness: (payload: typeof AccountAresLookupRequest.Type) =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
+      deleteAccount: () =>
+        withBackendFailures(client("Account.deleteAccount", undefined)),
       listAdministrators: () =>
         withBackendFailures(
           client("AdminAccess.listAdministrators", undefined)
