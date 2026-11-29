@@ -42,12 +42,14 @@ const loadFailed = Schema.TaggedStruct("AccountDataExportLoadFailed", {
   ]),
   kind: Schema.Literals(["unreadable", "over-limit"]),
 });
+const snapshot = Schema.Struct({
+  generatedAt: Schema.String,
+  sections: sectionContents,
+});
 const schemas = {
   request: Schema.Void,
-  success: Schema.Struct({
-    generatedAt: Schema.String,
-    sections: sectionContents,
-  }),
+  success: (tag: string) =>
+    tag === "AccountDataExport.availability" ? Schema.Void : snapshot,
   error: Schema.Union([unavailable, loadFailed]),
 };
 
@@ -61,7 +63,7 @@ export const readAccountDataExportBaseline = Effect.runSync(
     ) => Schema.decodeUnknownSync(codecFor(schema));
 
     return (
-      _tag: string,
+      tag: string,
       kind: Parameters<typeof readBaseline>[1],
       bytes: Uint8Array
     ): unknown => {
@@ -69,7 +71,7 @@ export const readAccountDataExportBaseline = Effect.runSync(
         case "request-payload":
           return decode(schemas.request)(bytes);
         case "success":
-          return decode(schemas.success)(bytes);
+          return decode(schemas.success(tag))(bytes);
         case "rejected":
           return decode(schemas.error)(bytes);
         case "invalid-caller":
@@ -101,7 +103,7 @@ export const readAccountDataExportBaseline = Effect.runSync(
             InvalidCaller,
           ]);
           const exit = decode(
-            Schema.Exit(schemas.success, failure, Schema.Defect())
+            Schema.Exit(schemas.success(tag), failure, Schema.Defect())
           )(message.exit);
           return {
             _tag: message._tag,

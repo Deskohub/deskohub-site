@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   AccountDataExportLoadFailed,
   AccountDataExportUnavailable,
@@ -32,6 +32,8 @@ let answer: Effect.Effect<unknown, { readonly _tag: string }> = Effect.fail(
   new AccountDataExportUnavailable()
 );
 const remote = mock(() => answer);
+// The legal page reads the request's own headers.
+mock.module("next/headers", () => ({ headers: async () => new Headers() }));
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: remote,
@@ -43,6 +45,16 @@ const { AccountDataExportServiceWithTransport } = await import(
 const { AccountDataExportService } = await import(
   "./account-data-export.service"
 );
+const { getAccountDataExportAvailability } = await import(
+  "../account-data-export-availability.server"
+);
+
+const rpcAccountTransport = ConfigProvider.layer(
+  ConfigProvider.fromEnvRecord({
+    VERCEL_ENV: "production",
+    WORKSPACE_ACCOUNT_TRANSPORT: "rpc",
+  })
+);
 
 const download = Effect.flatMap(
   AccountDataExportService,
@@ -50,14 +62,7 @@ const download = Effect.flatMap(
 ).pipe(
   Effect.provide(AccountDataExportServiceWithTransport),
   Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
-  Effect.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromEnvRecord({
-        VERCEL_ENV: "production",
-        WORKSPACE_ACCOUNT_TRANSPORT: "rpc",
-      })
-    )
-  )
+  Effect.provide(rpcAccountTransport)
 );
 
 test("packs the backend's export into the archive", async () => {
@@ -119,5 +124,60 @@ test("refuses an unreadable export instant", async () => {
   expect(error).toMatchObject({
     _tag: "AccountDataExportLoadError",
     code: "archive",
+  });
+});
+
+describe("legal page availability over RPC", () => {
+  // The page's runtime reads its config from the environment.
+  const settings = {
+    VERCEL_ENV: "production",
+    WORKSPACE_ACCOUNT_TRANSPORT: "rpc",
+  };
+  const previous = Object.fromEntries(
+    Object.keys(settings).map((name) => [name, process.env[name]])
+  );
+  beforeAll(() => {
+    Object.assign(process.env, settings);
+  });
+  afterAll(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  });
+
+  test("offers the export when the backend authorizes it", async () => {
+    answer = Effect.void;
+    remote.mockClear();
+    expect(await getAccountDataExportAvailability("en-US")).toBe(true);
+    expect(remote).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["an unavailable export", new AccountDataExportUnavailable()],
+    ["a signed-out caller", new CallerUnauthenticated()],
+    ["an unreadable caller authority", new CallerAuthenticationUnavailable()],
+    [
+      "a load failure",
+      new AccountDataExportLoadFailed({
+        code: "account.authority",
+        kind: "unreadable",
+      }),
+    ],
+  ])("offers no export for %s", async (_name, failure) => {
+    answer = Effect.fail(failure);
+    remote.mockClear();
+    expect(await getAccountDataExportAvailability("en-US")).toBe(false);
+    expect(remote).toHaveBeenCalledTimes(1);
+  });
+
+  test("offers no export when the backend call dies", async () => {
+    answer = Effect.die("synthetic transport defect");
+    remote.mockClear();
+    expect(await getAccountDataExportAvailability("en-US")).toBe(false);
+    expect(remote).toHaveBeenCalledTimes(1);
   });
 });

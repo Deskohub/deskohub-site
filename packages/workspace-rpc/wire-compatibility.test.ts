@@ -756,6 +756,7 @@ const successValues = {
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
   ],
+  "AccountDataExport.availability": [undefined],
   "AccountDataExport.snapshot": [
     {
       generatedAt: "2099-03-04T05:06:07Z",
@@ -1659,6 +1660,7 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
+    case "AccountDataExport.availability":
     case "AccountDataExport.snapshot":
       return {
         request: undefined,

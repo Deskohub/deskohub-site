@@ -92,3 +92,10 @@ test("refuses a signed-out export at the customer middleware", async () => {
   );
   expect(failure._tag).toBe("CallerUnauthenticated");
 });
+
+test("refuses a signed-out availability check at the customer middleware", async () => {
+  const failure = await signedOut((client) =>
+    Effect.flip(client["AccountDataExport.availability"]())
+  );
+  expect(failure._tag).toBe("CallerUnauthenticated");
+});

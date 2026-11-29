@@ -23,6 +23,7 @@ import {
   AccountDataExportRecords,
   AccountDataExportSources,
   AccountDataExportUnavailableError,
+  authorizeAccountDataExport,
 } from "./backend/account-data-export-records";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerDotyposAdapter } from "./backend/customer-dotypos-adapter.service";
@@ -83,15 +84,15 @@ const backendSources = Layer.effect(
   Layer.provide(ContainerDotypos)
 );
 
+/** The RPC caller's account authority, read without any export section. */
+const accountDataExportAuthority = Layer.mergeAll(
+  rpcCurrentCustomerAccount,
+  CustomerAccountLinkRepository.Default
+);
+
 /** The RPC caller's own export, re-authorized on every call. */
 const accountDataExportRecords = AccountDataExportRecords.Default.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      rpcCurrentCustomerAccount,
-      CustomerAccountLinkRepository.Default,
-      backendSources
-    )
-  )
+  Layer.provide(Layer.merge(accountDataExportAuthority, backendSources))
 );
 
 /**
@@ -117,6 +118,12 @@ const answerFailure = (error: { readonly _tag: string }) => {
 
 export const AccountDataExportRpcHandlers = AccountDataExportRpcs.toLayer(
   AccountDataExportRpcs.of({
+    "AccountDataExport.availability": () =>
+      authorizeAccountDataExport.pipe(
+        Effect.asVoid,
+        Effect.provide(accountDataExportAuthority),
+        Effect.mapError(answerFailure)
+      ),
     "AccountDataExport.snapshot": () =>
       Effect.flatMap(
         AccountDataExportRecords,

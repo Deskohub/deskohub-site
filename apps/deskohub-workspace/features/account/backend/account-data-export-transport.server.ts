@@ -19,7 +19,12 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
-import { AccountDataExportService } from "./account-data-export.service";
+import {
+  type AccountDataExportAuthority,
+  AccountDataExportService,
+  accountDataExportAuthorityLive,
+  authorizeAccountDataExport,
+} from "./account-data-export.service";
 import { accountFailure } from "./account-transport.server";
 
 /**
@@ -78,6 +83,34 @@ const remoteAccountDataExportRecords = (
       )
     ),
   });
+
+/**
+ * Whether the signed-in session may export its data, over
+ * `WORKSPACE_ACCOUNT_TRANSPORT`: the website's own authority locally, else
+ * the Workspace backend's, which reads it without touching any export
+ * section. Fails as the export would.
+ */
+export const authorizeAccountDataExportWithTransport = (
+  authority: Layer.Layer<
+    AccountDataExportAuthority,
+    unknown
+  > = accountDataExportAuthorityLive
+) =>
+  Effect.flatMap(accountBackend, ({ transport, preview }) =>
+    transport === "local"
+      ? authorizeAccountDataExport.pipe(
+          Effect.asVoid,
+          Effect.provide(authority)
+        )
+      : Effect.flatMap(currentRequestHeaders, (headers) =>
+          withWorkspaceRpcClient(
+            RequestCaller.customer(headers, defaultLocale),
+            preview,
+            (client) => client.accountDataExportAvailability(),
+            "protected-reservation"
+          )
+        ).pipe(Effect.catch(exportFailure))
+  );
 
 /**
  * The archive over `WORKSPACE_ACCOUNT_TRANSPORT`: the website's own modules

@@ -65,6 +65,17 @@ export const AccountDataExportSnapshot = Schema.Struct({
  * the downloadable archive.
  */
 export class AccountDataExportRpcs extends RpcGroup.make(
+  /**
+   * Succeeds exactly when the snapshot would authorize the caller, reading
+   * only the account's authority, so the legal page offers the download to
+   * the sessions the export serves.
+   */
+  Rpc.make("AccountDataExport.availability", {
+    error: Schema.Union([
+      AccountDataExportUnavailable,
+      AccountDataExportLoadFailed,
+    ]),
+  }).middleware(RequireCustomer),
   Rpc.make("AccountDataExport.snapshot", {
     success: AccountDataExportSnapshot,
     error: Schema.Union([
