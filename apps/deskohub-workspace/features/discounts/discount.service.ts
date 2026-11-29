@@ -23,6 +23,8 @@ import {
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { appendDiscounts, calculateDiscounts } from "./calculator";
 import { CalendarDiscountProvider } from "./calendar-discount-provider.service";
+import { loadCalendarDiscountSource } from "./calendar-discount-source.server";
+import { getCalendarSaleBookingDate } from "./calendar-sale";
 import {
   type DiscountCommitment,
   getAppliedPromotionDiscountId,
@@ -427,29 +429,32 @@ export class DiscountService extends Context.Service<
           operation: "discover_advertised_discounts",
         });
         const backend = yield* reservationReadsBackend.pipe(Effect.option);
-        if (Option.isSome(backend) && backend.value.transport !== "local") {
-          const remote = yield* withWorkspaceRpcClient(
-            RequestCaller.public(input.locale),
-            backend.value.preview,
-            (client) =>
-              client.advertisedDiscountQuote({
-                product: input.product,
-                discountableSubtotal: input.discountableSubtotal,
-                lastServiceDate: input.lastServiceDate,
-                bookedAt: input.bookedAt.toString(),
-                calendarSales: release.calendarSales,
-              })
-          ).pipe(
-            Effect.flatMap(({ quote, complete }) =>
-              Schema.decodeUnknownEffect(discountQuoteCodec)(quote).pipe(
-                Effect.map((decoded) => ({
-                  quote: makeDiscountAdvertisementQuote(decoded),
-                  complete,
-                }))
-              )
-            ),
-            Effect.option
-          );
+        if (Option.isNone(backend) || backend.value.transport !== "local") {
+          const remote = yield* Effect.gen(function* () {
+            const selected = yield* Effect.fromOption(backend);
+            const calendarSource = release.calendarSales
+              ? yield* Effect.tryPromise(() =>
+                  loadCalendarDiscountSource(
+                    getCalendarSaleBookingDate(input.bookedAt)
+                  )
+                )
+              : null;
+            const { quote, complete } = yield* withWorkspaceRpcClient(
+              RequestCaller.public(input.locale),
+              selected.preview,
+              (client) =>
+                client.advertisedDiscountQuote({
+                  product: input.product,
+                  discountableSubtotal: input.discountableSubtotal,
+                  lastServiceDate: input.lastServiceDate,
+                  bookedAt: input.bookedAt.toString(),
+                  calendarSource,
+                })
+            );
+            const decoded =
+              yield* Schema.decodeUnknownEffect(discountQuoteCodec)(quote);
+            return { quote: makeDiscountAdvertisementQuote(decoded), complete };
+          }).pipe(Effect.option);
           if (Option.isSome(remote)) return remote.value;
           const { quote } = yield* calculateDiscounts({
             ...input,
@@ -647,11 +652,20 @@ export class DiscountService extends Context.Service<
         });
         yield* requireDiscountCodesEnabled(release);
         yield* requireEligibleSubtotal(input);
-        const backend = yield* reservationReadsBackend.pipe(Effect.option);
-        if (Option.isSome(backend) && backend.value.transport !== "local") {
+        const backend = yield* reservationReadsBackend.pipe(
+          Effect.mapError(
+            (cause) =>
+              new DiscountProviderError({
+                reason: "provider_failure",
+                message: "The discount code preview backend was unavailable.",
+                cause,
+              })
+          )
+        );
+        if (backend.transport !== "local") {
           const remote = yield* withWorkspaceRpcClient(
             RequestCaller.public(input.locale),
-            backend.value.preview,
+            backend.preview,
             (client) =>
               client.previewDiscountCode({
                 baseQuote: input.baseQuote,

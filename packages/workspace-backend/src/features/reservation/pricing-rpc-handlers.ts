@@ -17,7 +17,10 @@ import {
   priceAdvertisement,
   pricePromotionPreview,
 } from "../discounts/advertisement-pricing";
-import { loadCalendarSalesSource } from "../discounts/calendar-discount-source";
+import {
+  CalendarSalesSourceSchema,
+  loadCalendarSalesSource,
+} from "../discounts/calendar-discount-source";
 import { DiscountDefinitionRepository } from "../discounts/discount-definition.repository";
 import { PromotionCodeRepository } from "../discounts/promotion-code.repository";
 import { PromotionCodeProvider } from "../discounts/promotion-code-provider.service";
@@ -42,7 +45,15 @@ export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
         const bookedAt = yield* Schema.decodeEffect(instantFromIsoStringSchema)(
           input.bookedAt
         );
-        return yield* priceAdvertisement({ ...input, bookedAt, locale });
+        const calendarSource = yield* Schema.decodeUnknownEffect(
+          Schema.NullOr(CalendarSalesSourceSchema)
+        )(input.calendarSource);
+        return yield* priceAdvertisement({
+          ...input,
+          calendarSource,
+          bookedAt,
+          locale,
+        });
       },
       Effect.mapError(() => new ReservationPricingUnavailable())
     ),

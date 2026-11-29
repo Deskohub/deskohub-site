@@ -75,6 +75,7 @@ const availabilityDependencies = Layer.mergeAll(
 
 type AvailabilityQueryContext = {
   readonly replacementToken?: string;
+  readonly requireReplacementLookup?: true;
   readonly coworkPasses: boolean;
   readonly teamTable: boolean;
 };
@@ -97,13 +98,24 @@ const queryAvailability = <A, E>(
   );
   return Effect.gen(function* () {
     const service = yield* WorkspaceAvailabilityService;
-    const exclusion = input.replacementToken
-      ? yield* resolveAvailabilityReplacement(kind, input.replacementToken)
-      : undefined;
+    const replacement = input.replacementToken
+      ? resolveAvailabilityReplacement(kind, input.replacementToken)
+      : Effect.undefined;
+    const exclusion = yield* input.requireReplacementLookup
+      ? replacement.pipe(
+          Effect.mapError(
+            () =>
+              new ReservationAvailabilityQueryRejected({
+                reason: "replacement-lookup-unavailable",
+              })
+          )
+        )
+      : replacement.pipe(Effect.orElseSucceed(() => undefined));
     return yield* run(service, exclusion);
   }).pipe(
     Effect.provide(availability),
     Effect.mapError((error) => {
+      if (error instanceof ReservationAvailabilityQueryRejected) return error;
       if (error instanceof AvailabilityQueryInvalid) {
         return new ReservationAvailabilityQueryRejected({ reason: "invalid" });
       }

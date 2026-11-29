@@ -85,6 +85,7 @@ const dynamicRequests = {
       entryTier: "open-space",
     },
     replacementToken: "synthetic.header.ciphertext.tag",
+    requireReplacementLookup: true,
   },
   "ReservationAvailability.meetingStartTimes": {
     ...dynamicGates,
@@ -132,7 +133,7 @@ const advertisementRequest = {
   discountableSubtotal: listedSubtotal,
   lastServiceDate: dynamicDate,
   bookedAt: "2026-06-10T06:00:00Z",
-  calendarSales: true,
+  calendarSource: { sales: [], complete: true },
 };
 const promotionPreviewRequest = {
   baseQuote: clearPriceQuote,

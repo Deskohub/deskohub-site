@@ -2,7 +2,8 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer, Schema } from "effect";
+import { ReservationAvailabilityQueryRejected } from "@deskohub/workspace-rpc";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { CheckoutUnavailableError } from "@/features/checkout/backend/checkout/checkout-unavailable";
 import {
   buildSignedPayState,
@@ -117,6 +118,55 @@ const run = <A, E>(
   confirm.mockClear();
   return Effect.runPromise(effect.pipe(Effect.provide(testLayer)));
 };
+
+const remoteAvailability = mock(
+  (input: {
+    readonly query: WorkspaceAvailabilityQuery;
+    readonly requireReplacementLookup?: true;
+    readonly replacementToken?: string;
+  }): Effect.Effect<
+    WorkspaceAvailability,
+    ReservationAvailabilityQueryRejected
+  > => Effect.succeed(availabilityFor(input.query))
+);
+
+const rpcClient = await import("@/shared/rpc/workspace-rpc-client.server");
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcClient,
+  withWorkspaceRpcClient: (
+    _caller: Parameters<typeof rpcClient.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcClient.withWorkspaceRpcClient>[1],
+    call: (client: {
+      readonly reservationAvailability: typeof remoteAvailability;
+    }) => unknown
+  ) => call({ reservationAvailability: remoteAvailability }),
+}));
+
+const passGates = await import(
+  "@/features/passes/backend/cowork-passes-release-gate"
+);
+const teamGate = await import(
+  "@/features/team-table/backend/team-table-release-gate"
+);
+mock.module("@/features/passes/backend/cowork-passes-release-gate", () => ({
+  ...passGates,
+  CoworkPassesReleaseGateForRun:
+    passGates.CoworkPassesReleaseGate.fromDecision(true),
+}));
+mock.module(
+  "@/features/team-table/backend/team-table-release-gate-run",
+  () => ({
+    TeamTableReleaseGateForRun:
+      teamGate.TeamTableReleaseGate.fromDecision(true),
+  })
+);
+
+const rpcProduction = ConfigProvider.layer(
+  ConfigProvider.fromEnvRecord({
+    WORKSPACE_RESERVATION_READS_TRANSPORT: "rpc",
+    VERCEL_ENV: "production",
+  })
+);
 
 const replacementToken = await Effect.runPromise(
   Effect.gen(function* () {
@@ -261,6 +311,33 @@ describe("loadAvailability", () => {
 });
 
 describe("preloadAvailability", () => {
+  test("uses the RPC backend and omits a result when its replacement lookup fails", async () => {
+    remoteAvailability.mockClear();
+    remoteAvailability.mockImplementationOnce(() =>
+      Effect.fail(
+        new ReservationAvailabilityQueryRejected({
+          reason: "replacement-lookup-unavailable",
+        })
+      )
+    );
+    const result = await run(
+      preloadAvailability({
+        queries: [coworkQuery, failingQuery],
+        replacementToken,
+      }).pipe(Effect.provide(rpcProduction))
+    );
+    expect(result).toEqual([]);
+    expect(remoteAvailability).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: coworkQuery,
+        replacementToken,
+        requireReplacementLookup: true,
+      })
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(getAvailability).not.toHaveBeenCalled();
+  });
+
   test("verifies the replacement once and omits queries that fail", async () => {
     const before = Date.now();
     const preloaded = await run(

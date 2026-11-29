@@ -205,7 +205,13 @@ const availabilityOptions = {
 
 export class ReservationAvailabilityQueryRejected extends Schema.TaggedError<ReservationAvailabilityQueryRejected>()(
   "ReservationAvailabilityQueryRejected",
-  { reason: Schema.Literals(["invalid", "team-table-closed"]) }
+  {
+    reason: Schema.Literals([
+      "invalid",
+      "team-table-closed",
+      "replacement-lookup-unavailable",
+    ]),
+  }
 ) {}
 
 const AvailabilityQueryError = Schema.Union([
@@ -214,6 +220,7 @@ const AvailabilityQueryError = Schema.Union([
 ]);
 
 export const ReservationAvailabilityQuery = Schema.Struct({
+  requireReplacementLookup: Schema.optionalKey(Schema.Literal(true)),
   ...availabilityOptions,
   query: reservationAvailabilityQuerySchema,
 });

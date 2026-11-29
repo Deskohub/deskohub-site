@@ -292,7 +292,7 @@ const ReservationAdvertisement = Schema.Struct({
   product: Product,
   discountableSubtotal: Money,
   lastServiceDate: date,
-  calendarSales: Schema.Boolean,
+  calendarSource: Schema.NullOr(CalendarDiscountSource),
   bookedAt: Schema.String,
 });
 

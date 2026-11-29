@@ -1,6 +1,9 @@
 import { baseLocale } from "@deskohub/i18n/locale-registry";
-import type { makeWorkspaceRpcClient } from "@deskohub/workspace-rpc";
-import { Effect, Exit, Layer } from "effect";
+import {
+  type makeWorkspaceRpcClient,
+  ReservationAvailabilityQueryRejected,
+} from "@deskohub/workspace-rpc";
+import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { PayState } from "@/features/checkout/backend/checkout/pay-state";
 import { PayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "@/features/checkout/backend/checkout/replacement-pay-state";
@@ -15,6 +18,7 @@ import type {
   MeetingRoomUnavailableDatesQuery,
   PreloadedWorkspaceAvailability,
   TableSlotsQuery,
+  WorkspaceAvailability,
   WorkspaceAvailabilityQuery,
 } from "@/features/reservation/workspace-availability";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
@@ -100,7 +104,7 @@ const availabilityViaTransport = <A, E, R, RpcError>(
   });
 
 const handleAvailabilityQueryRejection = (error: {
-  readonly reason: "invalid" | "team-table-closed";
+  readonly reason: ReservationAvailabilityQueryRejected["reason"];
 }): Effect.Effect<
   never,
   AvailabilityQueryInvalid | TeamTableAvailabilityClosed
@@ -273,61 +277,100 @@ type AvailabilityPreload = {
   readonly replacementToken?: string;
 };
 
+const collectPreloadedAvailability = <E>(
+  queries: readonly WorkspaceAvailabilityQuery[],
+  load: (
+    query: WorkspaceAvailabilityQuery
+  ) => Effect.Effect<WorkspaceAvailability, E>
+) =>
+  Effect.forEach(
+    queries,
+    (query) =>
+      load(query).pipe(
+        Effect.exit,
+        Effect.tap((exit) =>
+          Exit.isFailure(exit)
+            ? Effect.logWarning(
+                "Preloaded workspace availability failed; the client loads it",
+                { cause: exit.cause, kind: query.kind }
+              )
+            : Effect.void
+        ),
+        Effect.flatMap((exit) => {
+          if (Exit.isSuccess(exit)) {
+            const preloaded: PreloadedWorkspaceAvailability = {
+              query,
+              availability: exit.value,
+              loadedAt: Date.now(),
+            };
+            return Effect.succeed([preloaded]);
+          }
+          const error = Option.getOrUndefined(
+            Cause.findErrorOption(exit.cause)
+          );
+          return error instanceof ReservationAvailabilityQueryRejected &&
+            error.reason === "replacement-lookup-unavailable"
+            ? Effect.fail(error)
+            : Effect.succeed([]);
+        })
+      ),
+    { concurrency: "unbounded" }
+  ).pipe(Effect.map((results) => results.flat()));
+
 /**
  * Availability for the queries a reservation page renders first. A query that
  * fails is omitted for the client to load, so the page never fails on it.
  * All queries share one page kind and replacement.
  */
-export const preloadAvailability = Effect.fn("workspaceAvailability.preload")(
-  function* ({ queries, replacementToken }: AvailabilityPreload) {
-    const [firstQuery] = queries;
-    if (!firstQuery) return [];
+const preloadLocalAvailability = Effect.fn(
+  "workspaceAvailability.preloadLocal"
+)(function* ({ queries, replacementToken }: AvailabilityPreload) {
+  const [firstQuery] = queries;
+  if (!firstQuery) return [];
 
-    // Without the replacement's hold the page would show the customer's own
-    // hold as occupied, so it leaves every query to the client, which retries
-    // the lookup.
-    const exclusionExit = yield* verifyReplacementOccupancyExclusion({
-      kind: firstQuery.kind,
-      replacementToken,
-    }).pipe(Effect.exit);
-    if (Exit.isFailure(exclusionExit)) {
-      yield* Effect.logWarning(
-        "Preloaded workspace availability could not verify the replacement; the client loads it",
-        { cause: exclusionExit.cause, kind: firstQuery.kind }
-      );
-      return [];
-    }
-    const occupancyExclusion = exclusionExit.value;
-    const service = yield* WorkspaceAvailabilityService;
-    const results = yield* Effect.forEach(
-      queries,
-      (query) =>
-        service.getAvailability({ query, occupancyExclusion }).pipe(
-          Effect.exit,
-          Effect.tap((exit) =>
-            Exit.isFailure(exit)
-              ? Effect.logWarning(
-                  "Preloaded workspace availability failed; the client loads it",
-                  { cause: exit.cause, kind: query.kind }
-                )
-              : Effect.void
-          ),
-          Effect.map(
-            Exit.match({
-              onFailure: () => [],
-              onSuccess: (
-                availability
-              ): Array<PreloadedWorkspaceAvailability> => [
-                { query, availability, loadedAt: Date.now() },
-              ],
-            })
-          )
-        ),
-      { concurrency: "unbounded" }
+  // Without the replacement's hold the page would show the customer's own
+  // hold as occupied, so it leaves every query to the client, which retries
+  // the lookup.
+  const exclusionExit = yield* verifyReplacementOccupancyExclusion({
+    kind: firstQuery.kind,
+    replacementToken,
+  }).pipe(Effect.exit);
+  if (Exit.isFailure(exclusionExit)) {
+    yield* Effect.logWarning(
+      "Preloaded workspace availability could not verify the replacement; the client loads it",
+      { cause: exclusionExit.cause, kind: firstQuery.kind }
     );
-
-    return results.flat();
+    return [];
   }
+  const occupancyExclusion = exclusionExit.value;
+  const service = yield* WorkspaceAvailabilityService;
+  return yield* collectPreloadedAvailability(queries, (query) =>
+    service.getAvailability({ query, occupancyExclusion })
+  );
+});
+
+export const preloadAvailability = Effect.fn("workspaceAvailability.preload")(
+  (input: AvailabilityPreload) =>
+    input.queries.length === 0
+      ? Effect.succeed([])
+      : availabilityViaTransport(
+          preloadLocalAvailability(input),
+          (client, gates) =>
+            collectPreloadedAvailability(input.queries, (query) =>
+              client.reservationAvailability({
+                ...gates,
+                query,
+                requireReplacementLookup: true,
+                ...(input.replacementToken && {
+                  replacementToken: input.replacementToken,
+                }),
+              })
+            )
+        ).pipe(
+          Effect.catchTag("ReservationAvailabilityQueryRejected", () =>
+            Effect.succeed([])
+          )
+        )
 );
 
 /**

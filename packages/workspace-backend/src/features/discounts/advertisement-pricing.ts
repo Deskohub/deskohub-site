@@ -6,17 +6,14 @@ import type {
 } from "@deskohub/workspace-domain/features/discounts/contracts";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Effect, Layer, Option } from "effect";
-import { CalendarResourceConfig } from "../../shared/calendar-resource-config";
 import {
   ContainerCalendarResources,
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { appendDiscountCalculation, calculateDiscounts } from "./calculator";
 import { toEligibleCalendarCandidates } from "./calendar-discount-candidate";
-import { loadCalendarSalesSource } from "./calendar-discount-source";
-import { getCalendarSaleBookingDate } from "./calendar-sale";
+import type { CalendarSalesSourceResult } from "./calendar-discount-source";
 import { DiscountDefinitionRepository } from "./discount-definition.repository";
-import { logDiscountFailure } from "./log-discount-failure";
 import { PromotionCodeProvider } from "./promotion-code-provider.service";
 
 export const CalendarDiscountReads = Layer.mergeAll(
@@ -30,29 +27,11 @@ export const priceAdvertisement = Effect.fn("ReservationPricing.advertisement")(
     readonly product: WorkspaceProductIdentity;
     readonly discountableSubtotal: Money;
     readonly lastServiceDate: string;
-    readonly calendarSales: boolean;
+    readonly calendarSource: CalendarSalesSourceResult | null;
     readonly bookedAt: Temporal.Instant;
     readonly locale: SupportedLocale;
   }) {
-    const source = input.calendarSales
-      ? yield* Effect.flatMap(CalendarResourceConfig, ({ salesCalendarId }) =>
-          loadCalendarSalesSource({
-            calendarId: salesCalendarId,
-            bookingDate: getCalendarSaleBookingDate(input.bookedAt),
-          })
-        ).pipe(
-          Effect.tapError((cause) =>
-            logDiscountFailure({
-              cause,
-              reason: cause.reason,
-              provider: "calendar",
-              operation: "discover_advertised_discounts",
-            })
-          ),
-          Effect.provide(CalendarDiscountReads),
-          Effect.orElseSucceed(() => ({ sales: [], complete: false }))
-        )
-      : { sales: [], complete: true };
+    const source = input.calendarSource ?? { sales: [], complete: true };
     const { quote } = yield* calculateDiscounts({
       product: input.product,
       discountableSubtotal: input.discountableSubtotal,

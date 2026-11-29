@@ -143,7 +143,11 @@ const unavailable = Schema.TaggedStruct(
   {}
 );
 const rejected = Schema.TaggedStruct("ReservationAvailabilityQueryRejected", {
-  reason: Schema.Literals(["invalid", "team-table-closed"]),
+  reason: Schema.Literals([
+    "invalid",
+    "team-table-closed",
+    "replacement-lookup-unavailable",
+  ]),
 });
 const reject = Schema.Union([unavailable, rejected]);
 
@@ -162,6 +166,7 @@ const definitions = new Map<
       requestSchema: Schema.Struct({
         ...availabilityOptions,
         query: reservationAvailabilityQuerySchema,
+        requireReplacementLookup: Schema.optionalKey(Schema.Literal(true)),
       }),
       successSchema: workspaceAvailabilityResponseSchema,
       rejectedSchema: reject,
