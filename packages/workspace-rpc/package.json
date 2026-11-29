@@ -21,6 +21,7 @@
     "@deskohub/i18n": "workspace:*",
     "@deskohub/workspace-admin-api": "workspace:*",
     "@deskohub/workspace-customer-api": "workspace:*",
+    "@js-temporal/polyfill": "^0.5.1",
     "effect": "4.1.4"
   },
   "devDependencies": {

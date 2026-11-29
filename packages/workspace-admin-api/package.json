@@ -6,8 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./cowork-booking-link": "./src/cowork-booking-link.ts",
-    "./site-time-zone": "./src/site-time-zone.ts",
-    "./workspace-admin-api": "./src/workspace-admin-api.ts"
+    "./site-time-zone": "./src/site-time-zone.ts"
   },
   "scripts": {
     "lint": "biome check .",
