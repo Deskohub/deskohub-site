@@ -16,16 +16,9 @@ import {
 } from "effect/http";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import { InvalidCallerHeaders } from "./caller";
-import type {
-  CapabilityExchange,
-  CapabilityExchangeRejected,
-} from "./capabilities";
-import type {
-  GatewaySurfaceRejected,
-  HttpExchangeRequest,
-} from "./edge-gateway";
+import type { CapabilityExchange } from "./capabilities";
+import type { HttpExchangeRequest } from "./edge-gateway";
 import {
-  type CampaignUnsubscribeRejected,
   type CampaignUnsubscribeToken,
   openPreferences,
   unsubscribeOneClick,
@@ -33,15 +26,13 @@ import {
 import { BackendUnavailable } from "./errors";
 import type {
   ReservationAvailabilityQuery,
-  ReservationAvailabilityQueryRejected,
-  ReservationAvailabilityUnavailable,
   ReservationMeetingDates,
   ReservationMeetingStarts,
   ReservationTableSlots,
 } from "./reservation-availability";
+import type { ReservationInvoiceStateRequest } from "./reservation-invoice";
 import type {
   ReservationAdvertisement,
-  ReservationPricingUnavailable,
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
@@ -252,17 +243,7 @@ const mapClientError = (
   return new BackendUnavailable({ reason: "protocol" });
 };
 
-const withBackendFailures = <
-  A,
-  E extends
-    | CampaignUnsubscribeRejected
-    | CapabilityExchangeRejected
-    | GatewaySurfaceRejected
-    | ReservationAvailabilityQueryRejected
-    | ReservationAvailabilityUnavailable
-    | ReservationPricingUnavailable,
-  R,
->(
+const withBackendFailures = <A, E, R>(
   effect: Effect.Effect<
     A,
     | BackendUnavailable
@@ -313,6 +294,15 @@ const withBackendFailures = <
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      reservationAccessState: (payload: { readonly orderId: string }) =>
+        withBackendFailures(client("ReservationAccess.state", payload)),
+      unlimitedAccessState: (payload: { readonly orderId: string }) =>
+        withBackendFailures(
+          client("ReservationAccess.unlimitedState", payload)
+        ),
+      reservationInvoiceState: (
+        payload: typeof ReservationInvoiceStateRequest.Type
+      ) => withBackendFailures(client("ReservationInvoice.state", payload)),
       reservationAvailability: (
         payload: typeof ReservationAvailabilityQuery.Type
       ) =>

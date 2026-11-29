@@ -81,23 +81,17 @@ type SessionRead = Effect.Effect<
   CustomerAccountAccessError
 >;
 let currentUser: SessionRead;
-const Authentication = Context.Service<
-  Authentication,
-  { readonly currentUser: SessionRead }
->()("@test/ActionsAuthentication");
-Object.assign(Authentication, {
-  Default: Layer.effect(
-    Authentication,
-    Effect.succeed({
-      get currentUser() {
-        return currentUser;
-      },
-    })
-  ),
-});
 const realAuthenticationModule = await import(
   "@/features/account/backend/customer-authentication.service"
 );
+// The action and shared account sections must resolve the same service key.
+class Authentication extends realAuthenticationModule.CustomerAuthentication {
+  static override Default = Layer.succeed(this, {
+    get currentUser() {
+      return currentUser;
+    },
+  });
+}
 mock.module(
   "@/features/account/backend/customer-authentication.service",
   () => ({

@@ -1,15 +1,13 @@
-import { Schema } from "effect";
-import { appliedDiscountCodec } from "@/features/discounts/contracts";
+import type { ReservationQuotePayment } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
+
+export {
+  makeReservationQuoteSchema,
+  type ReservationQuotePayment,
+  reservationQuotePaymentSchema,
+} from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
+
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import { moneyWithValue, nonNegativeMoneyCodec } from "@/shared/money/money";
-
-export const reservationQuotePaymentSchema = Schema.Struct({
-  expectedPrice: nonNegativeMoneyCodec,
-  undiscountedPrice: nonNegativeMoneyCodec,
-  discounts: Schema.Array(appliedDiscountCodec),
-});
-
-export type ReservationQuotePayment = typeof reservationQuotePaymentSchema.Type;
+import { moneyWithValue } from "@/shared/money/money";
 
 /** The discount included in the expected price; zero without one. */
 export const getReservationQuoteDiscount = ({
@@ -42,12 +40,3 @@ export const getReservationQuoteDiscountLastDay = ({
     getWorkspaceDate(earliest.subtract({ nanoseconds: 1 })).toString()
   );
 };
-
-export const makeReservationQuoteSchema = <Items extends Schema.Top>(
-  items: Items
-) =>
-  Schema.Struct({
-    items,
-    fingerprint: Schema.NonEmptyString,
-    payment: reservationQuotePaymentSchema,
-  });

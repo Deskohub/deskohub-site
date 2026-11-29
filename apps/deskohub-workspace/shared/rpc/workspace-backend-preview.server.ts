@@ -112,6 +112,9 @@ export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
 export const reservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
 );
+export const protectedReservationReadsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT")
+);
 
 // This is the immutable deployment hostname that preview provisioning verifies.
 const previewAuthHost = Config.schema(
@@ -154,11 +157,12 @@ export const previewBackendTarget = (
 };
 
 export const withPreviewBackendDeadline = <A, E, R>(
-  effect: Effect.Effect<A, E, R>
+  effect: Effect.Effect<A, E, R>,
+  duration: "5 seconds" | "25 seconds" = "5 seconds"
 ) =>
   effect.pipe(
     Effect.timeoutOrElse({
-      duration: "5 seconds",
+      duration,
       orElse: () => Effect.fail(new PreviewBackendUnavailable()),
     })
   );

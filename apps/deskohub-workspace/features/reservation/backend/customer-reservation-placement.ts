@@ -3,6 +3,7 @@ import type {
   DotyposTable,
   DotyposTableId,
 } from "@deskohub/dotypos";
+import { getAssignedTableName } from "@deskohub/workspace-backend/features/reservation/backend/assigned-table-name";
 import { Result } from "effect";
 import {
   decodeTableSeatCapacity,
@@ -34,19 +35,6 @@ export type CustomerReservationPlacement = {
 
 export const hasSharedSeating = (details: StoredWorkspaceReservationDetails) =>
   details.kind === "cowork" && details.entryTier === "open-space";
-
-/** The assigned table's name, or its ID when the table has no name. */
-const getAssignedTableName = (
-  reservation: Pick<DotyposReservation, "_tableId">,
-  tables: readonly DotyposTable[]
-) => {
-  const tableId = reservation._tableId;
-  if (!tableId) return undefined;
-
-  const tableName = tables.find((table) => table.id === tableId)?.name?.trim();
-
-  return tableName || tableId;
-};
 
 /** Named, assignable Open Space tables whose seat capacity is usable. */
 const getOpenSpaceTableNames = (

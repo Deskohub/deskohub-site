@@ -1,20 +1,16 @@
-import {
-  DotyposRuntimeConfig,
-  DotyposRuntimeConfigSchema,
-  DotyposService,
-  dotyposApiTimeoutDefaultMilliseconds,
-} from "@deskohub/dotypos";
+import { DotyposService } from "@deskohub/dotypos";
 import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import {
   ReservationAvailabilityQueryRejected,
   ReservationAvailabilityRpcs,
   ReservationAvailabilityUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer } from "effect";
 import {
   ContainerCalendarResources,
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
+import { ContainerDotypos } from "../../shared/container-dotypos";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
 import { AvailabilityClaims } from "./backend/availability-claims";
 import { AdvisoryAvailabilityInventory } from "./backend/availability-inventory";
@@ -31,39 +27,13 @@ import {
   WorkspaceAvailabilityService,
 } from "./backend/workspace-availability.service";
 
-const dotyposRuntime = Layer.effect(
-  DotyposRuntimeConfig,
-  Effect.gen(function* () {
-    const config = yield* Config.all({
-      apiUrl: Config.String("DOTYPOS_API_URL"),
-      apiTimeout: Config.Number("DOTYPOS_API_TIMEOUT").pipe(
-        Config.withDefault(dotyposApiTimeoutDefaultMilliseconds)
-      ),
-      branchId: Config.String("DOTYPOS_BRANCH_ID"),
-      clientId: Config.String("DOTYPOS_CLIENT_ID"),
-      clientSecret: Config.Redacted("DOTYPOS_CLIENT_SECRET"),
-      cloudId: Config.String("DOTYPOS_CLOUD_ID"),
-      employeeId: Config.String("DOTYPOS_EMPLOYEE_ID"),
-      refreshToken: Config.Redacted("DOTYPOS_REFRESH_TOKEN"),
-    });
-    return yield* Schema.decodeEffect(DotyposRuntimeConfigSchema)({
-      ...config,
-      clientSecret: Redacted.value(config.clientSecret),
-      refreshToken: Redacted.value(config.refreshToken),
-      reservationTableIds: [],
-    });
-  })
-);
-
-const dotypos = DotyposService.Live.pipe(Layer.provide(dotyposRuntime));
-
 const limitations = GoogleCalendarWorkspaceLimitationsService.Default.pipe(
   Layer.provide(
     Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
   )
 );
 
-const inventoryProviders = Layer.merge(dotypos, limitations);
+const inventoryProviders = Layer.merge(ContainerDotypos, limitations);
 
 const availabilityDependencies = Layer.mergeAll(
   AdvisoryAvailabilityInventory.Provider.pipe(
@@ -168,7 +138,7 @@ export const ReservationAvailabilityRpcHandlers =
         ),
       "ReservationAvailability.tables": () =>
         Effect.flatMap(DotyposService, (service) => service.getTables()).pipe(
-          Effect.provide(dotypos),
+          Effect.provide(ContainerDotypos),
           Effect.mapError(() => new ReservationAvailabilityUnavailable())
         ),
       "ReservationAvailability.activeReservations": ({ startsAt, endsAt }) =>
@@ -179,7 +149,7 @@ export const ReservationAvailabilityRpcHandlers =
           })
         ).pipe(
           Effect.map((records) => records.map(toReservationRecord)),
-          Effect.provide(dotypos),
+          Effect.provide(ContainerDotypos),
           Effect.mapError(() => new ReservationAvailabilityUnavailable())
         ),
       "ReservationAvailability.calendarLimitations": (input) =>

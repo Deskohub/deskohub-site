@@ -83,23 +83,19 @@ export const authenticatedWorkspaceBackend = Effect.gen(function* () {
   };
 }).pipe(Effect.provide(googleIdTokens));
 
-const requestCaller = (request: Request): AnonymousCaller => {
-  const { headers } = request;
+const callerFromHeaders = (
+  headers: Pick<Headers, "get">,
+  locale: SupportedLocale,
+  scope: "caller" | "protected-reservation"
+): AnonymousCaller => {
   const [trustedHeader] = trustedClientAddressHeaders(env);
   const clientAddress = trustedHeader ? headers.get(trustedHeader) : null;
   const userAgent = headers.get("user-agent");
 
   return {
     correlationId: crypto.randomUUID(),
-    cookie: allowlistCallerCookies(headers.get("cookie")),
-    locale: resolveWorkspaceLocale(
-      {
-        pathname: new URL(request.url).pathname,
-        cookies: cookieStoreFromHeader(headers.get("cookie") ?? ""),
-        headers,
-      },
-      undefined
-    ),
+    cookie: allowlistCallerCookies(headers.get("cookie"), scope),
+    locale,
     clientAddress: Option.fromNullishOr(clientAddress).pipe(
       Option.filter((address) => isIP(address) !== 0)
     ),
@@ -109,8 +105,26 @@ const requestCaller = (request: Request): AnonymousCaller => {
   };
 };
 
+const requestCaller = ({ headers, url }: Request): AnonymousCaller =>
+  callerFromHeaders(
+    headers,
+    resolveWorkspaceLocale(
+      {
+        pathname: new URL(url).pathname,
+        cookies: cookieStoreFromHeader(headers.get("cookie") ?? ""),
+        headers,
+      },
+      undefined
+    ),
+    "caller"
+  );
+
 export const RequestCaller = {
   request: requestCaller,
+  protectedReservation: (
+    headers: Pick<Headers, "get">,
+    locale: SupportedLocale
+  ) => callerFromHeaders(headers, locale, "protected-reservation"),
   public: (locale: SupportedLocale): Omit<AnonymousCaller, "cookie"> => ({
     correlationId: crypto.randomUUID(),
     locale,
@@ -127,7 +141,8 @@ export const withWorkspaceRpcClient = <A, E>(
   preview: WorkspacePreviewBinding | undefined,
   use: (
     client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>
-  ) => Effect.Effect<A, E>
+  ) => Effect.Effect<A, E>,
+  policy: "standard" | "protected-reservation" = "standard"
 ) => {
   const call = Effect.gen(function* () {
     const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
@@ -143,6 +158,9 @@ export const withWorkspaceRpcClient = <A, E>(
       Effect.provide(Layer.merge(transport, layerCallerContextClient(caller)))
     );
   }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, {
+      cache: policy === "protected-reservation" ? "no-store" : undefined,
+    }),
     Effect.catchDefect(() =>
       Effect.fail(new BackendUnavailable({ reason: "protocol" }))
     )
@@ -155,7 +173,8 @@ export const withWorkspaceRpcClient = <A, E>(
               ? new PreviewBackendUnavailable()
               : error
           )
-        )
+        ),
+        policy === "protected-reservation" ? "25 seconds" : "5 seconds"
       )
     : call;
 };

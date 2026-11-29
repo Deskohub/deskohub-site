@@ -1,0 +1,369 @@
+import {
+  type DotyposReservationId,
+  type DotyposService,
+  getCustomerDisplayName,
+} from "@deskohub/dotypos";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  getReservationAccessDays,
+  type ReservationAccessDays,
+} from "@deskohub/workspace-domain/features/reservation/reservation-access-days";
+import type { ReservationAccessToken } from "@deskohub/workspace-rpc";
+import { Effect, Option, Schema } from "effect";
+import type { IWorkspaceCheckoutAccessCodeService } from "../../checkout/backend/access-code.service";
+import { ReservationAccessIssuanceError } from "../../reservation-access/backend/reservation-access.service";
+import { getAssignedTableName } from "./assigned-table-name";
+import { decodeBookedReservation } from "./booked-reservation";
+import type { ReservationRecord } from "./reservation-record";
+import type { WorkspaceReservation } from "./workspace-reservation-lookup";
+
+export type ReservationViewer = "customer" | "invitee";
+
+export type ReservationAccessViewModel =
+  | {
+      readonly state: "available";
+      readonly code: string;
+      readonly accessStartsAt: Temporal.Instant;
+      readonly accessEndsAt: Temporal.Instant;
+      /**
+       * The Prague days the code works on, first and last inclusive, when
+       * access spans whole days (an office): show these dates alone.
+       */
+      readonly accessDays?: ReservationAccessDays;
+      readonly teamTable?: { readonly name?: string };
+      /** Whom the page shows itself to; an invitee gets the guest view. */
+      readonly viewer: ReservationViewer;
+      /**
+       * Who booked the order, for an invitee's "Booked by" row; null when
+       * the name can't be read. Absent for the customer.
+       */
+      readonly bookedBy?: { readonly name: string | null };
+    }
+  | { readonly state: "invalid_link" }
+  | {
+      readonly state: "unavailable";
+      readonly reason: ReservationAccessUnavailableReason;
+      readonly viewer?: "invitee";
+      readonly teamTable?: { readonly name?: string };
+    };
+
+/**
+ * Why a code can't be shown: the reservation's state doesn't grant one (not
+ * paid or confirmed, or issuance refuses it, such as once it ended), or a
+ * lookup it needs failed and a later try may succeed.
+ */
+type ReservationAccessUnavailableReason = "reservation-state" | "lookup-failed";
+
+/** Who asks for an order's code, as `ReservationAuthorizationService` reads them. */
+export type ReservationAccessRequest = {
+  readonly orderId: WorkspaceReservationId;
+  readonly locale: Locale;
+  readonly accessCookie?: string;
+  readonly accessToken?: ReservationAccessToken;
+  /** The cookie an invited person's link was exchanged for. */
+  readonly invitationCookie?: string;
+};
+
+/** The provider fields that decide whether a reservation's code is shown. */
+type ProviderReservationFacts = Pick<
+  ReservationRecord,
+  "id" | "status" | "startDate" | "endDate" | "seats" | "_tableId"
+>;
+
+export interface IReservationAccessService {
+  readonly getAccess: (
+    input: ReservationAccessRequest
+  ) => Effect.Effect<ReservationAccessViewModel>;
+  /**
+   * `getAccess` for an order whose Dotypos reservation the caller has just
+   * read live, such as the account history: the same checks and issuance,
+   * without reading Dotypos again. Never pass a shared snapshot, which can
+   * predate a cancellation.
+   */
+  readonly getAccessWithLiveRecord: (
+    input: ReservationAccessRequest & {
+      readonly record: ProviderReservationFacts;
+    }
+  ) => Effect.Effect<ReservationAccessViewModel>;
+}
+
+const invalidLinkAccess: ReservationAccessViewModel = { state: "invalid_link" };
+const unavailableAccess = (
+  reason: ReservationAccessUnavailableReason,
+  viewer: ReservationViewer,
+  isTeamTable = false
+): ReservationAccessViewModel => ({
+  state: "unavailable",
+  reason,
+  ...(viewer === "invitee" && { viewer }),
+  ...(isTeamTable && { teamTable: {} }),
+});
+
+/**
+ * Bounds the live Dotypos lookup, including its retries, well inside the
+ * access route's 30-second `maxDuration`, so a slow Dotypos still lets the
+ * page render its unavailable state. Matches the status page's cap.
+ */
+const providerLookupDeadline = "8 seconds";
+
+export const makeReservationAccessReader = <
+  LookupR,
+  LookupE,
+  AuthorizationR,
+  AuthorizationE,
+>(input: {
+  readonly findById: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<WorkspaceReservation | null, LookupE, LookupR>;
+  readonly authorizeViewer: (
+    input: ReservationAccessRequest
+  ) => Effect.Effect<
+    Option.Option<ReservationViewer>,
+    AuthorizationE,
+    AuthorizationR
+  >;
+  readonly dotypos: typeof DotyposService.Service;
+  readonly accessCodes: IWorkspaceCheckoutAccessCodeService;
+}) => {
+  const { findById, authorizeViewer, dotypos, accessCodes } = input;
+
+  const annotateRequest = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    input: ReservationAccessRequest
+  ) =>
+    effect.pipe(
+      Effect.annotateLogs({
+        orderId: input.orderId,
+        locale: input.locale,
+        hasAccessCookie: input.accessCookie !== undefined,
+        hasAccessToken: input.accessToken !== undefined,
+      })
+    );
+
+  /**
+   * The order's local row, when the requester may see its code and the order
+   * is paid, confirmed, and placed in Dotypos; otherwise the answer.
+   */
+  const findGrantedReservation = Effect.fn(function* (
+    input: ReservationAccessRequest
+  ) {
+    const viewer = yield* authorizeViewer(input).pipe(
+      Effect.orElseSucceed(() => Option.none<ReservationViewer>())
+    );
+    if (Option.isNone(viewer)) return invalidLinkAccess;
+
+    const reservation = yield* findById(input.orderId).pipe(
+      Effect.map((found) => found ?? "missing"),
+      Effect.tapError(() =>
+        Effect.logWarning("Reservation access lookup failed")
+      ),
+      Effect.orElseSucceed(() => "failed" as const)
+    );
+    if (reservation === "failed")
+      return unavailableAccess("lookup-failed", viewer.value);
+    if (
+      reservation === "missing" ||
+      reservation.paymentState !== "paid" ||
+      reservation.reservationState !== "confirmed" ||
+      !reservation.dotyposReservationId
+    ) {
+      return unavailableAccess(
+        "reservation-state",
+        viewer.value,
+        reservation !== "missing" &&
+          reservation.reservationDetails.kind === "table"
+      );
+    }
+    return {
+      state: "granted" as const,
+      reservation,
+      dotyposReservationId: reservation.dotyposReservationId,
+      viewer: viewer.value,
+    };
+  });
+
+  /** The code of a granted order whose Dotypos reservation reads `record`. */
+  const resolveCode = Effect.fn(function* ({
+    reservation,
+    dotyposReservationId,
+    record,
+    viewer,
+  }: {
+    readonly reservation: WorkspaceReservation;
+    readonly dotyposReservationId: DotyposReservationId;
+    readonly record: ProviderReservationFacts | undefined;
+    readonly viewer: ReservationViewer;
+  }) {
+    const isTeamTable = reservation.reservationDetails.kind === "table";
+    if (record?.status !== "CONFIRMED") {
+      return unavailableAccess("reservation-state", viewer, isTeamTable);
+    }
+
+    const { occupiedInterval } = decodeBookedReservation(
+      record,
+      reservation.reservationDetails
+    );
+    if (Option.isNone(occupiedInterval)) {
+      yield* Effect.logWarning("Reservation access timing is invalid");
+      return unavailableAccess("lookup-failed", viewer, isTeamTable);
+    }
+    const { startsAt: reservedFrom, endsAt: reservedUntil } =
+      occupiedInterval.value;
+
+    const bookedBy =
+      viewer === "invitee"
+        ? { name: yield* readBookerName(reservation.dotyposCustomerId) }
+        : undefined;
+
+    return yield* accessCodes
+      .resolveCustomerAccessCode({
+        reservationId: reservation.id,
+        dotyposReservationId,
+        reservedFrom,
+        reservedUntil,
+      })
+      .pipe(
+        Effect.flatMap((access) =>
+          Schema.decodeUnknownEffect(Schema.NonEmptyString)(access.code).pipe(
+            Effect.map((code): ReservationAccessViewModel => {
+              const accessDays = isTeamTable
+                ? undefined
+                : getReservationAccessDays(access);
+              return {
+                state: "available",
+                code,
+                accessStartsAt: access.accessStartsAt,
+                accessEndsAt: access.accessEndsAt,
+                ...(accessDays && { accessDays }),
+                ...(isTeamTable && { teamTable: {} }),
+                viewer,
+                ...(bookedBy && { bookedBy }),
+              };
+            })
+          )
+        ),
+        Effect.tapError(() =>
+          Effect.logError("Reservation access code resolution failed")
+        ),
+        Effect.catch((failure) =>
+          Effect.succeed(
+            unavailableAccess(
+              failure instanceof ReservationAccessIssuanceError &&
+                failure.refusal
+                ? "reservation-state"
+                : "lookup-failed",
+              viewer,
+              isTeamTable
+            )
+          )
+        )
+      );
+  });
+
+  /** The booker's display name, for an invitee; null when unreadable. */
+  const readBookerName = (
+    customerId: WorkspaceReservation["dotyposCustomerId"]
+  ) =>
+    dotypos.getCustomer(customerId).pipe(
+      Effect.map((found) =>
+        Option.getOrNull(
+          Option.flatMapNullishOr(found, (customer) =>
+            getCustomerDisplayName(customer)
+          )
+        )
+      ),
+      Effect.timeoutOrElse({
+        duration: providerLookupDeadline,
+        orElse: () => Effect.succeed(null),
+      }),
+      Effect.tapError(() =>
+        Effect.logWarning("Reservation access booker lookup failed")
+      ),
+      Effect.orElseSucceed(() => null)
+    );
+
+  const readProviderReservation = (id: DotyposReservationId) =>
+    dotypos.getReservation(id).pipe(
+      Effect.map((found) =>
+        Option.getOrUndefined(Option.map(found, (read) => read.reservation))
+      ),
+      Effect.timeoutOrElse({
+        duration: providerLookupDeadline,
+        orElse: () =>
+          Effect.logWarning(
+            "Reservation access provider lookup timed out"
+          ).pipe(Effect.as("failed" as const)),
+      }),
+      Effect.tapError(() =>
+        Effect.logWarning("Reservation access provider lookup failed")
+      ),
+      Effect.orElseSucceed(() => "failed" as const)
+    );
+
+  const getAccess = Effect.fn("ReservationAccessService.getAccess")(function* (
+    input: ReservationAccessRequest
+  ) {
+    const granted = yield* findGrantedReservation(input);
+    if (granted.state !== "granted") return granted;
+
+    const record = yield* readProviderReservation(granted.dotyposReservationId);
+    if (record === "failed")
+      return unavailableAccess(
+        "lookup-failed",
+        granted.viewer,
+        granted.reservation.reservationDetails.kind === "table"
+      );
+
+    const reservationDetails = granted.reservation.reservationDetails;
+    const code = resolveCode({ ...granted, record });
+    if (
+      reservationDetails.kind !== "table" ||
+      record?.status !== "CONFIRMED" ||
+      !record._tableId
+    ) {
+      return yield* code;
+    }
+
+    const [access, tables] = yield* Effect.all(
+      [
+        code,
+        dotypos
+          .getTables()
+          .pipe(Effect.timeout(providerLookupDeadline), Effect.option),
+      ],
+      { concurrency: 2 }
+    );
+    if (access.state !== "available" || Option.isNone(tables)) return access;
+
+    const name = getAssignedTableName(record, tables.value);
+    return name ? { ...access, teamTable: { name } } : access;
+  }, annotateRequest);
+
+  const getAccessWithLiveRecord = Effect.fn(
+    "ReservationAccessService.getAccessWithLiveRecord"
+  )(function* ({
+    record,
+    ...input
+  }: ReservationAccessRequest & {
+    readonly record: ProviderReservationFacts;
+  }) {
+    const granted = yield* findGrantedReservation(input);
+    if (granted.state !== "granted") return granted;
+    // A record of another reservation says nothing about this order's.
+    if (record.id !== granted.dotyposReservationId) {
+      return unavailableAccess(
+        "lookup-failed",
+        granted.viewer,
+        granted.reservation.reservationDetails.kind === "table"
+      );
+    }
+
+    return yield* resolveCode({ ...granted, record });
+  }, annotateRequest);
+
+  return {
+    getAccess,
+    getAccessWithLiveRecord,
+  };
+};

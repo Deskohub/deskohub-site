@@ -5,6 +5,12 @@ import type {
 import type { PendingPassDayCapacity } from "@deskohub/workspace-backend/features/passes/backend/pending-pass-day-capacity";
 import { makeAvailabilityClaims } from "@deskohub/workspace-backend/features/reservation/backend/availability-claims";
 import {
+  decodeOptionalWorkspaceReservation,
+  decodeWorkspaceReservation,
+  findWorkspaceReservationByIdWithDatabase,
+  type WorkspaceReservation,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation-lookup";
+import {
   and,
   asc,
   desc,
@@ -79,7 +85,6 @@ import {
   appendReservationAuditEvent,
   type ReservationAuditAttempt,
 } from "@/features/reservation/backend/reservation-audit";
-import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import type {
   StoredWorkspaceReservationDetails,
   WorkspaceReservationId,
@@ -101,20 +106,13 @@ import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
 import { supersedableReservationPaymentStates } from "./reservation-supersession";
 import {
   StoredReservationDetails,
-  type WithStoredReservationDetails,
   type WorkspaceReservationDetailsMalformedError,
 } from "./stored-reservation-details.server";
 
-const withReservationKindFields = (
-  reservation: WithStoredReservationDetails<WorkspaceReservationRow>
-) => {
-  const reservationWithCoworkFields = withCoworkProductFields(reservation);
-
-  // Compose field enrichments for additional reservation kinds here.
-  return reservationWithCoworkFields;
-};
-
-export type WorkspaceReservation = ReturnType<typeof withReservationKindFields>;
+export {
+  decodeOptionalWorkspaceReservation,
+  type WorkspaceReservation,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation-lookup";
 
 /**
  * The causes of a cancellation a payment retry may book again: only the
@@ -1177,23 +1175,8 @@ export class WorkspaceReservationRepository extends Context.Service<
         return yield* decodeWorkspaceReservation(replacement);
       });
 
-      const findById = Effect.fn("workspaceReservations.findById")(
-        function* (id: WorkspaceReservationId) {
-          const [reservation] = yield* db
-            .select()
-            .from(workspaceReservations)
-            .where(
-              and(
-                eq(workspaceReservations.id, id),
-                isNull(workspaceReservations.passId)
-              )
-            )
-            .limit(1);
-          return yield* decodeOptionalWorkspaceReservation(reservation);
-        },
-        (effect, reservationId) =>
-          effect.pipe(Effect.annotateLogs({ reservationId }))
-      );
+      const findById = (id: WorkspaceReservationId) =>
+        findWorkspaceReservationByIdWithDatabase(id, db);
 
       const claimRequestedCancellation = Effect.fn(
         "workspaceReservations.claimRequestedCancellation"
@@ -2484,13 +2467,3 @@ export class WorkspaceReservationRepository extends Context.Service<
 
   static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
-
-export const decodeOptionalWorkspaceReservation = (
-  reservation: WorkspaceReservationRow | undefined
-) =>
-  reservation ? decodeWorkspaceReservation(reservation) : Effect.succeed(null);
-
-const decodeWorkspaceReservation = (reservation: WorkspaceReservationRow) =>
-  StoredReservationDetails.decodeRow(reservation).pipe(
-    Effect.map(withReservationKindFields)
-  );

@@ -1,6 +1,9 @@
 import { Schema } from "effect";
 import { workspaceSiteConstants } from "../../shared/utils/site-constants";
-import { instantStringSchema } from "../../shared/utils/temporal";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "../../shared/utils/temporal";
 import { getCurrentWorkspaceDate } from "./reservation-date";
 import type { ReservationInterval } from "./reservation-interval-domain";
 import { officeReservationKind } from "./reservation-kind";
@@ -60,3 +63,47 @@ export const getOfficeReservationIntervalInput = (reservation: {
       .toString()
   ),
 });
+
+export const storedOfficeReservationDetailsSchema = Schema.Struct({
+  kind: workspaceOfficeProductIdentitySchema.fields.kind,
+  // Rows written before snapshots recorded the product, and rows the backfill
+  // couldn't resolve, have neither field.
+  seats: Schema.optionalKey(workspaceOfficeProductIdentitySchema.fields.seats),
+  dayCount: Schema.optionalKey(
+    workspaceOfficeProductIdentitySchema.fields.dayCount
+  ),
+}).annotate({
+  identifier: "StoredOfficeReservationDetails",
+  description:
+    "App-owned office product identity without Dotypos-owned reservation facts.",
+});
+
+export type StoredOfficeReservationDetails =
+  typeof storedOfficeReservationDetailsSchema.Type;
+
+export const makeOfficeReservationRangeCheck = (
+  message = "End date precedes the start date."
+) =>
+  Schema.makeFilter<{ readonly startsOn: string; readonly endsOn: string }>(
+    ({ endsOn, startsOn }) =>
+      startsOn === "" ||
+      endsOn === "" ||
+      endsOn >= startsOn || { path: ["endsOn"], issue: message }
+  );
+
+export const makeOfficeReservationDetailsSchema = (messages?: {
+  readonly seats: string;
+  readonly endBeforeStart: string;
+}) =>
+  Schema.Struct({
+    kind: Schema.Literal(officeReservationKind),
+    startsOn: plainDateStringSchema,
+    endsOn: plainDateStringSchema,
+    seats: makeOfficeSeatsSchema(messages?.seats),
+  })
+    .check(makeOfficeReservationRangeCheck(messages?.endBeforeStart))
+    .annotate({
+      identifier: "OfficeReservationDetails",
+      description:
+        "PII-free office reservation projection for external consumers.",
+    });

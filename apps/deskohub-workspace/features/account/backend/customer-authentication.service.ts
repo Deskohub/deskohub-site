@@ -7,7 +7,8 @@ import {
   type CustomerAccountSession,
   decodeCustomerAccountSession as decodeSession,
 } from "@deskohub/workspace-backend/features/account/auth/customer-account-session";
-import { Context, Data, Effect, Layer } from "effect";
+import { CustomerAuthentication as Capability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
+import { Data, Effect, Layer } from "effect";
 import { env } from "@/env";
 import type { RequestHeadersError } from "@/shared/backend/utils/request-headers";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -298,17 +299,7 @@ const readAuthoritativeSession = Effect.fn(
     : customerAccountUnavailable("authentication.session");
 });
 
-interface ICustomerAuthentication {
-  readonly currentUser: Effect.Effect<
-    CustomerAccountSession | null,
-    CustomerAccountAccessError
-  >;
-}
-
-export class CustomerAuthentication extends Context.Service<
-  CustomerAuthentication,
-  ICustomerAuthentication
->()("@deskohub-workspace/account/CustomerAuthentication") {
+export class CustomerAuthentication extends Capability {
   /**
    * Builds the service over an injected authentication environment so
    * adapter tests can prove configuration classification and fail-closed

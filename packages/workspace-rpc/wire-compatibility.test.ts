@@ -3,6 +3,8 @@ import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
+import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
+import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
 import recorded from "./fixtures/wire-baseline.json";
 import {
@@ -12,6 +14,7 @@ import {
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
+  ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
   ReservationPricingUnavailable,
   WorkspaceCacheTag,
@@ -20,10 +23,12 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
+import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...reservationReadsRecorded,
+  ...protectedReservationReadsRecorded,
 };
 
 const requestId = "17";
@@ -39,6 +44,14 @@ const caller = {
   clientAddress: Option.some("192.0.2.20"),
   userAgent: Option.some("Deskohub Wire Fixture/1.0"),
 } as const;
+const protectedCookie = [
+  "better-auth.session_token=synthetic-session",
+  `__Host-deskohub-reservation-access-${"a".repeat(43)}=synthetic-access`,
+  `__Host-deskohub-reservation-invitation-${"b".repeat(43)}=synthetic-invitation`,
+  `__Host-deskohub-unlimited-access-${"c".repeat(43)}=synthetic-pass`,
+].join("; ");
+const isProtectedRead = (tag: string) =>
+  tag.startsWith("ReservationAccess.") || tag === "ReservationInvoice.state";
 const campaignRequest = { token: "synthetic-campaign-token" };
 const capabilityRequest = {
   kind: "reservation-access",
@@ -142,6 +155,67 @@ const promotionPreviewRequest = {
 };
 
 const successValues = {
+  "ReservationAccess.state": [
+    { state: "invalid_link" },
+    { state: "pass-purchase" },
+    {
+      state: "unavailable",
+      reason: "lookup-failed",
+      viewer: "invitee",
+      teamTable: {},
+    },
+    {
+      state: "available",
+      code: "synthetic-code",
+      accessStartsAt: "2026-06-10T09:00:00Z",
+      accessEndsAt: "2026-06-11T20:00:00Z",
+      accessDays: { from: "2026-06-10", through: "2026-06-11" },
+      teamTable: { name: "Fixture table" },
+      viewer: "invitee",
+      bookedBy: { name: null },
+    },
+  ],
+  "ReservationAccess.unlimitedState": [
+    { state: "sign-in" },
+    { state: "not-found" },
+    {
+      state: "before-start",
+      tier: "open-space",
+      validFrom: "2026-06-10",
+      validUntil: "2026-07-10",
+    },
+    {
+      state: "ended",
+      tier: "reserved-desk",
+      validFrom: "2026-05-10",
+      validUntil: "2026-06-10",
+      renewalOrderId: "72823c14-d2de-4a19-94ec-8b70ad590242",
+    },
+    {
+      state: "retry",
+      tier: "reserved-desk-workstation",
+      validFrom: "2026-06-10",
+      validUntil: "2026-07-10",
+      date: "2026-06-11",
+      day: 2,
+      totalDays: 30,
+      continuesTomorrow: true,
+    },
+    {
+      state: "available",
+      tier: "reserved-desk",
+      validFrom: "2026-06-10",
+      validUntil: "2026-07-10",
+      date: "2026-06-11",
+      day: 2,
+      totalDays: 30,
+      continuesTomorrow: true,
+      code: "synthetic-code",
+      endsAt: "2026-06-11T20:00:00Z",
+      deskLabel: "Fixture desk",
+    },
+  ],
+  "ReservationInvoice.state": ["create", "issued", "cancelled", "unavailable"],
   "ReservationPricing.advertisement": [
     { quote: clearPriceQuote, complete: true },
   ],
@@ -291,6 +365,21 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "ReservationAccess.state":
+      return {
+        request: { orderId: "reservation-1" },
+        rejected: new ReservationAccessUnavailable(),
+      };
+    case "ReservationAccess.unlimitedState":
+      return {
+        request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
+        rejected: new ReservationAccessUnavailable(),
+      };
+    case "ReservationInvoice.state":
+      return {
+        request: { orderId: "reservation-1" },
+        rejected: new ReservationInvoiceUnavailable(),
+      };
     case "ReservationAvailability.query":
     case "ReservationAvailability.meetingStartTimes":
     case "ReservationAvailability.tableSlots":
@@ -373,6 +462,9 @@ const binary = Schema.decodeUnknownSync(Schema.Uint8Array);
 const getSamples = Effect.gen(function* () {
   const { makeUnsafe, codecFor } = yield* RpcSerialization.RpcSerialization;
   const candidateHeaders = Object.entries(yield* encodeCallerHeaders(caller));
+  const candidateProtectedHeaders = Object.entries(
+    yield* encodeCallerHeaders({ ...caller, cookie: protectedCookie })
+  );
   const samples: WireSample[] = [];
 
   const encode = <S extends Schema.Top & { readonly EncodingServices: never }>(
@@ -388,6 +480,10 @@ const getSamples = Effect.gen(function* () {
   for (const [tag, successes] of Object.entries(successValues)) {
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const protectedRead = isProtectedRead(tag);
+    const expectedHeaders = protectedRead
+      ? { ...baselineHeaders, cookie: protectedCookie }
+      : baselineHeaders;
 
     const decodeFrame = (bytes: Uint8Array) => {
       const parser = makeUnsafe();
@@ -406,7 +502,7 @@ const getSamples = Effect.gen(function* () {
             Headers.fromInput(message.headers)
           )
         ).toEqual({
-          ...baselineHeaders,
+          ...expectedHeaders,
           "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
         });
         return {
@@ -457,7 +553,7 @@ const getSamples = Effect.gen(function* () {
       _tag: "Request" as const,
       id: requestId,
       tag,
-      headers: Object.entries(baselineHeaders),
+      headers: Object.entries(expectedHeaders),
       payload: request,
     };
     add(
@@ -465,7 +561,7 @@ const getSamples = Effect.gen(function* () {
       "request-frame",
       frame({
         ...requestFrame,
-        headers: candidateHeaders,
+        headers: protectedRead ? candidateProtectedHeaders : candidateHeaders,
         payload: payloadBytes,
       }),
       requestFrame,
@@ -559,7 +655,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       expect(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
         sample.expected
       );
-      expect(readBaseline(sample.tag, sample.kind, sample.encoded)).toEqual(
+      const read = isProtectedRead(sample.tag)
+        ? readProtectedReservationBaseline
+        : readBaseline;
+      expect(read(sample.tag, sample.kind, sample.encoded)).toEqual(
         sample.expected
       );
     });

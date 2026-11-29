@@ -1,87 +1,27 @@
 import "server-only";
 
+import {
+  decode,
+  decodeRow,
+  encode,
+  projectDetails,
+  type RowWithDetails,
+} from "@deskohub/workspace-backend/features/reservation/backend/stored-reservation-details";
 import { type SQL, sql } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import {
-  type WorkspaceReservationRow,
-  workspaceReservations,
-} from "@/db/schema";
+import { Effect } from "effect";
+import { workspaceReservations } from "@/db/schema";
 import { quotedSqlList } from "@/db/schema/sql-list";
-import {
-  type StoredWorkspaceReservationDetails,
-  storedWorkspaceReservationDetailsSchema,
-  type WorkspaceReservationId,
-} from "@/features/reservation/persistence-contracts";
 import {
   type WorkspaceReservationKind,
   workspaceReservationKindSchema,
 } from "@/features/reservation/reservation-kind";
 import type { ReservationProductPropertyIds } from "@/features/reservation/reservation-product-descriptor";
 
-export class WorkspaceReservationDetailsMalformedError extends Data.TaggedError(
-  "WorkspaceReservationDetailsMalformedError"
-)<{
-  readonly reservationId: WorkspaceReservationId;
-  readonly message: string;
-  readonly cause: unknown;
-}> {}
-
-/**
- * The document the column holds. The column itself is untyped JSON: a value
- * written outside `encode` may not match, so every reader decodes it.
- */
-type StoredDocument = StoredWorkspaceReservationDetails;
-
-/** What a read of the column returns before decoding: any JSON value. */
-type ColumnValue = WorkspaceReservationRow["reservationDetails"];
-
-const storedDetailsCodec: Schema.Codec<StoredDocument> =
-  storedWorkspaceReservationDetailsSchema;
-
-// Readers and the writer accept the same documents: a field the schema doesn't
-// know fails the read or write instead of being dropped, so no write-back
-// loses it and everything written decodes.
-const parseOptions = { errors: "all", onExcessProperty: "error" } as const;
-
-const decodeDetails = Schema.decodeUnknownEffect(
-  storedDetailsCodec,
-  parseOptions
-);
-
-const encodeDetails = Schema.encodeUnknownEffect(
-  storedDetailsCodec,
-  parseOptions
-);
-
-// A document that fails encoding is a defect in the code that built it.
-export const encodeStoredReservationDetails = Effect.fn(
-  "StoredReservationDetails.encode"
-)((document: ColumnValue) => encodeDetails(document).pipe(Effect.orDie));
-
-// Database writers construct typed documents before passing them to the codec.
-const encode: (
-  document: StoredDocument
-) => ReturnType<typeof encodeStoredReservationDetails> =
-  encodeStoredReservationDetails;
-
-const decode = Effect.fn("StoredReservationDetails.decode")(
-  (reservationId: WorkspaceReservationId, raw: ColumnValue) =>
-    decodeDetails(raw).pipe(
-      Effect.mapError(
-        (cause) =>
-          new WorkspaceReservationDetailsMalformedError({
-            reservationId,
-            message: "Stored workspace reservation details are malformed.",
-            cause,
-          })
-      )
-    )
-);
-
-const projectDetails = Schema.decodeUnknownOption(
-  storedDetailsCodec,
-  parseOptions
-);
+export {
+  encodeStoredReservationDetails,
+  type WithStoredReservationDetails,
+  WorkspaceReservationDetailsMalformedError,
+} from "@deskohub/workspace-backend/features/reservation/backend/stored-reservation-details";
 
 const details = workspaceReservations.reservationDetails;
 
@@ -134,27 +74,6 @@ const propertyValues: {
   },
 };
 
-type RowWithDetails = Pick<
-  WorkspaceReservationRow,
-  "id" | "reservationDetails"
->;
-
-/** A row read with its reservation's ID, its document decoded. */
-export type WithStoredReservationDetails<Row extends RowWithDetails> = Omit<
-  Row,
-  "reservationDetails"
-> & { readonly reservationDetails: StoredDocument };
-
-const decodeRow = <Row extends RowWithDetails>(
-  row: Row
-): Effect.Effect<
-  WithStoredReservationDetails<Row>,
-  WorkspaceReservationDetailsMalformedError
-> =>
-  decode(row.id, row.reservationDetails).pipe(
-    Effect.map((reservationDetails) => ({ ...row, reservationDetails }))
-  );
-
 /**
  * The app-owned `reservation_details` document of a workspace reservation (and
  * of a review account's simulated hold): the one place that encodes and
@@ -173,7 +92,7 @@ export const StoredReservationDetails = {
     Effect.forEach(rows, decodeRow),
 
   /** Reads a document for a view that shows less, not fails, when it's malformed. */
-  project: (raw: ColumnValue) => projectDetails(raw),
+  project: projectDetails,
 
   /**
    * The column value to write for a document, checked against the schema the

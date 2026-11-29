@@ -1,27 +1,18 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { getWorkspaceMeetingRoomPriceForDuration } from "@/features/checkout/product-catalog";
 import type { ReservationQuoteError } from "@/features/checkout/reservation-quote-error";
-import { makeReservationQuoteSchema } from "@/features/checkout/reservation-quote-schema";
 import type { DiscountQuote } from "@/features/discounts/contracts";
 import type { MeetingRoomReservationPricingInput } from "@/features/reservation/meeting-room-reservation";
-import { meetingRoomReservationDurationSchema } from "@/features/reservation/meeting-room-reservation-duration";
-import { moneyCodec } from "@/shared/money/money";
 
-export const meetingRoomReservationQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("meeting-room"),
-  duration: meetingRoomReservationDurationSchema,
-  amount: moneyCodec,
-});
+export {
+  type MeetingRoomReservationQuote,
+  meetingRoomReservationQuoteItemSchema,
+  meetingRoomReservationQuoteSchema,
+} from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
-type MeetingRoomReservationQuoteItem =
-  typeof meetingRoomReservationQuoteItemSchema.Type;
+import type { MeetingRoomReservationQuote } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
-export const meetingRoomReservationQuoteSchema = makeReservationQuoteSchema(
-  Schema.Tuple([meetingRoomReservationQuoteItemSchema])
-);
-
-export type MeetingRoomReservationQuote =
-  typeof meetingRoomReservationQuoteSchema.Type;
+type MeetingRoomReservationQuoteItem = MeetingRoomReservationQuote["items"][0];
 
 export type CanonicalMeetingRoomReservation = {
   readonly kind: "meeting-room";

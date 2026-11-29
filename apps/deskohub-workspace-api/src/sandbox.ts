@@ -3,7 +3,9 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   EdgeGatewayRpcHandlers,
+  ReservationAccessRpcHandlers,
   ReservationAvailabilityRpcHandlers,
+  ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
@@ -32,7 +34,7 @@ import { Config, Effect, Layer, Schema } from "effect";
 import { RpcServer } from "effect/rpc";
 import { runWorkspaceServer, WorkspaceHttpServer } from "./http-server";
 import { rejectPreviewGeneration } from "./routes";
-import { workspaceRpcOptions } from "./rpc-options";
+import { privateRpcResponses, workspaceRpcOptions } from "./rpc-options";
 
 const fixtureHandlers = SandboxEmailPreferencesRpcs.toLayer(
   Effect.gen(function* () {
@@ -56,12 +58,15 @@ const rpcRoutes = RpcServer.layerHttp({
   ...workspaceRpcOptions,
   group: WorkspaceRpcs.merge(SandboxProbeRpcs, SandboxEmailPreferencesRpcs),
 }).pipe(
+  Layer.provide(privateRpcResponses),
   Layer.provide(
     Layer.mergeAll(
       WorkspaceRpcHandlers,
       CapabilityRpcHandlers,
       EdgeGatewayRpcHandlers,
+      ReservationAccessRpcHandlers,
       ReservationAvailabilityRpcHandlers,
+      ReservationInvoiceRpcHandlers,
       ReservationPricingRpcHandlers,
       CallerContextLive,
       WorkspaceRpcSerialization,

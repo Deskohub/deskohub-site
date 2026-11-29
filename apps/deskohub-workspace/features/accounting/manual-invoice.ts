@@ -1,3 +1,16 @@
+import {
+  invoiceVariableSymbolSchema,
+  type ManualInvoiceProvenance,
+  type manualInvoiceLineSchema,
+  manualInvoiceProvenanceSchema,
+} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+
+export {
+  type InvoiceVariableSymbol,
+  invoiceVariableSymbolSchema,
+  type ManualInvoiceProvenance,
+} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 
 export {
@@ -7,10 +20,7 @@ export {
 
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { BigDecimal, Data, Effect, Schema } from "effect";
-import {
-  type AdministrationActor,
-  administrationSources,
-} from "@/features/administrators/administration-source";
+import type { AdministrationActor } from "@/features/administrators/administration-source";
 import { locales } from "@/features/i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import {
@@ -25,26 +35,6 @@ import {
 } from "@/shared/utils/site-constants";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { invoiceBuyerSchema } from "./billing-identity";
-
-export const invoiceVariableSymbolSchema = Schema.Trim.check(
-  Schema.isPattern(/^\d{1,10}$/)
-)
-  .pipe(Schema.brand("InvoiceVariableSymbol"))
-  .annotate({
-    identifier: "InvoiceVariableSymbol",
-    description: "Czech variable symbol: one through ten decimal digits.",
-  });
-export type InvoiceVariableSymbol = typeof invoiceVariableSymbolSchema.Type;
-
-export const manualInvoiceProvenanceSchema = Schema.Struct({
-  source: Schema.Literals(administrationSources),
-  /**
-   * The issuing administrator's login email. Invoices issued before
-   * administrator accounts hold a Basic-auth username instead.
-   */
-  actor: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(255)),
-});
-export type ManualInvoiceProvenance = typeof manualInvoiceProvenanceSchema.Type;
 
 /** The administrator account issuing a manual invoice, and through what. */
 export type ManualInvoiceIssuer = AdministrationActor;
@@ -92,10 +82,6 @@ export const manualInvoiceInputSchema = Schema.Struct({
 });
 export type ManualInvoiceInput = typeof manualInvoiceInputSchema.Type;
 
-export const manualInvoiceLineSchema = Schema.Struct({
-  description: Schema.NonEmptyString,
-  price: Schema.String,
-});
 type ManualInvoiceLine = typeof manualInvoiceLineSchema.Type;
 
 export class ManualInvoiceValidationError extends Data.TaggedError(

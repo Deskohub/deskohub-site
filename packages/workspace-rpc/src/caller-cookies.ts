@@ -6,7 +6,7 @@ const capabilityCookieName =
 
 export const allowlistCallerCookies = (
   header: string | null | undefined,
-  scope: "caller" | "better-auth" = "caller"
+  scope: "caller" | "better-auth" | "protected-reservation" = "caller"
 ): string | undefined => {
   if (!header) return undefined;
 
@@ -21,7 +21,8 @@ export const allowlistCallerCookies = (
       return scope === "better-auth"
         ? gatewayCookieName.test(name)
         : capabilityCookieName.test(name) ||
-            name === "__Host-workspace-marketing-pending";
+            (scope === "caller" &&
+              name === "__Host-workspace-marketing-pending");
     });
 
   return allowed.join("; ") || undefined;

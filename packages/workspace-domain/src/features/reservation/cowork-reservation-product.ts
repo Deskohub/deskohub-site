@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 import {
   type WorkspaceCoworkCurrentTier,
   type WorkspaceCoworkHistoricalTier,
@@ -8,7 +8,10 @@ import {
   workspaceCoworkTiers,
   workspaceProductMonitorOptions,
 } from "../checkout/product-catalog";
-import { coworkReservationKind } from "./reservation-kind";
+import {
+  coworkReservationKind,
+  type WorkspaceReservationKind,
+} from "./reservation-kind";
 
 export const workspaceCoworkProductIdentitySchema = Schema.Struct({
   kind: Schema.Literal(coworkReservationKind),
@@ -111,4 +114,76 @@ export const storedCoworkReservationDetailsSchema = Schema.Union([
 ]).annotate({
   identifier: "StoredCoworkReservationDetails",
   description: "App-owned cowork product intent persisted with a reservation.",
+});
+
+type StoredCoworkReservationDetails =
+  typeof storedCoworkReservationDetailsSchema.Type;
+
+type CoworkProductFields = {
+  readonly productTier: WorkspaceCoworkProductTier | null;
+  readonly productCoffee: boolean;
+  readonly productMonitorOption: WorkspaceProductMonitorOption | null;
+};
+
+type ReservationWithCoworkProductDetails = {
+  readonly reservationDetails:
+    | StoredCoworkReservationDetails
+    | {
+        readonly kind: Exclude<
+          WorkspaceReservationKind,
+          typeof coworkReservationKind
+        >;
+      };
+};
+
+const getCoworkReservationProductFields = (
+  details: StoredCoworkReservationDetails
+): CoworkProductFields =>
+  Match.value(details).pipe(
+    Match.discriminatorsExhaustive("entryTier")({
+      "open-space": (openSpaceDetails) => ({
+        productTier: openSpaceDetails.entryTier,
+        productCoffee: openSpaceDetails.coffee,
+        productMonitorOption: null,
+      }),
+      "reserved-desk": (reservedDeskDetails) => ({
+        productTier: reservedDeskDetails.entryTier,
+        productCoffee: reservedDeskDetails.coffee,
+        productMonitorOption: reservedDeskDetails.monitorOption ?? null,
+      }),
+      basic: (basicDetails) => ({
+        productTier: basicDetails.entryTier,
+        productCoffee: basicDetails.coffee,
+        productMonitorOption: null,
+      }),
+      plus: (plusDetails) => ({
+        productTier: plusDetails.entryTier,
+        productCoffee: plusDetails.coffee,
+        productMonitorOption: null,
+      }),
+      profi: (profiDetails) => ({
+        productTier: profiDetails.entryTier,
+        productCoffee: profiDetails.coffee,
+        productMonitorOption: profiDetails.monitorOption,
+      }),
+    })
+  );
+
+export const withCoworkProductFields = <
+  const Reservation extends ReservationWithCoworkProductDetails,
+>(
+  reservation: Reservation
+): Reservation & CoworkProductFields => ({
+  ...reservation,
+  ...Match.value(reservation.reservationDetails).pipe(
+    Match.when(
+      { kind: coworkReservationKind },
+      getCoworkReservationProductFields
+    ),
+    Match.orElse(() => ({
+      productTier: null,
+      productCoffee: false,
+      productMonitorOption: null,
+    }))
+  ),
 });

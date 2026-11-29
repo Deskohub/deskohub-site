@@ -1,4 +1,6 @@
 export { EdgeGatewayRpcHandlers } from "./features/account/auth/edge-gateway-handlers";
+export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
+export { ReservationAccessRpcHandlers } from "./features/reservation/access-rpc-handlers";
 export { ReservationAvailabilityRpcHandlers } from "./features/reservation/availability-rpc-handlers";
 export { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rpc-handlers";
 export { WorkspaceBackendLive } from "./workspace-backend";

@@ -1,80 +1,42 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import {
   getWorkspaceProductByTier,
   getWorkspaceProductCoffeeLinePriceForTier,
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
-  workspaceCoworkTiers,
   workspaceProductWorkstationAddonPrice,
 } from "@/features/checkout/product-catalog";
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
-import { makeReservationQuoteSchema } from "@/features/checkout/reservation-quote-schema";
 import type { DiscountQuote } from "@/features/discounts";
-import { orderIdSchema } from "@/features/order/order";
-import { passTiers } from "@/features/passes/pass-offer";
 import {
   type MoneyUnitMismatch,
-  moneyCodec,
   moneyWithValue,
-  nonNegativeMoneyCodec,
   sumMoney,
 } from "@/shared/money/money";
 
-const coworkProductQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("cowork"),
-  tier: Schema.Literals(workspaceCoworkTiers),
-  amount: moneyCodec,
-});
+export {
+  type CoworkReservationQuote,
+  coworkReservationQuoteItemSchema,
+  coworkReservationQuoteSchema,
+} from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
-const coworkCoffeeQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("coffee"),
-  amount: moneyCodec,
-});
+import type { CoworkReservationQuote } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
-const coworkWorkstationQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("workstation"),
-  amount: moneyCodec,
-});
-
-export const coworkReservationQuoteItemSchema = Schema.Union([
-  coworkProductQuoteItemSchema,
-  coworkCoffeeQuoteItemSchema,
-  coworkWorkstationQuoteItemSchema,
-]);
-
-type CoworkProductQuoteItem = typeof coworkProductQuoteItemSchema.Type;
-type CoworkCoffeeQuoteItem = typeof coworkCoffeeQuoteItemSchema.Type;
-type CoworkWorkstationQuoteItem = typeof coworkWorkstationQuoteItemSchema.Type;
-
-const coworkQuoteSchema = makeReservationQuoteSchema(
-  Schema.Union([
-    Schema.Tuple([coworkProductQuoteItemSchema]),
-    Schema.Tuple([coworkProductQuoteItemSchema, coworkCoffeeQuoteItemSchema]),
-    Schema.Tuple([
-      coworkProductQuoteItemSchema,
-      coworkWorkstationQuoteItemSchema,
-    ]),
-  ])
-);
-
-const coworkEntryPackCoverageSchema = Schema.Struct({
-  passId: orderIdSchema,
-  tier: Schema.Literals(passTiers),
-  coveredAmount: nonNegativeMoneyCodec,
-});
-
-export const coworkReservationQuoteSchema = Schema.Struct({
-  ...coworkQuoteSchema.fields,
-  entryPack: Schema.optionalKey(coworkEntryPackCoverageSchema),
-}).annotate({
-  identifier: "CoworkReservationQuote",
-  description: "Authoritative cowork reservation price quote.",
-});
-
-export type CoworkReservationQuote = typeof coworkReservationQuoteSchema.Type;
+type CoworkProductQuoteItem = Extract<
+  CoworkReservationQuote["items"][number],
+  { type: "cowork" }
+>;
+type CoworkCoffeeQuoteItem = Extract<
+  CoworkReservationQuote["items"][number],
+  { type: "coffee" }
+>;
+type CoworkWorkstationQuoteItem = Extract<
+  CoworkReservationQuote["items"][number],
+  { type: "workstation" }
+>;
 
 export type CoworkEntryPackFunding = Pick<
-  typeof coworkEntryPackCoverageSchema.Type,
+  NonNullable<CoworkReservationQuote["entryPack"]>,
   "passId" | "tier"
 >;
 

@@ -19,5 +19,4 @@ export {
   unlimitedPassDays,
   unlimitedPassOffers,
   unlimitedPassProductKeySchema,
-  unlimitedPassProductSchema,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";

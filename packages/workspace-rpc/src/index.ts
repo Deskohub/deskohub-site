@@ -51,6 +51,12 @@ export {
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
 export {
+  ReservationAccessRpcs,
+  ReservationAccessState,
+  ReservationAccessUnavailable,
+  UnlimitedAccessState,
+} from "./reservation-access";
+export {
   type ReservationAccessToken,
   type ReservationInvitationToken,
   reservationAccessTokenQueryParam,
@@ -63,6 +69,10 @@ export {
   ReservationAvailabilityRpcs,
   ReservationAvailabilityUnavailable,
 } from "./reservation-availability";
+export {
+  ReservationInvoiceRpcs,
+  ReservationInvoiceUnavailable,
+} from "./reservation-invoice";
 export {
   ReservationAdvertisement,
   ReservationPricingRpcs,

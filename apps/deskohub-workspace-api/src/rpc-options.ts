@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { RpcServer } from "effect/rpc";
 
 export const previewRpcPath = "/rpc/preview";
@@ -15,3 +17,7 @@ export const workspaceRpcOptions = {
 export type WorkspaceRpcPath =
   | typeof workspaceRpcOptions.path
   | typeof previewRpcPath;
+
+export const privateRpcResponses = HttpRouter.middleware(
+  Effect.map(HttpServerResponse.setHeader("cache-control", "private, no-store"))
+).layer;

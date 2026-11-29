@@ -13,3 +13,22 @@ export const workspaceMeetingRoomProductTargetSchema = Schema.Struct({
 
 export type WorkspaceMeetingRoomProductTarget =
   typeof workspaceMeetingRoomProductTargetSchema.Type;
+
+export const storedMeetingRoomReservationDetailsSchema = Schema.Struct({
+  kind: workspaceMeetingRoomProductIdentitySchema.fields.kind,
+  // Rows written before snapshots recorded the offer, and rows the backfill
+  // couldn't resolve, have no duration.
+  duration: Schema.optionalKey(
+    workspaceMeetingRoomProductIdentitySchema.fields.duration
+  ),
+  // Dotypos holds the room from the setup start, so the booked start is 15
+  // minutes after the stored Dotypos start.
+  earlySetup: Schema.optionalKey(Schema.Boolean),
+}).annotate({
+  identifier: "StoredMeetingRoomReservationDetails",
+  description:
+    "App-owned meeting-room product identity without Dotypos-owned reservation facts.",
+});
+
+export type StoredMeetingRoomReservationDetails =
+  typeof storedMeetingRoomReservationDetailsSchema.Type;

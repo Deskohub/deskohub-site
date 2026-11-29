@@ -25,6 +25,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --ignore-scripts
 COPY --from=prune /pruned/full/ ./
 COPY --from=prune /repo/tsconfig.json ./tsconfig.json
+COPY --from=prune /repo/scripts/generate-effect-openapi-client.ts ./scripts/
 
 FROM dependencies AS sandbox-build
 RUN bun turbo run build:sandbox --filter=deskohub-workspace-api
