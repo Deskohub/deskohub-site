@@ -2089,5 +2089,9 @@
   "entryPackStatusAdditionalRefundLead": "Der Rest deiner Erstattung steht noch aus.",
   "entryPackStatusRefundLead": "Deine Zahlung ist nach Abschluss der Bestellung eingegangen. Wir konnten den Kauf nicht abschließen und erstatten dir die Zahlung.",
   "entryPackStatusRefundedTitle": "Deine Zahlung wurde erstattet.",
-  "entryPackStatusRefundedLead": "Wir haben die Zahlung auf dein ursprüngliches Zahlungsmittel zurückerstattet."
+  "entryPackStatusRefundedLead": "Wir haben die Zahlung auf dein ursprüngliches Zahlungsmittel zurückerstattet.",
+  "coworkTeamTableCtaHeading": "Brauchst du einen ganzen Tisch?",
+  "coworkTeamTableCtaAction": "Teamtisch",
+  "coworkTeamTableCtaFromPrice": "ab {price}",
+  "coworkTeamTableCtaSeatsLabel": "Plätze: {seats}"
 }

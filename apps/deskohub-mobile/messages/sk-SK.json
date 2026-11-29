@@ -1131,5 +1131,8 @@
   "booking_team_table_no_times": "Na tento deň už nie sú voľné časy.",
   "booking_team_table_people_over_capacity": "Pri stole nie je dosť miest pre všetkých. Ak chceš pokračovať, odober niekoho zo zoznamu.",
   "booking_team_table_times_unavailable": "Vyber voľný začiatok a koniec rezervácie.",
-  "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu."
+  "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu.",
+  "booking_cowork_team_table_heading": "Potrebuješ celý stôl?",
+  "booking_cowork_team_table_from_price": "od {price}",
+  "booking_cowork_team_table_seats_label": "Počet miest: {seats}"
 }

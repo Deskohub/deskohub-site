@@ -2089,5 +2089,9 @@
   "entryPackStatusAdditionalRefundLead": "The rest of your refund is still pending.",
   "entryPackStatusRefundLead": "Your payment arrived after the order ended. We couldn’t complete the purchase and will refund your payment.",
   "entryPackStatusRefundedTitle": "Your payment was refunded.",
-  "entryPackStatusRefundedLead": "We refunded the payment to your original payment method."
+  "entryPackStatusRefundedLead": "We refunded the payment to your original payment method.",
+  "coworkTeamTableCtaHeading": "Need a whole table?",
+  "coworkTeamTableCtaAction": "Team Table",
+  "coworkTeamTableCtaFromPrice": "from {price}",
+  "coworkTeamTableCtaSeatsLabel": "Seats: {seats}"
 }

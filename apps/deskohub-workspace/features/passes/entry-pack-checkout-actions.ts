@@ -19,7 +19,7 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { normalizeSubmittedPromotionCode } from "@/features/discounts/promotion-code";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
-import { locales } from "@/features/i18n";
+import { type Locale, locales } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { findOrderKind } from "@/features/order/backend/order-kind";
 import { ReferralService } from "@/features/referrals";
@@ -54,12 +54,12 @@ import {
   readPassCheckoutHandoff,
   sealPassCheckoutHandoff,
 } from "./backend/pass-checkout-handoff";
+import { unlimitedPassStartDatesWithTransport } from "./backend/passes-transport.server";
 import { readUnlimitedAutoRenewalDisclosure } from "./backend/unlimited-auto-renewal";
 import {
   beginUnlimitedPassPurchase,
   getUnlimitedPassPaymentDisclosure,
 } from "./backend/unlimited-pass-purchase";
-import { readUnlimitedPassStartDates } from "./backend/unlimited-pass-start-dates";
 import {
   beginEntryPackCheckoutSchema,
   payEntryPackCheckoutSchema,
@@ -622,6 +622,7 @@ const unlimitedAvailabilityAction = defineWorkspaceAction(
     logInput: false,
   },
   Effect.fnUntraced(function* (input: {
+    readonly locale: Locale;
     readonly startsOn?: typeof plainDateStringSchema.Type;
     readonly supersedeOrderId?: OrderId;
     readonly supersedeOrderIds?: readonly OrderId[];
@@ -631,18 +632,10 @@ const unlimitedAvailabilityAction = defineWorkspaceAction(
       return { status: "unavailable" as const };
     const predecessorOrderIds = new Set(input.supersedeOrderIds);
     if (input.supersedeOrderId) predecessorOrderIds.add(input.supersedeOrderId);
-    const actor = yield* CurrentCustomerAccount;
-    const session = predecessorOrderIds.size
-      ? yield* actor.requireActive.pipe(
-          Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
-        )
-      : undefined;
-    return yield* readUnlimitedPassStartDates({
+    return yield* unlimitedPassStartDatesWithTransport({
+      locale: input.locale,
       ...(input.startsOn && { startsOn: input.startsOn }),
-      ...(session && {
-        buyerAccountId: session.accountId,
-        predecessorOrderIds,
-      }),
+      predecessorOrderIds,
     });
   }, Effect.provide(unlimitedPurchaseLayer))
 );

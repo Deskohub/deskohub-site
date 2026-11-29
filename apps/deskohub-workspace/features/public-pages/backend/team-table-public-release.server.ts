@@ -9,4 +9,5 @@ const teamTableRequest = releaseGateForRequest(TeamTableReleaseGate, {
 });
 
 export const isTeamTablePageEnabled = teamTableRequest.decision;
+export const isTeamTablePageOpenAfterConnection = teamTableRequest.isOpen;
 export const TeamTableReleaseGateRequest = teamTableRequest.layer;

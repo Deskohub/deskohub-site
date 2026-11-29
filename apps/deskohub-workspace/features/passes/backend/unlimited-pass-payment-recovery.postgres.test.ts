@@ -17,6 +17,7 @@ import {
 } from "@deskohub/email";
 import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -106,10 +107,7 @@ import {
 } from "./pass-purchase-reconciliation";
 import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
-import {
-  cancelUnlimitedAutoRenewal,
-  listUnlimitedAutoRenewals,
-} from "./unlimited-auto-renewal-management";
+import { cancelUnlimitedAutoRenewal } from "./unlimited-auto-renewal-management";
 import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,

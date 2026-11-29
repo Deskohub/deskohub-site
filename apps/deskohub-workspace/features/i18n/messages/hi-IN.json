@@ -2089,5 +2089,9 @@
   "entryPackStatusAdditionalRefundLead": "आपके रिफ़ंड की बाकी रकम अभी लंबित है।",
   "entryPackStatusRefundLead": "आपका भुगतान ऑर्डर बंद होने के बाद मिला। खरीद पूरी नहीं हो सकी और हम आपका भुगतान वापस करेंगे।",
   "entryPackStatusRefundedTitle": "आपका भुगतान वापस कर दिया गया है।",
-  "entryPackStatusRefundedLead": "हमने उसी भुगतान माध्यम पर रकम वापस की है जिसका आपने इस्तेमाल किया था।"
+  "entryPackStatusRefundedLead": "हमने उसी भुगतान माध्यम पर रकम वापस की है जिसका आपने इस्तेमाल किया था।",
+  "coworkTeamTableCtaHeading": "क्या आपको पूरी टेबल चाहिए?",
+  "coworkTeamTableCtaAction": "टीम टेबल",
+  "coworkTeamTableCtaFromPrice": "{price} से",
+  "coworkTeamTableCtaSeatsLabel": "सीटें: {seats}"
 }
