@@ -3,7 +3,9 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer } from "effect";
+import { CustomerInvoiceRecords } from "@deskohub/workspace-backend/features/account/backend/customer-invoice-records";
+import { invoiceRecordSchema } from "@deskohub/workspace-backend/features/accounting/invoice-record-schema";
+import { Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import { TestClock } from "effect/testing";
 import type { Invoice } from "@/features/accounting/backend/invoice.repository";
@@ -649,4 +651,81 @@ describe("CustomerInvoiceService.csv", () => {
       );
     }
   );
+});
+
+describe("CustomerInvoiceService over transported records", () => {
+  /** A record as the backend sends it and the website reads it back. */
+  const transported = (invoice: Invoice) =>
+    Schema.encodeEffect(invoiceRecordSchema)(invoice).pipe(
+      Effect.map((encoded) => JSON.parse(JSON.stringify(encoded))),
+      Effect.flatMap(Schema.decodeUnknownEffect(invoiceRecordSchema)),
+      Effect.orDie
+    );
+
+  const remoteLayer = CustomerInvoiceService.FromRecords.pipe(
+    Layer.provide(
+      Layer.mock(CustomerInvoiceRecords, {
+        list: Effect.forEach([dueInvoice, paidInvoice], transported),
+        find: (invoiceId) =>
+          invoiceId === dueInvoice.id
+            ? transported(dueInvoice)
+            : Effect.fail(new CustomerInvoiceNotFoundError()),
+        correctiveDocument: () => Effect.succeed(correctiveDocument),
+      })
+    )
+  );
+
+  const runRemote = <A, E>(
+    operation: (
+      service: CustomerInvoiceService["Service"]
+    ) => Effect.Effect<A, E>
+  ) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(now.epochMilliseconds);
+        return yield* Effect.flatMap(CustomerInvoiceService, operation);
+      }).pipe(Effect.provide(Layer.merge(remoteLayer, TestClock.layer())))
+    );
+
+  test("round-trips an issued invoice through its wire record", async () => {
+    const record = await Effect.runPromise(transported(cancelledInvoice));
+
+    expect(record).toEqual(cancelledInvoice);
+  });
+
+  test("renders a transported invoice here", async () => {
+    const file = await runRemote((service) => service.pdf(dueInvoice.id));
+
+    expect(file.fileName).toBe(`${dueInvoice.invoiceNumber}.pdf`);
+    expect(new TextDecoder().decode(file.bytes.subarray(0, 5))).toBe("%PDF-");
+  });
+
+  test("renders a transported corrective document here", async () => {
+    const file = await runRemote((service) =>
+      service.correctiveDocumentPdf(cancelledInvoice.id)
+    );
+
+    expect(file.fileName).toBe(`${correctiveDocumentNumber}.pdf`);
+  });
+
+  test("passes the records' not found through", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(
+        Effect.flatMap(CustomerInvoiceService, (service) =>
+          service.pdf("someone-elses-invoice")
+        ).pipe(Effect.provide(remoteLayer))
+      )
+    );
+
+    expect(error).toEqual(new CustomerInvoiceNotFoundError());
+  });
+
+  test("exports the transported invoices as CSV rows", async () => {
+    const csv = await runRemote((service) => service.csv("en-US"));
+
+    expect(csv.rows.map(({ id }) => id)).toEqual([
+      dueInvoice.id,
+      paidInvoice.id,
+    ]);
+  });
 });

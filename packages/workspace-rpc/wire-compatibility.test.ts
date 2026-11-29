@@ -23,6 +23,10 @@ import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baselin
 import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
   type: "json",
 };
+import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-baseline";
+import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
+  type: "json",
+};
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
 import galleryRecorded from "./fixtures/gallery-baseline.json" with {
   type: "json",
@@ -90,6 +94,7 @@ import {
 import { AccountAccessRefused } from "./src/account";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
+import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
 import { GalleryUnavailable } from "./src/gallery";
 import { LegalUnavailable } from "./src/legal";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
@@ -117,6 +122,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
+  ...customerInvoicesRecorded,
   ...passesReadsRecorded,
 };
 
@@ -137,6 +143,10 @@ const errorFields = (error: { readonly _tag: string }) => {
     error instanceof AvatarUnavailable
   )
     return { _tag: error._tag, reason: error.reason };
+  if (error instanceof CustomerInvoicesUnavailable) {
+    const { _tag, reason, linkReason } = error;
+    return { _tag, reason, ...(linkReason && { linkReason }) };
+  }
   if (error instanceof NexiWebhookRefused) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
     return { _tag, failure, eventId, orderId, analytics, publications };
@@ -586,6 +596,16 @@ const successValues = {
   "Account.customerLink": [
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
+  ],
+  "CustomerInvoices.list": [
+    [{ id: "synthetic-invoice", invoiceNumber: "WS-2099-000001" }],
+    [],
+  ],
+  "CustomerInvoices.invoice": [
+    { id: "synthetic-invoice", cancellation: null, archivedAt: null },
+  ],
+  "CustomerInvoices.correctiveDocument": [
+    { documentKind: "invoice-cancellation", lines: [{ amount: "-350" }] },
   ],
   "Checkout.submitReservation": [
     {
@@ -1470,6 +1490,22 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
+    case "CustomerInvoices.list":
+      return {
+        request: undefined,
+        rejected: new CustomerInvoicesUnavailable({
+          reason: "unauthenticated",
+        }),
+      };
+    case "CustomerInvoices.invoice":
+    case "CustomerInvoices.correctiveDocument":
+      return {
+        request: { invoiceId: "synthetic-invoice" },
+        rejected: new CustomerInvoicesUnavailable({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
     case "Referrals.accountSummary":
       return {
         request: {
@@ -1822,6 +1858,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAccountBaseline;
       } else if (sample.tag.startsWith("Avatar.")) {
         reader = readAvatarBaseline;
+      } else if (sample.tag.startsWith("CustomerInvoices.")) {
+        reader = readCustomerInvoicesBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
