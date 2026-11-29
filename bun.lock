@@ -375,6 +375,7 @@
       "name": "deskohub-workspace-api",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/google-oidc": "workspace:*",
         "@deskohub/workspace-backend": "workspace:*",
         "@deskohub/workspace-cloud-run": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
