@@ -150,7 +150,7 @@ async function renderEntryPackStatus({
   readonly searchParams: Promise<SearchParamsRecord>;
 }) {
   const id = Option.getOrElse(decodePassOrderId(orderId), () => notFound());
-  const status = await loadEntryPackStatusPage(id, await headers());
+  const status = await loadEntryPackStatusPage(id, await headers(), locale);
   if (status.status === "not_found") notFound();
   if (status.status === "sign_in") {
     const outcome = Option.getOrUndefined(

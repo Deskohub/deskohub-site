@@ -1,3 +1,7 @@
+import {
+  entryPackCheckoutPath,
+  unlimitedPassCheckoutPath,
+} from "@deskohub/workspace-domain/features/passes/pass-checkout";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import {
@@ -6,14 +10,11 @@ import {
   reservationStatusPath,
 } from "@/features/reservation/routes";
 
-export const entryPackCheckoutPath = "/passes/entry-pack";
-export const unlimitedPassCheckoutPath = "/passes/unlimited";
+export { getPassPurchaseStatusPath } from "@deskohub/workspace-domain/features/passes/pass-checkout";
+export { entryPackCheckoutPath, unlimitedPassCheckoutPath };
 
 export const getEntryPackBookingPath = (locale: Locale, passId: OrderId) =>
   `${getCoworkReservationPath(locale)}?${new URLSearchParams({ pass: passId })}`;
-
-export const getPassPurchaseStatusPath = (locale: Locale, orderId: OrderId) =>
-  `/${locale}${reservationStatusPath}/${orderId}`;
 
 export const withPassCheckoutHandoff = (path: string, token: string) =>
   `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ handoff: token })}`;

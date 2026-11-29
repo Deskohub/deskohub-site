@@ -42,6 +42,10 @@ import mobileRecorded from "./fixtures/mobile-baseline.json" with {
 import openPayStateSample from "./fixtures/open-pay-state-sample.json" with {
   type: "json",
 };
+import { readPassesCheckoutBaseline } from "./fixtures/passes-checkout-baseline";
+import passesCheckoutRecorded from "./fixtures/passes-checkout-baseline.json" with {
+  type: "json",
+};
 import { readPassesReadsBaseline } from "./fixtures/passes-reads-baseline";
 import passesReadsRecorded from "./fixtures/passes-reads-baseline.json" with {
   type: "json",
@@ -99,6 +103,7 @@ import { GalleryUnavailable } from "./src/gallery";
 import { LegalUnavailable } from "./src/legal";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
 import { PassesUnavailable } from "./src/passes";
+import { PassCheckoutRefused } from "./src/passes-checkout";
 import {
   ReferralNoticeAccessRefused,
   ReferralsUnavailable,
@@ -124,6 +129,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...protectedReservationReadsRecorded,
   ...customerInvoicesRecorded,
   ...passesReadsRecorded,
+  ...passesCheckoutRecorded,
 };
 
 const requestId = "17";
@@ -334,6 +340,62 @@ const preparedPayState = {
 
 const passOrderId = "72823c14-d2de-4a19-94ec-8b70ad590242";
 const passStartDates = ["2026-06-10", "2026-06-11"];
+const passMoney = (value: number) =>
+  ({ value, exponent: 2, currency: "CZK" }) as const;
+const passPrice = {
+  fingerprint: "a".repeat(64),
+  subtotal: passMoney(450_000),
+  total: passMoney(405_000),
+  appliedDiscountCode: "SYNTHETIC",
+  discounts: [
+    { id: "synthetic-discount", label: "Synthetic", amount: passMoney(45_000) },
+  ],
+} as const;
+const passDisclosure = {
+  locale: "cs-CZ",
+  earlyStartRequired: true,
+  renewal: {
+    amount: passMoney(450_000),
+    nextRenewalOn: "2026-07-10",
+    termsHash: "b".repeat(64),
+    termsPath: "/cs-CZ/legal/terms-and-conditions#section-16",
+  },
+} as const;
+const passDocument = (path: string) => ({ path, hash: "c".repeat(64) });
+const passCheckoutContext = {
+  release: {
+    coworkPasses: true,
+    calendarSales: false,
+    customerDiscounts: true,
+    discountCodes: true,
+    referrals: true,
+  },
+  terms: [
+    {
+      locale: "cs-CZ",
+      termsAndConditions: passDocument("/cs-CZ/legal/terms-and-conditions"),
+      operatingRules: passDocument("/cs-CZ/legal/operating-rules"),
+      unlimitedAutoRenewalOffered: true,
+    },
+  ],
+} as const;
+const passPaymentEffects = {
+  analytics: [
+    {
+      kind: "started",
+      attempt: { ...webhookAttempt, workspaceReservationId: null },
+      timestamp: "2026-06-10T08:00:00Z",
+    },
+  ],
+  publications: [
+    {
+      topic: "workspace-late-payment-recovery",
+      message: { paymentAttemptId: webhookAttempt.id },
+      options: { idempotencyKey: `late-payment-recovery:${webhookAttempt.id}` },
+    },
+  ],
+  fulfillments: [passOrderId],
+} as const;
 
 const marketingManagement = {
   pending: "synthetic-pending-credential",
@@ -708,6 +770,168 @@ const successValues = {
           "2x32-4k": ["2026-06-12"],
         },
       },
+    },
+  ],
+  "PassesCheckout.beginEntryPack": [
+    {
+      result: {
+        checkout: {
+          status: "ready",
+          product: { kind: "entry-pack", tier: "open-space", size: 10 },
+          price: passPrice,
+          validFrom: "2026-06-10",
+          lastUsableDate: "2026-12-09",
+          disclosure: { locale: "cs-CZ", earlyStartRequired: true },
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "terms_changed", disclosure: passDisclosure },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "purchase_error", reason: "quote-expired" },
+      },
+      invalidated: [],
+    },
+    { result: { checkout: { status: "signed_out" } }, invalidated: [] },
+  ],
+  "PassesCheckout.beginUnlimited": [
+    {
+      result: {
+        checkout: {
+          status: "ready",
+          selection: {
+            startDate: "2026-06-10",
+            tier: "reserved-desk-workstation",
+            monitorOption: "2x27-4k",
+          },
+          autoRenew: true,
+          price: passPrice,
+          validFrom: "2026-06-10",
+          lastUsableDate: "2026-07-09",
+          disclosure: passDisclosure,
+          retiredPredecessorOrderIds: [passOrderId],
+        },
+      },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+    {
+      result: {
+        checkout: {
+          status: "capacity_unavailable",
+          blockingDates: passStartDates,
+          handoff: {
+            token: "synthetic-handoff",
+            orderId: passOrderId,
+            predecessorOrderIds: [passOrderId],
+          },
+          retiredPredecessorOrderIds: [],
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: {
+          status: "handoff_updated",
+          handoff: {
+            token: "synthetic-handoff",
+            orderId: passOrderId,
+            predecessorOrderIds: [],
+          },
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "status", statusPath: "/cs-CZ/reservation/status" },
+      },
+      invalidated: [],
+    },
+  ],
+  "PassesCheckout.reprice": [
+    {
+      result: { checkout: { status: "pricing_changed", price: passPrice } },
+      invalidated: [],
+    },
+    {
+      result: { checkout: { status: "code_unavailable" } },
+      invalidated: [],
+    },
+  ],
+  "PassesCheckout.pay": [
+    {
+      result: {
+        checkout: {
+          status: "hosted",
+          statusUrl: "/cs-CZ/reservation/status",
+          redirectUrl: "https://payments.example/hosted",
+        },
+        ...passPaymentEffects,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        checkout: { status: "paid", statusUrl: "/cs-CZ/reservation/status" },
+        analytics: [],
+        publications: [],
+        fulfillments: [passOrderId],
+      },
+      invalidated: [workspaceCacheTags.reservations],
+    },
+  ],
+  "PassesCheckout.refreshPurchaseStatus": [
+    {
+      result: {
+        status: {
+          orderId: passOrderId,
+          tier: "open-space",
+          entryCount: 10,
+          status: "paid",
+          paidAt: "2026-06-10T08:00:00Z",
+          validFrom: "2026-06-10",
+          validUntil: "2026-12-10",
+          gift: {
+            invitation: "pending",
+            claimed: false,
+            maskedHolderEmail: "h\u2022\u2022\u2022",
+          },
+        },
+        ...passPaymentEffects,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: {
+          orderId: passOrderId,
+          tier: "reserved-desk",
+          entryCount: null,
+          status: "failed",
+          retryPath: "/cs-CZ/passes/unlimited",
+          priorPaymentAttemptId: webhookAttempt.id,
+        },
+        analytics: [],
+        publications: [],
+        fulfillments: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: { status: "sign_in" },
+        analytics: [],
+        publications: [],
+        fulfillments: [],
+      },
+      invalidated: [],
     },
   ],
   "Account.updateProfile": [
@@ -1538,6 +1762,82 @@ const getCallSample = (tag: string) => {
         },
         rejected: new PassesUnavailable(),
       };
+    case "PassesCheckout.beginEntryPack":
+      return {
+        request: {
+          ...passCheckoutContext,
+          orderId: passOrderId,
+          locale: "cs-CZ",
+          product: { kind: "entry-pack", tier: "open-space", size: 10 },
+          buyerEmail: "synthetic-buyer",
+          buyerProfile: {
+            phoneRegion: "CZ",
+            profile: { firstName: "Synthetic" },
+          },
+          handoffToken: "synthetic-handoff",
+          rememberedReferralCode: "SYNTHETIC",
+        },
+        rejected: new PassCheckoutRefused(),
+      };
+    case "PassesCheckout.beginUnlimited":
+      return {
+        request: {
+          ...passCheckoutContext,
+          orderId: passOrderId,
+          locale: "cs-CZ",
+          selection: {
+            startDate: "2026-06-10",
+            tier: "open-space",
+            coffee: true,
+          },
+          buyerEmail: "synthetic-buyer",
+          holderEmail: "synthetic-holder",
+          recipientName: "Synthetic Holder",
+          autoRenew: true,
+          supersedeOrderIds: [passOrderId],
+        },
+        rejected: new PassCheckoutRefused(),
+      };
+    case "PassesCheckout.reprice":
+      return {
+        request: {
+          ...passCheckoutContext,
+          orderId: passOrderId,
+          productKind: "entry-pack",
+          displayedPriceFingerprint: "a".repeat(64),
+          submittedCode: "SYNTHETIC",
+        },
+        rejected: new PassCheckoutRefused(),
+      };
+    case "PassesCheckout.pay":
+      return {
+        request: {
+          ...passCheckoutContext,
+          provider: "mock",
+          orderId: passOrderId,
+          productKind: "unlimited",
+          accepted: true,
+          acceptedDocuments: [
+            { key: "terms-and-conditions", hash: "c".repeat(64) },
+            { key: "operating-rules", hash: "c".repeat(64) },
+          ],
+          unlimitedEarlyStartAccepted: true,
+          priorPaymentAttemptId: webhookAttempt.id,
+          billing: { purpose: "personal", invoice: "none" },
+          displayedPriceFingerprint: "a".repeat(64),
+          renewalAuthorization: {
+            amount: passMoney(450_000),
+            nextRenewalOn: "2026-07-10",
+            termsHash: "b".repeat(64),
+          },
+        },
+        rejected: new PassCheckoutRefused(),
+      };
+    case "PassesCheckout.refreshPurchaseStatus":
+      return {
+        request: { orderId: passOrderId, viewer: "site", provider: "nexi" },
+        rejected: new PassCheckoutRefused(),
+      };
     case "Legal.marketingPreferences":
       return {
         request: { management: marketingManagement },
@@ -2007,6 +2307,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readCustomerInvoicesBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
+      } else if (sample.tag.startsWith("PassesCheckout.")) {
+        reader = readPassesCheckoutBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
         reader = readPassesReadsBaseline;
       } else if (sample.tag.startsWith("Legal.")) {

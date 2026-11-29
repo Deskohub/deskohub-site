@@ -1,3 +1,4 @@
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import {
   type PaymentReturnTarget,
   passPaymentReturnTargetParam,
@@ -62,6 +63,20 @@ export const makeCheckoutCallbackUrls = ({
         url.searchParams.set("outcome", input.outcome);
       appendBypass(url, input.setBypassCookie);
       return `${url.pathname}${url.search}`;
+    },
+    /**
+     * Where an app checkout's hosted payment returns a pass purchase: its
+     * status screen in the native app, or in the web app under `/app/`.
+     */
+    passPurchaseReturnDestination: (
+      target: PaymentReturnTarget,
+      orderId: string
+    ) => {
+      const path = `passes/purchases/${encodeURIComponent(orderId)}?after=payment`;
+      if (target === "native-app") return `${nativeApp.scheme}://${path}`;
+      const url = new URL(`/app/${path}`, origin);
+      appendBypass(url, true);
+      return url.toString();
     },
   };
 };

@@ -1,3 +1,4 @@
+import { passCheckoutHandoffTokenMaxLength } from "@deskohub/workspace-domain/features/passes/pass-checkout";
 import { Schema } from "effect";
 import { updateCustomerProfileSchema } from "@/features/account/contracts";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -12,8 +13,12 @@ import {
   entryPackProductSchema,
   passTiers,
 } from "./pass-offer";
-
 import { entryPackCheckoutPath } from "./routes";
+
+export {
+  type EntryPackCheckoutPrice,
+  getEntryPackPayPath,
+} from "@deskohub/workspace-domain/features/passes/pass-checkout";
 
 export function readEntryPackSelection(query: {
   readonly tier?: string | string[];
@@ -40,25 +45,7 @@ export function getEntryPackDetailsPath(
   return `/${locale}${entryPackCheckoutPath}?${query}`;
 }
 
-export function getEntryPackPayPath(locale: Locale, orderId: OrderId) {
-  const query = new URLSearchParams({ order: orderId, step: "pay" });
-  return `/${locale}${entryPackCheckoutPath}?${query}`;
-}
-
 export type { PassPurchaseBuyer as EntryPackBuyer } from "./pass-purchase-details";
-
-export type EntryPackCheckoutPrice = {
-  readonly fingerprint: string;
-  readonly subtotal: Money;
-  readonly total: Money;
-  readonly coffeePrice?: Money;
-  readonly appliedDiscountCode?: string;
-  readonly discounts: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly amount: Money;
-  }>;
-};
 
 const entryPackOrderFields = {
   orderId: orderIdSchema,
@@ -70,7 +57,6 @@ const submittedCode = Schema.optionalKey(
 const displayedPriceFingerprint = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/)
 );
-export const passCheckoutHandoffTokenMaxLength = 1024;
 export const passCheckoutHandoffTokenSchema = Schema.NonEmptyString.check(
   Schema.isMaxLength(passCheckoutHandoffTokenMaxLength)
 );

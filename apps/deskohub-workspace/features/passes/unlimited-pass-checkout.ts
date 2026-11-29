@@ -1,3 +1,4 @@
+import { unlimitedCheckoutPredecessorLimit } from "@deskohub/workspace-domain/features/passes/pass-checkout";
 import { Option, Schema } from "effect";
 import {
   type WorkspaceProductMonitorOption,
@@ -92,7 +93,7 @@ export type UnlimitedPassOrderLink =
       readonly legacyPredecessorOrderIds?: readonly OrderId[];
     };
 
-export const unlimitedCheckoutPredecessorLimit = 8;
+export { unlimitedCheckoutPredecessorLimit };
 
 export type UnlimitedCheckoutHandoff = {
   readonly token: string;

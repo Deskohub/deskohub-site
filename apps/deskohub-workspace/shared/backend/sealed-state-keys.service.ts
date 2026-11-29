@@ -4,7 +4,6 @@ import { SealedStateTokenError } from "./sealed-state-error";
 
 export {
   deriveSealedStateSubkey,
-  type SealedStateKey,
   sealedStateKeyIdSchema,
 } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 

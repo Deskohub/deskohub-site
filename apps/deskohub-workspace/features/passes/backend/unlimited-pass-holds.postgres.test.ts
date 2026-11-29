@@ -54,7 +54,6 @@ import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/res
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
-import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
@@ -89,6 +88,7 @@ import { readOwnedPassPurchaseStatusPath } from "./entry-pack-order";
 import { repriceEntryPackPurchase } from "./entry-pack-purchase";
 import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
 import { settlePassPurchase } from "./entry-pack-settlement";
+import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { readPassCheckoutHandoff } from "./pass-checkout-handoff";
 import { unlimitedConfirmationDeliveryReports } from "./pass-confirmation-delivery";
 import { reconcileUnlimitedPassReleases } from "./pass-purchase-reconciliation";
@@ -950,9 +950,7 @@ function unlimitedDraftLayer(
     }),
     Layer.mock(CustomerAccountContactService, {}),
     Layer.mock(DiscountService, {}),
-    Layer.mock(WorkspaceFeatureFlagService, {
-      isEnabled: () => Effect.succeed(true),
-    }),
+    passCheckoutTestServices(Effect.succeed(true)),
     WorkspaceDatabaseAdvisoryLock.makeLayer(
       requireTestDatabase(database).databasePool
     ),
@@ -1685,9 +1683,7 @@ function unlimitedNewDraftLayer(
       },
     }),
     Layer.mock(CustomerAccountContactService, {}),
-    Layer.mock(WorkspaceFeatureFlagService, {
-      isEnabled: () => Effect.succeed(true),
-    }),
+    passCheckoutTestServices(Effect.succeed(true)),
     Layer.mock(DiscountService, {
       quote: ({ product, discountableSubtotal }) =>
         Effect.succeed({
@@ -1924,13 +1920,12 @@ async function checkDelayedContinue(
         selection: { tier: "reserved-desk", startDate: date(start) },
       }).pipe(
         Effect.provide(
-          Layer.mock(WorkspaceFeatureFlagService, {
-            isEnabled: () =>
-              Deferred.succeed(entered, undefined).pipe(
-                Effect.andThen(Deferred.await(proceed)),
-                Effect.as(true)
-              ),
-          })
+          passCheckoutTestServices(
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(proceed)),
+              Effect.as(true)
+            )
+          )
         ),
         Effect.forkChild
       );

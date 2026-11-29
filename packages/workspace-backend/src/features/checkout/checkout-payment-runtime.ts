@@ -38,7 +38,10 @@ import { makeCheckoutCallbackUrls } from "./backend/payment/checkout-callback-ur
 import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
-import { OrderPaymentHandlers } from "./backend/payment/order-payment-handlers.service";
+import {
+  type HandlersByKind,
+  OrderPaymentHandlers,
+} from "./backend/payment/order-payment-handlers.service";
 import {
   type PaymentProviderAdapter,
   PaymentProviderError,
@@ -127,7 +130,7 @@ export const enqueueLatePaymentRecovery = ({
     })
   ).pipe(Effect.asVoid);
 
-const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
+export const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
   Layer.merge(
     Layer.succeed(PaidFulfillmentQueueService, {
       enqueue: (input) =>
@@ -138,7 +141,18 @@ const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
     ).pipe(Layer.provide(FioAccountPollRepository.Default))
   );
 
-const orderHandlers = (publisher: Layer.Layer<QueuePublisher>) =>
+/**
+ * The order payment handlers. Reservations always settle here; pass
+ * purchases only where their runtime passes in a handler for them.
+ */
+export const orderHandlers = <E = never, R = never>(
+  publisher: Layer.Layer<QueuePublisher>,
+  passPurchase?: Effect.Effect<
+    NonNullable<HandlersByKind["pass-purchase"]>,
+    E,
+    R
+  >
+) =>
   Layer.effect(
     OrderPaymentHandlers,
     Effect.gen(function* () {
@@ -149,9 +163,13 @@ const orderHandlers = (publisher: Layer.Layer<QueuePublisher>) =>
         enqueueRecovery: (input: { paymentAttemptId: PaymentAttemptId }) =>
           enqueueLatePaymentRecovery(input).pipe(Effect.provide(publisher)),
       });
+      const passHandler = passPurchase ? yield* passPurchase : undefined;
       const context = yield* Effect.context<WorkspaceDatabase>();
-      return OrderPaymentHandlers.make({ reservation }, (orderId) =>
-        findOrderKind(orderId).pipe(Effect.provideContext(context))
+      return OrderPaymentHandlers.make(
+        passHandler
+          ? { reservation, "pass-purchase": passHandler }
+          : { reservation },
+        (orderId) => findOrderKind(orderId).pipe(Effect.provideContext(context))
       );
     })
   );
@@ -164,7 +182,7 @@ export const checkoutPaymentMode = (requested: PaymentProviderMode) =>
     )
   );
 
-const getProviderRuntime = Effect.fnUntraced(function* (
+export const getProviderRuntime = Effect.fnUntraced(function* (
   requested: PaymentProviderMode
 ) {
   const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
@@ -253,7 +271,7 @@ export const getCheckoutUrls = Effect.gen(function* () {
   const reservationStatusPath: Parameters<
     typeof makeCheckoutServiceLayer
   >[0]["reservationStatusPath"] = urls.reservationStatusPath;
-  return { paymentSession, reservationStatusPath };
+  return { paymentSession, reservationStatusPath, urls };
 });
 
 /**

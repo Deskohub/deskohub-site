@@ -1,0 +1,476 @@
+import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { canonicalPromotionCodeSchema } from "@deskohub/workspace-domain/features/discounts/contracts";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
+import { positiveMoneyCodec } from "@deskohub/workspace-domain/shared/money/money";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  CheckoutQueuePublication,
+  PassCheckoutRefused,
+  type PassCheckoutRequests,
+  PassesCheckoutRpcs,
+  type PaymentAnalytics,
+} from "@deskohub/workspace-rpc";
+import { Duration, Effect, Layer, Option, Schema } from "effect";
+import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
+import { collectCacheInvalidation } from "../../shared/cache-invalidation";
+import {
+  ContainerCalendarResources,
+  ContainerGoogleCalendar,
+} from "../../shared/container-calendar";
+import { ContainerDotypos } from "../../shared/container-dotypos";
+import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
+import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
+import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
+import { CustomerAccountSections } from "../account/backend/customer-account-sections";
+import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
+import { CustomerProfileService } from "../account/backend/customer-profile.service";
+import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
+import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { CheckoutAnalytics } from "../checkout/backend/analytics/checkout-analytics.service";
+import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
+import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
+import { PaymentReturnDestination } from "../checkout/backend/checkout/payment-return-destination";
+import {
+  type PaymentSubmitDocumentSet,
+  PaymentSubmitDocuments,
+} from "../checkout/backend/checkout/payment-submit-documents";
+import { LatePaymentVerificationService } from "../checkout/backend/payment/late-payment-verification.service";
+import { PaymentSessions } from "../checkout/backend/payment/payment-session";
+import { ProviderPaymentFinalizationService } from "../checkout/backend/payment/provider-payment-finalization.service";
+import { LatePaymentRecoveryRepository } from "../checkout/backend/repositories/late-payment-recovery.repository";
+import { LegalEvidenceEventRepository } from "../checkout/backend/repositories/legal-evidence-event.repository";
+import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
+import { PaymentLifecycleRepository } from "../checkout/backend/repositories/payment-lifecycle.repository";
+import {
+  checkoutAccountAuthentication,
+  checkoutDiscountService,
+  checkoutReferralService,
+} from "../checkout/checkout-discount-runtime";
+import { checkoutPayStateKeys } from "../checkout/checkout-pay-state-keys";
+import {
+  getCheckoutUrls,
+  getProviderRuntime,
+  orderHandlers,
+  queueServices,
+} from "../checkout/checkout-payment-runtime";
+import { paymentAnalytics } from "../checkout/reservation-payment-rpc";
+import { ReferralRelease } from "../referrals/referral.service";
+import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { CoworkPassesReleaseGate } from "./backend/cowork-passes-release-gate";
+import { makeEntryPackOrderPaymentHandler } from "./backend/entry-pack-order-payment-handler";
+import {
+  type EntryPackStatus,
+  loadEntryPackStatus,
+} from "./backend/entry-pack-status";
+import {
+  beginEntryPackCheckout,
+  beginUnlimitedCheckout,
+  payPassCheckout,
+  repricePassCheckout,
+} from "./backend/pass-checkout";
+
+type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
+
+/** What a payment step leaves for the website to deliver after the call. */
+type PassPaymentEffects = {
+  readonly analytics: (typeof PaymentAnalytics.Type)[];
+  readonly publications: QueuePublication[];
+  readonly fulfillments: OrderId[];
+};
+
+const makeEffects = (): PassPaymentEffects => ({
+  analytics: [],
+  publications: [],
+  fulfillments: [],
+});
+
+const accountDependencies = Layer.mergeAll(
+  CustomerAccountSections.Default,
+  CustomerDotyposAdapter.Default,
+  ReviewAccounts.Default
+).pipe(
+  Layer.provideMerge(CustomerAccountLinkRepository.Default),
+  Layer.provideMerge(checkoutAccountAuthentication),
+  Layer.provideMerge(ContainerDotypos)
+);
+
+const calendarLimitations =
+  GoogleCalendarWorkspaceLimitationsService.Default.pipe(
+    Layer.provide(
+      Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
+    )
+  );
+
+/** The documents the website supplied, which a pass purchase accepts. */
+const suppliedDocuments = (terms: CheckoutRequest["terms"]) =>
+  Layer.succeed(PaymentSubmitDocuments, {
+    forLocale: (locale) => {
+      const set = terms.find((entry) => entry.locale === locale);
+      return set
+        ? Effect.succeed<PaymentSubmitDocumentSet>(set)
+        : Effect.die(`The checkout sent no payment documents for ${locale}.`);
+    },
+  });
+
+/**
+ * What a pass checkout step runs with: the signed-in buyer, the pass and
+ * reservation payment handlers, the providers, and the website's release
+ * gates and documents. Paid passes come back as fulfillments for the website
+ * to deliver, since their receipts and invoices render there.
+ */
+const passCheckoutRuntime = (
+  input: Pick<CheckoutRequest, "release" | "terms"> & {
+    readonly provider: Parameters<typeof getProviderRuntime>[0];
+  },
+  effects: PassPaymentEffects
+) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const { providers, timeout } = yield* getProviderRuntime(input.provider);
+      const { paymentSession, urls } = yield* getCheckoutUrls;
+      const publisher = collectQueuePublications(effects.publications);
+      const passPurchase = makeEntryPackOrderPaymentHandler((orderId) =>
+        Effect.sync(() => {
+          effects.fulfillments.push(orderId);
+        })
+      );
+      const base = Layer.mergeAll(
+        WorkspaceReservationRepository.Default,
+        PaymentAttemptRepository.Default,
+        checkoutPayStateKeys,
+        calendarLimitations,
+        suppliedDocuments(input.terms),
+        Layer.succeed(CheckoutAnalytics, paymentAnalytics(effects.analytics)),
+        Layer.succeed(PaymentSessions, { start: paymentSession }),
+        Layer.succeed(PaymentReturnDestination, {
+          passPurchase: ({ target, orderId }) =>
+            Effect.succeed(urls.passPurchaseReturnDestination(target, orderId)),
+        }),
+        Layer.succeed(CoworkPassesReleaseGate, {
+          isOpen: Effect.succeed(input.release.coworkPasses),
+          decision: Effect.succeed(input.release.coworkPasses),
+        }),
+        checkoutReferralService.pipe(
+          Layer.provide(
+            Layer.succeed(
+              ReferralRelease,
+              Effect.succeed(input.release.referrals)
+            )
+          )
+        )
+      ).pipe(
+        Layer.provideMerge(
+          AccountingDocumentSnapshots.Default.pipe(
+            Layer.provide(readAccountingSnapshotKeys)
+          )
+        ),
+        Layer.provideMerge(providers),
+        Layer.provideMerge(accountDependencies)
+      );
+      const records = Layer.mergeAll(
+        PaymentLifecycleRepository.Default,
+        LatePaymentRecoveryRepository.Default,
+        PayableCheckout.Default,
+        LegalEvidenceEventRepository.Default,
+        checkoutDiscountService(input.release)
+      ).pipe(Layer.provideMerge(base));
+      const account = Layer.mergeAll(
+        CurrentCustomerAccount.Default,
+        CustomerProfileService.Default
+      ).pipe(Layer.provideMerge(records));
+      const payments = orderHandlers(publisher, passPurchase).pipe(
+        Layer.provide(queueServices(publisher)),
+        Layer.provideMerge(
+          PaymentPageProviderStatus.withVerificationTimeout(
+            Duration.millis(timeout)
+          )
+        ),
+        Layer.provideMerge(account)
+      );
+      return Layer.mergeAll(
+        LatePaymentVerificationService.Default,
+        ProviderPaymentFinalizationService.Default,
+        CustomerAccountContactService.Default
+      ).pipe(Layer.provideMerge(payments));
+    })
+  );
+
+/** The collected queue messages in their wire form, for the website to publish. */
+const encodeEffects = (effects: PassPaymentEffects) =>
+  Effect.map(
+    Schema.decodeUnknownEffect(Schema.Array(CheckoutQueuePublication))(
+      effects.publications
+    ),
+    (publications) => ({
+      analytics: effects.analytics,
+      publications,
+      fulfillments: effects.fulfillments,
+    })
+  );
+
+const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.tapError((cause) =>
+      Effect.logError("Pass checkout step unavailable", { cause })
+    ),
+    Effect.mapError(() => new PassCheckoutRefused())
+  );
+
+const orderId = (value: string) => orderIdSchema.make(value);
+const promotionCode = (value: string | undefined) =>
+  value === undefined
+    ? undefined
+    : Option.getOrUndefined(
+        Schema.decodeUnknownOption(canonicalPromotionCodeSchema)(value)
+      );
+
+/** The buyer profile the website encoded, read in its phone region. */
+const decodeBuyerProfile = (
+  buyerProfile: (typeof PassCheckoutRequests.beginEntryPack.Type)["buyerProfile"]
+) =>
+  buyerProfile
+    ? Effect.map(
+        Schema.decodeUnknownEffect(
+          customerProfileSchemas(buyerProfile.phoneRegion).save
+        )(buyerProfile.profile),
+        (profile) => ({ buyerProfile: profile })
+      )
+    : Effect.succeed({});
+
+const checkoutProvider = "nexi" as const;
+
+/** A paid pass in its wire form: the instant as text, a gift's details nested. */
+const toWireStatus = (status: EntryPackStatus) => {
+  if (status.status !== "paid") return status;
+  const paid = {
+    orderId: status.orderId,
+    tier: status.tier,
+    entryCount: status.entryCount,
+    status: status.status,
+    paidAt: status.paidAt.toString(),
+    validFrom: status.validFrom,
+    validUntil: status.validUntil,
+  };
+  if (!status.gift) return paid;
+  const { invitation, claimed, maskedHolderEmail } = status;
+  return {
+    ...paid,
+    gift: {
+      invitation,
+      claimed,
+      ...(maskedHolderEmail !== undefined && { maskedHolderEmail }),
+    },
+  };
+};
+
+export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
+  PassesCheckoutRpcs.of({
+    "PassesCheckout.beginEntryPack": Effect.fnUntraced(function* ({
+      release,
+      terms,
+      rememberedReferralCode,
+      buyerProfile,
+      orderId: id,
+      ...input
+    }) {
+      const effects = makeEffects();
+      const referralCode = promotionCode(rememberedReferralCode);
+      return yield* refused(
+        collectCacheInvalidation(
+          Effect.gen(function* () {
+            const checkout = yield* beginEntryPackCheckout({
+              ...input,
+              orderId: orderId(id),
+              ...(yield* decodeBuyerProfile(buyerProfile)),
+              ...(referralCode && { rememberedReferralCode: referralCode }),
+            });
+            return { checkout };
+          }).pipe(
+            Effect.provide(
+              passCheckoutRuntime(
+                { release, terms, provider: checkoutProvider },
+                effects
+              )
+            )
+          )
+        )
+      );
+    }),
+    "PassesCheckout.beginUnlimited": Effect.fnUntraced(function* ({
+      release,
+      terms,
+      rememberedReferralCode,
+      buyerProfile,
+      orderId: id,
+      selection,
+      renewsPassId,
+      supersedeOrderId,
+      supersedeOrderIds,
+      legacyPredecessorOrderIds,
+      ...input
+    }) {
+      const effects = makeEffects();
+      const referralCode = promotionCode(rememberedReferralCode);
+      return yield* refused(
+        collectCacheInvalidation(
+          Effect.gen(function* () {
+            const checkout = yield* beginUnlimitedCheckout({
+              ...input,
+              orderId: orderId(id),
+              selection: {
+                ...selection,
+                startDate: plainDateStringSchema.make(selection.startDate),
+              },
+              ...(renewsPassId && { renewsPassId: orderId(renewsPassId) }),
+              ...(supersedeOrderId && {
+                supersedeOrderId: orderId(supersedeOrderId),
+              }),
+              ...(supersedeOrderIds && {
+                supersedeOrderIds: supersedeOrderIds.map(orderId),
+              }),
+              ...(legacyPredecessorOrderIds && {
+                legacyPredecessorOrderIds:
+                  legacyPredecessorOrderIds.map(orderId),
+              }),
+              ...(yield* decodeBuyerProfile(buyerProfile)),
+              ...(referralCode && { rememberedReferralCode: referralCode }),
+            });
+            return { checkout };
+          }).pipe(
+            Effect.provide(
+              passCheckoutRuntime(
+                { release, terms, provider: checkoutProvider },
+                effects
+              )
+            )
+          )
+        )
+      );
+    }),
+    "PassesCheckout.reprice": Effect.fnUntraced(function* ({
+      release,
+      terms,
+      rememberedReferralCode,
+      orderId: id,
+      ...input
+    }) {
+      const effects = makeEffects();
+      const referralCode = promotionCode(rememberedReferralCode);
+      return yield* refused(
+        collectCacheInvalidation(
+          Effect.map(
+            repricePassCheckout({
+              ...input,
+              orderId: orderId(id),
+              ...(referralCode && { rememberedReferralCode: referralCode }),
+            }),
+            (checkout) => ({ checkout })
+          ).pipe(
+            Effect.provide(
+              passCheckoutRuntime(
+                { release, terms, provider: checkoutProvider },
+                effects
+              )
+            )
+          )
+        )
+      );
+    }),
+    "PassesCheckout.pay": Effect.fnUntraced(function* ({
+      release,
+      terms,
+      provider,
+      orderId: id,
+      priorPaymentAttemptId,
+      submittedCode,
+      billing,
+      renewalAuthorization,
+      ...input
+    }) {
+      const effects = makeEffects();
+      const code = promotionCode(submittedCode);
+      return yield* refused(
+        collectCacheInvalidation(
+          Effect.gen(function* () {
+            const checkout = yield* payPassCheckout({
+              ...input,
+              orderId: orderId(id),
+              ...(priorPaymentAttemptId && {
+                priorPaymentAttemptId: paymentAttemptIdSchema.make(
+                  priorPaymentAttemptId
+                ),
+              }),
+              ...(code && { submittedCode: code }),
+              ...(billing && {
+                billing: yield* Schema.decodeUnknownEffect(
+                  reservationBillingSelectionSchema
+                )(billing),
+              }),
+              ...(renewalAuthorization && {
+                renewalAuthorization: {
+                  amount: yield* Schema.decodeUnknownEffect(positiveMoneyCodec)(
+                    renewalAuthorization.amount
+                  ),
+                  nextRenewalOn: plainDateStringSchema.make(
+                    renewalAuthorization.nextRenewalOn
+                  ),
+                  termsHash: renewalAuthorization.termsHash,
+                },
+              }),
+            });
+            return { checkout, ...(yield* encodeEffects(effects)) };
+          }).pipe(
+            Effect.provide(
+              passCheckoutRuntime({ release, terms, provider }, effects)
+            )
+          )
+        )
+      );
+    }),
+    "PassesCheckout.refreshPurchaseStatus": Effect.fnUntraced(function* ({
+      orderId: id,
+      viewer,
+      provider,
+    }) {
+      const effects = makeEffects();
+      return yield* refused(
+        collectCacheInvalidation(
+          Effect.gen(function* () {
+            const status = yield* loadEntryPackStatus(orderId(id), viewer);
+            return {
+              status: toWireStatus(status),
+              ...(yield* encodeEffects(effects)),
+            };
+          }).pipe(
+            Effect.provide(
+              passCheckoutRuntime(
+                {
+                  provider,
+                  // A status read starts no purchase, and it reads only the
+                  // order's own documents.
+                  release: {
+                    coworkPasses: true,
+                    calendarSales: false,
+                    customerDiscounts: false,
+                    discountCodes: false,
+                    referrals: false,
+                  },
+                  terms: [],
+                },
+                effects
+              )
+            )
+          )
+        )
+      );
+    }),
+  })
+);
