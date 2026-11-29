@@ -10,6 +10,10 @@ import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
   type: "json",
 };
+import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
+import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
+  type: "json",
+};
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
 import avatarRecorded from "./fixtures/avatar-baseline.json" with {
   type: "json",
@@ -84,6 +88,7 @@ import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import {
   AdminCliUnavailable,
+  AdminEmailImageUploadUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -129,6 +134,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...galleryRecorded,
   ...mobileRecorded,
   ...adminAccessRecorded,
+  ...adminEmailsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -1228,6 +1234,17 @@ const successValues = {
     },
     { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
   ],
+  "AdminEmails.authorizeImageUpload": [
+    {
+      url: "https://api.cloudinary.invalid/v1_1/synthetic-cloud/image/upload",
+      fields: {
+        folder: "email-campaigns/preview",
+        public_id: avatarToken,
+        signature: "synthetic-signature",
+      },
+      publicId: `email-campaigns/preview/${avatarToken}`,
+    },
+  ],
   "AdminAccess.listAdministrators": [
     [],
     [
@@ -1878,6 +1895,11 @@ const getCallSample = (tag: string) => {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
       };
+    case "AdminEmails.authorizeImageUpload":
+      return {
+        request: undefined,
+        rejected: new AdminEmailImageUploadUnavailable(),
+      };
     case "AdminAccess.listAdministrators":
       return {
         request: undefined,
@@ -2247,6 +2269,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag.startsWith("AdminCli.")
       ) {
         reader = readAdminAccessBaseline;
+      } else if (sample.tag.startsWith("AdminEmails.")) {
+        reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {

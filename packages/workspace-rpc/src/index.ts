@@ -46,6 +46,11 @@ export {
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
 export {
+  AdminEmailImageUploadUnavailable,
+  AdminEmailsRpcs,
+  EmailImageUploadAuthorization,
+} from "./admin-emails";
+export {
   AvatarCommitRequest,
   AvatarReleaseRequest,
   AvatarRpcs,
