@@ -1,10 +1,12 @@
 import {
   type CustomerBookedSelection,
   CustomerBookingSelectionQuery,
+  CustomerPlainDate,
   type CustomerReservationFamily,
   CustomerTeamTableSelection,
 } from "@deskohub/workspace-customer-api";
 import { Option, Schema } from "effect";
+import type { PragueDate } from "./selection/prague-date";
 
 type RouteParams = Readonly<
   Record<string, string | ReadonlyArray<string> | undefined>
@@ -25,6 +27,11 @@ export const teamTableBookAgainHref = ({
   ...selection
 }: CustomerTeamTableSelection) => selectionHref(family, selection);
 
+export const teamTableBookingHref = (date?: PragueDate) =>
+  date === undefined
+    ? ("/book/table" as const)
+    : selectionHref("table", { date });
+
 const selectionHref = (
   family: CustomerReservationFamily | "table",
   fields: Readonly<Record<string, unknown>>
@@ -44,6 +51,7 @@ const single = (value: string | ReadonlyArray<string> | undefined) =>
 const decodeTeamTableSelection = Schema.decodeUnknownOption(
   CustomerTeamTableSelection
 );
+const decodePragueDate = Schema.decodeUnknownOption(CustomerPlainDate);
 
 export const teamTablePreselectionOf = (params: RouteParams) => {
   const seats = single(params.seats);
@@ -56,6 +64,10 @@ export const teamTablePreselectionOf = (params: RouteParams) => {
     endTime: single(params.endTime),
   });
 };
+
+export const teamTableDatePreselectionOf = (
+  params: RouteParams
+): Option.Option<PragueDate> => decodePragueDate(single(params.date));
 
 /**
  * The selection a family screen was opened with; none without one, or when

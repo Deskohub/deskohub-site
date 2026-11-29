@@ -115,11 +115,17 @@ export const accountBackend = resolveBackend(
 export const referralsBackend = resolveBackend(
   resolveTransport("WORKSPACE_REFERRALS_TRANSPORT")
 );
+export const legalBackend = resolveBackend(
+  resolveTransport("WORKSPACE_LEGAL_TRANSPORT")
+);
 export const checkoutBackend = resolveBackend(
   resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
 );
 export const mobileBackend = resolveBackend(
   resolveTransport("WORKSPACE_MOBILE_TRANSPORT")
+);
+export const passesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_PASSES_TRANSPORT")
 );
 export const galleryBackend = resolveBackend(
   resolveTransport("WORKSPACE_GALLERY_TRANSPORT")

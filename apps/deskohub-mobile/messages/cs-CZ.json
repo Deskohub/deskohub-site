@@ -1122,5 +1122,8 @@
   "booking_team_table_no_times": "Na tento den už nejsou volné časy.",
   "booking_team_table_people_over_capacity": "U stolu není dost místa pro všechny. Pokud chceš pokračovat, odeber někoho ze seznamu.",
   "booking_team_table_times_unavailable": "Vyber volný začátek a konec rezervace.",
-  "booking_team_table_attendee_required": "Přidej alespoň jednoho účastníka."
+  "booking_team_table_attendee_required": "Přidej alespoň jednoho účastníka.",
+  "booking_cowork_team_table_heading": "Potřebuješ celý stůl?",
+  "booking_cowork_team_table_from_price": "od {price}",
+  "booking_cowork_team_table_seats_label": "Počet míst: {seats}"
 }

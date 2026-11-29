@@ -25,7 +25,10 @@ import type { AdministrationActor } from "@/features/administrators/administrati
 import { WorkspaceCheckoutNetworkDetailsService } from "@/features/checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
-import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
+import {
+  type PaymentRefundService,
+  paymentRefundServiceLive,
+} from "@/features/checkout/backend/payment/payment-refund.service";
 import { administrationForcedPaymentCancellationFailureCode } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
@@ -758,7 +761,7 @@ export class ReservationAdministrationService extends Context.Service<
         Layer.provide(VercelQueuePublisher)
       ),
       ReservationInvoiceService.Live,
-      PaymentRefundService.Live,
+      paymentRefundServiceLive,
       AccountingDocumentSnapshots.Default.pipe(
         Layer.provide(AccountingSnapshotKeyService.Default)
       ),

@@ -2129,5 +2129,9 @@
   "entryPackStatusAdditionalRefundLead": "Решту суми ще не повернено.",
   "entryPackStatusRefundLead": "Ваш платіж надійшов після закриття замовлення. Ми не змогли завершити покупку й повернемо вам кошти.",
   "entryPackStatusRefundedTitle": "Кошти повернено.",
-  "entryPackStatusRefundedLead": "Ми повернули кошти на той самий платіжний засіб."
+  "entryPackStatusRefundedLead": "Ми повернули кошти на той самий платіжний засіб.",
+  "coworkTeamTableCtaHeading": "Потрібен цілий стіл?",
+  "coworkTeamTableCtaAction": "Командний стіл",
+  "coworkTeamTableCtaFromPrice": "від {price}",
+  "coworkTeamTableCtaSeatsLabel": "Місць: {seats}"
 }

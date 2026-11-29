@@ -7,7 +7,10 @@ import {
 } from "../../shared/utils/temporal";
 import type { WorkspaceCoworkProductTier } from "../checkout/product-catalog";
 import { type CoworkStay, isOvernightCoworkStay } from "./cowork-stay";
-import { getOpenSpaceServiceDay } from "./open-space-hours";
+import {
+  getOpenSpaceServiceDay,
+  isOpenSpaceDayCutoffReached,
+} from "./open-space-hours";
 import type {
   ReservationInterval,
   ReservationIntervalInput,
@@ -80,3 +83,15 @@ const getCoworkLocalInterval = (
     ),
   };
 };
+
+/**
+ * Same-day cutoff for Open Space: submission and final new payment
+ * initiation fail at the configured closing time on the reserved Prague date.
+ */
+export const isCoworkOpenSpaceDayCutoffReached = (input: {
+  readonly entryTier: WorkspaceCoworkProductTier;
+  readonly date: string;
+  readonly now?: Temporal.Instant;
+}) =>
+  input.entryTier === "open-space" &&
+  isOpenSpaceDayCutoffReached(input.date, input.now);

@@ -1104,5 +1104,8 @@
   "booking_team_table_no_times": "Ngày này không còn khung giờ trống.",
   "booking_team_table_people_over_capacity": "Bàn không đủ chỗ cho tất cả mọi người. Hãy bỏ bớt một người khỏi danh sách để tiếp tục.",
   "booking_team_table_times_unavailable": "Hãy chọn giờ bắt đầu và kết thúc còn trống.",
-  "booking_team_table_attendee_required": "Hãy thêm ít nhất một người tham dự."
+  "booking_team_table_attendee_required": "Hãy thêm ít nhất một người tham dự.",
+  "booking_cowork_team_table_heading": "Cần cả một bàn?",
+  "booking_cowork_team_table_from_price": "từ {price}",
+  "booking_cowork_team_table_seats_label": "Số chỗ: {seats}"
 }

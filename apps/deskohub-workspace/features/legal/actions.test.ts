@@ -24,14 +24,17 @@ mock.module("@/shared/backend/workspace-action", () => ({
       logInput?: boolean;
       schema: StandardSchemaV1<ActionInput>;
     },
-    handler: (input: ActionInput) => Effect.Effect<unknown>
+    handler: (
+      input: ActionInput,
+      context: { readonly locale: "en-US" }
+    ) => Effect.Effect<unknown>
   ) => {
     options.push(config);
     return async (input: ActionInput) => {
       const parsed = await config.schema["~standard"].validate(input);
       if (parsed.issues) return { validationErrors: parsed.issues };
       const result = await Effect.runPromise(
-        handler(parsed.value).pipe(Effect.result)
+        handler(parsed.value, { locale: "en-US" }).pipe(Effect.result)
       );
       return result._tag === "Failure"
         ? { serverError: unexpected }

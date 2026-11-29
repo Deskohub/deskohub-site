@@ -9,6 +9,7 @@ import {
 } from "@/features/checkout/product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
+import { isTeamTablePageOpenAfterConnection } from "@/features/public-pages/backend/team-table-public-release.server";
 import { isOvernightStayOfferedAfterConnection } from "@/features/reservation/backend/overnight-stay-release-gate.server";
 import { isRememberedCoworkOfferAvailable } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
@@ -25,6 +26,7 @@ import {
   getCoworkReservationPath,
 } from "@/features/reservation/routes";
 import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-availability";
+import { preloadTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-capacity-preload.server";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -50,6 +52,10 @@ import {
   CoworkReservationForm,
   CoworkReservationFormFallback,
 } from "./cowork-reservation-form";
+import {
+  buildCoworkTeamTableOffer,
+  type CoworkTeamTableOffer,
+} from "./cowork-team-table-cta";
 
 const withWorkspaceDate = (values: CoworkReservationInput, today: string) =>
   values.date ? values : { ...values, date: today };
@@ -64,6 +70,8 @@ type CoworkReservationPageData = {
   readonly passPurchaseOffered: boolean;
   /** Whether a Reserved Desk can be booked as an overnight stay. */
   readonly overnightStayOffered: boolean;
+  /** Configured Team Table sizes and minimum base price when enabled. */
+  readonly teamTableOffer?: CoworkTeamTableOffer;
 };
 
 type CoworkPageSelection = CoworkReservationInput & {
@@ -127,16 +135,27 @@ export const coworkReservationPage = createReservationPage({
   fallback: (locale) => <CoworkReservationFormFallback locale={locale} />,
   kind: "cowork",
   loadPageData: async (): Promise<CoworkReservationPageData> => {
-    const [entryPackOffered, overnightStayOffered] = await Promise.all([
-      isCoworkPassesPageOpenAfterConnection(),
-      isOvernightStayOfferedAfterConnection(),
-    ]);
+    const [entryPackOffered, overnightStayOffered, teamTableEnabled] =
+      await Promise.all([
+        isCoworkPassesPageOpenAfterConnection(),
+        isOvernightStayOfferedAfterConnection(),
+        isTeamTablePageOpenAfterConnection(),
+      ]);
+    const teamTableCapacities = teamTableEnabled
+      ? await preloadTeamTableSeatCapacities(
+          "reservation.cowork.load-team-table-sizes"
+        )
+      : null;
+    const teamTableOffer = teamTableCapacities
+      ? buildCoworkTeamTableOffer(teamTableCapacities)
+      : undefined;
     return {
       entryPackOffered,
       bookingPasses: noCoworkBookingPasses,
       // The form's page data decides per visitor.
       passPurchaseOffered: false,
       overnightStayOffered,
+      teamTableOffer,
     };
   },
   loadFormPageData: async (pageData, request) => {
@@ -311,6 +330,7 @@ export const coworkReservationPage = createReservationPage({
       passPurchaseOffered={form.pageData.passPurchaseOffered}
       replacementToken={form.replacementToken}
       submittedCode={form.submittedCode}
+      teamTableOffer={form.pageData.teamTableOffer}
       today={form.today}
     />
   ),

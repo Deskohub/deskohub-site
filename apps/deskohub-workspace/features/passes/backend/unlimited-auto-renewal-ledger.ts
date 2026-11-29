@@ -1,6 +1,10 @@
 import "server-only";
 
-import { and, eq, exists, gte, inArray, isNull, lt } from "drizzle-orm";
+import {
+  eligibleUnlimitedRenewalSource,
+  unlimitedRenewalIntentOpen,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import { and, eq, exists, gte, lt } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceTransaction } from "@/db/database.service";
 import {
@@ -11,24 +15,6 @@ import {
 } from "@/db/schema";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import type { UnlimitedAutoRenewalDisclosure } from "../unlimited-auto-renewal";
-
-// Both ways to stop an intent compete on this predicate on the same row.
-export const unlimitedRenewalIntentOpen = and(
-  isNull(authorizations.cancelledAt),
-  isNull(authorizations.prepaidSuccessorOrderId)
-);
-
-export const eligibleUnlimitedRenewalSource = and(
-  eq(passPurchases.product, "unlimited"),
-  eq(passPurchases.autoRenew, true),
-  eq(passPurchases.buyerAccountId, passPurchases.holderAccountId),
-  eq(passPurchases.holderVersion, authorizations.holderVersion),
-  inArray(passPurchases.status, ["active", "expired"]),
-  eq(orders.kind, "pass-purchase"),
-  eq(orders.paymentState, "paid"),
-  eq(paymentAttempts.state, "paid"),
-  eq(paymentAttempts.refundState, "not_required")
-);
 
 export const recordUnlimitedAutoRenewalAuthorization = Effect.fn(
   "recordUnlimitedAutoRenewalAuthorization"
