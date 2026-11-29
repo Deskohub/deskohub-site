@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect";
+import { resolveEntryPackBooking } from "@deskohub/workspace-backend/features/reservation/backend/entry-pack-booking";
+
+import { Effect } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   buildAdvertisedPriceState,
   sealAdvertisedPriceState,
@@ -11,12 +12,8 @@ import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quo
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import {
-  EntryPackUnavailableError,
-  loadEntryPackRedemption,
-} from "@/features/passes/backend/entry-pack-redemption";
+import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
 import { getCoworkAdvertisedPriceReservation } from "@/features/reservation/cowork-reservation";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { SelectedReservation } from "./booking-selection";
 
 export const requireCoworkPassesRelease = CoworkPassesReleaseGate.isOpen.pipe(
@@ -25,35 +22,6 @@ export const requireCoworkPassesRelease = CoworkPassesReleaseGate.isOpen.pipe(
     () => new EntryPackUnavailableError({})
   ),
   Effect.asVoid
-);
-
-/** Resolve the holder's pack for the selected tier, including the workstation. */
-export const resolveEntryPackBooking = Effect.fn("resolveEntryPackBooking")(
-  function* (input: {
-    readonly reservation: Extract<SelectedReservation, { kind: "cowork" }>;
-    readonly passId: OrderId;
-    readonly holderAccountId: CustomerAccountId;
-    readonly db: WorkspaceDatabase["Service"]["db"];
-    readonly forNewQuote?: true;
-  }) {
-    const { reservation, passId, holderAccountId, db, forNewQuote } = input;
-    const date = yield* Schema.decodeEffect(plainDateStringSchema)(
-      reservation.date
-    ).pipe(Effect.mapError(() => new EntryPackUnavailableError({})));
-    const entryPack = yield* loadEntryPackRedemption(
-      db,
-      { passId, holderAccountId, date },
-      forNewQuote
-    );
-    const coveredTier =
-      entryPack.tier === "reserved-desk-workstation"
-        ? reservation.entryTier === "reserved-desk" &&
-          Boolean(reservation.monitorOption)
-        : entryPack.tier === reservation.entryTier;
-    if (!coveredTier) return yield* new EntryPackUnavailableError({});
-
-    return entryPack;
-  }
 );
 
 type EntryPackQuoteInput = {

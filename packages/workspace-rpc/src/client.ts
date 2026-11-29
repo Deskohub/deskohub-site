@@ -21,6 +21,7 @@ import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
   OpenPayStateRequest,
+  PreparePayStateRequest,
 } from "./checkout";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -301,6 +302,8 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
+        withBackendFailures(client("Checkout.preparePayState", payload)),
       openPayState: (payload: typeof OpenPayStateRequest.Type) =>
         withBackendFailures(client("Checkout.openPayState", payload)),
       reissuePayState: (payload: typeof OpenPayStateRequest.Type) =>

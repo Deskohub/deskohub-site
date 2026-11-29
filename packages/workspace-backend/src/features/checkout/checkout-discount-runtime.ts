@@ -32,7 +32,7 @@ import { DiscountCodeCheckoutContext } from "./backend/checkout/pay-state-discou
 import { loadPayStateHoldExpiryWith } from "./backend/checkout/pay-state-hold";
 import { checkoutDiscountLabels } from "./checkout-discount-labels";
 
-const accountAuthentication = Layer.effect(
+export const checkoutAccountAuthentication = Layer.effect(
   CustomerAuthentication,
   Effect.gen(function* () {
     const caller = yield* Caller;
@@ -50,7 +50,7 @@ const referralService = ReferralService.withLabels(checkoutDiscountLabels).pipe(
     )
   ),
   Layer.provide(CustomerAccountLinkRepository.Default),
-  Layer.provide(accountAuthentication)
+  Layer.provide(checkoutAccountAuthentication)
 );
 
 const discountProviders = Layer.mergeAll(

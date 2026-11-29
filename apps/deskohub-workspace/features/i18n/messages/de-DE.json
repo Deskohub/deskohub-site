@@ -514,11 +514,9 @@
   "reservationHeroPointThreeText": "Die Anfrage geht zur finalen Bestätigung an das Workspace-Team.",
   "reservationFormTitle": "Stell deinen Tag in einem Formular zusammen.",
   "reservationTierLabel": "Angebot",
-  "reservationOpenSpaceTitle": "Open-Space-Platz",
   "reservationOpenSpaceDescription": "Gemeinsam genutzter Platz im Open Space, verfügbar von Mitternacht bis {until} am Tag deiner Reservierung. Kaffee kannst du bei Bedarf hinzufügen. Lass anderen genug Platz.",
   "reservationOpenSpaceBulletDesk": "Setz dich bis {until} an einen freien Platz. Wenn eine Gruppe den Tisch gebucht hat, bitten wir dich gegebenenfalls, dich umzusetzen.",
   "reservationOpenSpacePerkWifi": "Schnelles WLAN",
-  "reservationReservedDeskTitle": "Reservierter Platz",
   "reservationReservedDeskDescription": "Dein eigener reservierter Platz für den ganzen Kalendertag, mit 24/7-Zugang per Code und Kaffee inklusive. Bei Bedarf fügst du eine Workstation mit Monitoren hinzu.",
   "reservationReservedDeskBulletDesk": "Dein eigener Schreibtisch für ungestörten Flow.",
   "reservationReservedDeskPerkAccess": "24/7-Zugang während deiner gesamten Reservierung",
@@ -529,29 +527,14 @@
   "reservationWorkstationRequiredTooltipContent": "Alle Plätze ohne Workstation sind an diesem Datum vollständig belegt. Eine Workstation ist erforderlich.",
   "reservationWorkstationRequiredTooltipTrigger": "Warum ist eine Workstation erforderlich?",
   "reservationValidationOpenSpaceDayEnded": "Eine Reservierung für einen Open-Space-Platz kann heute nicht mehr beginnen, weil der Tag um {until} endet. Wähle bitte ein anderes Datum.",
-  "reservationTierBasicTitle": "Basic Day Pass",
   "reservationTierBasicDescription": "Open-Space-Platz und schnelles WLAN. Kaffee kannst du bei Bedarf hinzufügen.",
   "reservationTierPerksLabel": "Vorteile:",
   "reservationTierBasicBulletDesk": "Open-Space-Platz",
   "reservationTierBasicPerkWifi": "Schnelles WLAN",
-  "reservationTierCoworkTitle": "Cowork Plus",
   "reservationTierCoworkDescription": "Ein Platz und unbegrenzt Batch-Brew-Kaffee für ungestörten Flow.",
   "reservationTierCoworkBulletDesk": "Eigener Platz",
-  "reservationTierProfiTitle": "Profi Workstation",
   "reservationTierProfiDescription": "Reservierte Workstation mit Monitor-Setup und Kaffee inklusive.",
-  "reservationTierMeetingRoomTitle": "Meetingraum",
   "reservationTierMeetingRoomDescription": "Privater Raum für Gespräche, Workshops oder konzentrierte Treffen in der Gruppe.",
-  "reservationMeetingRoomDurationHours": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{count} Stunde",
-        "countPlural=other": "{count} Stunden"
-      }
-    }
-  ],
-  "reservationMeetingRoomDurationWholeDay": "ganzer Tag",
   "reservationTierProfiBulletDesk": "Eigene Workstation mit Monitor-Setup",
   "reservationTierPerkAllBasic": "alle Vorteile des Tarifs Basic",
   "reservationTierPerkAllCowork": "alle Vorteile des Tarifs Cowork Plus",
@@ -588,7 +571,6 @@
   "reservationMeetingRoomEarlySetupLabel": "Ich möchte 15 Minuten früher kommen, um alles vorzubereiten",
   "reservationMeetingRoomEarlySetupUnavailable": "Der Meetingraum ist direkt vor dieser Uhrzeit belegt.",
   "reservationMeetingRoomEarlySetupError": "Wir konnten nicht prüfen, ob der Meetingraum vor dieser Uhrzeit frei ist. Versuch es bitte später noch einmal.",
-  "reservationOfficeProductTitle": "Privatbüro",
   "reservationOfficeBasePriceLabel": [
     {
       "declarations": [
@@ -623,7 +605,6 @@
   "reservationOfficeUnavailable": "Das Büro ist nicht an allen gewählten Tagen verfügbar. Versuch ein anderes Anfangsdatum oder einen kürzeren Aufenthalt.",
   "reservationCoffeeLabel": "Kaffee",
   "reservationMonitorLabel": "Monitor-Setup",
-  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
   "reservationMonitor2x27QhdDescription": "Zwei 27-Zoll-QHD-Monitore für konzentriertes Arbeiten im Alltag.",
   "reservationMonitor2x32QhdDescription": "Zwei 32-Zoll-QHD-Monitore für mehr Arbeitsfläche.",
   "reservationMonitor2x27FourKDescription": "Zwei 27-Zoll-4K-Monitore für schärfere visuelle Arbeit.",
@@ -667,7 +648,6 @@
   "reservationPrivacyNote": "Deine Daten verwenden wir, um die Reservierung abzuwickeln, dir die Bestätigung zu schicken und Missbrauch zu verhindern. Mehr dazu findest du in der <privacyPolicy>Datenschutzerklärung</privacyPolicy>.",
   "reservationMarketingConsent": "Schickt mir Neuigkeiten, Veranstaltungen und Angebote von Deskohub Workspace per E-Mail. Abmelden kann ich mich jederzeit. Details findest du im Dokument <marketingConsent>Einwilligung in Marketingkommunikation</marketingConsent>.",
   "reservationSuccessMessage": "Deine Reservierungsanfrage wurde gesendet. Den nächsten Schritt bestätigen wir dir bald.",
-  "reservationErrorMessage": "Die Zahlung konnte nicht gestartet werden. Prüf bitte deine Angaben und versuch es noch einmal.",
   "reservationAdvertisedPriceLoading": "Wir aktualisieren den Preis für deine Auswahl …",
   "reservationAdvertisedPriceError": "Der aktuelle Preis konnte nicht geladen werden. Versuch es noch einmal, bevor du fortfährst.",
   "reservationAdvertisedPriceRetry": "Erneut versuchen",
@@ -697,7 +677,6 @@
   "invoiceCoffeeLineLabel": "Kaffee",
   "invoiceWorkstationLineLabel": "Workstation mit Monitoren",
   "invoiceMeetingRoomLineLabel": "Meetingraum",
-  "reservationTableProductTitle": "Teamtisch",
   "reservationValidationTableEnded": "Wähle einen Zeitraum, der noch nicht vorbei ist.",
   "reservationTableUnavailable": "Der Teamtisch ist zu dieser Zeit nicht verfügbar.",
   "invoiceTableBaseLineLabel": "Grundpreis für den Teamtisch",

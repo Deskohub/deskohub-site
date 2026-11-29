@@ -1,3 +1,4 @@
+import type { ReferralReleaseGate as CheckoutGate } from "@deskohub/workspace-backend/features/referrals/referral-release-gate";
 import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
 import type { ReleaseGateRunPolicy } from "@/features/feature-flags/backend/release-gate-run";
 
@@ -8,10 +9,11 @@ import type { ReleaseGateRunPolicy } from "@/features/feature-flags/backend/rele
  * request code served outside Next.js provides `ReferralReleaseGateForRun`
  * (`referral-release-gate-run.ts`).
  */
-export class ReferralReleaseGate extends ReleaseGate<ReferralReleaseGate>()(
+export type ReferralReleaseGate = CheckoutGate;
+export const ReferralReleaseGate = ReleaseGate<CheckoutGate>()(
   "@deskohub-workspace/referrals/ReferralReleaseGate",
   "referrals"
-) {}
+);
 
 /**
  * Any run failure, including a defect or a runtime that cannot start,

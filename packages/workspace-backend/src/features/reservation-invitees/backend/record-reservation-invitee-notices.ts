@@ -1,10 +1,13 @@
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { WorkspaceTransaction } from "@/db/database.service";
-import { reservationInviteeNotices, reservationInvitees } from "@/db/schema";
-import type { ReservationInviteeNoticeKind } from "@/db/schema/reservation-invitee-notices";
-import { WorkspaceLocks } from "@/db/workspace-locks";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { WorkspaceTransaction } from "../../../db/database.service";
+import {
+  reservationInviteeNotices,
+  reservationInvitees,
+} from "../../../db/schema";
+import type { ReservationInviteeNoticeKind } from "../../../db/schema/reservation-invitee-notices";
+import { WorkspaceLocks } from "../../../db/workspace-locks";
 
 /**
  * A booking transition records one notice per current recipient in its own

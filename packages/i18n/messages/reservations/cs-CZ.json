@@ -29,5 +29,27 @@
   "withdrawalReceivedTitle": "Odstoupení od smlouvy jsme přijali",
   "withdrawalSubmittedAt": "Odesláno",
   "withdrawalReceivedEmailed": "Potvrzení jsme poslali na {email}. Peníze vrátíme na původní platební metodu do 14 dnů.",
-  "withdrawalClose": "Zavřít"
+  "withdrawalClose": "Zavřít",
+  "reservationOpenSpaceTitle": "Sdílené místo",
+  "reservationReservedDeskTitle": "Vyhrazené místo",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "Zasedací místnost",
+  "reservationOfficeProductTitle": "Soukromá kancelář",
+  "reservationTableProductTitle": "Týmový stůl",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "celý den",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hodina",
+        "countPlural=few": "{count} hodiny",
+        "countPlural=other": "{count} hodin"
+      }
+    }
+  ],
+  "reservationErrorMessage": "Platbu se nepodařilo spustit. Zkontroluj prosím údaje a zkus to znovu."
 }

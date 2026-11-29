@@ -5,12 +5,9 @@ export {
   CustomerAccountFailureCause,
   type CustomerAccountId,
   type CustomerAccountLinkFailure,
-  type CustomerAccountSupportReason,
   type CustomerSessionReadDiagnostic,
   customerAccountIdSchema,
   customerAccountUnavailable,
   isCustomerAccountAccessDenial,
-  isCustomerAccountSupportRequired,
-  isCustomerProfileMissing,
   mapCustomerAccountFailure,
 } from "@deskohub/workspace-domain/features/account/customer-account";

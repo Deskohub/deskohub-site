@@ -6,10 +6,7 @@ import {
   SchemaGetter,
   SchemaIssue,
 } from "effect";
-import {
-  isWorkspaceCoworkCurrentProductTier,
-  type WorkspaceProductMonitorOption,
-} from "@/features/checkout/product-catalog";
+import { isWorkspaceCoworkCurrentProductTier } from "@/features/checkout/product-catalog";
 import { m } from "@/features/i18n";
 import {
   coworkReservationProductInputSchema,
@@ -175,6 +172,7 @@ export type NormalizedCoworkReservationForm =
 export type NormalizedCurrentCoworkReservationForm =
   typeof normalizedCurrentCoworkReservationFormSchema.Type;
 
+export { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-checkout-attempt-details";
 export {
   type CoworkReservationDetails,
   coworkAdvertisedPriceReservationSchema,
@@ -182,24 +180,6 @@ export {
   getCoworkAdvertisedPriceReservation,
   getCoworkReservationDetails,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-pricing";
-
-export type CoworkCheckoutAttemptDetails = {
-  readonly kind: NormalizedCoworkReservationOrder["kind"];
-  readonly date: NormalizedCoworkReservationOrder["date"];
-  readonly entryTier: NormalizedCoworkReservationOrder["entryTier"];
-  readonly coffee: boolean;
-  readonly monitorOption: WorkspaceProductMonitorOption | null;
-};
-
-export const getCoworkCheckoutAttemptDetails = (
-  reservation: NormalizedCoworkReservationOrder
-): CoworkCheckoutAttemptDetails => ({
-  kind: reservation.kind,
-  date: reservation.date,
-  entryTier: reservation.entryTier,
-  coffee: reservation.coffee,
-  monitorOption: reservation.monitorOption ?? null,
-});
 
 const getCoworkReservationStayIssues = (data: {
   readonly entryTier: WorkspaceCoworkProductTier;

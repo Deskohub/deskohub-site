@@ -961,7 +961,7 @@ describe.skipIf(!postgresDatabase)(
         );
       });
 
-      test("reuses the attempt's hold for an immediate retry and refreshes its details", async () => {
+      test("reuses the attempt's hold, refreshes its details and restores cleanup delivery", async () => {
         const author = await newAuthor();
         const holds = makeHolds();
         const request = holdRequest({ author });
@@ -983,8 +983,13 @@ describe.skipIf(!postgresDatabase)(
         expect(retry).not.toHaveProperty("pricedFor");
         expect(rows[0]?.locale).toBe("cs-CZ");
         expect(holds.dotypos.createReservation).toHaveBeenCalledTimes(1);
-        // The retry schedules no second cleanup for the same hold.
-        expect(holds.enqueueCleanup).toHaveBeenCalledTimes(1);
+        expect(holds.enqueueCleanup).toHaveBeenCalledTimes(2);
+        const [initial] = requireValue(holds.enqueueCleanup.mock.calls[0]);
+        const [replayed] = requireValue(holds.enqueueCleanup.mock.calls[1]);
+        expect(replayed.orderId).toBe(initial.orderId);
+        expect(replayed.reservationHoldExpiresAt.epochMilliseconds).toBe(
+          initial.reservationHoldExpiresAt.epochMilliseconds
+        );
       });
 
       test("creates one Dotypos hold when identical requests race for an attempt", async () => {
@@ -1003,6 +1008,7 @@ describe.skipIf(!postgresDatabase)(
           "created",
           "reused",
         ]);
+        expect(holds.enqueueCleanup).toHaveBeenCalledTimes(2);
         // The request that lost the claim prices the hold for the
         // customer the winner created it for.
         expect(results.find(({ kind }) => kind === "reused")).toMatchObject({

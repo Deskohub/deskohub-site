@@ -67,7 +67,6 @@ export {
   getMeetingRoomReservationDetails,
   type MeetingRoomReservationDetails,
   meetingRoomAdvertisedPriceReservationSchema,
-  meetingRoomReservationDetailsSchema,
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
 
 export type MeetingRoomReservationProductInput = Pick<

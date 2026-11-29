@@ -1,4 +1,8 @@
-import { Context, Data, Effect, Layer } from "effect";
+import {
+  ReservationHoldCleanupScheduleService as CleanupScheduler,
+  ReservationHoldCleanupScheduleError,
+} from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-scheduler";
+import { Data, Effect, Layer } from "effect";
 import { QueueRedelivery } from "@/shared/backend/queue/queue-consumer";
 import {
   QueuePublisher,
@@ -10,23 +14,10 @@ import {
   ReservationHoldCleanupService,
 } from "./reservation-hold-cleanup.service";
 import {
-  type ReservationHoldCleanupSchedule,
   type ReservationHoldCleanupSchedulePayload,
   reservationHoldCleanupTopic,
 } from "./reservation-hold-cleanup-topic";
 import { HoldCancellationInProgress } from "./unpaid-hold-release.service";
-
-class ReservationHoldCleanupScheduleError extends Data.TaggedError(
-  "ReservationHoldCleanupScheduleError"
-)<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {
-  static fromError(message: string) {
-    return (cause: unknown) =>
-      new ReservationHoldCleanupScheduleError({ message, cause });
-  }
-}
 
 /** Redelivers the message once the provider's abandonment window ends. */
 class ReservationHoldCleanupDeferredError extends Data.TaggedError(
@@ -35,21 +26,12 @@ class ReservationHoldCleanupDeferredError extends Data.TaggedError(
   readonly redeliverAt: Temporal.Instant;
 }> {}
 
-interface IReservationHoldCleanupScheduleService {
-  readonly enqueueCleanup: (
-    input: ReservationHoldCleanupSchedule
-  ) => Effect.Effect<void, ReservationHoldCleanupScheduleError>;
-}
-
 const enqueueOutcomeMessages = {
   duplicate: "Reservation hold cleanup was already enqueued",
   published: "Reservation hold cleanup enqueued",
 } satisfies Record<QueuePublishOutcome, string>;
 
-export class ReservationHoldCleanupScheduleService extends Context.Service<
-  ReservationHoldCleanupScheduleService,
-  IReservationHoldCleanupScheduleService
->()("ReservationHoldCleanupScheduleService") {
+export class ReservationHoldCleanupScheduleService extends CleanupScheduler {
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {

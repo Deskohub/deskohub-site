@@ -53,3 +53,7 @@ export const checkoutAttemptIdSchema = Schema.NonEmptyString.pipe(
   description: "Browser-generated identifier for one checkout submission.",
 });
 export type CheckoutAttemptId = typeof checkoutAttemptIdSchema.Type;
+
+export const promoteCheckoutAttemptToSessionId = (
+  attemptId: CheckoutAttemptId
+): CheckoutSessionId => checkoutSessionIdSchema.make(attemptId);

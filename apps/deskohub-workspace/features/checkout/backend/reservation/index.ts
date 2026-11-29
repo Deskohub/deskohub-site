@@ -1,13 +1,4 @@
-export { splitCustomerName } from "./dotypos-customer-policy";
-export {
-  createWorkspaceDotyposReservation,
-  dotyposReservationLogFields,
-  withWorkspaceReservationCapacity,
-} from "./dotypos-reservation.adapter";
-export {
-  getWorkspaceReservationInterval,
-  WorkspaceTableAssignmentService,
-} from "./workspace-table-assignment.service";
+export { WorkspaceTableAssignmentService } from "./workspace-table-assignment.service";
 export {
   excludeDotyposReservationsById,
   getOccupancyWindow,

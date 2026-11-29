@@ -34,21 +34,23 @@ const discountCaller = Effect.fnUntraced(function* (locale: Locale) {
   );
 });
 
-const checkoutDiscountRelease = Effect.gen(function* () {
+export const checkoutDiscountRelease = Effect.fnUntraced(function* (
+  operation: Parameters<
+    DiscountReleaseGateService["Service"]["evaluate"]
+  >[0]["operation"]
+) {
   const discountGates = yield* DiscountReleaseGateService;
   const referralGate = yield* ReferralReleaseGate;
-  const discounts = yield* discountGates.evaluate({
-    operation: "apply_discount_code",
-  });
+  const discounts = yield* discountGates.evaluate({ operation });
   return { ...discounts, referrals: yield* referralGate.isOpen };
-}).pipe(Effect.provide(DiscountReleaseGateService.Live));
+}, Effect.provide(DiscountReleaseGateService.Live));
 
 export const applyRemoteDiscountCode = Effect.fnUntraced(function* (
   { locale, payStateToken, submittedCode }: ApplyDiscountCodeInput,
   preview: Preview
 ) {
   const caller = yield* discountCaller(locale);
-  const release = yield* checkoutDiscountRelease;
+  const release = yield* checkoutDiscountRelease("apply_discount_code");
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     caller,
     preview,
@@ -84,7 +86,7 @@ export const clearRemoteDiscountCode = Effect.fnUntraced(function* (
   preview: Preview
 ) {
   const caller = yield* discountCaller(locale);
-  const release = yield* checkoutDiscountRelease;
+  const release = yield* checkoutDiscountRelease("apply_discount_code");
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     caller,
     preview,
