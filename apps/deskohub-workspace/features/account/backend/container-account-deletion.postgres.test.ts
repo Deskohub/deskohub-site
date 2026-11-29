@@ -5,7 +5,6 @@ import {
   type CloudinaryPublicId,
   CloudinaryPublicIdSchema,
 } from "@deskohub/cloudinary";
-import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import { DotyposService } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
@@ -18,6 +17,7 @@ import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/
 import { makeContainerAccountDeletion } from "@deskohub/workspace-backend/features/account/backend/container-account-deletion";
 import { CustomerAccountDeletionService } from "@deskohub/workspace-backend/features/account/backend/customer-account-deletion";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { CloudinaryService } from "@deskohub/workspace-backend/shared/cloudinary";
 import { AccountRpcs, layerCallerContextClient } from "@deskohub/workspace-rpc";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";

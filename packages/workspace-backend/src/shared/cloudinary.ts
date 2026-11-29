@@ -5,6 +5,8 @@ import {
 } from "@deskohub/cloudinary/runtime";
 import { Config, Effect, Layer, Redacted } from "effect";
 
+export { CloudinaryService };
+
 export const makeWorkspaceCloudinaryLayer = (
   config: Pick<CloudinaryConfig, "cloudName" | "apiKey" | "apiSecret">
 ) =>

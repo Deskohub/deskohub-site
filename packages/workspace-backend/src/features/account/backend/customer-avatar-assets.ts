@@ -104,7 +104,11 @@ export class CustomerAvatarSettings extends Context.Service<
           WORKSPACE_REVISION_SHA: Option.getOrUndefined(
             Option.orElse(
               Option.filter(WORKSPACE_REVISION_SHA, (sha) => sha.trim() !== ""),
-              () => WORKSPACE_PREVIEW_COMMIT_SHA
+              () =>
+                Option.filter(
+                  WORKSPACE_PREVIEW_COMMIT_SHA,
+                  (sha) => sha.trim() !== ""
+                )
             )
           ),
         }),
