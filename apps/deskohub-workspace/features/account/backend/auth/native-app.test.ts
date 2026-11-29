@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { androidApkKeyHashOrigin } from "@deskohub/workspace-backend/features/account/auth/android-apk-key-hash-origin";
 import {
-  androidApkKeyHashOrigin,
   nativeApp,
   nativeAppOrigin,
   signingCertificateFingerprintSchema,
-} from "@deskohub/workspace-backend/features/account/auth/native-app";
+} from "@deskohub/workspace-domain/features/account/native-app";
 import { Schema } from "effect";
 
 describe("native app identity", () => {

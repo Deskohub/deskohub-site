@@ -2,8 +2,8 @@ import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { dotyposApiTimeoutDefaultMilliseconds } from "@deskohub/dotypos/api-timeout";
 import { igloohomeApiTimeoutMaximumMilliseconds } from "@deskohub/igloohome/config";
 import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
-import { signingCertificateFingerprintSchema } from "@deskohub/workspace-backend/features/account/auth/native-app";
 import { reviewAccountCredentialsSchema } from "@deskohub/workspace-backend/features/account/auth/review-account-credentials";
+import { signingCertificateFingerprintSchema } from "@deskohub/workspace-domain/features/account/native-app";
 import { Effect, Schema } from "effect";
 import {
   optionalStringSchema,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { Option } from "effect";
 import {
   type GitHubRelease,

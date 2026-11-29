@@ -3,7 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { Passkey } from "@better-auth/passkey";
-import { nativeAppOrigin } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeAppOrigin } from "@deskohub/workspace-domain/features/account/native-app";
 import type {
   Account,
   RateLimit,

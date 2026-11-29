@@ -16,6 +16,7 @@ import {
   type CustomerAccountId,
   customerAccountIdSchema,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import { nativeAppOrigin } from "@deskohub/workspace-domain/features/account/native-app";
 import {
   APIError,
   type AuthContext,
@@ -59,7 +60,6 @@ import {
   makeCustomerAgentAuthorizationPlugins,
 } from "./customer-agent-authorization-server";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
-import { nativeAppOrigin } from "./native-app";
 import {
   appSignInLocale,
   nativeAppLinkFor,

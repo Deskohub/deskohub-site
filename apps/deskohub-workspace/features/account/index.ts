@@ -1,4 +1,4 @@
-export { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+export { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 export type { CustomerAgentScope } from "./agent-scopes";
 export {
   CustomerAgentAuthorization,

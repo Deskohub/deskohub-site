@@ -1,4 +1,4 @@
-import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { Array as Arr, Option, Order, Schema } from "effect";
 import { compare, valid } from "semver";
 import { parseInstant } from "@/shared/utils/temporal";

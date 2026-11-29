@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import {
   createInstallEnvironment,
   type InstallBrowser,

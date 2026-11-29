@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
-import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { cleanup, render, within } from "@testing-library/react";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";

@@ -5,6 +5,7 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import { customerSignInLocaleHeader } from "@deskohub/workspace-customer-api/customer-locale";
+import { nativeAppOrigin } from "@deskohub/workspace-domain/features/account/native-app";
 import { APIError, type AuthContext, type BetterAuthPlugin } from "better-auth";
 import {
   createAuthEndpoint,
@@ -16,7 +17,6 @@ import { setSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { Data, Effect, Option, Schema } from "effect";
 import { digestVerificationKey } from "./auth-options";
-import { nativeAppOrigin } from "./native-app";
 import type { RunAuthEffect } from "./run-auth-effect";
 
 /**

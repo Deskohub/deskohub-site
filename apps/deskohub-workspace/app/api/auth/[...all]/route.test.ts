@@ -55,13 +55,13 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   withWorkspaceRpcClient: (
     caller: AnonymousCaller,
     _preview: WorkspacePreviewBinding | undefined,
-    use: (client: {
+    run: (client: {
       forward: (
         exchange: typeof HttpExchangeRequest.Type
       ) => Effect.Effect<unknown>;
     }) => unknown
   ) =>
-    use({
+    run({
       forward: (exchange) =>
         Effect.sync(() => {
           forwarded = exchange;

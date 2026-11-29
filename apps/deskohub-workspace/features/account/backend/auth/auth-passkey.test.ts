@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { androidApkKeyHashOrigin } from "@deskohub/workspace-backend/features/account/auth/android-apk-key-hash-origin";
 import { resolvePasskeyRelyingParty } from "@deskohub/workspace-backend/features/account/auth/auth-hosts";
-import {
-  androidApkKeyHashOrigin,
-  nativeApp,
-} from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { Effect, Schema } from "effect";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";

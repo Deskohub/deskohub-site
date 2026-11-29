@@ -1,7 +1,7 @@
 import "@/shared/polyfills/temporal";
 
 import { expect, test } from "bun:test";
-import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { Temporal as PolyfillTemporal } from "@js-temporal/polyfill";
 import type { AndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { formatInstantDate } from "@/shared/utils/date-time-format";

@@ -1,4 +1,4 @@
-import { nativeApp } from "@deskohub/workspace-backend/features/account/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import Interpolate from "@doist/react-interpolate";
 import { Download } from "lucide-react";
 import Image from "next/image";

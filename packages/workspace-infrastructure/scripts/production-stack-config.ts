@@ -157,7 +157,7 @@ if (import.meta.main) {
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),
     authVersion: required("GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION"),
-    emailApiKeyVersion: process.env.GCP_PRODUCTION_EMAIL_API_KEY_VERSION,
+    emailApiKeyVersion: process.env.GCP_PRODUCTION_EMAIL_CREDENTIAL_VERSION,
     reviewAccountCredentialsVersion:
       process.env.GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION,
     alertChannels: required("GCP_PRODUCTION_ALERT_CHANNELS")
