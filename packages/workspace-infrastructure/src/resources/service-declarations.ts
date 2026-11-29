@@ -133,6 +133,14 @@ const containers = (
           ]
         : []),
       ...invokerEnvironment(config, workload),
+      ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin
+        ? [
+            {
+              name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+              value: config.cacheInvalidationFrontendOrigin,
+            },
+          ]
+        : []),
       ...secretEnvironment(config, workload),
     ],
     // Cloud Run routes traffic to an instance only once it reports healthy.

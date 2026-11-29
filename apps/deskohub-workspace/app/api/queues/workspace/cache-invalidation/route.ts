@@ -39,9 +39,7 @@ export const POST = defineCloudTasksQueueRoute(
           Effect.as({
             _tag: "Failed",
             reason: "transient_failure",
-            action: exhausted
-              ? { _tag: "Acknowledge" }
-              : { _tag: "RetryDefault" },
+            action: { _tag: exhausted ? "Acknowledge" : "RetryDefault" },
           } as const)
         );
       })

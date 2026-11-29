@@ -170,6 +170,9 @@ const BaseStackConfig = Schema.Struct({
   mobileUpdatesBucket: GcsBucketName,
   serviceAccounts: WorkspaceServiceAccounts,
   secrets: Schema.Array(SecretReference),
+  cacheInvalidationFrontendOrigin: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/))
+  ),
   capacity: WorkspaceCapacity,
   /** Cloud Scheduler jobs stay paused unless the environment is authorized. */
   schedulesEnabled: Schema.Boolean,

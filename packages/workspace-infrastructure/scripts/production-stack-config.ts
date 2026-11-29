@@ -16,6 +16,7 @@ interface ProductionInputs {
   readonly stateBucket: string;
   readonly databaseVersion: string;
   readonly authVersion: string;
+  readonly reservationAccessVersion?: string | undefined;
   readonly alertChannels: readonly string[];
   readonly posthogOtlp?: {
     readonly ingestHost: string;
@@ -42,7 +43,18 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
         schedulerInvoker: account("scheduler-invoker"),
         mobileUpdatesPublisher: account("mobile-publisher"),
       },
+      cacheInvalidationFrontendOrigin: "https://workspace.deskohub.cz",
       secrets: [
+        ...(inputs.reservationAccessVersion
+          ? [
+              {
+                environmentVariable: "RESERVATION_ACCESS_TOKEN_SECRET",
+                secretId: "workspace-reservation-access-token-secret",
+                version: inputs.reservationAccessVersion,
+                consumers: ["api"],
+              },
+            ]
+          : []),
         {
           environmentVariable: "DATABASE_URL",
           secretId: "workspace-database-url",
@@ -95,7 +107,10 @@ if (import.meta.main) {
             projectToken: required("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN"),
           },
         };
+  const reservationAccessVersion =
+    process.env.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION;
   const config = productionStackConfig({
+    reservationAccessVersion,
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),
     authVersion: required("GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION"),
