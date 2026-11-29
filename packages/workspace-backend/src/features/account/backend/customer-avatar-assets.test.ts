@@ -33,6 +33,21 @@ const cases: ReadonlyArray<{
   {
     settings: {
       WORKSPACE_DEPLOYMENT_STAGE: "preview",
+      WORKSPACE_PREVIEW_COMMIT_SHA: "def456",
+    },
+    expected: Option.some("avatars/preview/def456"),
+  },
+  {
+    settings: {
+      WORKSPACE_DEPLOYMENT_STAGE: "preview",
+      WORKSPACE_REVISION_SHA: "abc123",
+      WORKSPACE_PREVIEW_COMMIT_SHA: "def456",
+    },
+    expected: Option.some("avatars/preview/abc123"),
+  },
+  {
+    settings: {
+      WORKSPACE_DEPLOYMENT_STAGE: "preview",
       K_REVISION: "workspace-api-00001-abc",
     },
     expected: Option.none(),

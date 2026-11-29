@@ -251,7 +251,14 @@ test("returns Better Auth's cookie-clearing Set-Cookie headers with a deletion",
   });
   expect(forwarded).toEqual([sessionCookie]);
   expect(result).toEqual({
-    result: { deletion: { status: "deleted" }, setCookies: [clearingCookie] },
+    result: {
+      deletion: { status: "deleted" },
+      setCookies: [clearingCookie],
+      personAnonymisation: {
+        reason: "deleted-account",
+        accountId: "synthetic-account",
+      },
+    },
     invalidated: [],
   });
 });
@@ -265,6 +272,10 @@ test("retries a deletion an earlier attempt left pending", async () => {
   expect(result.result).toEqual({
     deletion: { status: "deleted" },
     setCookies: [clearingCookie],
+    personAnonymisation: {
+      reason: "deleted-account",
+      accountId: "synthetic-account",
+    },
   });
 });
 
@@ -294,7 +305,11 @@ test.each([
       },
     });
     expect(result).toEqual({
-      result: { deletion: { status }, setCookies: [] },
+      result: {
+        deletion: { status },
+        setCookies: [],
+        personAnonymisation: null,
+      },
       invalidated: [],
     });
   }
@@ -312,6 +327,7 @@ test("asks a signed-out caller to reauthenticate without deleting", async () => 
   expect(result.result).toEqual({
     deletion: { status: "reauthentication-required" },
     setCookies: [],
+    personAnonymisation: null,
   });
 });
 
@@ -320,5 +336,6 @@ test("reports a retryable failure without the container's Better Auth", async ()
   expect(result.result).toEqual({
     deletion: { status: "failed" },
     setCookies: [],
+    personAnonymisation: null,
   });
 });

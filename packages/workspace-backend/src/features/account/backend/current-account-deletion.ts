@@ -1,4 +1,7 @@
-import type { CustomerAccountAccessError } from "@deskohub/workspace-domain/features/account/customer-account";
+import type {
+  CustomerAccountAccessError,
+  CustomerAccountId,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import { Effect, Match } from "effect";
 import {
   CustomerAccountDeletionEndpoint,
@@ -14,10 +17,15 @@ export type CustomerAccountDeletionResult =
 
 /**
  * A deletion's outcome as its caller applies it: a deletion carries the
- * Set-Cookie headers that clear the browser's session cookies.
+ * Set-Cookie headers that clear the browser's session cookies, and the
+ * deleted account, whose PostHog person the caller anonymises.
  */
 export type CustomerAccountDeletionOutcome =
-  | { readonly status: "deleted"; readonly setCookies: readonly string[] }
+  | {
+      readonly status: "deleted";
+      readonly accountId: CustomerAccountId;
+      readonly setCookies: readonly string[];
+    }
   | Exclude<CustomerAccountDeletionResult, { readonly status: "deleted" }>;
 
 /**
@@ -41,7 +49,13 @@ export const requestAccountDeletion = <R>(
   requireVerifiedSession.pipe(
     Effect.matchEffect({
       onFailure: (failure) => refuseSessionDeletion(failure),
-      onSuccess: () => deleteThroughEndpoint(requestHeaders),
+      onSuccess: ({ accountId }) =>
+        deleteThroughEndpoint(requestHeaders).pipe(
+          Effect.map(
+            (outcome): CustomerAccountDeletionOutcome =>
+              outcome.status === "deleted" ? { ...outcome, accountId } : outcome
+          )
+        ),
     }),
     Effect.map((outcome): CustomerAccountDeletionOutcome => outcome),
     Effect.withSpan("account.requestCurrentAccountDeletion")

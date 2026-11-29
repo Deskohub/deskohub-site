@@ -22,6 +22,7 @@ import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
   type CustomerAccountId,
+  customerAccountIdSchema,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
 import { defaultPhoneRegion, type Locale } from "@/features/i18n";
@@ -36,6 +37,7 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { accountCustomerLinkFor } from "./account-customer-link";
+import { AnalyticsPersonAnonymisation } from "./analytics-person-anonymisation";
 import { CustomerAccountDeletionEndpoint } from "./auth/delete-account-endpoint";
 import { CompanyLookupService } from "./company-lookup.service";
 import {
@@ -285,6 +287,44 @@ const remoteDeletionFailure = (
       }).pipe(Effect.as({ status: "failed" } as const));
 
 /**
+ * The backend's deletion as the website applies it. A deletion requests the
+ * anonymisation of the deleted account's PostHog person, which the website
+ * schedules after its own response: the container can't run work after its
+ * response. A deletion without that request breaks the contract.
+ */
+const applyRemoteDeletion = Effect.fnUntraced(function* ({
+  deletion,
+  setCookies,
+  personAnonymisation,
+}: {
+  readonly deletion: {
+    readonly status: CustomerAccountDeletionOutcome["status"];
+  };
+  readonly setCookies: ReadonlyArray<string>;
+  readonly personAnonymisation: { readonly accountId: string } | null;
+}) {
+  if (deletion.status !== "deleted") {
+    return { status: deletion.status } satisfies CustomerAccountDeletionOutcome;
+  }
+  if (personAnonymisation === null) {
+    return yield* Effect.die(
+      new Error("A remote deletion requested no PostHog person anonymisation")
+    );
+  }
+  const accountId = yield* Schema.decodeEffect(customerAccountIdSchema)(
+    personAnonymisation.accountId
+  ).pipe(Effect.orDie);
+  yield* Effect.flatMap(AnalyticsPersonAnonymisation, (anonymisation) =>
+    anonymisation.anonymiseDeletedAccount(accountId)
+  ).pipe(Effect.provide(AnalyticsPersonAnonymisation.Live));
+  return {
+    status: "deleted",
+    accountId,
+    setCookies,
+  } satisfies CustomerAccountDeletionOutcome;
+});
+
+/**
  * Deletes the signed-in account through Better Auth. Over RPC the backend's
  * Better Auth deletes it with this request's cookies and answers the
  * Set-Cookie headers that clear them, which the action applies.
@@ -305,12 +345,7 @@ export const deleteAccountWithTransport = Effect.fnUntraced(function* (
   }
   return yield* callAccount(locale, (client) => client.deleteAccount()).pipe(
     Effect.tap(({ invalidated }) => updateTags(invalidated)),
-    Effect.map(
-      ({ result: { deletion, setCookies } }): CustomerAccountDeletionOutcome =>
-        deletion.status === "deleted"
-          ? { status: "deleted", setCookies }
-          : { status: deletion.status }
-    ),
+    Effect.flatMap(({ result }) => applyRemoteDeletion(result)),
     Effect.catch((failure) => remoteDeletionFailure(accountFailure(failure)))
   );
 });

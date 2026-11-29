@@ -136,12 +136,25 @@ const callerCookieHeaders = Effect.map(
 
 /**
  * The deletion as the website applies it: the Set-Cookie headers that clear
- * the session, which only a deletion carries.
+ * the session, and the PostHog person anonymisation the website runs after
+ * its response, which only a deletion carries. The container sends none
+ * itself: it can't run work after its response.
  */
 const accountDeletion = (outcome: CustomerAccountDeletionOutcome) =>
   outcome.status === "deleted"
-    ? { deletion: { status: outcome.status }, setCookies: outcome.setCookies }
-    : { deletion: { status: outcome.status }, setCookies: [] };
+    ? {
+        deletion: { status: outcome.status },
+        setCookies: outcome.setCookies,
+        personAnonymisation: {
+          reason: "deleted-account" as const,
+          accountId: outcome.accountId,
+        },
+      }
+    : {
+        deletion: { status: outcome.status },
+        setCookies: [],
+        personAnonymisation: null,
+      };
 
 export const AccountRpcHandlers = AccountRpcs.toLayer(
   AccountRpcs.of({

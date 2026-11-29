@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, test } from "bun:test";
 import { CompanyLookupService as CompanyLookupCapability } from "@deskohub/workspace-backend/features/account/backend/company-lookup.service";
 import {
   AccountAccessRefused,
@@ -14,6 +14,7 @@ import { completeCustomerProfileSchema } from "@/features/account/contracts";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+import { AnalyticsPersonAnonymisation } from "./analytics-person-anonymisation";
 
 const { accountBackend } = await import(
   "@/shared/rpc/workspace-backend-preview.server"
@@ -85,10 +86,27 @@ const clearingCookie =
   "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
 const deleteAccount = mock<AccountClient["deleteAccount"]>(() =>
   Effect.succeed({
-    result: { deletion: { status: "deleted" }, setCookies: [clearingCookie] },
+    result: {
+      deletion: { status: "deleted" },
+      setCookies: [clearingCookie],
+      personAnonymisation: {
+        reason: "deleted-account",
+        accountId: "synthetic-account",
+      },
+    },
     invalidated,
   })
 );
+
+const anonymised: string[] = [];
+const originalAnonymisation = AnalyticsPersonAnonymisation.Live;
+AnalyticsPersonAnonymisation.Live = Layer.mock(AnalyticsPersonAnonymisation, {
+  anonymiseDeletedAccount: (accountId) =>
+    Effect.sync(() => void anonymised.push(accountId)),
+});
+afterAll(() => {
+  AnalyticsPersonAnonymisation.Live = originalAnonymisation;
+});
 const remote = mock(
   (
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
@@ -330,10 +348,16 @@ test("refuses an unclassified preview transport before calling the backend", asy
 
 test("returns the backend's cookie-clearing headers with a remote deletion", async () => {
   update.mockClear();
+  anonymised.length = 0;
   const outcome = await Effect.runPromise(
     withRequest(deleteAccountWithTransport("cs-CZ"))
   );
-  expect(outcome).toEqual({ status: "deleted", setCookies: [clearingCookie] });
+  expect(outcome).toEqual({
+    status: "deleted",
+    accountId: "synthetic-account",
+    setCookies: [clearingCookie],
+  });
+  expect(anonymised).toEqual(["synthetic-account"]);
   expect(deleteAccount).toHaveBeenCalledTimes(1);
   expect(update.mock.calls).toEqual(invalidated.map((tag) => [tag]));
 });
@@ -343,13 +367,19 @@ test.each(["reauthentication-required", "refused", "failed"] as const)(
   async (status) => {
     deleteAccount.mockImplementationOnce(() =>
       Effect.succeed({
-        result: { deletion: { status }, setCookies: [] },
+        result: {
+          deletion: { status },
+          setCookies: [],
+          personAnonymisation: null,
+        },
         invalidated: [],
       })
     );
+    anonymised.length = 0;
     expect(
       await Effect.runPromise(withRequest(deleteAccountWithTransport("cs-CZ")))
     ).toEqual({ status });
+    expect(anonymised).toEqual([]);
   }
 );
 

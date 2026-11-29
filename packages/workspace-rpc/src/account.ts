@@ -158,7 +158,9 @@ const CustomerLink = Schema.Struct({
 /**
  * A deletion's outcome. `setCookies` are the Set-Cookie headers Better Auth
  * answered, which clear the browser's session cookies; the website applies
- * them. Only a deletion carries any.
+ * them. Only a deletion carries any, and only a deletion requests the
+ * anonymisation of the deleted account's PostHog person, which the website
+ * runs after its response.
  */
 const AccountDeletion = Schema.Struct({
   deletion: Schema.Struct({
@@ -170,6 +172,12 @@ const AccountDeletion = Schema.Struct({
     ]),
   }),
   setCookies: Schema.Array(Schema.String),
+  personAnonymisation: Schema.NullOr(
+    Schema.Struct({
+      reason: Schema.Literal("deleted-account"),
+      accountId: Schema.NonEmptyString,
+    })
+  ),
 });
 
 export class AccountRpcs extends RpcGroup.make(

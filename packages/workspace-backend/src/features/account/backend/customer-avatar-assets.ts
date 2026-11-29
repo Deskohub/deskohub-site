@@ -77,9 +77,10 @@ export class CustomerAvatarSettings extends Context.Service<
 >()("@deskohub-workspace/account/CustomerAvatarSettings") {
   /**
    * The container's settings: its stage and the website commit it serves. A
-   * preview namespace comes only from `WORKSPACE_REVISION_SHA`, never from
-   * the Cloud Run revision, which names no website commit; without it every
-   * avatar mutation fails closed.
+   * preview namespace comes from `WORKSPACE_REVISION_SHA`, or else from
+   * `WORKSPACE_PREVIEW_COMMIT_SHA`, the website commit a preview container is
+   * bound to; never from the Cloud Run revision, which names no website
+   * commit. Without either every avatar mutation fails closed.
    */
   static Container = Layer.effect(
     this,
@@ -89,11 +90,23 @@ export class CustomerAvatarSettings extends Context.Service<
         WORKSPACE_REVISION_SHA: Config.option(
           Config.String("WORKSPACE_REVISION_SHA")
         ),
+        WORKSPACE_PREVIEW_COMMIT_SHA: Config.option(
+          Config.String("WORKSPACE_PREVIEW_COMMIT_SHA")
+        ),
       }),
-      ({ VERCEL_ENV, WORKSPACE_REVISION_SHA }) => ({
+      ({
+        VERCEL_ENV,
+        WORKSPACE_REVISION_SHA,
+        WORKSPACE_PREVIEW_COMMIT_SHA,
+      }) => ({
         namespace: resolveCustomerAvatarNamespace({
           VERCEL_ENV,
-          WORKSPACE_REVISION_SHA: Option.getOrUndefined(WORKSPACE_REVISION_SHA),
+          WORKSPACE_REVISION_SHA: Option.getOrUndefined(
+            Option.orElse(
+              Option.filter(WORKSPACE_REVISION_SHA, (sha) => sha.trim() !== ""),
+              () => WORKSPACE_PREVIEW_COMMIT_SHA
+            )
+          ),
         }),
       })
     ).pipe(Effect.orElseSucceed(() => ({ namespace: Option.none<string>() })))

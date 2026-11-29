@@ -21,6 +21,12 @@ const schemasFor = (tag: string) => {
       result: Schema.Struct({
         deletion: Schema.Struct({ status: Schema.String }),
         setCookies: Schema.Array(Schema.String),
+        personAnonymisation: Schema.NullOr(
+          Schema.Struct({
+            reason: Schema.Literal("deleted-account"),
+            accountId: Schema.String,
+          })
+        ),
       }),
       invalidated: Schema.Array(Schema.String),
     }),

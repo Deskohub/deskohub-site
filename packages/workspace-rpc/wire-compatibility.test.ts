@@ -551,6 +551,10 @@ const successValues = {
         setCookies: [
           "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax",
         ],
+        personAnonymisation: {
+          reason: "deleted-account",
+          accountId: "synthetic-account",
+        },
       },
       invalidated: [],
     },
@@ -558,6 +562,7 @@ const successValues = {
       result: {
         deletion: { status: "reauthentication-required" },
         setCookies: [],
+        personAnonymisation: null,
       },
       invalidated: [],
     },

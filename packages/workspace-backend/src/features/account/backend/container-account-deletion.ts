@@ -1,8 +1,8 @@
+import type { CloudinaryService } from "@deskohub/cloudinary/runtime";
+import type { DotyposService } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { ContainerCloudinary } from "../../../shared/cloudinary";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { PostHogPersonPrivacyConfig } from "../../../shared/posthog-person-privacy";
 import { checkoutPayStateKeys } from "../../checkout/checkout-pay-state-keys";
 import { ReservationInviteeEmailKeys } from "../../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../../reservation-invitees/backend/reservation-invitees.service";
@@ -20,15 +20,6 @@ import {
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 
 /**
- * The PostHog person deletion runs detached from the deleting request: the
- * container outlives the response, as `after` keeps a Vercel function alive.
- */
-const detachedAnonymisation = AnalyticsPersonAnonymisation.make(
-  (operation, work) =>
-    Effect.forkDetach(work.pipe(Effect.withSpan(operation))).pipe(Effect.asVoid)
-);
-
-/**
  * Better Auth's beforeDelete already identified the account, so the section
  * rechecks only that it is present and reads no session.
  */
@@ -37,31 +28,22 @@ const noSession = Layer.succeed(CustomerAuthentication, {
 });
 
 /**
- * Provider-first account deletion with the container's providers, on the
- * database and advisory lock the caller provides. Built per deletion, so a
- * provider that isn't configured fails that deletion retryably instead of
- * the container's authentication.
+ * Provider-first account deletion on `providers`, the media and point-of-sale
+ * providers, and on the database and advisory lock the caller provides.
  */
-export const containerAccountDeletion =
+export const makeContainerAccountDeletion = <E, R>(
+  providers: Layer.Layer<CloudinaryService | DotyposService, E, R>
+) =>
   CustomerAccountDeletionService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
         CustomerAccountRepository.Default,
-        CustomerDotyposAdapter.Default.pipe(Layer.provide(ContainerDotypos)),
+        CustomerDotyposAdapter.Default,
         CustomerAvatarAssets.Default.pipe(
-          Layer.provide(
-            Layer.merge(CustomerAvatarSettings.Container, ContainerCloudinary)
-          )
+          Layer.provide(CustomerAvatarSettings.Container)
         ),
         ReviewAccounts.Default,
-        detachedAnonymisation.pipe(
-          Layer.provide(
-            Layer.merge(
-              PostHogPersonPrivacyConfig.Container,
-              FetchHttpClient.layer
-            )
-          )
-        ),
+        AnalyticsPersonAnonymisation.DeferredToWebsite,
         CustomerAccountSections.Default.pipe(Layer.provide(noSession)),
         ReservationInvitees.Live.pipe(
           Layer.provide(ReservationInviteeEmailKeys.Live),
@@ -69,5 +51,15 @@ export const containerAccountDeletion =
         )
       )
     ),
-    Layer.provideMerge(CustomerAccountLinkRepository.Default)
+    Layer.provideMerge(CustomerAccountLinkRepository.Default),
+    Layer.provide(providers)
   );
+
+/**
+ * Provider-first account deletion with the container's providers. Built per
+ * deletion, so a provider that isn't configured fails that deletion
+ * retryably instead of the container's authentication.
+ */
+export const containerAccountDeletion = makeContainerAccountDeletion(
+  Layer.merge(ContainerCloudinary, ContainerDotypos)
+);
