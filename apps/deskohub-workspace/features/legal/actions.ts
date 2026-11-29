@@ -1,18 +1,17 @@
 "use server";
 
-import { Effect, Layer, Option, Schema } from "effect";
-import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analytics-person-anonymisation";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
+import { Effect, Option, Schema } from "effect";
 import { locales } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { toConsentCookieTimestamp } from "@/shared/utils/consent-cookie";
-import { AnalyticsConsentLedger } from "./backend/analytics-consent-ledger";
 import {
-  recordSignedInDeviceAnalyticsConsent,
-  resolveSilentAnalyticsGrant,
-} from "./backend/analytics-consent-mirror";
-import { saveAnalyticsPreference } from "./backend/analytics-consent-preference";
-import { MarketingPreferences } from "./backend/marketing-preferences.service";
+  clearMarketingManagement,
+  confirmMarketingManagement,
+  recordDeviceAnalyticsConsent as recordDeviceAnalyticsConsentWithTransport,
+  resolveDeviceSilentAnalyticsGrant,
+  saveAccountAnalyticsPreference as saveAccountAnalyticsPreferenceWithTransport,
+  saveMarketingPreferences,
+} from "./backend/legal-transport.server";
 
 // An account decision's instant as the device's consent cookie takes it, or
 // null without one.
@@ -45,10 +44,7 @@ const saveAction = defineWorkspaceAction(
     schema: saveMarketingPreferencesSchema,
     logInput: false,
   },
-  (input) =>
-    Effect.flatMap(MarketingPreferences, (preferences) =>
-      preferences.save(input)
-    ).pipe(Effect.provide(MarketingPreferences.Live))
+  (input) => saveMarketingPreferences(input)
 );
 
 export const saveMarketingPreferencesAction: typeof saveAction = async (
@@ -64,10 +60,7 @@ const confirmAction = defineWorkspaceAction(
     schema: marketingManagementContextSchema,
     logInput: false,
   },
-  (input) =>
-    Effect.flatMap(MarketingPreferences, (preferences) =>
-      preferences.confirm(input)
-    ).pipe(Effect.provide(MarketingPreferences.ManagementLive))
+  (input, { locale }) => confirmMarketingManagement(input, locale)
 );
 
 export const confirmMarketingManagementAction: typeof confirmAction = async (
@@ -83,10 +76,7 @@ const clearAction = defineWorkspaceAction(
     schema: marketingManagementContextSchema,
     logInput: false,
   },
-  (input) =>
-    Effect.flatMap(MarketingPreferences, (preferences) =>
-      preferences.clear(input)
-    ).pipe(Effect.provide(MarketingPreferences.ManagementLive))
+  (input, { locale }) => clearMarketingManagement(input, locale)
 );
 
 export const clearMarketingManagementAction: typeof clearAction = async (
@@ -108,14 +98,8 @@ const recordDeviceAnalyticsConsentAction = defineWorkspaceAction(
     logInput: false,
   },
   ({ occasion }, { locale }) =>
-    recordSignedInDeviceAnalyticsConsent({ occasion, locale }).pipe(
-      Effect.map(consentCookieTimestampOrNull),
-      Effect.provide(
-        Layer.mergeAll(
-          AnalyticsConsentLedger.Live,
-          CustomerAuthentication.Default
-        )
-      )
+    recordDeviceAnalyticsConsentWithTransport({ occasion, locale }).pipe(
+      Effect.map(consentCookieTimestampOrNull)
     )
 );
 
@@ -140,15 +124,9 @@ const silentAnalyticsGrantAction = defineWorkspaceAction(
     }),
     logInput: false,
   },
-  () =>
-    resolveSilentAnalyticsGrant().pipe(
-      Effect.map(consentCookieTimestampOrNull),
-      Effect.provide(
-        Layer.mergeAll(
-          AnalyticsConsentLedger.Live,
-          CustomerAuthentication.Default
-        )
-      )
+  (_input, { locale }) =>
+    resolveDeviceSilentAnalyticsGrant(locale).pipe(
+      Effect.map(consentCookieTimestampOrNull)
     )
 );
 
@@ -176,7 +154,7 @@ const saveAnalyticsPreferenceAction = defineWorkspaceAction(
     logInput: false,
   },
   ({ granted }, { locale }) =>
-    saveAnalyticsPreference({ granted, locale }).pipe(
+    saveAccountAnalyticsPreferenceWithTransport({ granted, locale }).pipe(
       Effect.map(
         Option.match({
           onNone: () => null,
@@ -185,13 +163,6 @@ const saveAnalyticsPreferenceAction = defineWorkspaceAction(
             decidedAt: toConsentCookieTimestamp(decidedAt),
           }),
         })
-      ),
-      Effect.provide(
-        Layer.mergeAll(
-          AnalyticsConsentLedger.Live,
-          AnalyticsPersonAnonymisation.Live,
-          CustomerAuthentication.Default
-        )
       )
     )
 );

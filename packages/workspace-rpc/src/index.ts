@@ -59,6 +59,14 @@ export {
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
 export {
+  DeviceAnalyticsChoice,
+  LegalRpcs,
+  LegalUnavailable,
+  MarketingManagementCookieWrite,
+  MarketingManagementCredentials,
+  MarketingPreferencesState,
+} from "./legal";
+export {
   ReferralNoticeAccessRefused,
   ReferralsRpcs,
   ReferralsUnavailable,
