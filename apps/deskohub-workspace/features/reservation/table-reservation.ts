@@ -2,66 +2,26 @@ import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/featur
 
 export { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import {
-  type WorkspaceTableProductIdentity,
-  workspaceTableProductIdentitySchema,
-} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+  getTableReservationProductIdentity,
+  type TableReservationDetails,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema, SchemaGetter } from "effect";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
-import { tableReservationKind } from "./reservation-kind";
-import {
-  getTableReservationDurationMinutes,
-  isTableReservationInterval,
-} from "./table-reservation-time";
+import { isTableReservationInterval } from "./table-reservation-time";
 
-export type TableReservationDetails = typeof tableReservationDetailsSchema.Type;
-
-export const tableAdvertisedPriceReservationSchema = Schema.Struct({
-  kind: tableReservationDetailsSchema.fields.kind,
-  details: tableReservationDetailsSchema.check(
-    Schema.makeFilter((reservation) => isTableReservationInterval(reservation))
-  ),
-});
-
-export type TableAdvertisedPriceReservation =
-  typeof tableAdvertisedPriceReservationSchema.Type;
-
-export const tableAdvertisedPriceReservationEquals = Schema.toEquivalence(
-  tableAdvertisedPriceReservationSchema
-);
-
-export const getTableReservationDetails = ({
-  kind,
-  seats,
-  startsAt,
-  endsAt,
-}: TableReservationDetails): TableReservationDetails => ({
-  kind,
-  seats,
-  startsAt,
-  endsAt,
-});
-
-export const getTableAdvertisedPriceReservation = (
-  reservation: TableReservationDetails
-): TableAdvertisedPriceReservation => ({
-  kind: reservation.kind,
-  details: getTableReservationDetails(reservation),
-});
-
-export const getTableReservationProductIdentity = (
-  reservation: TableReservationDetails
-): WorkspaceTableProductIdentity =>
-  workspaceTableProductIdentitySchema.make({
-    kind: tableReservationKind,
-    seats: reservation.seats,
-    durationMinutes: getTableReservationDurationMinutes(reservation),
-  });
+export {
+  getTableAdvertisedPriceReservation,
+  getTableReservationDetails,
+  getTableReservationProductIdentity,
+  type TableReservationDetails,
+  tableAdvertisedPriceReservationSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
 
 export {
   type StoredTableReservationDetails,

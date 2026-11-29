@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Voucher",
+  "checkoutSummaryItemCustomerDiscount": "Customer discount",
+  "checkoutSummaryItemReferralInvitationDiscount": "First booking referral discount",
+  "checkoutSummaryItemReferralDiscount": "Referral discount · eligible invitees: {count}",
   "reservationShowPinCode": "Show PIN code",
   "reservationView": "View reservation",
   "reservationStatusConfirmed": "Confirmed",

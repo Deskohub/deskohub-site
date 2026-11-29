@@ -1,23 +1,12 @@
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match } from "effect";
 import { getCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
-import { reservationQuoteItemSchema } from "@/features/checkout/reservation-quote-item";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { getOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
-import { makeReservationQuoteSchema } from "@/features/checkout/reservation-quote-schema";
 import { getTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import type { DiscountQuote } from "@/features/discounts/contracts";
 import type { ReservationOrderData } from "@/features/reservation/reservation-order";
-
-const reservationQuoteSchema = makeReservationQuoteSchema(
-  Schema.Array(reservationQuoteItemSchema)
-).annotate({
-  identifier: "ReservationQuote",
-  description: "Authoritative reservation quote snapshot.",
-});
-
-export type ReservationQuote = typeof reservationQuoteSchema.Type;
 
 export const buildReservationQuote = Effect.fn("buildReservationQuote")(
   function* (

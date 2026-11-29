@@ -789,7 +789,6 @@
   "checkoutDiscountCodeApplying": "Applying...",
   "checkoutDiscountCodeRemove": "Remove code",
   "checkoutDiscountCodeUnavailable": "That discount, voucher, or referral code isn’t available. Check it and try again, or continue with the current price.",
-  "checkoutVoucherLabel": "Voucher",
   "checkoutDiscountCodeApplied": "Promotion applied: {discount} off 🎉",
   "checkoutReferralDiscountApplied": "Referral invitation discount applied: {discount} off 🎉",
   "checkoutReferralCodeAlreadyAttributed": "This account already has a referral, and it can’t be changed. You can continue with the current price.",
@@ -799,8 +798,6 @@
   "checkoutSummaryItemCoffee": "Coffee",
   "checkoutSummaryItemWorkstation": "Monitor workstation",
   "checkoutSummaryItemMeetingRoom": "Meeting room - {duration}",
-  "checkoutSummaryItemReferralDiscount": "Referral discount · eligible invitees: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "First booking referral discount",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -815,7 +812,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Office discount",
-  "checkoutSummaryItemCustomerDiscount": "Customer discount",
   "checkoutSummaryItemTotal": "Total to pay",
   "checkoutPayConsent": "I agree to the <terms>General Terms and Conditions</terms>, <operatingRules>Operating Rules</operatingRules>.<earlyPerformance> I request the service on the reserved date, within the withdrawal period, and acknowledge my right to withdraw ends once it is fully provided.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Order and pay",

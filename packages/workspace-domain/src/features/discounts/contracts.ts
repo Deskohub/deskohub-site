@@ -128,3 +128,26 @@ export type DiscountQuote = {
   readonly totalDiscount: Money;
   readonly discountedSubtotal: Money;
 };
+
+export const discountAdvertisementQuoteCodec = discountQuoteCodec
+  .pipe(Schema.brand("DiscountAdvertisementQuote"))
+  .annotate({
+    identifier: "DiscountAdvertisementQuote",
+    description:
+      "A discount quote produced only by anonymous advertisement discovery or affirmation.",
+  });
+
+export type DiscountAdvertisementQuote =
+  typeof discountAdvertisementQuoteCodec.Type;
+
+export const affirmedDiscountAdvertisementQuoteCodec =
+  discountAdvertisementQuoteCodec
+    .pipe(Schema.brand("AffirmedDiscountAdvertisementQuote"))
+    .annotate({
+      identifier: "AffirmedDiscountAdvertisementQuote",
+      description:
+        "An anonymous advertisement quote freshly affirmed at reservation submission.",
+    });
+
+export type AffirmedDiscountAdvertisementQuote =
+  typeof affirmedDiscountAdvertisementQuoteCodec.Type;

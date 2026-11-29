@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Ваучер",
+  "checkoutSummaryItemCustomerDiscount": "Клієнтська знижка",
+  "checkoutSummaryItemReferralInvitationDiscount": "Знижка за запрошенням на перше бронювання",
+  "checkoutSummaryItemReferralDiscount": "Знижка за запрошення · зараховані запрошення: {count}",
   "reservationShowPinCode": "Показати PIN-код",
   "reservationView": "Переглянути бронювання",
   "reservationStatusConfirmed": "Підтверджено",

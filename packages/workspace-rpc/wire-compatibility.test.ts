@@ -5,6 +5,8 @@ import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json";
+import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-baseline";
+import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
 import openPayStateSample from "./fixtures/open-pay-state-sample.json";
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
 import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
@@ -32,6 +34,7 @@ import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...checkoutRecorded,
+  ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
 };
@@ -159,7 +162,37 @@ const promotionPreviewRequest = {
   submittedCode: "SYNTHETIC",
 };
 
+const discountRelease = {
+  calendarSales: true,
+  customerDiscounts: true,
+  discountCodes: true,
+  referrals: true,
+};
+const checkoutDiscountRequest = {
+  payStateToken: "synthetic.iv.ciphertext.tag",
+  release: discountRelease,
+};
+const freshDiscountPayState = {
+  freshPayUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
+  freshPayStateToken: "fresh.iv.ciphertext.tag",
+  expiresAt: "2099-01-01T00:00:00Z",
+};
+
 const successValues = {
+  "Checkout.applyDiscountCode": [
+    {
+      result: { status: "applied", ...freshDiscountPayState },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
+  ],
+  "Checkout.clearDiscountCode": [
+    {
+      result: { status: "cleared", ...freshDiscountPayState },
+      invalidated: [],
+    },
+    { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
+  ],
   "Checkout.reissuePayState": [
     {
       result: {
@@ -379,6 +412,16 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "Checkout.applyDiscountCode":
+      return {
+        request: { ...checkoutDiscountRequest, submittedCode: "SYNTHETIC" },
+        rejected: new PayStateRejected(),
+      };
+    case "Checkout.clearDiscountCode":
+      return {
+        request: checkoutDiscountRequest,
+        rejected: new PayStateRejected(),
+      };
     case "Checkout.reissuePayState":
     case "Checkout.openPayState":
       return {
@@ -681,9 +724,15 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       const read = isProtectedRead(sample.tag)
         ? readProtectedReservationBaseline
         : readBaseline;
-      const reader = sample.tag.startsWith("Checkout.")
-        ? readCheckoutBaseline
-        : read;
+      let reader = read;
+      if (
+        sample.tag === "Checkout.applyDiscountCode" ||
+        sample.tag === "Checkout.clearDiscountCode"
+      ) {
+        reader = readCheckoutDiscountBaseline;
+      } else if (sample.tag.startsWith("Checkout.")) {
+        reader = readCheckoutBaseline;
+      }
       expect(reader(sample.tag, sample.kind, sample.encoded)).toEqual(
         sample.expected
       );

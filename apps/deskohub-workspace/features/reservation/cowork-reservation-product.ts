@@ -41,12 +41,7 @@ export const coworkReservationProductInputSchema = Schema.Struct({
 export type { WorkspaceCoworkAvailabilityTarget } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 export {
   getWorkspaceCoworkProductKey,
-  normalizedBasicCoworkReservationProductSchema,
   normalizedCoworkReservationProductSchema,
-  normalizedOpenSpaceCoworkReservationProductSchema,
-  normalizedPlusCoworkReservationProductSchema,
-  normalizedProfiCoworkReservationProductSchema,
-  normalizedReservedDeskCoworkReservationProductSchema,
   storedCoworkReservationDetailsSchema,
   workspaceCoworkProductKeySchema,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";

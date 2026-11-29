@@ -3,7 +3,6 @@ export {
   CustomerAccountAccessError,
   type CustomerAccountAccessFailure,
   CustomerAccountFailureCause,
-  type CustomerAccountFailureCode,
   type CustomerAccountId,
   type CustomerAccountLinkFailure,
   type CustomerAccountSupportReason,

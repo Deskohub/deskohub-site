@@ -785,7 +785,6 @@
   "checkoutDiscountCodeApplying": "Đang áp dụng...",
   "checkoutDiscountCodeRemove": "Xóa mã",
   "checkoutDiscountCodeUnavailable": "Mã giảm giá, mã giới thiệu hoặc voucher này không khả dụng. Hãy kiểm tra lại và thử lại, hoặc tiếp tục với giá hiện tại.",
-  "checkoutVoucherLabel": "Voucher",
   "checkoutDiscountCodeApplied": "Đã áp dụng mã: giảm {discount} 🎉",
   "checkoutReferralDiscountApplied": "Đã áp dụng giảm giá giới thiệu cho lần đặt chỗ đầu tiên: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Tài khoản này đã có lượt giới thiệu và không thể thay đổi. Bạn có thể tiếp tục với giá hiện tại.",
@@ -795,8 +794,6 @@
   "checkoutSummaryItemCoffee": "Cà phê",
   "checkoutSummaryItemWorkstation": "Trạm làm việc có màn hình",
   "checkoutSummaryItemMeetingRoom": "Phòng họp - {duration}",
-  "checkoutSummaryItemReferralDiscount": "Giảm giá giới thiệu · khách được mời đủ điều kiện: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Giảm giá giới thiệu cho lần đặt chỗ đầu tiên",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -810,7 +807,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Giảm giá văn phòng",
-  "checkoutSummaryItemCustomerDiscount": "Giảm giá khách hàng",
   "checkoutSummaryItemTotal": "Tổng cần thanh toán",
   "checkoutPayConsent": "Tôi đồng ý với <terms>Điều kiện Giao dịch Chung</terms> và <operatingRules>Nội quy</operatingRules>.<earlyPerformance> Tôi yêu cầu được cung cấp dịch vụ vào ngày đã đặt, trong thời hạn rút khỏi hợp đồng, và xác nhận rằng quyền rút khỏi hợp đồng của tôi chấm dứt khi dịch vụ đã được cung cấp đầy đủ.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Đặt và thanh toán",

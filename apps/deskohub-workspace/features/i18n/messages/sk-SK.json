@@ -797,7 +797,6 @@
   "checkoutDiscountCodeApplying": "Uplatňuje sa...",
   "checkoutDiscountCodeRemove": "Odstrániť kód",
   "checkoutDiscountCodeUnavailable": "Tento zľavový kód, odporúčací kód alebo kód poukážky nie je dostupný. Skontroluj ho a skús to znova alebo pokračuj s aktuálnou cenou.",
-  "checkoutVoucherLabel": "Poukážka",
   "checkoutDiscountCodeApplied": "Kód uplatnený: zľava {discount} 🎉",
   "checkoutReferralDiscountApplied": "Odporúčacia zľava na prvú rezerváciu uplatnená: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Tento účet už má odporúčanie a nedá sa zmeniť. Môžeš pokračovať s aktuálnou cenou.",
@@ -807,8 +806,6 @@
   "checkoutSummaryItemCoffee": "Káva",
   "checkoutSummaryItemWorkstation": "Pracovná stanica s monitormi",
   "checkoutSummaryItemMeetingRoom": "Zasadacia miestnosť - {duration}",
-  "checkoutSummaryItemReferralDiscount": "Odporúčacia zľava · oprávnení pozvaní zákazníci: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Odporúčacia zľava na prvú rezerváciu",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -825,7 +822,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Zľava na kanceláriu",
-  "checkoutSummaryItemCustomerDiscount": "Zákaznícka zľava",
   "checkoutSummaryItemTotal": "Spolu na úhradu",
   "checkoutPayConsent": "Súhlasím s dokumentmi <terms>Všeobecné obchodné podmienky</terms>, <operatingRules>Prevádzkový poriadok</operatingRules>.<earlyPerformance> Žiadam o poskytnutie služby v rezervovanom termíne, počas lehoty na odstúpenie od zmluvy, a beriem na vedomie, že po jej úplnom poskytnutí moje právo odstúpiť od zmluvy zaniká.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Objednať s povinnosťou platby",

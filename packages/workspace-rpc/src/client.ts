@@ -17,7 +17,11 @@ import {
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
-import type { OpenPayStateRequest } from "./checkout";
+import type {
+  ApplyCheckoutDiscountCodeRequest,
+  ClearCheckoutDiscountCodeRequest,
+  OpenPayStateRequest,
+} from "./checkout";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -299,6 +303,12 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Checkout.openPayState", payload)),
       reissuePayState: (payload: typeof OpenPayStateRequest.Type) =>
         withBackendFailures(client("Checkout.reissuePayState", payload)),
+      applyDiscountCode: (
+        payload: typeof ApplyCheckoutDiscountCodeRequest.Type
+      ) => withBackendFailures(client("Checkout.applyDiscountCode", payload)),
+      clearDiscountCode: (
+        payload: typeof ClearCheckoutDiscountCodeRequest.Type
+      ) => withBackendFailures(client("Checkout.clearDiscountCode", payload)),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>

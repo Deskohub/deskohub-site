@@ -7,12 +7,9 @@ import {
   CalendarResourceConfig,
   CalendarResourceConfigSchema,
 } from "@deskohub/workspace-backend/shared/calendar-resource-config";
-import { Duration, Layer, Schema } from "effect";
+import { getGoogleCalendarRequestTimeout } from "@deskohub/workspace-backend/shared/google-calendar-request-timeout";
+import { Layer, Schema } from "effect";
 import { env } from "@/env";
-import {
-  byStage,
-  type DeploymentEnvironment,
-} from "@/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 export {
@@ -32,17 +29,7 @@ export const CalendarResourceConfigLive = Layer.effect(
   })
 );
 
-/**
- * One Google Calendar request attempt. A timed-out attempt is retried once,
- * so a single stalled request does not fail the load.
- */
-export const getGoogleCalendarRequestTimeout = (
-  deploymentEnvironment: DeploymentEnvironment
-) =>
-  byStage(deploymentEnvironment, {
-    production: Duration.seconds(5),
-    otherwise: Duration.seconds(15),
-  });
+export { getGoogleCalendarRequestTimeout };
 
 export const WorkspaceGoogleCalendarLayer = GoogleCalendarService.Default.pipe(
   Layer.provide(

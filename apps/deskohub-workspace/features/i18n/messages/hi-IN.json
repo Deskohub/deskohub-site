@@ -789,7 +789,6 @@
   "checkoutDiscountCodeApplying": "लागू हो रहा है…",
   "checkoutDiscountCodeRemove": "कोड हटाएँ",
   "checkoutDiscountCodeUnavailable": "यह छूट कोड, रेफ़रल कोड या वाउचर उपलब्ध नहीं है। उसे जाँचकर फिर से कोशिश करें, या मौजूदा कीमत पर आगे बढ़ें।",
-  "checkoutVoucherLabel": "वाउचर",
   "checkoutDiscountCodeApplied": "कोड लागू हो गया: {discount} की छूट 🎉",
   "checkoutReferralDiscountApplied": "पहली बुकिंग पर रेफ़रल छूट लागू हो गई: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "इस खाते पर पहले से एक रेफ़रल दर्ज है और उसे बदला नहीं जा सकता। आप चाहें तो मौजूदा कीमत पर आगे बढ़ें।",
@@ -799,8 +798,6 @@
   "checkoutSummaryItemCoffee": "कॉफ़ी",
   "checkoutSummaryItemWorkstation": "मॉनिटर वाला वर्कस्टेशन",
   "checkoutSummaryItemMeetingRoom": "मीटिंग रूम – {duration}",
-  "checkoutSummaryItemReferralDiscount": "रेफ़रल छूट · योग्य आमंत्रित व्यक्ति: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "पहली बुकिंग पर रेफ़रल छूट",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -815,7 +812,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "ऑफ़िस पर छूट",
-  "checkoutSummaryItemCustomerDiscount": "ग्राहक छूट",
   "checkoutSummaryItemTotal": "कुल भुगतान राशि",
   "checkoutPayConsent": "मैं इन दस्तावेज़ों से सहमत हूँ: <terms>सामान्य नियम और शर्तें</terms>, <operatingRules>परिसर नियमावली</operatingRules>।<earlyPerformance> मेरा अनुरोध है कि सेवा बुक की गई तारीख पर, अनुबंध से हटने की अवधि के भीतर, दी जाए, और मुझे जानकारी है कि सेवा पूरी तरह दिए जाने के बाद अनुबंध से हटने का मेरा अधिकार समाप्त हो जाता है।</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "ऑर्डर करें और भुगतान करें",

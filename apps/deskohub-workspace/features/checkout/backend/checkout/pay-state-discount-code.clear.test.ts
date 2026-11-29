@@ -1,3 +1,4 @@
+import { withPreviewBackendDeadline } from "@/shared/rpc/workspace-backend-preview.server";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
@@ -311,6 +312,15 @@ describe("clearDiscountCodeFromPayState", () => {
         );
 
         expect(listEvents).toHaveBeenCalledTimes(1);
+        expect(exit._tag).toBe("Success");
+      });
+
+      test("completes removal within the preview RPC budget", async () => {
+        const { input } = await removal();
+        const exit = await withPreviewBackendDeadline(
+          prepareClear(input).effect,
+          getDiscountCodeChangeDeadline(deploymentEnvironment)
+        ).pipe(Effect.exit, withInstantSleeps, Effect.runPromise);
         expect(exit._tag).toBe("Success");
       });
 

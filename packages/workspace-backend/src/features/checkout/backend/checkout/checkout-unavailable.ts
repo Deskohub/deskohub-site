@@ -1,24 +1,9 @@
+import type { CheckoutUnavailableReason } from "@deskohub/workspace-domain/features/checkout/checkout-unavailable-reason";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Data, Schema } from "effect";
+import { Data } from "effect";
 import type { SignedPayState } from "./pay-state";
 
-const checkoutUnavailableReasonSchema = Schema.Literals([
-  "missing_checkout_session",
-  "missing_reservation",
-  "not_current",
-  "retried_attempt_replaced",
-  "payment_ended",
-  "not_held",
-  "expired",
-  "missing_dotypos_reservation",
-  "dotypos_not_pending",
-]).annotate({
-  identifier: "CheckoutUnavailableReason",
-  description: "Why a Pay state's order can't be paid now.",
-});
-
-export type CheckoutUnavailableReason =
-  typeof checkoutUnavailableReasonSchema.Type;
+export type { CheckoutUnavailableReason };
 
 /**
  * A Pay state's order can't be paid now. `restartKind` is the reservation

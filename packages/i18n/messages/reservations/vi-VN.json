@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Voucher",
+  "checkoutSummaryItemCustomerDiscount": "Giảm giá khách hàng",
+  "checkoutSummaryItemReferralInvitationDiscount": "Giảm giá giới thiệu cho lần đặt chỗ đầu tiên",
+  "checkoutSummaryItemReferralDiscount": "Giảm giá giới thiệu · khách được mời đủ điều kiện: {count}",
   "reservationShowPinCode": "Hiện mã PIN",
   "reservationView": "Xem đặt chỗ",
   "reservationStatusConfirmed": "Đã xác nhận",

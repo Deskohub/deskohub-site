@@ -1,6 +1,1 @@
-export {
-  type ReferralSignupOutcome,
-  referralAttributions,
-  referralCodes,
-  referralInvitationClaims,
-} from "@deskohub/workspace-backend/db/schema/referrals";
+export type { ReferralSignupOutcome } from "@deskohub/workspace-backend/db/schema/referrals";

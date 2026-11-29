@@ -1,6 +1,6 @@
+import type { WithdrawableContractKind } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
-import { contractWithdrawals } from "@/db/schema";
-import type { WithdrawableContractKind } from "../withdrawal-identifiers";
+import { contractWithdrawals } from "../../../db/schema";
 
 /**
  * Whether the family's contract in `contractId` has a recorded withdrawal
