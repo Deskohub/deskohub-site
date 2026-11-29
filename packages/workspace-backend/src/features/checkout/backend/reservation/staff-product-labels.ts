@@ -1,4 +1,6 @@
-import catalog from "@deskohub/i18n/messages/reservations/cs-CZ.json";
+import catalog from "@deskohub/i18n/messages/reservations/cs-CZ.json" with {
+  type: "json",
+};
 import {
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
