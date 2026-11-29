@@ -21,6 +21,7 @@ import type {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
 } from "./account";
+import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -326,6 +327,12 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
+      prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
+        withBackendFailures(client("Avatar.prepareUpload", payload)),
+      commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
+        withBackendFailures(client("Avatar.commitUpload", payload)),
+      removeAvatar: (payload: typeof AvatarReleaseRequest.Type) =>
+        withBackendFailures(client("Avatar.remove", payload)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>

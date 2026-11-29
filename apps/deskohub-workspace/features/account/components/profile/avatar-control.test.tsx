@@ -46,6 +46,9 @@ mock.module("next/navigation", () => ({
 }));
 
 mock.module("@/features/account/avatar-actions", (): typeof avatarActions => ({
+  prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
+  commitCustomerAvatarUpload: () =>
+    Promise.resolve({ data: { status: "retryable" } }),
   uploadCustomerAvatar: (input) => uploadResult(input),
   removeCustomerAvatar,
 }));
