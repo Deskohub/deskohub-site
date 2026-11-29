@@ -170,18 +170,28 @@ const updateInvalidated = <A>({
 
 /**
  * A buyer the backend refuses to recognise answers as signed out, as an
- * inactive session does on this deployment.
+ * inactive session does on this deployment. A review account, which the
+ * backend forbids, answers as this deployment's purchase refuses it: with no
+ * Dotypos customer it cannot start a purchase, so it owns no order to
+ * reprice or pay.
  */
-const signedOutWhenRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
-  const signedOut = () => Effect.succeed({ status: "signed_out" as const });
-  return effect.pipe(
-    Effect.catchTags({
-      CallerUnauthenticated: signedOut,
-      CallerDeletionPending: signedOut,
-      CallerEmailUnverified: signedOut,
-    })
-  );
-};
+const refusedCaller =
+  (forbidden: "buyer-profile-required" | "unavailable") =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const signedOut = () => Effect.succeed({ status: "signed_out" as const });
+    return effect.pipe(
+      Effect.catchTags({
+        CallerUnauthenticated: signedOut,
+        CallerDeletionPending: signedOut,
+        CallerEmailUnverified: signedOut,
+        CallerForbidden: () =>
+          Effect.succeed({
+            status: "purchase_error" as const,
+            reason: forbidden,
+          }),
+      })
+    );
+  };
 
 /** Replays what a backend payment step left for this deployment. */
 const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
@@ -237,7 +247,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
   const context = yield* remoteContext;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
-  const result = yield* withWorkspaceRpcClient(
+  const result: BeginEntryPackResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(input.locale),
     preview,
     (client) =>
@@ -251,7 +261,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     checkoutSubmitDeadline
   ).pipe(
     Effect.map((response) => updateInvalidated(response).checkout),
-    signedOutWhenRefused
+    refusedCaller("buyer-profile-required")
   );
   return result;
 });
@@ -272,7 +282,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
   const context = yield* remoteContext;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
-  const result = yield* withWorkspaceRpcClient(
+  const result: BeginUnlimitedResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(input.locale),
     preview,
     (client) =>
@@ -286,7 +296,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     checkoutSubmitDeadline
   ).pipe(
     Effect.map((response) => updateInvalidated(response).checkout),
-    signedOutWhenRefused
+    refusedCaller("buyer-profile-required")
   );
   return result;
 });
@@ -308,7 +318,7 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
   }
   const referralCode = yield* browserReferralCode;
   const context = yield* remoteContext;
-  const result = yield* withWorkspaceRpcClient(
+  const result: RepriceResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
     (client) =>
@@ -321,7 +331,7 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
     checkoutSubmitDeadline
   ).pipe(
     Effect.map((response) => updateInvalidated(response).checkout),
-    signedOutWhenRefused
+    refusedCaller("unavailable")
   );
   return result;
 });
@@ -351,7 +361,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
         billing
       ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)))
     : undefined;
-  const result = yield* withWorkspaceRpcClient(
+  const result: PayResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
     (client) =>
@@ -368,7 +378,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     Effect.map(updateInvalidated),
     Effect.tap(replayPaymentEffects),
     Effect.map(({ checkout }) => checkout),
-    signedOutWhenRefused
+    refusedCaller("unavailable")
   );
   return result;
 });

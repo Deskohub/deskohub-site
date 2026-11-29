@@ -7,7 +7,6 @@ import type { OrderId } from "@/features/order";
 import {
   getCoworkReservationPath,
   reservationAccessPath,
-  reservationStatusPath,
 } from "@/features/reservation/routes";
 
 export { getPassPurchaseStatusPath } from "@deskohub/workspace-domain/features/passes/pass-checkout";

@@ -10,9 +10,7 @@ import {
   catalogCoffeeAmountMinor,
   withPassPurchaseCoffee,
 } from "../pass-purchase-quote";
-import type {
-  UnlimitedAutoRenewalDisclosure,
-} from "../unlimited-auto-renewal";
+import type { UnlimitedAutoRenewalDisclosure } from "../unlimited-auto-renewal";
 import { isUnlimitedAutoRenewalPreviewEnabled } from "./unlimited-auto-renewal-preview.server";
 
 type RenewalPurchase = Pick<

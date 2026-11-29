@@ -23,9 +23,6 @@ import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/in
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { lifecycleStateError } from "@/features/checkout/backend/repositories/payment-lifecycle-state";
 import type { OrderId } from "@/features/order";
-import { ReferralInvitationLedger } from "@/features/referrals/referral-invitation-ledger";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentInstant } from "@/shared/utils/temporal";
 import { getEntryPackEndDate } from "../pass-offer";
@@ -58,12 +55,6 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
   const { db, transaction } = yield* WorkspaceDatabase;
   const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
   const dotypos = yield* Effect.serviceOption(DotyposService);
-  const calendarLimitations = yield* Effect.serviceOption(
-    GoogleCalendarWorkspaceLimitationsService
-  );
-  const reservations = yield* Effect.serviceOption(
-    WorkspaceReservationRepository
-  );
   const customerAccounts = yield* CustomerAccountSections;
   const email = yield* EmailServiceTag;
   const emailConfig = yield* EmailConfigTag;
@@ -90,26 +81,6 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
       .where(
         and(eq(paymentAttempts.orderId, orderId), eq(paymentAttempts.id, id))
       );
-
-  // Take the buyer's referral locks before touching rows that other payment paths lock.
-  const lockOrder = Effect.fnUntraced(function* (
-    id: OrderId,
-    records: Parameters<
-      typeof ReferralInvitationLedger.lockFirstBooking
-    >[0]["records"]
-  ) {
-    const [identity] = yield* readOrder(id);
-    if (!identity)
-      return yield* paymentError(id, "The Entry pack order was not found.");
-    yield* ReferralInvitationLedger.lockFirstBooking({
-      dotyposCustomerId: identity.dotyposCustomerId,
-      records,
-    });
-    const [locked] = yield* readOrder(id).for("no key update");
-    if (!locked)
-      return yield* paymentError(id, "The Entry pack order was not found.");
-    return locked;
-  });
 
   const findReceiptHolder = Effect.fn("passPurchase.findReceiptHolder")(
     function* (purchase: typeof passPurchases.$inferSelect) {

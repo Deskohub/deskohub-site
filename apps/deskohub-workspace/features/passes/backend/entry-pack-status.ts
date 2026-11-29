@@ -85,12 +85,10 @@ const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
  * The pass purchase status page's status, on this deployment or through
  * `PassesCheckout.refreshPurchaseStatus`, which may settle its payment.
  */
-export const loadEntryPackStatusPage = (
-  orderId: OrderId,
-  requestHeaders: Headers,
-  locale: Locale
-) =>
-  Effect.gen(function* () {
+export const loadEntryPackStatusPage = Effect.fn(
+  "passes.loadEntryPackStatusPage"
+)(
+  function* (orderId: OrderId, _requestHeaders: Headers, locale: Locale) {
     const { transport, preview } = yield* passesBackend;
     if (transport === "local") {
       return yield* loadEntryPackStatus(orderId).pipe(
@@ -112,7 +110,10 @@ export const loadEntryPackStatusPage = (
     );
     yield* Effect.forEach(invalidated, expireCacheTag, { discard: true });
     return fromWire(status);
-  }).pipe(
-    withWorkspaceRequestContext(requestHeaders),
-    runWorkspaceEffect("entryPack.status.load")
-  );
+  },
+  (effect, _orderId, requestHeaders) =>
+    effect.pipe(
+      withWorkspaceRequestContext(requestHeaders),
+      runWorkspaceEffect("entryPack.status.load")
+    )
+);

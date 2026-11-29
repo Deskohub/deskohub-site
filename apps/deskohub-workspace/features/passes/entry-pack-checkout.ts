@@ -7,7 +7,6 @@ import { locales } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import type { Money } from "@/shared/money/money";
 import {
   type EntryPackProduct,
   entryPackProductSchema,
