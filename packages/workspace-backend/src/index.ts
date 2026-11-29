@@ -4,6 +4,7 @@ export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
+export { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";
 export { MobileRpcHandlers } from "./features/mobile/mobile-rpc-handlers";
 export { PassesRpcHandlers } from "./features/passes/passes-rpc-handlers";
 export { ReferralRpcHandlers } from "./features/referrals/referral-rpc-handlers";

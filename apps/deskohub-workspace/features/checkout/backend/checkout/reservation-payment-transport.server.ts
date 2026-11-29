@@ -1,15 +1,12 @@
 import "server-only";
 
-import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import type { PaymentAnalytics } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import { updateTag } from "next/cache";
-import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
+import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
 import {
   configuredPaymentProvider,
@@ -30,7 +27,6 @@ import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/w
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -72,46 +68,6 @@ const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
     },
   };
 });
-
-const capturePaymentAnalytics = Effect.fnUntraced(
-  function* (events: readonly (typeof PaymentAnalytics.Type)[]) {
-    if (!events.length) return;
-    const analytics = yield* CheckoutAnalytics;
-    for (const recorded of events) {
-      const { attempt, timestamp } = recorded;
-      const event = {
-        attempt: {
-          ...attempt,
-          id: paymentAttemptIdSchema.make(attempt.id),
-          workspaceReservationId:
-            attempt.workspaceReservationId === null
-              ? null
-              : workspaceReservationIdSchema.make(
-                  attempt.workspaceReservationId
-                ),
-        },
-        timestamp: Temporal.Instant.from(timestamp),
-      };
-      if (recorded.kind === "failed") {
-        yield* analytics.paymentFailed({
-          ...event,
-          failureReason: recorded.failureReason,
-        });
-      } else if (recorded.kind === "started") {
-        yield* analytics.paymentStarted(event);
-      } else {
-        yield* analytics.paymentCompleted(event);
-      }
-    }
-  },
-  (effect) =>
-    effect.pipe(
-      Effect.provide(CheckoutAnalytics.Live),
-      catchRecoverableCause(() =>
-        Effect.logWarning("Checkout payment analytics were not captured")
-      )
-    )
-);
 
 export const submitReservationRemotely = Effect.fnUntraced(function* (
   { locale, ...input }: SubmitReservationInput,
