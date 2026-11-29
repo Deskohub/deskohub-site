@@ -261,6 +261,46 @@ export const assertAuthSessionReady = async (
   }
 };
 
+/** A deliberately invalid signature exercises RPC without reading or changing a recipient. */
+export const assertEmailPreferencesRpcReady = async (
+  baseUrl: string,
+  bypassSecret: string,
+  fetchImpl: typeof fetch = fetch
+) => {
+  const url = new URL(
+    "/api/email-campaigns/unsubscribe",
+    validateStagedDeploymentUrl(baseUrl)
+  );
+  const marker = Buffer.from(
+    JSON.stringify([crypto.randomUUID(), crypto.randomUUID()])
+  ).toString("base64url");
+  url.searchParams.set("token", `${marker}.${"A".repeat(43)}`);
+  try {
+    const response = await fetchImpl(url, {
+      headers: { "x-vercel-protection-bypass": bypassSecret },
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (
+      response.status === 400 &&
+      Schema.is(
+        Schema.Struct({
+          code: Schema.Literal("email_preferences_rpc_rejected"),
+        })
+      )(await response.json())
+    ) {
+      return;
+    }
+  } catch {
+    throw new Error(
+      "Staged email preferences RPC did not return a typed rejection"
+    );
+  }
+  throw new Error(
+    "Staged email preferences RPC did not return a typed rejection"
+  );
+};
+
 /**
  * Production smoke against the customer-facing host: the anonymous session
  * endpoint and public landing page must both be healthy on the domain
@@ -872,11 +912,17 @@ const run = async () => {
       return;
     }
     case "probe": {
-      await assertAuthSessionReady(readUrlOption(), fetch, {
-        deploymentProtectionBypassSecret: requireEnv(
-          "VERCEL_AUTOMATION_BYPASS_SECRET"
-        ),
+      const url = readUrlOption();
+      const bypass = requireEnv("VERCEL_AUTOMATION_BYPASS_SECRET");
+      await assertAuthSessionReady(url, fetch, {
+        deploymentProtectionBypassSecret: bypass,
       });
+      const transport = process.env.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT;
+      if (transport === "rpc") {
+        await assertEmailPreferencesRpcReady(url, bypass);
+      } else if (transport && transport !== "local") {
+        throw new Error("Invalid expected email preferences transport");
+      }
       return;
     }
     case "verify-canonical": {

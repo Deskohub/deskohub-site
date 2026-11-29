@@ -6,7 +6,7 @@ import {
   EmailPreferencesRpcs,
   MarketingManagementAccessToken,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Match } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, Match, References } from "effect";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
 
 export const CallerContextLive = Layer.succeed(
@@ -30,29 +30,83 @@ const campaignRpc = <A, E extends { readonly _tag: string }, R>(
         Effect.fail(new CampaignUnsubscribeRejected())
       ),
       Match.orElse(() =>
-        Effect.logError("Email preferences RPC failed", {
-          failure: error._tag,
-        }).pipe(
-          Effect.andThen(
-            Effect.die(new Error("Email preferences are unavailable"))
-          )
-        )
+        Effect.die(new Error("Email preferences are unavailable"))
       )
     )
   );
+
+const rpcCompletion = (
+  exit: Exit.Exit<unknown, CampaignUnsubscribeRejected>
+) => {
+  if (Exit.isSuccess(exit)) {
+    return {
+      level: "Info",
+      rpcOutcome: "success",
+      rpcErrorTag: "none",
+    } as const;
+  }
+  if (!Cause.hasDies(exit.cause) && Cause.hasFails(exit.cause)) {
+    return {
+      level: "Warn",
+      rpcOutcome: "typed_failure",
+      rpcErrorTag: "CampaignUnsubscribeRejected",
+    } as const;
+  }
+  return {
+    level: "Error",
+    rpcOutcome: "defect",
+    rpcErrorTag: "defect",
+  } as const;
+};
+
+const observeRpc = Effect.fnUntraced(function* <A, R>(
+  rpcMethod: keyof ReturnType<typeof EmailPreferencesRpcs.of>,
+  effect: Effect.Effect<A, CampaignUnsubscribeRejected, R>
+) {
+  const startedAt = yield* Clock.currentTimeMillis;
+  return yield* Effect.onExit(
+    effect,
+    Effect.fnUntraced(function* (exit) {
+      const completedAt = yield* Clock.currentTimeMillis;
+      const durationMs = Math.max(0, Math.trunc(completedAt - startedAt));
+      if (
+        Exit.isFailure(exit) &&
+        !Cause.hasDies(exit.cause) &&
+        !Cause.hasFails(exit.cause)
+      ) {
+        yield* Effect.logInfo("rpc_interrupted").pipe(
+          Effect.annotateLogs({ rpcMethod, durationMs }),
+          Effect.provideService(References.CurrentLogAnnotations, {})
+        );
+        return;
+      }
+      const { level, rpcOutcome, rpcErrorTag } = rpcCompletion(exit);
+      yield* Effect.logWithLevel(level)("rpc_outcome").pipe(
+        Effect.annotateLogs({ rpcMethod, rpcOutcome, rpcErrorTag, durationMs }),
+        Effect.provideService(References.CurrentLogAnnotations, {})
+      );
+    })
+  );
+});
 
 export const WorkspaceRpcHandlers = EmailPreferencesRpcs.toLayer(
   Effect.gen(function* () {
     const preferences = yield* CampaignUnsubscribeService;
     return EmailPreferencesRpcs.of({
       "EmailPreferences.openPreferences": ({ token }) =>
-        campaignRpc(preferences.openPreferences(token)).pipe(
-          Effect.map((accessToken) => ({
-            accessToken: MarketingManagementAccessToken.make(accessToken),
-          }))
+        observeRpc(
+          "EmailPreferences.openPreferences",
+          campaignRpc(preferences.openPreferences(token)).pipe(
+            Effect.map((accessToken) => ({
+              accessToken: MarketingManagementAccessToken.make(accessToken),
+            }))
+          )
         ),
       "EmailPreferences.unsubscribeOneClick": ({ token }) =>
-        campaignRpc(Effect.uninterruptible(preferences.unsubscribe(token))),
+        observeRpc(
+          "EmailPreferences.unsubscribeOneClick",
+          campaignRpc(Effect.uninterruptible(preferences.unsubscribe(token)))
+        ),
     });
   })
 );
