@@ -1,4 +1,5 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
+import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import {
@@ -9,23 +10,20 @@ import { PostOrderInvoicePage } from "@/features/accounting/components/post-orde
 import { CheckoutFlowPageSkeleton } from "@/features/checkout/components/checkout-flow-page-skeleton";
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
+import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { privateOrderPage } from "@/features/reservation/private-order-page.server";
-import {
-  reservationAccessTokenQueryParam,
-  reservationAccessTokenSchema,
-} from "@/features/reservation/reservation-access-token";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { protectedReservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
-  getSearchParamsDecoder,
-  type SearchParamsRecord,
-} from "@/shared/utils";
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 
 export const maxDuration = 30;
 export const instant = true;
 
 type PageProps = {
   params: Promise<{ locale: string; orderId: string }>;
-  searchParams: Promise<SearchParamsRecord>;
 };
 
 const { generateMetadata, readOrderId } = privateOrderPage({
@@ -34,14 +32,6 @@ const { generateMetadata, readOrderId } = privateOrderPage({
 });
 
 export { generateMetadata };
-
-const decodeSearchParams = getSearchParamsDecoder(
-  Schema.Struct({
-    [reservationAccessTokenQueryParam]: Schema.optional(
-      reservationAccessTokenSchema
-    ),
-  })
-);
 
 export default async function LocalizedPostOrderInvoicePage(props: PageProps) {
   return runWithRequestLocale((locale) => (
@@ -61,30 +51,35 @@ export default async function LocalizedPostOrderInvoicePage(props: PageProps) {
 async function PostOrderInvoiceContent({
   locale,
   params,
-  searchParams,
 }: PageProps & { readonly locale: Locale }) {
   await connection();
   const orderId = await readOrderId(params);
-  const decodedSearchParams = Option.getOrElse(
-    decodeSearchParams(await searchParams),
-    () => ({ accessToken: undefined })
-  );
-  const accessToken = decodedSearchParams[reservationAccessTokenQueryParam];
-  const initialState = await Effect.flatMap(
-    ReservationInvoiceService,
-    (service) => service.getPostOrderState({ orderId, locale, accessToken })
-  ).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning("Post-order invoice state could not be loaded")
-    ),
-    Effect.orElseSucceed((): PostOrderInvoiceState => "unavailable"),
-    Effect.provide(ReservationInvoiceService.Live),
-    runWorkspaceEffect("accounting.post-order-invoice.load")
-  );
+  const initialState = await Effect.gen(function* () {
+    const { transport, preview } = yield* protectedReservationReadsBackend;
+    if (transport === "local") {
+      const store = yield* Effect.promise(cookies);
+      const accessCookie = readReservationAccessCookie(store, orderId);
+      return yield* Effect.flatMap(ReservationInvoiceService, (service) =>
+        service.getPostOrderState({ orderId, locale, accessCookie })
+      ).pipe(
+        Effect.provide(ReservationInvoiceService.Live),
+        Effect.tapError(() =>
+          Effect.logWarning("Post-order invoice state could not be loaded")
+        ),
+        Effect.orElseSucceed((): PostOrderInvoiceState => "unavailable")
+      );
+    }
+    const requestHeaders = yield* Effect.promise(headers);
+    return yield* withWorkspaceRpcClient(
+      RequestCaller.protectedReservation(requestHeaders, locale),
+      preview,
+      (client) => client.reservationInvoiceState({ orderId }),
+      "protected-reservation"
+    );
+  }).pipe(runWorkspaceEffect("accounting.post-order-invoice.load"));
 
   return (
     <PostOrderInvoicePage
-      accessToken={accessToken}
       initialState={initialState}
       locale={locale}
       orderId={orderId}

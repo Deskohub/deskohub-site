@@ -3,6 +3,7 @@ import {
   type DotyposReservation,
   type DotyposReservationId,
 } from "@deskohub/dotypos";
+import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { Data, Schema } from "effect";
 import type { WorkspaceReservationRow } from "@/db/schema/workspace-reservations";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -11,7 +12,6 @@ import {
   hasUnlimitedPassDayMarker,
   matchesUnlimitedPassDayHold,
 } from "@/features/passes/backend/unlimited-pass-dotypos-holds";
-import { ambiguousPassDayHoldCode } from "@/features/passes/pass-day-marker";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";

@@ -1,42 +1,19 @@
-import {
-  tableDurationMinutesSchema,
-  tableSeatsSchema,
-} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import type { DiscountQuote } from "@/features/discounts/contracts";
 import type { TableReservationDetails } from "@/features/reservation/table-reservation";
 import { getTableReservationDurationMinutes } from "@/features/reservation/table-reservation-time";
 import { currencyCZK } from "@/shared/money/currencies";
-import { positiveMoneyCodec } from "@/shared/money/money";
 import { getReservationQuoteFingerprint } from "./reservation-quote-fingerprint";
-import { makeReservationQuoteSchema } from "./reservation-quote-schema";
 import {
   getTableBaseAmount,
   getTableUsageAmount,
 } from "./table-product-catalog";
 
-const tableBaseQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("table-base"),
-  seats: tableSeatsSchema,
-  amount: positiveMoneyCodec,
-});
-
-const tableUsageQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("table-usage"),
-  durationMinutes: tableDurationMinutesSchema,
-  amount: positiveMoneyCodec,
-});
-
-export const tableReservationQuoteItemSchema = Schema.Union([
-  tableBaseQuoteItemSchema,
-  tableUsageQuoteItemSchema,
-]);
-
-export const tableReservationQuoteSchema = makeReservationQuoteSchema(
-  Schema.Tuple([tableBaseQuoteItemSchema, tableUsageQuoteItemSchema])
-);
-
-export type TableReservationQuote = typeof tableReservationQuoteSchema.Type;
+export {
+  type TableReservationQuote,
+  tableReservationQuoteItemSchema,
+  tableReservationQuoteSchema,
+} from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
 export const getTableReservationQuote = (
   reservation: TableReservationDetails,

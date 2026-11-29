@@ -9,6 +9,7 @@ import vercelConfig from "@/vercel.json";
 import {
   assertAuthSessionReady,
   assertCanonicalLandingReady,
+  assertEmailPreferencesRpcReady,
   assertLiveProjectCrons,
   assertStagedDeploymentCrons,
   emitRollbackTarget,
@@ -114,6 +115,39 @@ describe("workspace production release checks", () => {
       "x-vercel-protection-bypass": bypassSecret,
     });
     expect(requests[0]?.init?.redirect).toBe("error");
+  });
+
+  test("requires a backend RPC rejection from the staged deployment", async () => {
+    await assertEmailPreferencesRpcReady(
+      stagedDeploymentUrl,
+      "synthetic-bypass",
+      async (input, init) => {
+        const request = new URL(input.toString());
+        expect(request.origin).toBe(stagedDeploymentUrl);
+        expect(request.pathname).toBe("/api/email-campaigns/unsubscribe");
+        expect(request.searchParams.get("token")).toMatch(/^[\w-]+\.A{43}$/);
+        expect(init?.redirect).toBe("error");
+        expect(init?.headers).toEqual({
+          "x-vercel-protection-bypass": "synthetic-bypass",
+        });
+        return Response.json(
+          { code: "email_preferences_rpc_rejected" },
+          { status: 400 }
+        );
+      }
+    );
+    for (const response of [
+      Response.json({ error: "invalid link" }, { status: 400 }),
+      new Response(null, { status: 503 }),
+    ]) {
+      await expect(
+        assertEmailPreferencesRpcReady(
+          stagedDeploymentUrl,
+          "synthetic-bypass",
+          async () => response
+        )
+      ).rejects.toThrow("did not return a typed rejection");
+    }
   });
 
   test("keeps canonical probes free of a configured protection bypass", async () => {

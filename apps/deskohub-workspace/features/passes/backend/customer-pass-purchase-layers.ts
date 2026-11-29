@@ -13,7 +13,7 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { DiscountService } from "@/features/discounts/discount.service";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { ReferralReleaseGateForRun } from "@/features/referrals/referral-release-gate-run";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
@@ -34,7 +34,7 @@ const availability = Layer.mergeAll(
   WorkspaceDatabase.Default,
   WorkspaceFeatureFlagService.Default,
   WorkspaceDotyposLayer,
-  GoogleCalendarWorkspaceLimitationsService.Live,
+  GoogleCalendarWorkspaceLimitationsLive,
   WorkspaceDatabaseAdvisoryLock.Default,
   WorkspaceReservationRepository.Default.pipe(
     Layer.provide(WorkspaceDatabase.Default)

@@ -3,17 +3,21 @@ import "@/shared/polyfills/temporal";
 import { expect, mock, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { getReservationAccessCookieName } from "@/features/reservation/backend/reservation-access-cookie";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import { BotDetectedError } from "@/shared/backend/bot-protection/bot-protection.service";
 import { BotProtectionServiceMock } from "@/shared/backend/bot-protection/bot-protection.service.mock";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
-import { processPostOrderInvoiceRequest } from "./post-order-invoice-request";
+import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
+
+const requestContext = await mockWorkspaceActionRequest();
+const { processPostOrderInvoiceRequest } = await import(
+  "./post-order-invoice-request"
+);
 
 const request = {
   locale: "en-US",
   orderId: workspaceReservationIdSchema.make("SYNTHETIC-ORDER-ID"),
-  accessToken: reservationAccessTokenSchema.make("synthetic-access-token"),
   operation: "resend",
 } as const;
 
@@ -33,6 +37,11 @@ const runRequest = (
 };
 
 test("verifies the request with the customer-agent allow list before resending", async () => {
+  const accessCookie = "synthetic-access-cookie";
+  requestContext.setCookie(
+    getReservationAccessCookieName(request.orderId),
+    accessCookie
+  );
   const verifyHuman = mock(() => Effect.void);
   const { effect, resendPostOrderInvoice } = runRequest(verifyHuman);
 
@@ -44,7 +53,11 @@ test("verifies the request with the customer-agent allow list before resending",
     verifiedBots: { allow: customerAgentNames },
     callSite: "accounting.manage-post-order-invoice",
   });
-  expect(resendPostOrderInvoice).toHaveBeenCalledTimes(1);
+  expect(resendPostOrderInvoice).toHaveBeenCalledWith({
+    accessCookie,
+    locale: request.locale,
+    orderId: request.orderId,
+  });
 });
 
 test("rejects a detected bot before touching the invoice", async () => {

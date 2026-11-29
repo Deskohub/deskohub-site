@@ -9,12 +9,15 @@ import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import * as Schema from "effect/Schema";
 
 export const previewProject = "deskohub-workspace-sandbox";
-const previewProjectNumber = "759037106024";
+export const previewProjectNumber = "759037106024";
 export const previewRegion = "europe-west1";
 export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
 export const previewDatabaseSecret = "workspace-backend-preview-database";
 export const previewSigningSecret = "workspace-backend-preview-signing";
+const previewCacheBypassSecret = "workspace-backend-preview-vercel-bypass";
+export const previewEmailSecret = "workspace-backend-preview-email-api-key";
+const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
 export const previewPilotLabel = "workspace-preview-pilot";
 export const previewGenerationLabel = "workspace-preview-generation";
 export const previewCommitLabel = "workspace-preview-commit";
@@ -60,7 +63,28 @@ export const PreviewCandidate = Schema.Struct({
   neonBranch: PreviewNeonBranchId,
   image: PreviewImage,
   signingVersion: PreviewNumber,
+  publicOrigin: Schema.String.check(
+    Schema.isPattern(
+      /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/
+    ),
+    Schema.makeFilter((origin) => !origin.includes("-git-"))
+  ),
+  emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
+  cacheInvalidation: Schema.optionalKey(
+    Schema.Struct({
+      frontendOrigin: Schema.String.check(
+        Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/)
+      ),
+      bypassVersion: PreviewNumber,
+      invokerEmail: Schema.String.check(
+        Schema.isPattern(
+          /^[a-z0-9-]+@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/
+        )
+      ),
+    })
+  ),
+  capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
 });
 export const PreviewTarget = Schema.Struct({
   ...PreviewCandidate.fields,
@@ -80,6 +104,12 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.databaseVersion,
       target.signingVersion,
       target.workerBaseOrigin,
+      target.publicOrigin,
+      target.emailApiKeyVersion,
+      ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
+      ...(target.capabilitySigningVersion
+        ? [target.capabilitySigningVersion]
+        : []),
     ])
   ).slice(0, 32);
 
@@ -129,8 +159,51 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
       previewWorkerTag(target)
     ),
   },
+  ...(target.cacheInvalidation
+    ? [
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
+        { name: "WORKSPACE_TASKS_LOCATION", value: previewRegion },
+        { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
+        {
+          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+          value: target.cacheInvalidation.invokerEmail,
+        },
+      ]
+    : []),
+  ...(role === "tasks-worker" && target.cacheInvalidation
+    ? [
+        {
+          name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+          value: target.cacheInvalidation.frontendOrigin,
+        },
+        secretEnvironment(
+          "VERCEL_AUTOMATION_BYPASS_SECRET",
+          previewCacheBypassSecret,
+          target.cacheInvalidation.bypassVersion
+        ),
+      ]
+    : []),
+  ...(role === "api" && target.capabilitySigningVersion
+    ? [
+        secretEnvironment(
+          "RESERVATION_ACCESS_TOKEN_SECRET",
+          previewCapabilitySecret,
+          target.capabilitySigningVersion
+        ),
+      ]
+    : []),
   ...(role === "api"
     ? [
+        { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...(target.emailApiKeyVersion
+          ? [
+              secretEnvironment(
+                "EMAIL_API_KEY",
+                previewEmailSecret,
+                target.emailApiKeyVersion
+              ),
+            ]
+          : []),
         secretEnvironment(
           "DATABASE_URL",
           previewDatabaseSecret,

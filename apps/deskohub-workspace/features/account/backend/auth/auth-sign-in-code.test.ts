@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import {
+  digestVerificationKey,
+  signInEmailLimit,
+} from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { Effect, Schema } from "effect";
 import {
   BotDetectedError,
@@ -28,7 +32,6 @@ import {
   userIdForEmail,
   verifyMagicLink,
 } from "./auth-handler.test-utils";
-import { digestVerificationKey, signInEmailLimit } from "./auth-options";
 import { renderMagicLinkEmail } from "./magic-link-email";
 
 const database = () => requireTestDatabase(testDatabase);

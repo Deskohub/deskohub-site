@@ -1,6 +1,9 @@
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { dotyposApiTimeoutDefaultMilliseconds } from "@deskohub/dotypos/api-timeout";
 import { igloohomeApiTimeoutMaximumMilliseconds } from "@deskohub/igloohome/config";
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
+import { reviewAccountCredentialsSchema } from "@deskohub/workspace-backend/features/account/auth/review-account-credentials";
+import { signingCertificateFingerprintSchema } from "@deskohub/workspace-domain/features/account/native-app";
 import { Effect, Schema } from "effect";
 import {
   optionalStringSchema,
@@ -9,9 +12,6 @@ import {
   toEnvSchema,
   type workspaceClientEnvSchema,
 } from "./client-env.schema";
-import { parseBetterAuthSecrets } from "./features/account/backend/auth/auth-secrets";
-import { signingCertificateFingerprintSchema } from "./features/account/backend/auth/native-app";
-import { reviewAccountCredentialsSchema } from "./features/account/backend/auth/review-account-credentials";
 import { allowsMockPaymentProvider } from "./features/checkout/backend/payment/payment-provider-environment";
 import {
   postHogFeatureFlagOverridesEnvironmentCheck,
@@ -369,6 +369,10 @@ export const workspaceServerEnvSchema = Schema.Struct({
   // The canonical public origin on a host other than Vercel, which then
   // replaces the Vercel deployment and production hosts.
   WORKSPACE_PUBLIC_ORIGIN: toEnvSchema(Schema.optional(originSchema)),
+  WORKSPACE_CACHE_INVALIDATORS: optionalNonEmptyStringSchema,
+  WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: toEnvSchema(
+    Schema.optional(originSchema)
+  ),
   // The source commit the build was made from, on a host other than Vercel.
   WORKSPACE_REVISION_SHA: optionalNonEmptyStringSchema,
   WORKSPACE_RUNTIME_HOST: toEnvSchema(Schema.optional(runtimeHostSchema)),
@@ -381,6 +385,7 @@ export const workspaceServerEnvSchema = Schema.Struct({
   // The Cloud Tasks worker's OIDC audience and the service account whose
   // Google-signed token every queue delivery on a container host must carry.
   // Unset, a container host rejects every queue delivery.
+  WORKSPACE_TASKS_PROJECT_ID: optionalNonEmptyStringSchema,
   WORKSPACE_TASKS_AUDIENCE: toEnvSchema(Schema.optional(urlStringSchema)),
   WORKSPACE_TASKS_INVOKER_EMAIL: optionalEmailAddressSchema,
   // The lowercase header the trusted ingress sets to the client address on a

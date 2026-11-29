@@ -9,12 +9,12 @@ import {
   DotyposReservationIdSchema,
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
-import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { orderIdSchema } from "@/features/order";
 import {
   ambiguousPassDayHoldCode,
   formatPassDayMarker,
-} from "@/features/passes/pass-day-marker";
+} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
+import { orderIdSchema } from "@/features/order";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";

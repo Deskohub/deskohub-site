@@ -6,6 +6,7 @@ import {
   DotyposTableIdSchema,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Effect, Layer, Schema } from "effect";
 import {
   CustomerAccountContactService,
@@ -35,7 +36,6 @@ import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/av
 import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { ReservationBooking } from "@/features/reservation/backend/reservation-booking.service";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";

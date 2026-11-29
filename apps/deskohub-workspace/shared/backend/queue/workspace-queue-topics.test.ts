@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import vercelConfig from "@/vercel.json";
 import {
   isWorkspaceQueueTopic,
-  workspaceQueueTopics,
+  vercelQueueTopics,
 } from "./workspace-queue-topics";
 
 test("names the route of each queue topic Vercel triggers, and only those", () => {
@@ -15,7 +15,7 @@ test("names the route of each queue topic Vercel triggers, and only those", () =
 
   expect(
     Object.fromEntries(
-      Object.entries(workspaceQueueTopics).map(([topic, path]) => [
+      Object.entries(vercelQueueTopics).map(([topic, path]) => [
         topic,
         `app${path}/route.ts`,
       ])
@@ -25,6 +25,7 @@ test("names the route of each queue topic Vercel triggers, and only those", () =
 
 test("recognizes only Workspace queue topics", () => {
   expect(isWorkspaceQueueTopic("workspace-paid-fulfillment")).toBe(true);
+  expect(isWorkspaceQueueTopic("workspace-cache-invalidation")).toBe(true);
   expect(isWorkspaceQueueTopic("workspace-unknown")).toBe(false);
   expect(isWorkspaceQueueTopic("toString")).toBe(false);
 });

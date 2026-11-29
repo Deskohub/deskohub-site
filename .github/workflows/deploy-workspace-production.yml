@@ -10,6 +10,7 @@ on:
       - .vercelignore
       - .github/workflows/deploy-workspace-production.yml
       - apps/deskohub-workspace/**
+      - apps/deskohub-workspace-api/**
       - packages/**
       - bun.lock
       - package.json
@@ -22,8 +23,152 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  deploy-backend:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: workspace-gcp-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GOOGLE_PROJECT_ID: deskohub-workspace-production
+      API_ORIGIN: https://workspace-api-967395433381.europe-west1.run.app
+      GCP_PRODUCTION_STATE_BUCKET: ${{ vars.GCP_PRODUCTION_STATE_BUCKET }}
+      GCP_PRODUCTION_DATABASE_URL_VERSION: ${{ vars.GCP_PRODUCTION_DATABASE_URL_VERSION }}
+      GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION: ${{ vars.GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION }}
+      GCP_PRODUCTION_EMAIL_CREDENTIAL_VERSION: ${{ vars.GCP_PRODUCTION_EMAIL_CREDENTIAL_VERSION }}
+      GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION: ${{ vars.GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION }}
+      WORKSPACE_CACHE_INVALIDATION_ENABLED: ${{ vars.WORKSPACE_CACHE_INVALIDATION_ENABLED }}
+      WORKSPACE_CAPABILITIES_TRANSPORT: ${{ vars.WORKSPACE_CAPABILITIES_TRANSPORT }}
+      GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION: ${{ vars.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION }}
+      GCP_PRODUCTION_ALERT_CHANNELS: ${{ vars.GCP_PRODUCTION_ALERT_CHANNELS }}
+      POSTHOG_INGEST_HOST: ${{ vars.POSTHOG_INGEST_HOST }}
+      NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${{ vars.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+
+      - name: Verify the approved production deployment target
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
+          DEPLOYER: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
+        run: |
+          set -euo pipefail
+          [[ "$WIF_PROVIDER" == "projects/967395433381/locations/global/workloadIdentityPools/workspace-production-github/providers/deskohub-workspace" ]]
+          [[ "$DEPLOYER" == "workspace-deployer@${GOOGLE_PROJECT_ID}.iam.gserviceaccount.com" ]]
+          [[ "$GCP_PRODUCTION_STATE_BUCKET" == "${GOOGLE_PROJECT_ID}-workspace-state" ]]
+
+      - name: Authenticate to production Google Cloud
+        id: gcp
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: deskohub-workspace-production
+          workload_identity_provider: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
+          token_format: access_token
+          access_token_lifetime: 3600s
+          create_credentials_file: false
+
+      - name: Verify authenticated cache invalidation readiness
+        if: vars.WORKSPACE_CACHE_INVALIDATION_ENABLED == 'true'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          origin=https://workspace.deskohub.cz
+          signer="workspace-tasks-worker@${GOOGLE_PROJECT_ID}.iam.gserviceaccount.com"
+          id_token="$(curl --silent --show-error --fail --max-time 15 \
+            --header "Authorization: Bearer $GOOGLE_ACCESS_TOKEN" \
+            --header 'Content-Type: application/json' \
+            --data "{\"audience\":\"$origin\",\"includeEmail\":true}" \
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$signer:generateIdToken" |
+            jq -er '.token')"
+          status="$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $id_token" \
+            --header 'Content-Type: application/json' \
+            --data '{"tags":["workspace-cdn:img:cache-invalidation-readiness"]}' \
+            "$origin/api/internal/cache-invalidations")"
+          [[ "$status" == 204 ]]
+
+      - name: Apply the foundation
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          bun run release deploy
+
+      - name: Build and push the checked-out commit
+        id: image
+        env:
+          REGISTRY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          registry=europe-west1-docker.pkg.dev
+          printf '%s' "$REGISTRY_ACCESS_TOKEN" | docker login "$registry" \
+            --username oauth2accesstoken --password-stdin
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          git archive "$GITHUB_SHA" | tar -x -C "$context"
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            --push --metadata-file "$RUNNER_TEMP/workspace-image.json" \
+            --tag "$registry/$GOOGLE_PROJECT_ID/workspace/workspace:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --file "$context/apps/deskohub-workspace-api/Dockerfile" "$context"
+          digest="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/workspace-image.json")"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Deliver the immutable backend release
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          bun run release deliver --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST"
+
+      - name: Mint an ID token for the deployed service
+        id: health-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
+          token_format: id_token
+          id_token_audience: ${{ env.API_ORIGIN }}
+          create_credentials_file: false
+
+      - name: Verify anonymous denial and authenticated health
+        env:
+          API_ID_TOKEN: ${{ steps.health-auth.outputs.id_token }}
+        run: |
+          set -euo pipefail
+          anonymous_status="$(curl --silent --show-error --max-time 30 --output /dev/null \
+            --write-out '%{http_code}' "$API_ORIGIN/health")"
+          [[ "$anonymous_status" == 403 ]]
+          health="$(curl --silent --show-error --fail --max-time 30 \
+            --header "Authorization: Bearer $API_ID_TOKEN" "$API_ORIGIN/health")"
+          [[ "$health" == ok ]]
+
   deploy:
-    if: always()
+    needs: deploy-backend
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (needs.deploy-backend.result == 'success' ||
+        (needs.deploy-backend.result == 'skipped' &&
+          vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment:
@@ -85,6 +230,7 @@ jobs:
       - name: Probe staged deployment auth readiness
         env:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: ${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}
         working-directory: apps/deskohub-workspace
         run: bun scripts/production-release.ts probe --url "${{ steps.deploy.outputs.url }}"
 

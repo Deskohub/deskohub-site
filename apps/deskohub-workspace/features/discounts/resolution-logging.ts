@@ -1,3 +1,4 @@
+import { logDiscountFailure } from "@deskohub/workspace-backend/features/discounts/log-discount-failure";
 import { Effect, Match, type Option } from "effect";
 import type { ReferralOutage } from "@/features/referrals/contracts";
 import type { CalendarSaleConfigurationError } from "./calendar-sale";
@@ -45,18 +46,7 @@ export const logDiscountResolutionFailure = (input: {
   readonly cause: DiscountResolutionFailure;
   readonly operation: DiscountResolutionOperation;
   readonly provider: DiscountResolutionProvider;
-}) =>
-  Effect.logError("Discount provider resolution failed", {
-    cause: input.cause,
-  }).pipe(
-    Effect.annotateLogs({
-      discountBoundary: "resolution",
-      discountProvider: input.provider,
-      discountOperation: input.operation,
-      discountErrorTag: input.cause._tag,
-      discountErrorReason: getFailureReason(input.cause),
-    })
-  );
+}) => logDiscountFailure({ ...input, reason: getFailureReason(input.cause) });
 
 export const recoverDiscountResolution = <
   A,

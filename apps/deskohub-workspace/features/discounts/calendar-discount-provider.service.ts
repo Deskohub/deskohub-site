@@ -1,14 +1,16 @@
 import { GoogleCalendarService } from "@deskohub/google-calendar";
+import {
+  toCalendarDiscountCandidate,
+  toEligibleCalendarCandidates,
+} from "@deskohub/workspace-backend/features/discounts/calendar-discount-candidate";
 import { Cache, Context, Data, Duration, Effect, Exit, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { getWorkspaceProductKey } from "@/features/checkout/product-identity";
 import {
-  getWorkspaceProductKey,
-  type WorkspaceProductIdentity,
-} from "@/features/checkout/product-identity";
-import { workspaceProductTargetMatches } from "@/features/discounts/product-target";
-import { CalendarResourceConfig } from "@/shared/backend/config/calendar-resource.config";
+  CalendarResourceConfig,
+  CalendarResourceConfigLive,
+} from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
-import { staffLocale } from "@/shared/backend/staff-locale";
 import { currentInstant } from "@/shared/utils";
 import {
   type CalendarSalesSourceInput,
@@ -18,7 +20,6 @@ import {
   type ResolvedCalendarSale,
 } from "./calendar-discount-source.server";
 import {
-  calendarSaleAppliesToBooking,
   getCalendarSaleBookingDate,
   isCalendarSaleBookableAt,
 } from "./calendar-sale";
@@ -28,15 +29,10 @@ import type {
   DiscountQuoteInput,
 } from "./contracts";
 import { DiscountDefinitionRepository } from "./discount-definition.repository";
-import { discountLabelFor } from "./discount-label";
 import { DiscountProviderError } from "./errors";
-import { deriveOpaqueDiscountId } from "./opaque-discount-id";
-import type {
-  DiscountCandidate,
-  DiscountCandidateResolution,
-} from "./provider";
+import type { DiscountCandidateResolution } from "./provider";
 
-const providerNamespace = "google-calendar-sales";
+const _providerNamespace = "google-calendar-sales";
 
 type CalendarDiscountProviderInput = Pick<
   DiscountQuoteInput,
@@ -74,7 +70,7 @@ export class CalendarDiscountProvider extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         WorkspaceGoogleCalendarLayer,
-        CalendarResourceConfig.Default,
+        CalendarResourceConfigLive,
         DiscountDefinitionRepository.Default.pipe(
           Layer.provide(WorkspaceDatabase.Default)
         )
@@ -223,36 +219,6 @@ function makeCalendarDiscountProviderLayer(useRemoteDiscovery: boolean) {
 
 class CalendarSalesCacheKey extends Data.Class<CalendarSalesSourceInput> {}
 
-const toEligibleCalendarCandidates = (input: {
-  readonly bookedAt: Temporal.Instant;
-  readonly lastServiceDate: string;
-  readonly locale: CalendarDiscountProviderInput["locale"];
-  readonly product: WorkspaceProductIdentity;
-  readonly sales: readonly ResolvedCalendarSale[];
-}) =>
-  input.sales
-    .filter(({ sale }) =>
-      calendarSaleAppliesToBooking({
-        sale,
-        bookedAt: input.bookedAt,
-        lastServiceDate: input.lastServiceDate,
-      })
-    )
-    .filter(({ definition }) =>
-      definition.products.some((product) =>
-        workspaceProductTargetMatches(product, input.product)
-      )
-    )
-    .map((resolvedSale) =>
-      toCalendarDiscountCandidate({
-        locale: input.locale,
-        resolvedSale,
-      })
-    )
-    .toSorted((left, right) =>
-      left.discount.id.localeCompare(right.discount.id)
-    );
-
 const toActiveCalendarSales = (input: {
   readonly at: Temporal.Instant;
   readonly locale: ActiveSaleDiscoveryInput["locale"];
@@ -270,36 +236,6 @@ const toActiveCalendarSales = (input: {
     .toSorted((left, right) =>
       left.discount.id.localeCompare(right.discount.id)
     );
-
-const toCalendarDiscountCandidate = (input: {
-  readonly locale: CalendarDiscountProviderInput["locale"];
-  readonly resolvedSale: ResolvedCalendarSale;
-}): DiscountCandidate => ({
-  discount: {
-    id: deriveOpaqueDiscountId({
-      providerNamespace,
-      providerReference: input.resolvedSale.sale.occurrenceReference,
-    }),
-    label: discountLabelFor(input.resolvedSale.definition.labels, input.locale),
-    staffLabel: discountLabelFor(
-      input.resolvedSale.definition.labels,
-      staffLocale
-    ),
-    adjustment: input.resolvedSale.definition.adjustment,
-    expiresAt: input.resolvedSale.sale.expiresAt,
-    countdownStartsAt: input.resolvedSale.sale.countdownStartsAt,
-  },
-  provenance: {
-    providerNamespace,
-    providerReference: input.resolvedSale.sale.occurrenceReference,
-    details: {
-      calendarId: input.resolvedSale.sale.calendarId,
-      eventReference: input.resolvedSale.sale.eventReference,
-      occurrenceDate: input.resolvedSale.sale.occurrenceDate,
-      storedDiscountId: input.resolvedSale.definition.id,
-    },
-  },
-});
 
 const withProviderAnnotations =
   (operation: "discover" | "revalidate") =>

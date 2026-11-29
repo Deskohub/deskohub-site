@@ -1,14 +1,17 @@
+import type { StoredOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
+  getOfficeReservationIntervalInput,
+  getOfficeReservationMaximumEndsOn,
+  makeOfficeReservationDetailsSchema,
+  makeOfficeReservationRangeCheck,
   makeOfficeSeatsSchema,
   officeReservationDayCountSchema,
   workspaceOfficeProductIdentitySchema,
-  type workspaceOfficeProductTargetSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 export {
   officeReservationDayCountSchema,
   workspaceOfficeProductIdentitySchema,
-  workspaceOfficeProductTargetSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 import { Schema, SchemaGetter } from "effect";
@@ -24,7 +27,6 @@ import {
   reservationCustomerSchema,
 } from "@/features/reservation/reservation-contact";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import type { ReservationInterval } from "@/features/reservation/reservation-interval-domain";
 import { officeReservationKind } from "@/features/reservation/reservation-kind";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
@@ -37,7 +39,7 @@ export const officeSeatsSchema = makeOfficeSeatsSchema(
   m.reservationValidationOfficeSeats()
 );
 
-const decodeInstant = Schema.decodeUnknownSync(instantStringSchema);
+const _decodeInstant = Schema.decodeUnknownSync(instantStringSchema);
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
 
 export const officeReservationMaximumDurationHours = 672;
@@ -45,9 +47,6 @@ const millisecondsPerHour = 60 * 60 * 1000;
 
 export type WorkspaceOfficeProductIdentity =
   typeof workspaceOfficeProductIdentitySchema.Type;
-
-export type WorkspaceOfficeProductTarget =
-  typeof workspaceOfficeProductTargetSchema.Type;
 
 export const workspaceOfficeProductKeySchema = Schema.TemplateLiteral([
   workspaceOfficeProductIdentitySchema.fields.kind,
@@ -84,14 +83,8 @@ type OfficeReservationRangeInput = {
 };
 
 const officeReservationRangeChecks = [
-  Schema.makeFilter<OfficeReservationRangeInput>(
-    ({ endsOn, startsOn }) =>
-      startsOn === "" ||
-      endsOn === "" ||
-      endsOn >= startsOn || {
-        path: ["endsOn"],
-        issue: m.reservationValidationOfficeEndBeforeStart(),
-      }
+  makeOfficeReservationRangeCheck(
+    m.reservationValidationOfficeEndBeforeStart()
   ),
 ] as const;
 
@@ -255,17 +248,10 @@ export type NormalizedOfficeReservationOrder =
 export type NormalizedOfficeReservationForm =
   typeof normalizedOfficeReservationFormSchema.Type;
 
-export const officeReservationDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(officeReservationKind),
-  startsOn: plainDateStringSchema,
-  endsOn: plainDateStringSchema,
-  seats: officeSeatsSchema,
-})
-  .check(...officeReservationRangeChecks)
-  .annotate({
-    identifier: "OfficeReservationDetails",
-    description:
-      "PII-free office reservation projection for external consumers.",
+export const officeReservationDetailsSchema =
+  makeOfficeReservationDetailsSchema({
+    seats: m.reservationValidationOfficeSeats(),
+    endBeforeStart: m.reservationValidationOfficeEndBeforeStart(),
   });
 
 export type OfficeReservationDetails =
@@ -324,22 +310,10 @@ export const getOfficeAdvertisedPriceReservation = (
   }),
 });
 
-export const storedOfficeReservationDetailsSchema = Schema.Struct({
-  kind: workspaceOfficeProductIdentitySchema.fields.kind,
-  // Rows written before snapshots recorded the product, and rows the backfill
-  // couldn't resolve, have neither field.
-  seats: Schema.optionalKey(workspaceOfficeProductIdentitySchema.fields.seats),
-  dayCount: Schema.optionalKey(
-    workspaceOfficeProductIdentitySchema.fields.dayCount
-  ),
-}).annotate({
-  identifier: "StoredOfficeReservationDetails",
-  description:
-    "App-owned office product identity without Dotypos-owned reservation facts.",
-});
-
-export type StoredOfficeReservationDetails =
-  typeof storedOfficeReservationDetailsSchema.Type;
+export {
+  type StoredOfficeReservationDetails,
+  storedOfficeReservationDetailsSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 export const getStoredOfficeReservationDetails = (
   reservation: Pick<
@@ -411,9 +385,7 @@ export const getOfficeReservationEndsOn = (reservation: {
     .add({ days: reservation.dayCount - 1 })
     .toString();
 
-export const getOfficeReservationMaximumEndsOn = (
-  today = getCurrentWorkspaceDate()
-) => today.add({ months: 1 });
+export { getOfficeReservationMaximumEndsOn } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 const isOfficeReservationStartOnOrAfterToday = (
   reservation: Pick<OfficeReservationRangeInput, "startsOn">,
@@ -486,24 +458,7 @@ export const getOfficeReservationProductIdentity = (
     dayCount: getOfficeReservationDayCount(reservation),
   });
 
-export const getOfficeReservationIntervalInput = (reservation: {
-  readonly startsOn: string;
-  readonly endsOn: string;
-}): ReservationInterval => ({
-  startsAt: decodeInstant(
-    Temporal.PlainDate.from(reservation.startsOn)
-      .toZonedDateTime(workspaceSiteConstants.location.timeZone)
-      .toInstant()
-      .toString()
-  ),
-  endsAt: decodeInstant(
-    Temporal.PlainDate.from(reservation.endsOn)
-      .add({ days: 1 })
-      .toZonedDateTime(workspaceSiteConstants.location.timeZone)
-      .toInstant()
-      .toString()
-  ),
-});
+export { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 export const hasOfficeReservationEnded = (
   reservation: Pick<OfficeReservationDetails, "endsOn">,

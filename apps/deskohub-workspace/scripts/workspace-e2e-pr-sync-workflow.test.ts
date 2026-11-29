@@ -284,6 +284,7 @@ globalThis.fetch = async (input) => {
     } });
   }
   if (url.origin === "https://api.vercel.com") {
+    if (url.pathname === "/v2/oauth/access_token") return Response.json({ access_token: "stub-bearer", token_type: "Bearer", expires_in: 3600 });
     if (url.pathname.startsWith("/v13/deployments/")) return Response.json({
       id: ${JSON.stringify(backendDeploymentId)}, projectId: project, ownerId: team, target: null, public: false,
       readyState: "READY", url: new URL(origin).hostname,
@@ -345,7 +346,9 @@ globalThis.fetch = async (input) => {
       NODE_OPTIONS: `--import=data:text/javascript;base64,${Buffer.from(stubFetch).toString("base64")}`,
       PILOT_SOURCE_RUN_ID: String(proofFixture.run.id),
       PILOT_SOURCE_RUN_ATTEMPT: "1",
-      VERCEL_TOKEN: "synthetic-vercel-fixture",
+      VERCEL_CLIENT_ID: "stub-client-id",
+      VERCEL_CLIENT_SECRET: "stub-client-secret",
+      VERCEL_INSTALLATION_ID: "stub-installation-id",
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-fixture",
     },
     newerRunAfterWrite

@@ -114,10 +114,59 @@ const containers = (
     ports: [{ containerPort: workspaceContainerPort }],
     env: [
       { name: "WORKSPACE_SERVICE_ROLE", value: workload },
-      ...(config.stage === "sandbox"
-        ? [{ name: "WORKSPACE_DEPLOYMENT_STAGE", value: config.stage }]
+      { name: "WORKSPACE_DEPLOYMENT_STAGE", value: config.stage },
+      ...(config.stage === "production"
+        ? [{ name: "WORKSPACE_LOG_LEVEL", value: "Info" }]
+        : []),
+      ...(config.stage === "production" && config.posthogOtlp
+        ? [
+            {
+              name: "POSTHOG_INGEST_HOST",
+              value: config.posthogOtlp.ingestHost,
+            },
+            {
+              name: "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN",
+              value: config.posthogOtlp.projectToken,
+            },
+            { name: "POSTHOG_LOGS_EXPORT", value: "production-only" },
+            { name: "POSTHOG_TRACES_EXPORT", value: "production-only" },
+          ]
+        : []),
+      ...(workload === "api" && config.stage === "production"
+        ? [
+            {
+              name: "WORKSPACE_PUBLIC_ORIGIN",
+              value: "https://workspace.deskohub.cz",
+            },
+          ]
         : []),
       ...invokerEnvironment(config, workload),
+      ...(config.cacheInvalidationFrontendOrigin
+        ? [
+            { name: "WORKSPACE_TASKS_PROJECT_ID", value: config.projectId },
+            { name: "WORKSPACE_TASKS_LOCATION", value: config.region },
+            ...(workload === "tasks-worker"
+              ? []
+              : [
+                  {
+                    name: "WORKSPACE_TASKS_AUDIENCE",
+                    value: workloadAudience(config, "tasks-worker"),
+                  },
+                  {
+                    name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+                    value: config.serviceAccounts.tasksInvoker,
+                  },
+                ]),
+          ]
+        : []),
+      ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin
+        ? [
+            {
+              name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+              value: config.cacheInvalidationFrontendOrigin,
+            },
+          ]
+        : []),
       ...secretEnvironment(config, workload),
     ],
     // Cloud Run routes traffic to an instance only once it reports healthy.

@@ -16,18 +16,34 @@ import {
 } from "effect/http";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import { InvalidCallerHeaders } from "./caller";
+import type { CapabilityExchange } from "./capabilities";
+import type { HttpExchangeRequest } from "./edge-gateway";
 import {
-  type CampaignUnsubscribeRejected,
   type CampaignUnsubscribeToken,
   openPreferences,
   unsubscribeOneClick,
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
+import type {
+  ReservationAvailabilityQuery,
+  ReservationMeetingDates,
+  ReservationMeetingStarts,
+  ReservationTableSlots,
+} from "./reservation-availability";
+import type { ReservationInvoiceStateRequest } from "./reservation-invoice";
+import type {
+  ReservationAdvertisement,
+  ReservationPromotionPreview,
+} from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
 import { WorkspaceRpcs } from "./workspace-rpcs";
 
 interface WorkspaceRpcProtocolOptions {
   readonly url: string;
+  readonly path?: `/${string}`;
+  readonly requestHeaders?: Readonly<Record<string, string>>;
+  /** A successful response must prove these exact headers before decoding. */
+  readonly expectedResponseHeaders?: Readonly<Record<string, string>>;
   readonly authorization: Effect.Effect<
     Redacted.Redacted<string>,
     BackendUnavailable
@@ -67,6 +83,10 @@ export const layerWorkspaceRpcProtocol = (
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
       const { contentType } = yield* RpcSerialization.RpcSerialization;
+      const url = `${options.url.replace(/\/+$/, "")}${options.path ?? "/rpc"}`;
+      const expectedHeaders = Object.entries(
+        options.expectedResponseHeaders ?? {}
+      );
 
       const send = (
         request: HttpClientRequest.HttpClientRequest,
@@ -113,19 +133,32 @@ export const layerWorkspaceRpcProtocol = (
             "successfulStatus",
             ({ response }) => response.status >= 200 && response.status < 300
           ),
+          Effect.let("matchesExpectedHeaders", ({ response }) =>
+            expectedHeaders.every(
+              ([name, value]) => response.headers[name.toLowerCase()] === value
+            )
+          ),
           Effect.flatMap(
             ({
               hasRpcContentType,
+              matchesExpectedHeaders,
               response,
               retryAuthentication,
               successfulStatus,
               token,
             }) => {
-              if (successfulStatus && hasRpcContentType) {
+              if (
+                successfulStatus &&
+                hasRpcContentType &&
+                matchesExpectedHeaders
+              ) {
                 return Effect.succeed(response);
               }
 
               const unauthorized = response.status === 401;
+              const successFailureReason = hasRpcContentType
+                ? "protocol"
+                : "content-type";
               return Effect.suspend(() =>
                 options.invalidateAuthorization(token)
               ).pipe(
@@ -141,7 +174,7 @@ export const layerWorkspaceRpcProtocol = (
                             response,
                             cause: new BackendUnavailable({
                               reason: successfulStatus
-                                ? "content-type"
+                                ? successFailureReason
                                 : "http-status",
                               status: response.status,
                             }),
@@ -164,8 +197,11 @@ export const layerWorkspaceRpcProtocol = (
           Effect.flatMap(request, (prepared) => send(prepared, true)),
         Effect.succeed
       ).pipe(
-        HttpClient.mapRequest(
-          HttpClientRequest.setUrl(`${options.url.replace(/\/+$/, "")}/rpc`)
+        HttpClient.mapRequest((request) =>
+          HttpClientRequest.setUrl(
+            HttpClientRequest.setHeaders(request, options.requestHeaders ?? {}),
+            url
+          )
         )
       );
       const protocol = yield* RpcClient.makeProtocolHttp(client);
@@ -207,16 +243,16 @@ const mapClientError = (
   return new BackendUnavailable({ reason: "protocol" });
 };
 
-const withBackendFailures = <A, R>(
+const withBackendFailures = <A, E, R>(
   effect: Effect.Effect<
     A,
     | BackendUnavailable
-    | CampaignUnsubscribeRejected
+    | E
     | InvalidCallerHeaders
     | RpcClientError.RpcClientError,
     R
   >
-): Effect.Effect<A, BackendUnavailable | CampaignUnsubscribeRejected, R> =>
+): Effect.Effect<A, BackendUnavailable | E, R> =>
   effect.pipe(
     Effect.catchCause((cause) => {
       if (
@@ -258,6 +294,67 @@ const withBackendFailures = <A, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      reservationAccessState: (payload: { readonly orderId: string }) =>
+        withBackendFailures(client("ReservationAccess.state", payload)),
+      unlimitedAccessState: (payload: { readonly orderId: string }) =>
+        withBackendFailures(
+          client("ReservationAccess.unlimitedState", payload)
+        ),
+      reservationInvoiceState: (
+        payload: typeof ReservationInvoiceStateRequest.Type
+      ) => withBackendFailures(client("ReservationInvoice.state", payload)),
+      reservationAvailability: (
+        payload: typeof ReservationAvailabilityQuery.Type
+      ) =>
+        withBackendFailures(client("ReservationAvailability.query", payload)),
+      meetingRoomStartTimes: (payload: typeof ReservationMeetingStarts.Type) =>
+        withBackendFailures(
+          client("ReservationAvailability.meetingStartTimes", payload)
+        ),
+      tableSlots: (payload: typeof ReservationTableSlots.Type) =>
+        withBackendFailures(
+          client("ReservationAvailability.tableSlots", payload)
+        ),
+      meetingRoomUnavailableDates: (
+        payload: typeof ReservationMeetingDates.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationAvailability.meetingDates", payload)
+        ),
+      reservationTables: () =>
+        withBackendFailures(
+          client("ReservationAvailability.tables", undefined)
+        ),
+      activeReservations: (payload: {
+        readonly startsAt: string;
+        readonly endsAt: string;
+      }) =>
+        withBackendFailures(
+          client("ReservationAvailability.activeReservations", payload)
+        ),
+      calendarLimitations: (payload: {
+        readonly from: string;
+        readonly to: string;
+      }) =>
+        withBackendFailures(
+          client("ReservationAvailability.calendarLimitations", payload)
+        ),
+      advertisedDiscountQuote: (
+        payload: typeof ReservationAdvertisement.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationPricing.advertisement", payload)
+        ),
+      previewDiscountCode: (payload: typeof ReservationPromotionPreview.Type) =>
+        withBackendFailures(client("ReservationPricing.previewCode", payload)),
+      calendarDiscounts: (payload: { readonly bookingDate: string }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarDiscounts", payload)
+        ),
+      forward: (payload: typeof HttpExchangeRequest.Type) =>
+        withBackendFailures(client("EdgeGateway.forward", payload)),
+      exchange: (payload: typeof CapabilityExchange.Type) =>
+        withBackendFailures(client("Capabilities.exchange", payload)),
       openPreferences: (payload: {
         readonly token: CampaignUnsubscribeToken;
       }) => withBackendFailures(client(openPreferences, payload)),

@@ -23,6 +23,7 @@ type Job = {
   readonly env?: Readonly<Record<string, string>>;
   readonly environment?: unknown;
   readonly if?: string;
+  readonly needs?: string | readonly string[];
   readonly steps: readonly Step[];
 };
 
@@ -252,8 +253,8 @@ describe("mobile-release.yml Gradle cache", () => {
   });
 });
 
-describe("mobile-release.yml update publish", () => {
-  test("resolves the app config with the production build profile's env", async () => {
+describe("mobile-release.yml runtime verification", () => {
+  test("verifies the APK runtime version with the production profile env before publishing the GitHub Release, without publishing stale OTAs", async () => {
     const eas = (await Bun.file(
       resolve(import.meta.dir, "../../eas.json")
     ).json()) as {
@@ -261,23 +262,27 @@ describe("mobile-release.yml update publish", () => {
     };
     const productionEnv = eas.build.production.env ?? {};
     expect(productionEnv.MOBILE_UPDATES_CODE_SIGNING).toBe("required");
-    expect(workflow.jobs["ota-update"]?.env).toMatchObject(productionEnv);
-    for (const step of workflow.jobs["ota-update"]?.steps ?? []) {
+    expect(workflow.jobs["verify-runtime"]?.env).toMatchObject(productionEnv);
+    expect(workflow.jobs["verify-runtime"]?.if).toBe(tagOnly);
+    expect(workflow.jobs.release?.needs).toEqual(["build", "verify-runtime"]);
+    for (const step of workflow.jobs["verify-runtime"]?.steps ?? []) {
       for (const name of Object.keys(productionEnv)) {
         expect(step.env?.[name]).toBeUndefined();
       }
     }
+    expect(workflow.jobs["ota-update"]).toBeUndefined();
+    expect(JSON.stringify(workflow)).not.toContain("publish-mobile-update.ts");
   });
 
   // The APK build gets its generated sources from EAS's post-install hook;
-  // an export without them fails to bundle (mobile-v0.1.0's publish did).
-  test("generates the sources the APK build generated after installing, before resolving or exporting", async () => {
+  // resolving the runtime version without them can diverge from the APK.
+  test("generates the sources the APK build generated after installing, before verifying the runtime version", async () => {
     const manifest = (await Bun.file(
       resolve(import.meta.dir, "../../package.json")
     ).json()) as { scripts: Record<string, string> };
     expect(manifest.scripts["eas-build-post-install"]).toBeDefined();
 
-    const steps = workflow.jobs["ota-update"]?.steps ?? [];
+    const steps = workflow.jobs["verify-runtime"]?.steps ?? [];
     const indexOf = (matches: (step: Step) => boolean) => {
       const index = steps.findIndex(matches);
       expect(index).toBeGreaterThanOrEqual(0);
@@ -294,11 +299,7 @@ describe("mobile-release.yml update publish", () => {
     const runtimeCheck = indexOf(
       (step) => step.name === "Match the APK's runtime version"
     );
-    const publish = indexOf(
-      (step) => step.name === "Publish the over-the-air update"
-    );
     expect(install).toBeLessThan(generate);
     expect(generate).toBeLessThan(runtimeCheck);
-    expect(generate).toBeLessThan(publish);
   });
 });

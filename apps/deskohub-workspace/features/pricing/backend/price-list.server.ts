@@ -1,12 +1,14 @@
 import "server-only";
 
 import { Effect, Layer, Option } from "effect";
+import { cacheTag } from "next/cache";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
 import {
   getPublicCatalogOfferings,
   type PublicPriceListOffering,
 } from "@/features/checkout/public-offerings";
+import { calendarDiscountSourceTag } from "@/features/discounts/calendar-discount-source.server";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend";
 import type { Locale } from "@/features/i18n";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
@@ -15,6 +17,7 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
+import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import type { TeamTablePrice } from "../team-table-price";
 import { loadTeamTablePriceList } from "./team-table-price-list.server";
 
@@ -123,6 +126,12 @@ const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
       )
     )
   );
+  if (priceList.complete) {
+    const backend = yield* reservationReadsBackend.pipe(Effect.option);
+    if (Option.exists(backend, ({ transport }) => transport !== "local")) {
+      yield* Effect.sync(() => cacheTag(calendarDiscountSourceTag));
+    }
+  }
   return {
     ...priceList,
     variesByVisitor: variesByVisitor || !priceList.complete,

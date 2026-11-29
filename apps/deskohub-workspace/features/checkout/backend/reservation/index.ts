@@ -12,7 +12,6 @@ export {
   excludeDotyposReservationsById,
   getOccupancyWindow,
   getTableBookingOccupancyById,
-  workspaceBookingSeatCount,
 } from "./workspace-table-occupancy";
 export type {
   WorkspaceCoworkTableCandidateQuery,
@@ -21,11 +20,7 @@ export type {
 export {
   decodeTableCandidates,
   decodeTableSeatCapacity,
-  getWorkspaceTableCandidates,
   getWorkspaceTableCandidatesByPredicate,
   hasCandidateCapacity,
-  InvalidDotyposTableSeats,
   isWorkspaceCoworkTableCandidate,
-  workspaceMeetingRoomReservationTableTag,
-  workspaceOfficeReservationTableTag,
 } from "./workspace-table-selection";

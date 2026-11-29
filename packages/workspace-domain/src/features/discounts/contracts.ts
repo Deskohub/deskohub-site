@@ -1,10 +1,14 @@
 import { Schema } from "effect";
 import {
+  type Money,
   nonNegativeMoneyCodec,
   positiveMoneyCodec,
 } from "../../shared/money/money";
 import { instantStringSchema } from "../../shared/utils/temporal";
-import { workspaceProductIdentitySchema } from "../checkout/product-identity";
+import {
+  type WorkspaceProductIdentity,
+  workspaceProductIdentitySchema,
+} from "../checkout/product-identity";
 
 export const discountIdSchema = Schema.NonEmptyString.pipe(
   Schema.brand("DiscountId")
@@ -83,3 +87,44 @@ export const discountQuoteCodec = Schema.Struct({
   identifier: "DiscountQuote",
   description: "A source-neutral discount calculation for one product.",
 });
+
+export type DiscountAdjustment =
+  | {
+      readonly kind: "percentage";
+      readonly basisPoints: number;
+    }
+  | {
+      readonly kind: "fixed";
+      readonly amount: Money;
+    };
+
+export type Discount = {
+  readonly id: DiscountId;
+  /** The label in the checkout locale, shown to the customer. */
+  readonly label: string;
+  /**
+   * The label in `staffLocale`, written to staff-facing records such as the
+   * Dotypos reservation note. It stays out of the quote fingerprint, so it
+   * never causes `pricing_changed`. Pay states and accounting snapshots
+   * signed before it existed lack it; staff then read `label`.
+   */
+  readonly staffLabel?: string;
+  readonly adjustment: DiscountAdjustment;
+  readonly expiresAt?: string;
+  readonly countdownStartsAt?: string;
+};
+
+export type AppliedDiscount = {
+  readonly discount: Discount;
+  readonly subtotalBefore: Money;
+  readonly amount: Money;
+  readonly subtotalAfter: Money;
+};
+
+export type DiscountQuote = {
+  readonly product: WorkspaceProductIdentity;
+  readonly discountableSubtotal: Money;
+  readonly discounts: readonly AppliedDiscount[];
+  readonly totalDiscount: Money;
+  readonly discountedSubtotal: Money;
+};

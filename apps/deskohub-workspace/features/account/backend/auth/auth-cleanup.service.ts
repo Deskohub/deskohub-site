@@ -1,3 +1,4 @@
+import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { and, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -10,7 +11,6 @@ import {
   authVerification,
 } from "@/db/schema/auth";
 import { tombstoneOrphanedAccounts } from "../customer-account.repository";
-import { betterAuthMagicLinkOptions } from "./auth-options";
 
 type DeletedAuthRowCounts = {
   readonly sessions: number;

@@ -86,7 +86,7 @@ const reservationAccessPolicy = {
  * the access cookie, the author or the linked account), or a person the
  * booker invited, who gets the guest view.
  */
-export type ReservationViewer = "customer" | "invitee";
+type ReservationViewer = "customer" | "invitee";
 
 const grants = (
   grant: keyof typeof reservationAccessPolicy,

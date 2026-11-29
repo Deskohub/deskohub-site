@@ -5,6 +5,7 @@ import {
   type DotyposTable,
   type DotyposTableId,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
@@ -21,7 +22,6 @@ import {
 import { PassDayMoves } from "@/features/passes/backend/unlimited-pass-day-moves";
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
 import { isTeamTableCapacityClaim } from "@/features/reservation/backend/open-space-move-capacity";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type CoworkReservationDetails,

@@ -2,7 +2,7 @@ import "@/shared/polyfills/temporal";
 
 import { expect, test } from "bun:test";
 import { DotyposTableIdSchema } from "@deskohub/dotypos";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { toTableBookings } from "./workspace-table-occupancy";
 
 const tableId = DotyposTableIdSchema.make("synthetic-table");

@@ -1,17 +1,10 @@
+import { claimEntryPackGifts } from "@deskohub/workspace-backend/features/passes/backend/claim-entry-pack-gifts";
+
+export { claimEntryPackGifts };
+
 import "server-only";
 
-import {
-  and,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  lte,
-  ne,
-  or,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lte, ne, or } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
 import {
@@ -21,10 +14,7 @@ import {
   passPurchases,
   paymentAttempts,
 } from "@/db/schema";
-import {
-  findPurchaseLoginEmail,
-  hasVerifiedActiveLogin,
-} from "@/features/account/backend/customer-account-by-email";
+import { findPurchaseLoginEmail } from "@/features/account/backend/customer-account-by-email";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import type { OrderId } from "@/features/order";
 import {
@@ -34,12 +24,7 @@ import {
 } from "@/shared/backend/sealed-state-keys.service";
 import { makeSignedClaims } from "@/shared/backend/signed-claims";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import {
-  currentInstant,
-  plainDateStringSchema,
-  temporalInstantToPlainDate,
-} from "@/shared/utils/temporal";
-import { hasClaimablePassOrder } from "./entry-pack-payment-eligibility";
+import { currentInstant } from "@/shared/utils/temporal";
 
 type Purchase = typeof passPurchases.$inferSelect;
 type Invitation = typeof entryPackGiftInvitations.$inferSelect;
@@ -277,52 +262,6 @@ export const queueEntryPackGiftResend = Effect.fnUntraced(function* (
 });
 
 /** The auth boundary calls this only for a newly created verified session. */
-export const claimEntryPackGifts = Effect.fn("claimEntryPackGifts")(function* (
-  accountId: CustomerAccountId,
-  signedInAt: Temporal.Instant
-) {
-  const { db } = yield* WorkspaceDatabase;
-  const signedInOn = plainDateStringSchema.make(
-    temporalInstantToPlainDate({
-      instant: signedInAt,
-      timeZone: workspaceSiteConstants.location.timeZone,
-    }).toString()
-  );
-  yield* db
-    .update(passPurchases)
-    .set({ giftClaimedAt: signedInAt })
-    .where(
-      and(
-        eq(passPurchases.holderAccountId, accountId),
-        ne(passPurchases.buyerAccountId, accountId),
-        isNull(passPurchases.giftClaimedAt),
-        eq(passPurchases.status, "active"),
-        or(isNull(passPurchases.giftIssuedAt), hasClaimablePassOrder(db)),
-        gt(passPurchases.validUntil, signedInOn),
-        hasVerifiedActiveLogin(db, accountId),
-        inArray(
-          passPurchases.id,
-          db
-            .select({ id: orders.id })
-            .from(orders)
-            .where(
-              and(
-                eq(orders.kind, "pass-purchase"),
-                inArray(orders.paymentState, ["paid", "complimentary"]),
-                or(
-                  lt(passPurchases.giftIssuedAt, signedInAt),
-                  and(
-                    isNull(passPurchases.giftIssuedAt),
-                    lt(orders.paidAt, signedInAt)
-                  )
-                )
-              )
-            )
-        )
-      )
-    );
-});
-
 /** Retries a claim write that the verified sign-in could not complete. */
 export const recoverEntryPackGiftClaims = (
   accountId: CustomerAccountId,

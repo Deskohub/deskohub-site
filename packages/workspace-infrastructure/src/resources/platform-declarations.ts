@@ -1,5 +1,6 @@
 import type { RepositoryProps } from "@alchemy.run/gcp/ArtifactRegistry";
 import type { MemberProps } from "@alchemy.run/gcp/IAM";
+import type { MetricProps } from "@alchemy.run/gcp/Logging";
 import type { AlertPolicyProps } from "@alchemy.run/gcp/Monitoring";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import type {
@@ -95,8 +96,7 @@ export interface ServiceInvokerGrant {
 /**
  * Who may invoke each service, and nothing else: Cloud Tasks and Cloud
  * Scheduler each reach only their own worker, the frontend reaches only the
- * API, and in the sandbox the deployer reaches the API for the hosted
- * proof's authenticated RPC probe. No service grants `allUsers` or
+ * API, and the release deployer reaches the API for authenticated readback. No service grants `allUsers` or
  * `allAuthenticatedUsers`.
  */
 export const serviceInvokerGrants = (
@@ -132,7 +132,7 @@ export const serviceInvokerGrants = (
       "api",
       config.serviceAccounts.frontendInvoker
     ),
-    ...(config.stage === "sandbox"
+    ...(config.stage !== "preview"
       ? [invoker("DeployerApiInvoker", "api", config.serviceAccounts.deployer)]
       : []),
   ];
@@ -182,6 +182,47 @@ const workloadServiceFilter = (config: WorkspaceStackConfig) =>
   `resource.labels.service_name = one_of("${workloadServiceIds.api}", "${workloadServiceIds["tasks-worker"]}", "${workloadServiceIds["scheduler-worker"]}")` +
   ` AND resource.labels.location = "${config.region}"`;
 
+const apiRevisionFilter =
+  'resource.type = "cloud_run_revision" AND resource.labels.service_name = "workspace-api"';
+
+const rpcOutcomeFilter = (outcome: "defect" | "typed_failure") =>
+  `${apiRevisionFilter} AND jsonPayload.event = "rpc_outcome" AND jsonPayload.annotations.rpcOutcome = "${outcome}"`;
+
+export const rpcTypedFailureMetricProps = {
+  metricId: "workspace_rpc_typed_failures",
+  filter: rpcOutcomeFilter("typed_failure"),
+} satisfies MetricProps;
+
+export const rpcTypedFailureAlertProps = (
+  config: WorkspaceStackConfig,
+  metricId: string
+): AlertPolicyProps => ({
+  displayName: "Workspace production: elevated RPC typed failures",
+  severity: "WARNING",
+  combiner: "OR",
+  labels: workspaceLabels(config),
+  enabled: true,
+  notificationChannels: [...config.alertNotificationChannels],
+  conditions: [
+    {
+      displayName: "At least 20 typed failures in 10 minutes",
+      conditionThreshold: {
+        filter: `${apiRevisionFilter} AND metric.type = "logging.googleapis.com/user/${metricId}"`,
+        aggregations: [
+          {
+            alignmentPeriod: "600s",
+            perSeriesAligner: "ALIGN_SUM",
+            crossSeriesReducer: "REDUCE_SUM",
+          },
+        ],
+        comparison: "COMPARISON_GT",
+        thresholdValue: 19,
+        duration: "0s",
+      },
+    },
+  ],
+});
+
 /** Alert definitions for the migrated workloads (#1456, #1453). */
 export const alertPolicyDeclarations = (
   config: WorkspaceStackConfig
@@ -192,6 +233,51 @@ export const alertPolicyDeclarations = (
     enabled: true,
   };
   return [
+    ...(config.stage === "production"
+      ? [
+          {
+            id: "RpcDefectAlert",
+            props: {
+              ...common,
+              displayName: "Workspace production: RPC defect",
+              severity: "ERROR",
+              combiner: "OR",
+              conditions: [
+                {
+                  displayName: "An RPC completed with a defect",
+                  conditionMatchedLog: { filter: rpcOutcomeFilter("defect") },
+                },
+              ],
+              alertStrategy: {
+                notificationRateLimit: { period: "300s" },
+                autoClose: "1800s",
+              },
+            } satisfies AlertPolicyProps,
+          },
+        ]
+      : []),
+    {
+      id: "CacheInvalidationExhaustedAlert",
+      props: {
+        ...common,
+        displayName: `Workspace ${config.stage}: cache invalidation exhausted`,
+        severity: "ERROR",
+        combiner: "OR",
+        conditions: [
+          {
+            displayName: "Cache invalidation delivery exhausted",
+            conditionMatchedLog: {
+              filter:
+                'resource.type = "cloud_run_revision" AND severity >= ERROR AND jsonPayload.event = "cache_invalidation_exhausted"',
+            },
+          },
+        ],
+        alertStrategy: {
+          notificationRateLimit: { period: "300s" },
+          autoClose: "1800s",
+        },
+      },
+    },
     {
       id: "QueueBacklogAlert",
       props: {

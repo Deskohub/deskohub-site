@@ -88,17 +88,12 @@ const isPrivateReservationPath = (pathname: string) =>
   pathname.includes("/reservation/access/") ||
   pathname.includes("/reservation/invoice/");
 
-const isReservationCapabilityExchangePath = (pathname: string) =>
-  pathname.includes("/reservation/status/") ||
-  pathname.includes("/reservation/access/");
-
-// Only these requests carry a reservation access token to exchange, so the
-// exchange module and its Effect runtime load for them alone.
 const hasReservationCapabilityToExchange = (request: NextRequest) =>
   request.method === "GET" &&
-  isReservationCapabilityExchangePath(request.nextUrl.pathname) &&
+  isPrivateReservationPath(request.nextUrl.pathname) &&
   (request.nextUrl.searchParams.has(reservationAccessTokenQueryParam) ||
-    request.nextUrl.searchParams.has(reservationInvitationTokenQueryParam));
+    request.nextUrl.searchParams.has(reservationInvitationTokenQueryParam) ||
+    request.nextUrl.searchParams.has(unlimitedAccessTokenQueryParam));
 
 const isAccountPath = (pathname: string) => /\/account(\/|$)/.test(pathname);
 
@@ -238,17 +233,6 @@ async function localizedPageResponse(
 
   // An access capability is bound to its original locale. Exchange it before
   // any preference redirect moves the request elsewhere.
-  if (
-    localeFromUrl &&
-    request.method === "GET" &&
-    isPrivateReservationPath(request.nextUrl.pathname) &&
-    request.nextUrl.searchParams.has(unlimitedAccessTokenQueryParam)
-  ) {
-    const { exchangeUnlimitedAccessCapability } = await import(
-      "./features/passes/backend/unlimited-access-capability-exchange"
-    );
-    return exchangeUnlimitedAccessCapability(request, localeFromUrl);
-  }
   if (localeFromUrl && hasReservationCapabilityToExchange(request)) {
     const { exchangeReservationCapability } = await import(
       "./features/reservation/backend/reservation-capability-exchange"

@@ -5,6 +5,7 @@ import {
   type DotyposTable,
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Clock, Context, Duration, Effect, Layer, Match, Option } from "effect";
 import {
@@ -29,7 +30,6 @@ import {
 import type { CustomerReservationPlacement } from "@/features/reservation/backend/customer-reservation-placement";
 import { getCustomerReservationPlacement } from "@/features/reservation/backend/customer-reservation-placement";
 import { loadOpenSpaceTableExclusions } from "@/features/reservation/backend/open-space-table-exclusions";
-import type { ReservationRecord } from "@/features/reservation/backend/reservation-record";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";

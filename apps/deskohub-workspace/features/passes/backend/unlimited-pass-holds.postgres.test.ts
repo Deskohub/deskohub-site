@@ -16,6 +16,11 @@ import {
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  ambiguousPassDayHoldCode,
+  formatPassDayMarker,
+  rejectedPassDayHoldCode,
+} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { eq, inArray } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -70,11 +75,6 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import {
-  ambiguousPassDayHoldCode,
-  formatPassDayMarker,
-  rejectedPassDayHoldCode,
-} from "../pass-day-marker";
 import { unlimitedPassDays } from "../pass-offer";
 import { passPurchaseQuoteCodec } from "../pass-purchase-quote";
 import { unlimitedCheckoutPredecessorLimit } from "../unlimited-pass-checkout";

@@ -49,7 +49,9 @@ const {
   isSyntheticE2EEmailRecipient,
   magicLinkDevelopmentLogCode,
   magicLinkPreviewE2ELogCode,
-} = await import("./magic-link-policy");
+} = await import(
+  "@deskohub/workspace-backend/features/account/auth/magic-link-policy"
+);
 
 const request = {
   // Resend's simulator is a real destination, not a test recipient.

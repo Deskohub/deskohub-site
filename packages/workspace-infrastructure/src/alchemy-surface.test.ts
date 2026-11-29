@@ -3,6 +3,7 @@ import * as ArtifactRegistry from "@alchemy.run/gcp/ArtifactRegistry";
 import * as CloudScheduler from "@alchemy.run/gcp/CloudScheduler";
 import * as CloudTasks from "@alchemy.run/gcp/CloudTasks";
 import * as IAM from "@alchemy.run/gcp/IAM";
+import * as Logging from "@alchemy.run/gcp/Logging";
 import * as Monitoring from "@alchemy.run/gcp/Monitoring";
 import * as Run from "@alchemy.run/gcp/Run";
 import * as Storage from "@alchemy.run/gcp/Storage";
@@ -149,6 +150,7 @@ describe("Alchemy beta.87 surface", () => {
         "GCP.CloudScheduler.Job": CloudScheduler.Job,
         "GCP.CloudTasks.Queue": CloudTasks.Queue,
         "GCP.IAM.Member": IAM.Member,
+        "GCP.Logging.Metric": Logging.Metric,
         "GCP.Monitoring.AlertPolicy": Monitoring.AlertPolicy,
         "GCP.Storage.Bucket": Storage.Bucket,
       })
@@ -165,14 +167,37 @@ describe("Alchemy beta.87 surface", () => {
     }
     // No load balancer, CDN, Cloud Armor or log exclusion fronts the
     // IAM-private services, and nothing is owned by Terraform.
-    expect(
-      alchemyOwned.filter((type) => /^GCP\.(Compute|Logging)\./.test(type))
-    ).toEqual([]);
+    expect(alchemyOwned.filter((type) => /^GCP\.Compute\./.test(type))).toEqual(
+      []
+    );
     expect(
       new Set(workspaceSurfaceClassification.map((item) => item.owner.kind))
     ).toEqual(
       new Set(["alchemy", "owner-bootstrap", "release-flow", "deferred"])
     );
+  });
+
+  test("grants publishers enqueue access on the cache invalidation queue when enabled", async () => {
+    const enabled = await evaluate(
+      declareWorkspaceFoundation({
+        ...sandboxConfig,
+        cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
+      })
+    );
+    expect(enabled.exit._tag).toBe("Success");
+    for (const [workload, account] of [
+      ["Api", sandboxConfig.serviceAccounts.apiRuntime],
+      ["TasksWorker", sandboxConfig.serviceAccounts.tasksWorkerRuntime],
+      ["SchedulerWorker", sandboxConfig.serviceAccounts.schedulerWorkerRuntime],
+    ]) {
+      const grant = enabled.resources[`CacheInvalidationEnqueuer${workload}`];
+      expect(grant?.Props).toMatchObject({
+        kind: "cloudtasks.queue",
+        role: "roles/cloudtasks.enqueuer",
+        member: `serviceAccount:${account}`,
+      });
+      expect(isOutput(grant?.Props.name)).toBe(true);
+    }
   });
 
   test("registers every foundation resource under a distinct logical ID", async () => {
@@ -185,9 +210,9 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       "GCP.IAM.Member": 3,
-      "GCP.CloudTasks.Queue": 6,
+      "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
-      "GCP.Monitoring.AlertPolicy": 3,
+      "GCP.Monitoring.AlertPolicy": 4,
     });
     // The publisher and API reader grants name the declared bucket's output.
     for (const id of [
@@ -253,6 +278,37 @@ describe("Alchemy beta.87 surface", () => {
         (entry) => entry.Props.jobId?.startsWith("workspace-proof-") === true
       )
     ).toBe(false);
+  });
+
+  test("registers API-only RPC monitoring in production without enabling schedules", async () => {
+    const { exit, resources } = await evaluate(
+      declareWorkspaceFoundation(productionConfig)
+    );
+    expect(exit._tag).toBe("Success");
+    expect(
+      Object.values(resources).some(
+        ({ Type }) => Type === "GCP.CloudScheduler.Job"
+      )
+    ).toBe(false);
+    const filter =
+      'resource.type = "cloud_run_revision" AND resource.labels.service_name = "workspace-api" AND jsonPayload.event = "rpc_outcome"';
+    expect(resources.RpcTypedFailures?.Props.filter).toBe(
+      `${filter} AND jsonPayload.annotations.rpcOutcome = "typed_failure"`
+    );
+    expect(isOutput(resources.RpcTypedFailureAlert?.Props.conditions)).toBe(
+      true
+    );
+    expect(resources.RpcTypedFailureAlert?.Props.severity).toBe("WARNING");
+    expect(resources.RpcDefectAlert?.Props).toMatchObject({
+      severity: "ERROR",
+      conditions: [
+        {
+          conditionMatchedLog: {
+            filter: `${filter} AND jsonPayload.annotations.rpcOutcome = "defect"`,
+          },
+        },
+      ],
+    });
   });
 
   test("fails closed for preview services until IAP exists", async () => {
@@ -349,6 +405,7 @@ describe("Alchemy beta.87 surface", () => {
       "TasksWorkerInvoker",
       "SchedulerWorkerInvoker",
       "FrontendApiInvoker",
+      "DeployerApiInvoker",
     ]);
     // No service is public.
     expect(
@@ -766,6 +823,35 @@ describe("Alchemy beta.87 surface", () => {
     ).toBe(false);
   });
 
+  test("sets Info and exports OTLP only when configured in production", () => {
+    const config = Effect.runSync(
+      decodeWorkspaceStackConfig({
+        ...productionConfig,
+        posthogOtlp: {
+          ingestHost: "https://ingest.example.test",
+          projectToken: "phc_synthetic",
+        },
+      })
+    );
+    const configured = apiServiceProps(config, servingRecord(), now);
+    const unconfigured = apiServiceProps(
+      productionConfig,
+      servingRecord(),
+      now
+    );
+    expect(configured?.template?.containers?.[0]).toMatchObject({
+      env: expect.arrayContaining([
+        { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "production" },
+        { name: "WORKSPACE_LOG_LEVEL", value: "Info" },
+        { name: "POSTHOG_INGEST_HOST", value: "https://ingest.example.test" },
+        { name: "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", value: "phc_synthetic" },
+        { name: "POSTHOG_LOGS_EXPORT", value: "production-only" },
+        { name: "POSTHOG_TRACES_EXPORT", value: "production-only" },
+      ]),
+    });
+    expect(JSON.stringify(unconfigured?.template)).not.toContain("POSTHOG_");
+  });
+
   test("runs the app alone on port 8080 with a /healthz startup probe", () => {
     const record = servingRecord();
     for (const props of [
@@ -881,6 +967,7 @@ describe("Alchemy beta.87 surface", () => {
       ],
     ]);
     expect(alertPolicyDeclarations(sandboxConfig).map(({ id }) => id)).toEqual([
+      "CacheInvalidationExhaustedAlert",
       "QueueBacklogAlert",
       "ServerErrorRateAlert",
       "SchedulerFailureAlert",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseBetterAuthSecrets } from "./auth-secrets";
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 
 describe("Better Auth secrets parsing", () => {
   const strongSecret = "9tEWbGQfP2vXcK7mRz4sLh6yUnAoJd1e";

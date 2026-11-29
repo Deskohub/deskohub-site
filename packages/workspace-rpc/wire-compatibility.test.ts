@@ -2,18 +2,34 @@ import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
-import { readBaseline } from "./fixtures/baseline-reader";
+import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
+import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
+import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
+import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
 import recorded from "./fixtures/wire-baseline.json";
 import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
+  CapabilityExchangeRejected,
+  GatewaySurfaceRejected,
   InvalidCallerHeaders,
+  Mutation,
+  ReservationAccessUnavailable,
+  ReservationAvailabilityUnavailable,
+  ReservationPricingUnavailable,
+  WorkspaceCacheTag,
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
+  workspaceCacheTags,
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
+import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
-const baseline: Readonly<Record<string, string>> = recorded;
+const baseline: Readonly<Record<string, string>> = {
+  ...recorded,
+  ...reservationReadsRecorded,
+  ...protectedReservationReadsRecorded,
+};
 
 const requestId = "17";
 const baselineHeaders = {
@@ -28,24 +44,402 @@ const caller = {
   clientAddress: Option.some("192.0.2.20"),
   userAgent: Option.some("Deskohub Wire Fixture/1.0"),
 } as const;
-const request = { token: "synthetic-campaign-token" };
+const protectedCookie = [
+  "better-auth.session_token=synthetic-session",
+  `__Host-deskohub-reservation-access-${"a".repeat(43)}=synthetic-access`,
+  `__Host-deskohub-reservation-invitation-${"b".repeat(43)}=synthetic-invitation`,
+  `__Host-deskohub-unlimited-access-${"c".repeat(43)}=synthetic-pass`,
+].join("; ");
+const isProtectedRead = (tag: string) =>
+  tag.startsWith("ReservationAccess.") || tag === "ReservationInvoice.state";
+const campaignRequest = { token: "synthetic-campaign-token" };
+const capabilityRequest = {
+  kind: "reservation-access",
+  token: "c3ludGhldGlj.Zml4dHVyZQ",
+  locale: "cs-CZ",
+  orderId: "synthetic-reservation",
+};
+const capabilityCookie = {
+  name: `__Host-deskohub-reservation-access-${"a".repeat(43)}`,
+  value: "Y29va2ll.Zml4dHVyZQ",
+  httpOnly: true,
+  maxAge: 86400,
+  path: "/",
+  sameSite: "lax",
+  secure: true,
+  expiresAt: 1800000000000,
+};
+
+const gatewayRequest = {
+  surface: "better-auth",
+  method: "POST",
+  pathAndQuery: "/api/auth/example?token=synthetic",
+  headers: [["content-type", "application/json"]],
+  body: new TextEncoder().encode("{}"),
+};
+
+const limitationsRequest = { from: "2026-06-10", to: "2026-06-11" };
+const activeReservationsRequest = {
+  startsAt: "2026-06-10T00:00:00.000Z",
+  endsAt: "2026-06-12T00:00:00.000Z",
+};
+const calendarDiscountRequest = { bookingDate: "2026-06-10" };
+
+const dynamicDate = "2026-06-10";
+const dynamicGates = { coworkPasses: true, teamTable: true };
+const dynamicRange = { from: dynamicDate, to: "2026-06-11" };
+const dynamicRequests = {
+  "ReservationAvailability.query": {
+    ...dynamicGates,
+    query: {
+      kind: "cowork",
+      ...dynamicRange,
+      date: dynamicDate,
+      entryTier: "open-space",
+    },
+    replacementToken: "synthetic.header.ciphertext.tag",
+    requireReplacementLookup: true,
+  },
+  "ReservationAvailability.meetingStartTimes": {
+    ...dynamicGates,
+    query: {
+      kind: "meeting-room",
+      mode: "start-times",
+      date: dynamicDate,
+      duration: "hour:1",
+    },
+  },
+  "ReservationAvailability.tableSlots": {
+    ...dynamicGates,
+    query: { kind: "table", mode: "table-slots", date: dynamicDate, seats: 4 },
+  },
+  "ReservationAvailability.meetingDates": {
+    ...dynamicGates,
+    query: dynamicRange,
+  },
+};
+
+const listedSubtotal = { value: 35000, exponent: 2, currency: "CZK" };
+const listedProduct = {
+  kind: "meeting-room",
+  duration: { unit: "hour", amount: 1 },
+};
+const clearPriceQuote = {
+  product: listedProduct,
+  discountableSubtotal: listedSubtotal,
+  discountedSubtotal: listedSubtotal,
+  totalDiscount: { ...listedSubtotal, value: 0 },
+  discounts: [],
+};
+const previewApplication = {
+  discount: {
+    id: "synthetic-code-discount",
+    label: "Code discount",
+    adjustment: { kind: "percentage", basisPoints: 2000 },
+  },
+  subtotalBefore: listedSubtotal,
+  subtotalAfter: { ...listedSubtotal, value: 28000 },
+  amount: { ...listedSubtotal, value: 7000 },
+};
+const advertisementRequest = {
+  product: listedProduct,
+  discountableSubtotal: listedSubtotal,
+  lastServiceDate: dynamicDate,
+  bookedAt: "2026-06-10T06:00:00Z",
+  calendarSource: { sales: [], complete: true },
+};
+const promotionPreviewRequest = {
+  baseQuote: clearPriceQuote,
+  firstServiceDate: dynamicDate,
+  submittedCode: "SYNTHETIC",
+};
 
 const successValues = {
+  "ReservationAccess.state": [
+    { state: "invalid_link" },
+    { state: "pass-purchase" },
+    {
+      state: "unavailable",
+      reason: "lookup-failed",
+      viewer: "invitee",
+      teamTable: {},
+    },
+    {
+      state: "available",
+      code: "synthetic-code",
+      accessStartsAt: "2026-06-10T09:00:00Z",
+      accessEndsAt: "2026-06-11T20:00:00Z",
+      accessDays: { from: "2026-06-10", through: "2026-06-11" },
+      teamTable: { name: "Fixture table" },
+      viewer: "invitee",
+      bookedBy: { name: null },
+    },
+  ],
+  "ReservationAccess.unlimitedState": [
+    { state: "sign-in" },
+    { state: "not-found" },
+    {
+      state: "before-start",
+      tier: "open-space",
+      validFrom: "2026-06-10",
+      validUntil: "2026-07-10",
+    },
+    {
+      state: "ended",
+      tier: "reserved-desk",
+      validFrom: "2026-05-10",
+      validUntil: "2026-06-10",
+      renewalOrderId: "72823c14-d2de-4a19-94ec-8b70ad590242",
+    },
+    {
+      state: "retry",
+      tier: "reserved-desk-workstation",
+      validFrom: "2026-06-10",
+      validUntil: "2026-07-10",
+      date: "2026-06-11",
+      day: 2,
+      totalDays: 30,
+      continuesTomorrow: true,
+    },
+    {
+      state: "available",
+      tier: "reserved-desk",
+      validFrom: "2026-06-10",
+      validUntil: "2026-07-10",
+      date: "2026-06-11",
+      day: 2,
+      totalDays: 30,
+      continuesTomorrow: true,
+      code: "synthetic-code",
+      endsAt: "2026-06-11T20:00:00Z",
+      deskLabel: "Fixture desk",
+    },
+  ],
+  "ReservationInvoice.state": ["create", "issued", "cancelled", "unavailable"],
+  "ReservationPricing.advertisement": [
+    { quote: clearPriceQuote, complete: true },
+  ],
+  "ReservationPricing.previewCode": [
+    {
+      quote: {
+        ...clearPriceQuote,
+        discounts: [previewApplication],
+        discountedSubtotal: previewApplication.subtotalAfter,
+        totalDiscount: previewApplication.amount,
+      },
+      application: previewApplication,
+    },
+    null,
+  ],
+  "ReservationAvailability.query": [
+    {
+      ...dynamicRange,
+      date: dynamicDate,
+      unavailableDates: [],
+      reservedDeskWorkstationRequiredDates: [],
+      unavailableCoworkTiers: [],
+      meetingRoomUnavailable: false,
+      officeUnavailable: false,
+      unavailableMonitorOptions: [],
+      notices: [],
+    },
+  ],
+  "ReservationAvailability.meetingStartTimes": [
+    {
+      date: dynamicDate,
+      duration: "hour:1",
+      startTimes: [
+        {
+          startDateTime: "2026-06-10T09:00",
+          startsAt: "2026-06-10T07:00:00Z",
+          endsAt: "2026-06-10T08:00:00Z",
+          earlySetupAvailable: true,
+        },
+      ],
+      unavailableStartTimes: [],
+    },
+  ],
+  "ReservationAvailability.tableSlots": [
+    {
+      date: dynamicDate,
+      seats: 4,
+      slotMinutes: 15,
+      usableFrom: "00:00",
+      usableUntil: "17:00",
+      availableStarts: ["09:00"],
+      availableEndsByStart: [{ startTime: "09:00", endTimes: ["10:00"] }],
+    },
+  ],
+  "ReservationAvailability.meetingDates": [
+    {
+      ...dynamicRange,
+      unavailableDates: [],
+      durations: [{ duration: "hour:1", unavailableDates: [] }],
+    },
+  ],
+  "ReservationPricing.calendarDiscounts": [
+    {
+      complete: true,
+      sales: [
+        {
+          sale: {
+            calendarId: "sales-calendar",
+            eventReference: "calendar-event",
+            occurrenceReference: "calendar-occurrence",
+            occurrenceDate: "2026-06-10",
+            discountId: "summer",
+            startsAt: "2026-06-09T22:00:00Z",
+            expiresAt: "2026-06-11T22:00:00Z",
+            countdownStartsAt: "2026-06-09T22:00:00Z",
+            lastDay: "2026-06-11",
+          },
+          definition: {
+            id: "summer",
+            labels: { "cs-CZ": "Léto", "en-US": "Summer" },
+            adjustment: { kind: "percentage", basisPoints: 2000 },
+            products: [{ kind: "cowork", tier: "open-space" }],
+          },
+        },
+      ],
+    },
+  ],
+  "ReservationAvailability.tables": [
+    [
+      {
+        id: "table-a",
+        _cloudId: "cloud-a",
+        name: "Cowork A",
+        seats: "4",
+        enabled: true,
+      },
+    ],
+  ],
+  "ReservationAvailability.activeReservations": [
+    [
+      {
+        id: "reservation-a",
+        status: "CONFIRMED",
+        _tableId: "table-a",
+        startDate: "2026-06-10T09:00:00Z",
+        endDate: "2026-06-10T11:00:00Z",
+        seats: "1",
+        unlimitedPassDay: true,
+      },
+    ],
+  ],
+  "ReservationAvailability.calendarLimitations": [
+    [
+      { _tag: "FullyOccupied", date: "2026-06-10", sourceEventId: "holiday" },
+      {
+        _tag: "PartiallyOccupied",
+        date: "2026-06-11",
+        startsAt: "09:00",
+        endsAt: "11:00",
+        sourceEventId: "maintenance",
+        summary: "Maintenance",
+      },
+    ],
+  ],
+  "EdgeGateway.forward": [
+    {
+      status: 200,
+      headers: [
+        [
+          "set-cookie",
+          "__Secure-better-auth.session_token=synthetic; Secure; SameSite=Lax",
+        ],
+        [
+          "set-cookie",
+          "__Host-example=synthetic; Secure; SameSite=Lax; Path=/",
+        ],
+      ],
+      body: new TextEncoder().encode("{}"),
+    },
+  ],
+  "Capabilities.exchange": [capabilityCookie],
   "EmailPreferences.openPreferences": [
     { accessToken: "synthetic-management-access-token" },
   ],
   "EmailPreferences.unsubscribeOneClick": ["withdrawn", "unchanged"],
 };
 
-const failures = {
-  rejected: new CampaignUnsubscribeRejected(),
-  "invalid-caller": new InvalidCallerHeaders(),
+const getCallSample = (tag: string) => {
+  switch (tag) {
+    case "ReservationAccess.state":
+      return {
+        request: { orderId: "reservation-1" },
+        rejected: new ReservationAccessUnavailable(),
+      };
+    case "ReservationAccess.unlimitedState":
+      return {
+        request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
+        rejected: new ReservationAccessUnavailable(),
+      };
+    case "ReservationInvoice.state":
+      return {
+        request: { orderId: "reservation-1" },
+        rejected: new ReservationInvoiceUnavailable(),
+      };
+    case "ReservationAvailability.query":
+    case "ReservationAvailability.meetingStartTimes":
+    case "ReservationAvailability.tableSlots":
+    case "ReservationAvailability.meetingDates":
+      return {
+        request: dynamicRequests[tag],
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    case "EdgeGateway.forward":
+      return {
+        request: gatewayRequest,
+        rejected: new GatewaySurfaceRejected(),
+      };
+    case "Capabilities.exchange":
+      return {
+        request: capabilityRequest,
+        rejected: new CapabilityExchangeRejected(),
+      };
+    case "ReservationPricing.advertisement":
+      return {
+        request: advertisementRequest,
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationPricing.previewCode":
+      return {
+        request: promotionPreviewRequest,
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationPricing.calendarDiscounts":
+      return {
+        request: calendarDiscountRequest,
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationAvailability.tables":
+      return {
+        request: undefined,
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    case "ReservationAvailability.activeReservations":
+      return {
+        request: activeReservationsRequest,
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    case "ReservationAvailability.calendarLimitations":
+      return {
+        request: limitationsRequest,
+        rejected: new ReservationAvailabilityUnavailable(),
+      };
+    default:
+      return {
+        request: campaignRequest,
+        rejected: new CampaignUnsubscribeRejected(),
+      };
+  }
 };
 
 type ExpectedExit =
   | {
       readonly _tag: "Success";
-      readonly value: string | { readonly accessToken: string };
+      readonly value: unknown;
     }
   | { readonly _tag: "Failure"; readonly error: string };
 
@@ -68,6 +462,9 @@ const binary = Schema.decodeUnknownSync(Schema.Uint8Array);
 const getSamples = Effect.gen(function* () {
   const { makeUnsafe, codecFor } = yield* RpcSerialization.RpcSerialization;
   const candidateHeaders = Object.entries(yield* encodeCallerHeaders(caller));
+  const candidateProtectedHeaders = Object.entries(
+    yield* encodeCallerHeaders({ ...caller, cookie: protectedCookie })
+  );
   const samples: WireSample[] = [];
 
   const encode = <S extends Schema.Top & { readonly EncodingServices: never }>(
@@ -83,6 +480,10 @@ const getSamples = Effect.gen(function* () {
   for (const [tag, successes] of Object.entries(successValues)) {
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const protectedRead = isProtectedRead(tag);
+    const expectedHeaders = protectedRead
+      ? { ...baselineHeaders, cookie: protectedCookie }
+      : baselineHeaders;
 
     const decodeFrame = (bytes: Uint8Array) => {
       const parser = makeUnsafe();
@@ -101,7 +502,7 @@ const getSamples = Effect.gen(function* () {
             Headers.fromInput(message.headers)
           )
         ).toEqual({
-          ...baselineHeaders,
+          ...expectedHeaders,
           "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
         });
         return {
@@ -139,6 +540,11 @@ const getSamples = Effect.gen(function* () {
         readCandidate,
       });
     };
+    const { request, rejected } = getCallSample(tag);
+    const failures = {
+      rejected,
+      "invalid-caller": new InvalidCallerHeaders(),
+    };
     const payloadBytes = binary(encode(rpc.payloadSchema)(request));
     add("payload", "request-payload", payloadBytes, request, (bytes) =>
       decode(rpc.payloadSchema)(bytes)
@@ -147,7 +553,7 @@ const getSamples = Effect.gen(function* () {
       _tag: "Request" as const,
       id: requestId,
       tag,
-      headers: Object.entries(baselineHeaders),
+      headers: Object.entries(expectedHeaders),
       payload: request,
     };
     add(
@@ -155,7 +561,7 @@ const getSamples = Effect.gen(function* () {
       "request-frame",
       frame({
         ...requestFrame,
-        headers: candidateHeaders,
+        headers: protectedRead ? candidateProtectedHeaders : candidateHeaders,
         payload: payloadBytes,
       }),
       requestFrame,
@@ -208,13 +614,37 @@ const getSamples = Effect.gen(function* () {
 
 const samples = Effect.runSync(getSamples);
 
+const cacheSamples = Effect.runSync(
+  Effect.gen(function* () {
+    const { codecFor } = yield* RpcSerialization.RpcSerialization;
+    const tag = codecFor(WorkspaceCacheTag);
+    const mutation = codecFor(Mutation(Schema.Boolean));
+    const expected = workspaceCacheTags.reservations;
+    const result = { result: true, invalidated: [expected] };
+    return [
+      {
+        name: "WorkspaceCacheTag",
+        expected,
+        encoded: binary(Schema.encodeUnknownSync(tag)(expected)),
+        readCandidate: Schema.decodeUnknownSync(tag),
+      },
+      {
+        name: "Mutation",
+        expected: result,
+        encoded: binary(Schema.encodeUnknownSync(mutation)(result)),
+        readCandidate: Schema.decodeUnknownSync(mutation),
+      },
+    ] as const;
+  }).pipe(Effect.provide(WorkspaceRpcSerialization))
+);
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(
       Object.keys(successValues).sort()
     );
     expect(Object.keys(baseline).sort()).toEqual(
-      samples.map(({ name }) => name).sort()
+      [...samples, ...cacheSamples].map(({ name }) => name).sort()
     );
   });
 
@@ -225,7 +655,22 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       expect(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
         sample.expected
       );
-      expect(readBaseline(sample.tag, sample.kind, sample.encoded)).toEqual(
+      const read = isProtectedRead(sample.tag)
+        ? readProtectedReservationBaseline
+        : readBaseline;
+      expect(read(sample.tag, sample.kind, sample.encoded)).toEqual(
+        sample.expected
+      );
+    });
+  }
+  for (const sample of cacheSamples) {
+    test(sample.name, () => {
+      const hex = baseline[sample.name];
+      if (!hex) throw new Error(`Missing baseline: ${sample.name}`);
+      expect<unknown>(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
+        sample.expected
+      );
+      expect(readCacheBaseline(sample.name, sample.encoded)).toEqual(
         sample.expected
       );
     });

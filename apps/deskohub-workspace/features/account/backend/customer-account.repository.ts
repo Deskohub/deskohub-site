@@ -1,3 +1,7 @@
+import { ensureCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/ensure-customer-account";
+
+export { ensureCustomerAccount };
+
 import { and, eq, isNull, lt, notExists, type SQL, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
@@ -39,20 +43,6 @@ export const tombstoneOrphanedAccounts = Effect.fn(function* (
     .returning({ id: customerAccounts.id });
   return rows.length;
 });
-
-/**
- * Creates the account's durable record when it has none. It is idempotent and
- * correct on its own, so it needs no transaction; inside one it joins it. A
- * deleted account's tombstone stays a tombstone.
- */
-export const ensureCustomerAccount = (accountId: CustomerAccountId) =>
-  Effect.flatMap(WorkspaceDatabase, ({ db }) =>
-    db
-      .insert(customerAccounts)
-      .values({ id: accountId })
-      .onConflictDoNothing()
-      .pipe(Effect.asVoid)
-  );
 
 interface ICustomerAccountRepository {
   /**

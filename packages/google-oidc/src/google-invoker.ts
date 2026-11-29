@@ -16,6 +16,10 @@ export interface GoogleInvoker {
   readonly audience: string;
 }
 
+type GoogleInvokerAllowlist =
+  | GoogleInvoker
+  | { readonly emails: ReadonlySet<string>; readonly audience: string };
+
 const googleCertificatesUrl = new URL(
   "https://www.googleapis.com/oauth2/v3/certs"
 );
@@ -93,7 +97,7 @@ const keySetErrorCodes = new Set<string>([
 
 const verifyToken = Effect.fnUntraced(function* (
   token: string,
-  invoker: GoogleInvoker
+  invoker: GoogleInvokerAllowlist
 ) {
   const keys = yield* GoogleIdentityKeys;
   return yield* Effect.tryPromise({
@@ -130,7 +134,7 @@ const verifyToken = Effect.fnUntraced(function* (
  */
 export const authenticateGoogleInvoker = Effect.fn(
   "googleOidc.authenticateInvoker"
-)(function* (request: Request, invoker: GoogleInvoker | undefined) {
+)(function* (request: Request, invoker: GoogleInvokerAllowlist | undefined) {
   if (invoker === undefined) {
     return yield* new GoogleInvokerRejection({
       status: 401,
@@ -164,7 +168,11 @@ export const authenticateGoogleInvoker = Effect.fn(
       code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
     });
   }
-  if (identity.value.email !== invoker.email) {
+  const authorized =
+    "emails" in invoker
+      ? invoker.emails.has(identity.value.email)
+      : identity.value.email === invoker.email;
+  if (!authorized) {
     return yield* new GoogleInvokerRejection({
       status: 403,
       reason: "unexpected-invoker",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { betterAuthMagicLinkOptions } from "@/features/account/backend/auth/auth-options";
 import { workspaceE2ETimeouts } from "../timeouts";
 import {
   magicLinkOperationsPerWindow,

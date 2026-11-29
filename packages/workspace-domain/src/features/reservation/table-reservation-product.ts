@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { instantStringSchema } from "../../shared/utils/temporal";
 import { tableReservationKind } from "./reservation-kind";
 
 export const tableReservationSlotMinutes = 15;
@@ -38,3 +39,19 @@ export const getWorkspaceTableProductKey = (
   product: WorkspaceTableProductIdentity
 ): typeof workspaceTableProductKeySchema.Type =>
   `${product.kind}:${product.seats}:${product.durationMinutes}`;
+
+export const storedTableReservationDetailsSchema = Schema.Struct({
+  kind: workspaceTableProductIdentitySchema.fields.kind,
+  seats: Schema.optionalKey(tableSeatsSchema),
+  durationMinutes: Schema.optionalKey(tableDurationMinutesSchema),
+});
+
+export type StoredTableReservationDetails =
+  typeof storedTableReservationDetailsSchema.Type;
+
+export const tableReservationDetailsSchema = Schema.Struct({
+  kind: workspaceTableProductIdentitySchema.fields.kind,
+  seats: tableSeatsSchema,
+  startsAt: instantStringSchema,
+  endsAt: instantStringSchema,
+});

@@ -1,10 +1,12 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import {
+  applyBasisPoints,
+  isApplicationArithmeticConsistent,
+} from "@deskohub/workspace-domain/features/discounts/discount-arithmetic";
 import { Effect } from "effect";
 import {
   appendDiscountCalculation,
-  applyBasisPoints,
   type DiscountCalculation,
-  isApplicationArithmeticConsistent,
 } from "@/features/discounts/calculator";
 import type {
   AppliedDiscount,

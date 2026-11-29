@@ -1,202 +1,46 @@
-export {
-  type AccountingSnapshotKeyId,
-  accountingSnapshotKeyIdSchema,
-} from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
+import type {
+  AccountingDocumentSnapshot,
+  accountingSupplierSchema,
+} from "@deskohub/workspace-backend/features/accounting/accounting-document-snapshot-schema";
 
-import {
-  type DotyposCustomerId,
-  DotyposCustomerIdSchema,
-  type DotyposReservationId,
-  DotyposReservationIdSchema,
+export {
+  type AccountingDocumentSnapshot,
+  accountingDocumentIdentitySchema,
+  accountingDocumentSnapshotSchema,
+  coworkAccountingDocumentSnapshotSchema,
+  decodeStoredAccountingDocumentSnapshot,
+  encodeStoredAccountingDocumentSnapshot,
+  meetingRoomAccountingDocumentSnapshotSchema,
+  officeAccountingDocumentSnapshotSchema,
+  type PassPurchaseAccountingSnapshot,
+  storedPassPurchaseAccountingSnapshotSchema,
+  tableAccountingDocumentSnapshotSchema,
+} from "@deskohub/workspace-backend/features/accounting/accounting-document-snapshot-schema";
+export { accountingSnapshotKeyIdSchema } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
+
+import type {
+  DotyposCustomerId,
+  DotyposReservationId,
 } from "@deskohub/dotypos";
-import { supportedLocales } from "@deskohub/i18n/locale-registry";
-import { Match, Schema } from "effect";
+import { Match } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
-import { coworkReservationQuoteSchema } from "@/features/checkout/reservation-quote-cowork";
-import { meetingRoomReservationQuoteSchema } from "@/features/checkout/reservation-quote-meeting-room";
-import { officeReservationQuoteSchema } from "@/features/checkout/reservation-quote-office";
-import { tableReservationQuoteSchema } from "@/features/checkout/reservation-quote-table";
-import { discountQuoteCodec } from "@/features/discounts/contracts";
 import type { Locale } from "@/features/i18n";
-import { orderIdSchema } from "@/features/order";
-import {
-  entryPackProductSchema,
-  unlimitedPassProductSchema,
-} from "@/features/passes/pass-offer";
 import { getMeetingRoomReservationDate } from "@/features/reservation/meeting-room-reservation-time";
-import { officeReservationDetailsSchema } from "@/features/reservation/office-reservation";
-import {
-  type WorkspaceReservationId,
-  workspaceReservationIdSchema,
-} from "@/features/reservation/persistence-contracts";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import {
   defaultReservationBillingSelection,
   getReservationInvoiceBuyer,
-  reservationBillingSelectionSchema,
 } from "@/features/reservation/reservation-billing";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import {
-  getTableReservationDetails,
-  tableReservationDetailsSchema,
-} from "@/features/reservation/table-reservation";
-import {
-  vatStatuses,
-  workspaceSiteConstants,
-} from "@/shared/utils/site-constants";
-import {
-  instantStringSchema,
-  plainDateStringSchema,
-} from "@/shared/utils/temporal";
-import {
-  companyRegistrationIdSchema,
-  vatRegistrationIdSchema,
-} from "./billing-identity";
+import { getTableReservationDetails } from "@/features/reservation/table-reservation";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { companyRegistrationIdSchema } from "./billing-identity";
 
 export {
   companyRegistrationIdSchema,
   vatRegistrationIdSchema,
 } from "./billing-identity";
-
-const accountingBuyerAddressSchema = Schema.Struct({
-  line1: Schema.optionalKey(Schema.NonEmptyString),
-  line2: Schema.optionalKey(Schema.NonEmptyString),
-  city: Schema.optionalKey(Schema.NonEmptyString),
-  postalCode: Schema.optionalKey(Schema.NonEmptyString),
-  country: Schema.optionalKey(Schema.NonEmptyString),
-});
-
-const personalAccountingBuyerSchema = Schema.Struct({
-  kind: Schema.Literal("person"),
-  legalName: Schema.NonEmptyString,
-  address: Schema.optionalKey(accountingBuyerAddressSchema),
-});
-
-const businessAccountingBuyerSchema = Schema.Struct({
-  kind: Schema.Literal("business"),
-  legalName: Schema.NonEmptyString,
-  companyId: companyRegistrationIdSchema,
-  vatId: Schema.optionalKey(vatRegistrationIdSchema),
-  address: Schema.Struct({
-    line1: Schema.NonEmptyString,
-    line2: Schema.optionalKey(Schema.NonEmptyString),
-    city: Schema.NonEmptyString,
-    postalCode: Schema.NonEmptyString,
-    country: Schema.NonEmptyString,
-  }),
-});
-
-const accountingBuyerSchema = Schema.Union([
-  personalAccountingBuyerSchema,
-  businessAccountingBuyerSchema,
-]);
-
-const accountingSupplierSchema = Schema.Struct({
-  legalName: Schema.NonEmptyString,
-  companyId: companyRegistrationIdSchema,
-  vatStatus: Schema.Literals(vatStatuses),
-  address: Schema.Struct({
-    street: Schema.NonEmptyString,
-    cityDistrict: Schema.NonEmptyString,
-    city: Schema.NonEmptyString,
-    postalCode: Schema.NonEmptyString,
-    country: Schema.NonEmptyString,
-  }),
-  contactEmail: Schema.NonEmptyString,
-});
-
-export const accountingDocumentIdentitySchema = Schema.Struct({
-  workspaceReservationId: workspaceReservationIdSchema,
-  dotyposReservationId: DotyposReservationIdSchema,
-  dotyposCustomerId: DotyposCustomerIdSchema,
-  locale: Schema.Literals(supportedLocales),
-  supplier: accountingSupplierSchema,
-  buyer: accountingBuyerSchema,
-});
-
-const accountingDocumentDeliverySchema = Schema.Struct({
-  email: Schema.Trim.check(Schema.isNonEmpty()),
-});
-
-export const coworkAccountingDocumentSnapshotSchema = Schema.Struct({
-  ...accountingDocumentIdentitySchema.fields,
-  billing: Schema.optionalKey(reservationBillingSelectionSchema),
-  delivery: Schema.optionalKey(accountingDocumentDeliverySchema),
-  reservation: Schema.Struct({
-    kind: Schema.Literal("cowork"),
-    date: plainDateStringSchema,
-  }),
-  quote: coworkReservationQuoteSchema,
-});
-
-export const meetingRoomAccountingDocumentSnapshotSchema = Schema.Struct({
-  ...accountingDocumentIdentitySchema.fields,
-  billing: Schema.optionalKey(reservationBillingSelectionSchema),
-  delivery: Schema.optionalKey(accountingDocumentDeliverySchema),
-  reservation: Schema.Struct({
-    kind: Schema.Literal("meeting-room"),
-    startsAt: instantStringSchema,
-    endsAt: instantStringSchema,
-  }),
-  quote: meetingRoomReservationQuoteSchema,
-});
-
-export const officeAccountingDocumentSnapshotSchema = Schema.Struct({
-  ...accountingDocumentIdentitySchema.fields,
-  billing: Schema.optionalKey(reservationBillingSelectionSchema),
-  delivery: Schema.optionalKey(accountingDocumentDeliverySchema),
-  reservation: officeReservationDetailsSchema,
-  quote: officeReservationQuoteSchema,
-});
-
-export const tableAccountingDocumentSnapshotSchema = Schema.Struct({
-  ...accountingDocumentIdentitySchema.fields,
-  billing: Schema.optionalKey(reservationBillingSelectionSchema),
-  delivery: Schema.optionalKey(accountingDocumentDeliverySchema),
-  reservation: tableReservationDetailsSchema,
-  quote: tableReservationQuoteSchema,
-});
-
-export const accountingDocumentSnapshotSchema = Schema.Union([
-  coworkAccountingDocumentSnapshotSchema,
-  meetingRoomAccountingDocumentSnapshotSchema,
-  officeAccountingDocumentSnapshotSchema,
-  tableAccountingDocumentSnapshotSchema,
-]).annotate({
-  identifier: "AccountingDocumentSnapshot",
-  description:
-    "Immutable billing and accepted-price facts used to issue an accounting document.",
-});
-
-export type AccountingDocumentSnapshot =
-  typeof accountingDocumentSnapshotSchema.Type;
-
-const passPurchaseAccountingSnapshotFacts = Schema.Struct({
-  orderId: orderIdSchema,
-  dotyposCustomerId: accountingDocumentIdentitySchema.fields.dotyposCustomerId,
-  locale: accountingDocumentIdentitySchema.fields.locale,
-  supplier: accountingSupplierSchema,
-  buyer: accountingBuyerSchema,
-  billing: reservationBillingSelectionSchema,
-  delivery: accountingDocumentDeliverySchema,
-  product: Schema.Union([entryPackProductSchema, unlimitedPassProductSchema]),
-  serviceDate: plainDateStringSchema,
-  quote: discountQuoteCodec,
-});
-
-export const storedPassPurchaseAccountingSnapshotSchema = Schema.Struct({
-  ...passPurchaseAccountingSnapshotFacts.fields,
-  unlimitedCoffee: Schema.optionalKey(Schema.Literal(true)),
-});
-
-export const passPurchaseAccountingSnapshotSchema = Schema.Struct({
-  ...passPurchaseAccountingSnapshotFacts.fields,
-  coffeeAmountMinor: Schema.optionalKey(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
-  ),
-});
-
-export type PassPurchaseAccountingSnapshot =
-  typeof passPurchaseAccountingSnapshotSchema.Type;
 
 /**
  * Prague date the snapshot's reservation starts. Discount-code service dates
@@ -217,15 +61,6 @@ export const getAccountingDocumentSnapshotFirstServiceDate = (
         ),
     })
   );
-
-export const encodeStoredAccountingDocumentSnapshot = Schema.encodeSync(
-  accountingDocumentSnapshotSchema
-);
-
-export const decodeStoredAccountingDocumentSnapshot =
-  Schema.decodeUnknownEffect(accountingDocumentSnapshotSchema, {
-    onExcessProperty: "error",
-  });
 
 export const workspaceAccountingSupplier: typeof accountingSupplierSchema.Type =
   {

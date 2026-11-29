@@ -5,6 +5,10 @@ import {
   DotyposService,
   type RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
+import {
+  type ReservationRecord,
+  toReservationRecord,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { eq } from "drizzle-orm";
 import {
   Context,
@@ -32,10 +36,6 @@ import {
   type ReservationAuditAttempt,
   startReservationAudit,
 } from "@/features/reservation/backend/reservation-audit";
-import {
-  type ReservationRecord,
-  toReservationRecord,
-} from "@/features/reservation/backend/reservation-record";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,

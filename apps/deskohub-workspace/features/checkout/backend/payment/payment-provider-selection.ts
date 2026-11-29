@@ -1,6 +1,6 @@
 import "server-only";
+import { isSyntheticE2EEmailRecipient } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import { env } from "@/env";
-import { isSyntheticE2EEmailRecipient } from "@/features/account/backend/auth/magic-link-policy";
 import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { isEndedUnpaidPaymentState } from "@/features/order";
 import type {

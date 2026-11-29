@@ -19,7 +19,8 @@
     "./currency": "./src/currency.ts",
     "./search-text": "./src/search-text.ts",
     "./request-locale": "./src/request-locale.ts",
-    "./locale-registry": "./src/locale-registry.ts"
+    "./locale-registry": "./src/locale-registry.ts",
+    "./messages/workspace-auth/*": "./messages/workspace-auth/*"
   },
   "dependencies": {
     "effect": "4.1.4"

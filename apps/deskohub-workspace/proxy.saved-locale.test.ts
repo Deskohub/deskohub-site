@@ -196,7 +196,7 @@ describe("signed-in customer's saved language preference", () => {
       "https://workspace.example/cs-CZ/"
     );
 
-  test("keeps a validly signed en-US invoice link in its issued locale for a cs-CZ owner", async () => {
+  test("exchanges a valid en-US invoice token in its issued locale for a cs-CZ owner", async () => {
     const response = await proxy(
       request(
         `/en-US/reservation/invoice/${invoiceOrderId}?${reservationAccessTokenQueryParam}=${invoiceToken("en-US")}`,
@@ -204,7 +204,15 @@ describe("signed-in customer's saved language preference", () => {
       )
     );
 
-    expectKeptInEnglish(response);
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      `https://workspace.example/en-US/reservation/invoice/${invoiceOrderId}`
+    );
+    expect(
+      response.cookies.get(getReservationAccessCookieName(invoiceOrderId))
+        ?.value
+    ).toEqual(expect.any(String));
+    expect(response.cookies.get(localeCookieName)?.value).toBe("en-US");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
@@ -273,7 +281,7 @@ describe("signed-in customer's saved language preference", () => {
     }
   });
 
-  test("verifies the exact first raw value the page reads", async () => {
+  test("verifies the exact first raw Pay state the page reads", async () => {
     const valid = await payState({ locale: "en-US" });
     const expectations = [
       // The page rejects a leading space: it changes the authenticated header.
@@ -302,14 +310,6 @@ describe("signed-in customer's saved language preference", () => {
         else expectMovedToCzech(response);
       }
     }
-    expectMovedToCzech(
-      await proxy(
-        request(
-          `/en-US/reservation/invoice/${invoiceOrderId}?${reservationAccessTokenQueryParam}=%20${invoiceToken("en-US")}`,
-          { cookie: signedInCookie }
-        )
-      )
-    );
   });
 
   test("applies the preference and reports once when the verifier throws", async () => {
@@ -326,21 +326,27 @@ describe("signed-in customer's saved language preference", () => {
     expect(reportedVerifyFailures()).toHaveLength(1);
   });
 
-  test("redirects an invalid, wrong-order or wrong-locale invoice token to the preference", async () => {
+  test("rejects empty, malformed, wrong-order and wrong-locale invoice tokens", async () => {
     const otherOrder = workspaceReservationIdSchema.make("other-reservation");
     for (const token of [
+      "",
       "synthetic-token",
+      `%20${invoiceToken("en-US")}`,
       invoiceToken("en-US", otherOrder),
       invoiceToken("cs-CZ"),
     ]) {
-      expectMovedToCzech(
-        await proxy(
-          request(
-            `/en-US/reservation/invoice/${invoiceOrderId}?${reservationAccessTokenQueryParam}=${token}`,
-            { cookie: signedInCookie }
-          )
+      const response = await proxy(
+        request(
+          `/en-US/reservation/invoice/${invoiceOrderId}?${reservationAccessTokenQueryParam}=${token}`,
+          { cookie: signedInCookie }
         )
       );
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("x-middleware-next")).toBeNull();
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.cookies.getAll()).toEqual([]);
     }
   });
 
@@ -363,9 +369,8 @@ describe("signed-in customer's saved language preference", () => {
     }
   });
 
-  test("redirects a supported continuation route whose value is empty", async () => {
+  test("redirects a Pay continuation route whose value is empty", async () => {
     for (const path of [
-      `/en-US/reservation/invoice/reservation-id?${reservationAccessTokenQueryParam}=`,
       `/en-US/checkout/pay?${payStateTokenQueryParam}=`,
       `/en-US/reservation/office?${payStateTokenQueryParam}=%20`,
     ]) {

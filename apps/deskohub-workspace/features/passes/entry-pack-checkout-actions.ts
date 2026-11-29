@@ -25,7 +25,7 @@ import { findOrderKind } from "@/features/order/backend/order-kind";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
@@ -413,7 +413,7 @@ const unlimitedPurchaseLayer = Layer.mergeAll(
   purchaseLayer,
   WorkspaceDotyposLayer,
   WorkspaceDatabaseAdvisoryLock.Default,
-  GoogleCalendarWorkspaceLimitationsService.Live,
+  GoogleCalendarWorkspaceLimitationsLive,
   WorkspaceReservationRepository.Default.pipe(
     Layer.provide(WorkspaceDatabase.Default)
   )

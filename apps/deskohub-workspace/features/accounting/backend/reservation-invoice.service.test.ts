@@ -18,11 +18,13 @@ import { correctiveDocumentNumberSchema } from "@/features/accounting/corrective
 import { makeCoworkInvoiceDocument } from "@/features/accounting/invoice.test-utils";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
+import {
+  createReservationAccessCookieCapability,
+  sealReservationAccessCookie,
+} from "@/features/reservation/backend/reservation-access-cookie";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import type { ReservationAccessToken } from "@/features/reservation/reservation-access-token";
 import {
   recordEffectTrace,
   startEffectTrace,
@@ -293,15 +295,15 @@ describe("reservation invoice processing", () => {
   test("creates a personal invoice from a protected post-order request", async () => {
     const source = makeSource({ purpose: "personal", invoice: "none" });
     const harness = makeHarness(source);
-    const accessToken = await Effect.runPromise(
-      createReservationAccessToken({
+    const accessCookie = await Effect.runPromise(
+      makeInvoiceAccessCookie({
         orderId: source.workspaceReservationId,
         locale: "en-US",
       })
     );
 
-    const state = await runPostOrderState(harness, accessToken);
-    const result = await runPostOrderCreate(harness, accessToken);
+    const state = await runPostOrderState(harness, accessCookie);
+    const result = await runPostOrderCreate(harness, accessCookie);
 
     expect(state).toBe("create");
     expect(result).toEqual({ status: "created", delivered: true });
@@ -332,14 +334,14 @@ describe("reservation invoice processing", () => {
       },
       issueChanged: false,
     });
-    const accessToken = await Effect.runPromise(
-      createReservationAccessToken({
+    const accessCookie = await Effect.runPromise(
+      makeInvoiceAccessCookie({
         orderId: source.workspaceReservationId,
         locale: "en-US",
       })
     );
 
-    const result = await runPostOrderCreate(harness, accessToken);
+    const result = await runPostOrderCreate(harness, accessCookie);
 
     expect(result).toEqual({ status: "already-issued", delivered: true });
     expect(harness.updateBilling).toHaveBeenCalledTimes(2);
@@ -359,14 +361,14 @@ describe("reservation invoice processing", () => {
         customerDelivered: true,
       }),
     });
-    const accessToken = await Effect.runPromise(
-      createReservationAccessToken({
+    const accessCookie = await Effect.runPromise(
+      makeInvoiceAccessCookie({
         orderId: source.workspaceReservationId,
         locale: "en-US",
       })
     );
 
-    const result = await runPostOrderCreate(harness, accessToken);
+    const result = await runPostOrderCreate(harness, accessCookie);
 
     expect(result).toEqual({ status: "created", delivered: true });
   });
@@ -389,7 +391,7 @@ describe("reservation invoice processing", () => {
     });
 
     await expect(
-      runPostOrderCreate(harness, await makeAccessToken(source))
+      runPostOrderCreate(harness, await invoiceAccessCookieForSnapshot(source))
     ).rejects.toMatchObject({ _tag: "PostOrderInvoiceUnavailableError" });
     expect(harness.updateBilling).toHaveBeenCalledTimes(1);
     expect(harness.deliver).not.toHaveBeenCalled();
@@ -416,7 +418,7 @@ describe("reservation invoice processing", () => {
     });
 
     await expect(
-      runPostOrderCreate(harness, await makeAccessToken(source))
+      runPostOrderCreate(harness, await invoiceAccessCookieForSnapshot(source))
     ).rejects.toBe(reconcileBillingFailure);
     expect(harness.updateBilling).toHaveBeenCalledTimes(2);
     expect(harness.deliver).not.toHaveBeenCalled();
@@ -434,7 +436,7 @@ describe("reservation invoice processing", () => {
 
     const result = await runPostOrderCreate(
       harness,
-      await makeAccessToken(source)
+      await invoiceAccessCookieForSnapshot(source)
     );
 
     expect(result).toEqual({ status: "created", delivered: false });
@@ -453,7 +455,7 @@ describe("reservation invoice processing", () => {
 
     const result = await runPostOrderCreate(
       harness,
-      await makeAccessToken(source)
+      await invoiceAccessCookieForSnapshot(source)
     );
 
     expect(result).toEqual({ status: "created", delivered: false });
@@ -465,7 +467,7 @@ describe("reservation invoice processing", () => {
 
     const result = await runPostOrderCreate(
       harness,
-      await makeAccessToken(source)
+      await invoiceAccessCookieForSnapshot(source)
     );
 
     expect(result).toEqual({ status: "already-issued", delivered: true });
@@ -481,13 +483,13 @@ describe("reservation invoice processing", () => {
       address: personalAddress,
     });
     const harness = makeHarness(source);
-    const accessToken = await makeAccessToken(source);
+    const accessCookie = await invoiceAccessCookieForSnapshot(source);
 
     await expect(
-      runPostOrderCreate(harness, accessToken)
+      runPostOrderCreate(harness, accessCookie)
     ).rejects.toMatchObject({ _tag: "PostOrderInvoiceUnavailableError" });
     await expect(
-      runPostOrderResend(harness, accessToken)
+      runPostOrderResend(harness, accessCookie)
     ).rejects.toMatchObject({ _tag: "PostOrderInvoiceUnavailableError" });
     expect(harness.updateBilling).not.toHaveBeenCalled();
     expect(harness.issue).not.toHaveBeenCalled();
@@ -523,7 +525,7 @@ describe("reservation invoice processing", () => {
 
       const state = await runPostOrderState(
         harness,
-        await makeAccessToken(source)
+        await invoiceAccessCookieForSnapshot(source)
       );
 
       expect(state).toBe("unavailable");
@@ -561,7 +563,7 @@ describe("reservation invoice processing", () => {
 
     const state = await runPostOrderState(
       harness,
-      await makeAccessToken(source)
+      await invoiceAccessCookieForSnapshot(source)
     );
 
     expect(state).toBe("unavailable");
@@ -620,7 +622,7 @@ describe("reservation invoice processing", () => {
 
     const state = await runPostOrderState(
       harness,
-      await makeAccessToken(source)
+      await invoiceAccessCookieForSnapshot(source)
     );
 
     expect(state).toBe("unavailable");
@@ -649,11 +651,11 @@ describe("reservation invoice processing", () => {
         reservation: { reservationPurpose: "personal" },
         latestInvoice: cancelledInvoice,
       });
-      const accessToken = await makeAccessToken(source);
+      const accessCookie = await invoiceAccessCookieForSnapshot(source);
 
-      expect(await runPostOrderState(harness, accessToken)).toBe("create");
+      expect(await runPostOrderState(harness, accessCookie)).toBe("create");
       await expect(
-        runPostOrderResend(harness, accessToken)
+        runPostOrderResend(harness, accessCookie)
       ).rejects.toMatchObject({ _tag: "PostOrderInvoiceUnavailableError" });
       expect(harness.resend).not.toHaveBeenCalled();
     });
@@ -661,11 +663,11 @@ describe("reservation invoice processing", () => {
     test("is cancelled, without creation or resend, when the reservation asked for its invoice", async () => {
       const source = requestedSource();
       const harness = makeHarness(source, { latestInvoice: cancelledInvoice });
-      const accessToken = await makeAccessToken(source);
+      const accessCookie = await invoiceAccessCookieForSnapshot(source);
 
-      expect(await runPostOrderState(harness, accessToken)).toBe("cancelled");
+      expect(await runPostOrderState(harness, accessCookie)).toBe("cancelled");
       for (const request of [runPostOrderCreate, runPostOrderResend]) {
-        await expect(request(harness, accessToken)).rejects.toMatchObject({
+        await expect(request(harness, accessCookie)).rejects.toMatchObject({
           _tag: "PostOrderInvoiceUnavailableError",
         });
       }
@@ -684,11 +686,13 @@ describe("reservation invoice processing", () => {
           reservation: { reservationState, reservationPurpose: "personal" },
           latestInvoice: cancelledInvoice,
         });
-        const accessToken = await makeAccessToken(source);
+        const accessCookie = await invoiceAccessCookieForSnapshot(source);
 
-        expect(await runPostOrderState(harness, accessToken)).toBe("cancelled");
+        expect(await runPostOrderState(harness, accessCookie)).toBe(
+          "cancelled"
+        );
         await expect(
-          runPostOrderCreate(harness, accessToken)
+          runPostOrderCreate(harness, accessCookie)
         ).rejects.toMatchObject({ _tag: "PostOrderInvoiceUnavailableError" });
         expect(harness.issue).not.toHaveBeenCalled();
         expect(harness.findSnapshot).not.toHaveBeenCalled();
@@ -721,7 +725,10 @@ describe("reservation invoice processing", () => {
       const harness = makeHarness(source, options);
 
       expect(
-        await runPostOrderState(harness, await makeAccessToken(source))
+        await runPostOrderState(
+          harness,
+          await invoiceAccessCookieForSnapshot(source)
+        )
       ).toBe("unavailable");
     });
   });
@@ -729,14 +736,14 @@ describe("reservation invoice processing", () => {
   test("resends an existing invoice only through the customer resend path", async () => {
     const source = makeSource({ purpose: "personal", invoice: "none" });
     const harness = makeHarness(source, { existingInvoice: {} });
-    const accessToken = await Effect.runPromise(
-      createReservationAccessToken({
+    const accessCookie = await Effect.runPromise(
+      makeInvoiceAccessCookie({
         orderId: source.workspaceReservationId,
         locale: "en-US",
       })
     );
 
-    await runPostOrderResend(harness, accessToken);
+    await runPostOrderResend(harness, accessCookie);
 
     expect(harness.resend).toHaveBeenCalledWith({ paymentAttemptId });
     expect(harness.updateBilling).not.toHaveBeenCalled();
@@ -798,9 +805,9 @@ const traceProcessing = async (harness: ReturnType<typeof makeHarness>) => {
   return { exit, trace: trace.entries };
 };
 
-const makeAccessToken = (source: AccountingDocumentSnapshot) =>
+const invoiceAccessCookieForSnapshot = (source: AccountingDocumentSnapshot) =>
   Effect.runPromise(
-    createReservationAccessToken({
+    makeInvoiceAccessCookie({
       orderId: source.workspaceReservationId,
       locale: "en-US",
     })
@@ -808,7 +815,7 @@ const makeAccessToken = (source: AccountingDocumentSnapshot) =>
 
 const runPostOrderState = (
   harness: ReturnType<typeof makeHarness>,
-  accessToken: ReservationAccessToken | undefined
+  accessCookie: string | undefined
 ) =>
   runWithHarness(
     harness,
@@ -817,14 +824,14 @@ const runPostOrderState = (
       return yield* service.getPostOrderState({
         orderId: harness.source?.workspaceReservationId ?? missingReservationId,
         locale: "en-US",
-        accessToken,
+        accessCookie,
       });
     })
   );
 
 const runPostOrderCreate = (
   harness: ReturnType<typeof makeHarness>,
-  accessToken: ReservationAccessToken
+  accessCookie: string
 ) =>
   runWithHarness(
     harness,
@@ -833,7 +840,7 @@ const runPostOrderCreate = (
       return yield* service.createPostOrderInvoice({
         orderId: harness.source?.workspaceReservationId ?? missingReservationId,
         locale: "en-US",
-        accessToken,
+        accessCookie,
         address: personalAddress,
       });
     })
@@ -841,7 +848,7 @@ const runPostOrderCreate = (
 
 const runPostOrderResend = (
   harness: ReturnType<typeof makeHarness>,
-  accessToken: ReservationAccessToken
+  accessCookie: string
 ) =>
   runWithHarness(
     harness,
@@ -850,7 +857,7 @@ const runPostOrderResend = (
       yield* service.resendPostOrderInvoice({
         orderId: harness.source?.workspaceReservationId ?? missingReservationId,
         locale: "en-US",
-        accessToken,
+        accessCookie,
       });
     })
   );
@@ -1002,3 +1009,12 @@ const makeSource = (
     delivery: { email: testEmailAddress("synthetic") },
   });
 };
+
+const makeInvoiceAccessCookie = (
+  input: Parameters<typeof createReservationAccessCookieCapability>[0]
+) =>
+  createReservationAccessCookieCapability(input).pipe(
+    Effect.flatMap((capability) =>
+      sealReservationAccessCookie({ orderId: input.orderId, capability })
+    )
+  );

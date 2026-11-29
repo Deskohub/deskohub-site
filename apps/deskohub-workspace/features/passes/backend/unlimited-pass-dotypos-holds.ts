@@ -1,20 +1,21 @@
 import {
   type DotyposCustomerId,
-  type DotyposReservation,
   type DotyposReservationId,
   type DotyposReservationStatus,
   DotyposService,
 } from "@deskohub/dotypos";
-import { Effect, Option } from "effect";
+import {
+  formatPassDayMarker,
+  readPassDayMarkers,
+} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { Effect } from "effect";
 import { workspaceBookingSeatCount } from "@/features/checkout/backend/reservation/workspace-table-occupancy";
 import type { OrderId } from "@/features/order";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
   getPlainDatesBetween,
   temporalInstantToDate,
 } from "@/shared/utils/temporal";
-import { formatPassDayMarker, readPassDayMarkers } from "../pass-day-marker";
 import { unlimitedPassDays } from "../pass-offer";
 import type { UnlimitedPassDay } from "./unlimited-pass-capacity";
 
@@ -128,42 +129,7 @@ export const listUnlimitedPassDayHolds = Effect.fn("listUnlimitedPassDayHolds")(
   }
 );
 
-export const hasUnlimitedPassDayMarker = (
-  record: Pick<DotyposReservation, "note">,
-  passId: OrderId,
-  serviceDate: Temporal.PlainDate,
-  generation: string | null
-) =>
-  record.note
-    ?.split("\n")
-    .includes(formatPassDayMarker(passId, serviceDate, generation)) ?? false;
-
-/** Matches the booking facts required when settling a marked attempt. */
-export const matchesUnlimitedPassDayHold = (
-  record: Pick<
-    DotyposReservation,
-    "_customerId" | "_tableId" | "note" | "startDate" | "endDate" | "seats"
-  >,
-  { passId, customerId, day, generation }: PassDayHold
-) => {
-  if (
-    !hasUnlimitedPassDayMarker(record, passId, day.serviceDate, generation) ||
-    record._customerId !== customerId ||
-    record._tableId !== day.tableId
-  ) {
-    return false;
-  }
-  const booked = decodeBookedReservation(record);
-  return (
-    Option.exists(
-      booked.seats,
-      (seats) => seats === workspaceBookingSeatCount
-    ) &&
-    Option.exists(
-      booked.interval,
-      ({ startsAt, endsAt }) =>
-        startsAt.equals(day.interval.startsAt) &&
-        endsAt.equals(day.interval.endsAt)
-    )
-  );
-};
+export {
+  hasUnlimitedPassDayMarker,
+  matchesUnlimitedPassDayHold,
+} from "@deskohub/workspace-backend/features/passes/backend/match-unlimited-pass-day-hold";

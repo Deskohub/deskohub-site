@@ -2,10 +2,13 @@ import * as ArtifactRegistry from "@alchemy.run/gcp/ArtifactRegistry";
 import * as CloudScheduler from "@alchemy.run/gcp/CloudScheduler";
 import * as CloudTasks from "@alchemy.run/gcp/CloudTasks";
 import * as IAM from "@alchemy.run/gcp/IAM";
+import * as Logging from "@alchemy.run/gcp/Logging";
 import * as Monitoring from "@alchemy.run/gcp/Monitoring";
 import type { ServiceProps } from "@alchemy.run/gcp/Run";
 import * as Run from "@alchemy.run/gcp/Run";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { AdoptPolicy } from "alchemy";
+import * as Output from "alchemy/Output";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -35,6 +38,8 @@ import {
   mobileUpdatesBucketProps,
   mobileUpdatesPublisherGrant,
   mobileUpdatesPublisherReadGrant,
+  rpcTypedFailureAlertProps,
+  rpcTypedFailureMetricProps,
   secretAccessorGrants,
   serviceInvokerGrants,
 } from "./resources/platform-declarations";
@@ -63,10 +68,14 @@ const pascal = (id: string) =>
 export const declareWorkspaceFoundation = Effect.fn(
   "WorkspaceStack.declareWorkspaceFoundation"
 )(function* (config: WorkspaceStackConfig) {
-  const repository = yield* ArtifactRegistry.Repository(
+  const images = ArtifactRegistry.Repository(
     "WorkspaceImages",
     artifactRepositoryProps(config)
   );
+  // The owner bootstrap creates this repository before the first release.
+  const repository = yield* config.stage === "production"
+    ? images.pipe(AdoptPolicy.adopt(true))
+    : images;
   const mobileUpdates = yield* Storage.Bucket(
     "MobileUpdates",
     mobileUpdatesBucketProps(config)
@@ -86,6 +95,29 @@ export const declareWorkspaceFoundation = Effect.fn(
       queueProps(config, contract)
     )
   );
+  if (config.cacheInvalidationFrontendOrigin) {
+    const queue =
+      queues[
+        workspaceQueueContracts.findIndex(
+          ({ topic }) => topic === "workspace-cache-invalidation"
+        )
+      ];
+    if (queue === undefined) {
+      return yield* Effect.die("Cache invalidation queue declaration missing");
+    }
+    for (const [workload, account] of [
+      ["Api", config.serviceAccounts.apiRuntime],
+      ["TasksWorker", config.serviceAccounts.tasksWorkerRuntime],
+      ["SchedulerWorker", config.serviceAccounts.schedulerWorkerRuntime],
+    ]) {
+      yield* IAM.Member(`CacheInvalidationEnqueuer${workload}`, {
+        kind: "cloudtasks.queue",
+        name: queue.name,
+        role: "roles/cloudtasks.enqueuer",
+        member: `serviceAccount:${account}`,
+      });
+    }
+  }
   const jobs = config.schedulesEnabled
     ? yield* Effect.forEach(workspaceScheduleContracts, (contract) =>
         CloudScheduler.Job(
@@ -101,6 +133,20 @@ export const declareWorkspaceFoundation = Effect.fn(
   yield* Effect.forEach(alertPolicyDeclarations(config), ({ id, props }) =>
     Monitoring.AlertPolicy(id, props)
   );
+  if (config.stage === "production") {
+    const typedFailures = yield* Logging.Metric(
+      "RpcTypedFailures",
+      rpcTypedFailureMetricProps
+    );
+    yield* Monitoring.AlertPolicy("RpcTypedFailureAlert", {
+      ...rpcTypedFailureAlertProps(config, rpcTypedFailureMetricProps.metricId),
+      // Monitoring validates the metric type after Logging creates it.
+      conditions: Output.map(
+        typedFailures.metricId,
+        (id) => rpcTypedFailureAlertProps(config, id).conditions
+      ),
+    });
+  }
   return {
     repository: repository.name,
     mobileUpdatesBucket: mobileUpdates.bucketName,

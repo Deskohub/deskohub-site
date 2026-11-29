@@ -743,7 +743,9 @@ jobs:
         id: deployment
         env:
           GH_TOKEN: ${{ github.token }}
-          VERCEL_TOKEN: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN }}
+          VERCEL_CLIENT_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_ID }}
+          VERCEL_CLIENT_SECRET: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_SECRET }}
+          VERCEL_INSTALLATION_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_INSTALLATION_ID }}
         run: node .github/actions/workspace-backend-preview/e2e-target.mjs deployment
       # Deployment also takes the preview database lease. Wait before E2E
       # acquires it, then recheck under the lease before touching the database.

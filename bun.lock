@@ -219,6 +219,7 @@
         "@deskohub/tooltip": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
         "@deskohub/workspace-backend": "workspace:*",
+        "@deskohub/workspace-cloud-run": "workspace:*",
         "@deskohub/workspace-customer-api": "workspace:*",
         "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
@@ -374,6 +375,7 @@
       "name": "deskohub-workspace-api",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/google-oidc": "workspace:*",
         "@deskohub/workspace-backend": "workspace:*",
         "@deskohub/workspace-cloud-run": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
@@ -452,10 +454,18 @@
         "typescript": "npm:@typescript/typescript6@6.0.2",
       },
     },
+    "packages/cache-tag-hash": {
+      "name": "@deskohub/cache-tag-hash",
+      "version": "0.1.0",
+      "dependencies": {
+        "effect": "4.1.4",
+      },
+    },
     "packages/cloudinary": {
       "name": "@deskohub/cloudinary",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/cache-tag-hash": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "@deskohub/provider-request": "workspace:*",
         "@opentelemetry/api": "^1.9.0",
@@ -774,23 +784,38 @@
       "name": "@deskohub/workspace-backend",
       "version": "0.1.0",
       "dependencies": {
+        "@better-auth/cimd": "1.7.2",
+        "@better-auth/drizzle-adapter": "1.7.2",
+        "@better-auth/expo": "1.7.2",
+        "@better-auth/mcp": "1.7.2",
+        "@better-auth/oauth-provider": "1.7.2",
+        "@better-auth/passkey": "1.7.2",
         "@deskohub/dotypos": "workspace:*",
         "@deskohub/email": "workspace:*",
+        "@deskohub/email-resend": "workspace:*",
+        "@deskohub/google-calendar": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "@deskohub/igloohome": "workspace:*",
         "@deskohub/nexi": "workspace:*",
+        "@deskohub/secret-comparison": "workspace:*",
+        "@deskohub/test-email": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
+        "@deskohub/workspace-customer-api": "workspace:*",
         "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
         "@deskohub/workspace-telemetry": "workspace:*",
+        "@effect/platform-node": "4.1.4",
         "@effect/sql-pg": "4.1.4",
+        "better-auth": "1.7.2",
         "drizzle-orm": "1.0.0-rc.5",
         "effect": "4.1.4",
         "pg": "^8.23.1",
+        "validator": "^13.15.35",
       },
       "devDependencies": {
         "@types/node": "^24.19.1",
         "@types/pg": "^8.20.0",
+        "@types/validator": "^13.15.10",
         "typescript": "npm:@typescript/typescript6@6.0.2",
       },
     },
@@ -823,11 +848,16 @@
       "version": "0.1.0",
       "dependencies": {
         "@deskohub/i18n": "workspace:*",
+        "@deskohub/standard-schema": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
+        "country-list": "^2.4.1",
         "effect": "4.1.4",
+        "validator": "^13.15.35",
       },
       "devDependencies": {
+        "@types/country-list": "^2.1.4",
         "@types/node": "^24.19.1",
+        "@types/validator": "^13.15.10",
         "typescript": "npm:@typescript/typescript6@6.0.2",
       },
     },
@@ -852,7 +882,10 @@
       "name": "@deskohub/workspace-rpc",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/cache-tag-hash": "workspace:*",
         "@deskohub/i18n": "workspace:*",
+        "@deskohub/workspace-admin-api": "workspace:*",
+        "@deskohub/workspace-customer-api": "workspace:*",
         "effect": "4.1.4",
       },
       "devDependencies": {
@@ -1221,6 +1254,8 @@
     "@deskohub/brand-motion": ["@deskohub/brand-motion@workspace:packages/brand-motion"],
 
     "@deskohub/brand-tokens": ["@deskohub/brand-tokens@workspace:packages/brand-tokens"],
+
+    "@deskohub/cache-tag-hash": ["@deskohub/cache-tag-hash@workspace:packages/cache-tag-hash"],
 
     "@deskohub/cloudinary": ["@deskohub/cloudinary@workspace:packages/cloudinary"],
 

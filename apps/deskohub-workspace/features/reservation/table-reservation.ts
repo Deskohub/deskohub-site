@@ -1,6 +1,9 @@
+import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+
+export { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import {
-  tableDurationMinutesSchema,
-  tableSeatsSchema,
   type WorkspaceTableProductIdentity,
   workspaceTableProductIdentitySchema,
 } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
@@ -14,19 +17,11 @@ import {
   normalizedReservationCustomerSchema,
   reservationCustomerSchema,
 } from "@/features/reservation/reservation-contact";
-import { instantStringSchema } from "@/shared/utils/temporal";
 import { tableReservationKind } from "./reservation-kind";
 import {
   getTableReservationDurationMinutes,
   isTableReservationInterval,
 } from "./table-reservation-time";
-
-export const tableReservationDetailsSchema = Schema.Struct({
-  kind: workspaceTableProductIdentitySchema.fields.kind,
-  seats: tableSeatsSchema,
-  startsAt: instantStringSchema,
-  endsAt: instantStringSchema,
-});
 
 export type TableReservationDetails = typeof tableReservationDetailsSchema.Type;
 
@@ -72,14 +67,10 @@ export const getTableReservationProductIdentity = (
     durationMinutes: getTableReservationDurationMinutes(reservation),
   });
 
-export const storedTableReservationDetailsSchema = Schema.Struct({
-  kind: workspaceTableProductIdentitySchema.fields.kind,
-  seats: Schema.optionalKey(tableSeatsSchema),
-  durationMinutes: Schema.optionalKey(tableDurationMinutesSchema),
-});
-
-export type StoredTableReservationDetails =
-  typeof storedTableReservationDetailsSchema.Type;
+export {
+  type StoredTableReservationDetails,
+  storedTableReservationDetailsSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
 export const getStoredTableReservationDetails = (
   reservation: TableReservationDetails

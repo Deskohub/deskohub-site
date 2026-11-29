@@ -1,4 +1,5 @@
 import { auth } from "@/features/account/server/auth.server";
+import { routeBetterAuth } from "@/shared/rpc/better-auth-gateway.server";
 
 /**
  * The official Better Auth GET/POST handler. Better Auth resolves the
@@ -7,7 +8,7 @@ import { auth } from "@/features/account/server/auth.server";
  * headers are preserved, caching is not.
  */
 const handleAuthRequest = async (request: Request): Promise<Response> => {
-  const response = await auth.handler(request);
+  const response = await routeBetterAuth(request, auth.handler);
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 };

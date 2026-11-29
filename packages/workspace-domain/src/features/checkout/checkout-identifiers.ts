@@ -37,3 +37,19 @@ export const storedWebhookEventIdSchema = Schema.NonEmptyString.pipe(
 });
 
 export type StoredWebhookEventId = typeof storedWebhookEventIdSchema.Type;
+
+export const checkoutSessionIdSchema = Schema.NonEmptyString.pipe(
+  Schema.brand("CheckoutSessionId")
+).annotate({
+  identifier: "CheckoutSessionId",
+  description: "Browser-generated identifier for one checkout session.",
+});
+export type CheckoutSessionId = typeof checkoutSessionIdSchema.Type;
+
+export const checkoutAttemptIdSchema = Schema.NonEmptyString.pipe(
+  Schema.brand("CheckoutAttemptId")
+).annotate({
+  identifier: "CheckoutAttemptId",
+  description: "Browser-generated identifier for one checkout submission.",
+});
+export type CheckoutAttemptId = typeof checkoutAttemptIdSchema.Type;

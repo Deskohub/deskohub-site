@@ -1,0 +1,102 @@
+import "@/shared/testing/workspace-test-env";
+
+import { expect, test } from "bun:test";
+import { ConfigProvider, Effect, Option } from "effect";
+import {
+  authBackend,
+  protectedReservationReadsBackend,
+  reservationReadsBackend,
+} from "./workspace-backend-preview.server";
+import { RequestCaller } from "./workspace-rpc-client.server";
+
+const deploymentHost = "workspace-immutable-preview.vercel.app";
+
+const resolveAuthBackend = (host: string) =>
+  Effect.runPromise(
+    authBackend.pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnvRecord({
+            WORKSPACE_AUTH_TRANSPORT: "rpc",
+            VERCEL_ENV: "preview",
+            VERCEL_URL: host,
+            WORKSPACE_PUBLIC_ORIGIN: "https://canonical-workspace.example.test",
+            VERCEL_DEPLOYMENT_ID: "dpl_synthetic",
+            VERCEL_GIT_COMMIT_SHA: "a".repeat(40),
+            VERCEL_GIT_COMMIT_REF: "feat/auth-preview",
+            DATABASE_URL:
+              "postgresql://ep-synthetic-pooler.eu.aws.neon.tech/workspace",
+          })
+        )
+      )
+    )
+  );
+
+test("binds auth preview to Vercel's immutable host despite the generic origin override", async () => {
+  const backend = await resolveAuthBackend(deploymentHost);
+  expect(backend.transport).toBe("preview-rpc");
+  expect(backend.publicOrigin).toBe(`https://${deploymentHost}`);
+  expect(backend.preview?.generation).toBeDefined();
+});
+
+test("refuses a branch alias in the immutable preview host setting", async () => {
+  await expect(
+    resolveAuthBackend("workspace-git-branch.vercel.app")
+  ).rejects.toThrow();
+});
+
+for (const [key, backend] of [
+  ["WORKSPACE_RESERVATION_READS_TRANSPORT", reservationReadsBackend],
+  [
+    "WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT",
+    protectedReservationReadsBackend,
+  ],
+] as const) {
+  test.each([
+    { setting: undefined, expected: "local" },
+    { setting: "local", expected: "local" },
+    { setting: "rpc", expected: "rpc" },
+  ])(`resolves ${key} for $setting`, async ({ setting, expected }) => {
+    const config = ConfigProvider.fromEnvRecord({
+      VERCEL_ENV: "production",
+      ...(setting && { [key]: setting }),
+    });
+    const resolved = await Effect.runPromise(
+      backend.pipe(Effect.provide(ConfigProvider.layer(config)))
+    );
+    expect(resolved.transport).toBe(expected);
+  });
+}
+
+test("public RPC callers carry a locale and a fresh correlation ID without cookies", () => {
+  const caller = RequestCaller.public("cs-CZ");
+  expect(caller.locale).toBe("cs-CZ");
+  expect(caller.correlationId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(caller.correlationId).not.toBe(
+    RequestCaller.public("cs-CZ").correlationId
+  );
+  expect(caller).not.toHaveProperty("cookie");
+});
+
+test("protected reads forward only session and reservation capability cookies", () => {
+  const allowed = [
+    "__Secure-better-auth.session_token=synthetic-session",
+    `__Host-deskohub-reservation-access-${"a".repeat(43)}=synthetic-access`,
+    `__Host-deskohub-reservation-invitation-${"b".repeat(43)}=synthetic-invitation`,
+    `__Host-deskohub-unlimited-access-${"c".repeat(43)}=synthetic-unlimited`,
+  ];
+  const headers = new Headers({
+    cookie: [
+      ...allowed,
+      "better-auth.session_data=synthetic-cache",
+      "__Host-workspace-marketing-pending=synthetic-marketing",
+      "unrelated=synthetic-private",
+    ].join("; "),
+    "user-agent": "Deskohub RPC test",
+  });
+
+  const caller = RequestCaller.protectedReservation(headers, "en-US");
+  expect(caller.cookie).toBe(allowed.join("; "));
+  expect(caller.locale).toBe("en-US");
+  expect(Option.getOrUndefined(caller.userAgent)).toBe("Deskohub RPC test");
+});

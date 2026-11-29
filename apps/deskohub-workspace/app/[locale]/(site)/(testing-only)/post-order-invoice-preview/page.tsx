@@ -3,7 +3,6 @@ import { connection } from "next/server";
 import { PostOrderInvoicePage } from "@/features/accounting/components/post-order-invoice-page";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import {
   getSearchParamsDecoder,
   type SearchParamsRecord,
@@ -31,9 +30,6 @@ export default async function PostOrderInvoicePreviewPage({
 
   return runWithRequestLocale((locale) => (
     <PostOrderInvoicePage
-      accessToken={reservationAccessTokenSchema.make(
-        "synthetic-preview-capability"
-      )}
       initialDeliveryFailed={params.deliveryFailed === "true"}
       initialState={params.state ?? "create"}
       locale={locale}

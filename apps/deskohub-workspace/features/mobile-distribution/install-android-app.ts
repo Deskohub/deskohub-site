@@ -1,4 +1,4 @@
-import { nativeApp } from "@/features/account/backend/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { getWorkspacePageUrl } from "@/features/i18n/page-url";
 import { workspaceSiteOrigin } from "@/shared/utils/site-constants";
 

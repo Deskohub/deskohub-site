@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { DotyposCustomerIdSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import {
+  ConfigProvider,
   type Context,
   Deferred,
   Effect,
@@ -167,7 +168,137 @@ const runWithProviders = <A, E>(
     Effect.runPromise
   );
 
+const calendarSnapshot = await import("./calendar-discount-source.server");
+const rpcClient = await import("@/shared/rpc/workspace-rpc-client.server");
+const loadSnapshot = mock(calendarSnapshot.loadCalendarDiscountSource);
+const remoteQuote = mock(
+  (input: {
+    readonly calendarSource: Awaited<ReturnType<typeof loadSnapshot>> | null;
+  }) =>
+    Effect.succeed({
+      quote: emptyAffirmedAdvertisement,
+      complete: input.calendarSource?.complete ?? true,
+    })
+);
+
+mock.module("./calendar-discount-source.server", () => ({
+  ...calendarSnapshot,
+  loadCalendarDiscountSource: loadSnapshot,
+}));
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcClient,
+  withWorkspaceRpcClient: (
+    _caller: Parameters<typeof rpcClient.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcClient.withWorkspaceRpcClient>[1],
+    call: (client: {
+      readonly advertisedDiscountQuote: typeof remoteQuote;
+    }) => unknown
+  ) => call({ advertisedDiscountQuote: remoteQuote }),
+}));
+
 describe("DiscountService", () => {
+  test("passes the shared booking-date Calendar snapshot to each RPC price quote", async () => {
+    const complete = { sales: [], complete: true };
+    const refreshed = { sales: [], complete: false };
+    loadSnapshot.mockClear();
+    remoteQuote.mockClear();
+    loadSnapshot
+      .mockResolvedValueOnce(complete)
+      .mockResolvedValueOnce(complete)
+      .mockResolvedValueOnce(refreshed);
+    const providers = Layer.mergeAll(
+      CalendarDiscountProviderMock(),
+      CustomerDiscountProviderMock(),
+      PromotionCodeProviderMock()
+    );
+    const results = await runWithProviders(
+      Effect.gen(function* () {
+        const discounts = yield* DiscountService;
+        return yield* Effect.forEach(
+          [
+            product,
+            { kind: "office", seats: 1, dayCount: 1 } as const,
+            product,
+          ],
+          (selected) =>
+            discounts.discoverAdvertisedDiscounts({
+              ...advertisementInput,
+              product: selected,
+            })
+        );
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              WORKSPACE_RESERVATION_READS_TRANSPORT: "rpc",
+              VERCEL_ENV: "production",
+            })
+          )
+        )
+      ),
+      providers
+    );
+    expect(loadSnapshot.mock.calls).toEqual([
+      ["2026-07-20"],
+      ["2026-07-20"],
+      ["2026-07-20"],
+    ]);
+    expect(
+      remoteQuote.mock.calls.map(([input]) => input.calendarSource)
+    ).toEqual([complete, complete, refreshed]);
+    expect(results.map(({ complete: priced }) => priced)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  test("does not fall back to local price providers when the RPC preview binding is missing", async () => {
+    const discover = mock(() =>
+      Effect.succeed({ candidates: [], complete: true })
+    );
+    const preview = mock(() => Effect.succeed([]));
+    const providers = Layer.mergeAll(
+      CalendarDiscountProviderMock({ discover }),
+      CustomerDiscountProviderMock(),
+      PromotionCodeProviderMock({ preview })
+    );
+    const result = await runWithProviders(
+      Effect.gen(function* () {
+        const discounts = yield* DiscountService;
+        const advertised =
+          yield* discounts.discoverAdvertisedDiscounts(advertisementInput);
+        const code = yield* Effect.result(
+          discounts.previewDiscountCode({
+            baseQuote: advertised.quote,
+            firstServiceDate: "2026-07-20",
+            locale: "en-US",
+            submittedCode: canonicalPromotionCodeSchema.make("SAVE20"),
+          })
+        );
+        return { advertised, code };
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              WORKSPACE_RESERVATION_READS_TRANSPORT: "rpc",
+              VERCEL_ENV: "preview",
+              WORKSPACE_DEPLOYMENT_STAGE: "preview",
+            })
+          )
+        )
+      ),
+      providers
+    );
+    expect(result.advertised.complete).toBe(false);
+    expect(result.code).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "DiscountProviderError" },
+    });
+    expect(discover).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+  });
+
   test.each([true, false])(
     "discovers active sales when the Calendar gate is %s",
     async (calendarSales) => {

@@ -1,38 +1,24 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import {
   getWorkspaceOfficeAccessPrice,
   getWorkspaceOfficePrice,
   getWorkspaceOfficeSeatPrice,
 } from "@/features/checkout/product-catalog";
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
-import { makeReservationQuoteSchema } from "@/features/checkout/reservation-quote-schema";
 import type { DiscountQuote } from "@/features/discounts/contracts";
 import {
   getOfficeReservationDayCount,
   type OfficeReservationPricingInput,
-  officeReservationDayCountSchema,
-  officeSeatsSchema,
 } from "@/features/reservation/office-reservation";
-import {
-  moneyCodec,
-  moneyWithValue,
-  positiveMoneyCodec,
-} from "@/shared/money/money";
+import { moneyWithValue } from "@/shared/money/money";
 
-export const officeReservationQuoteItemSchema = Schema.Struct({
-  type: Schema.Literal("office"),
-  dayCount: officeReservationDayCountSchema,
-  seats: officeSeatsSchema,
-  accessAmount: positiveMoneyCodec,
-  seatAmount: positiveMoneyCodec,
-  amount: moneyCodec,
-});
+export {
+  type OfficeReservationQuote,
+  officeReservationQuoteItemSchema,
+  officeReservationQuoteSchema,
+} from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
-export const officeReservationQuoteSchema = makeReservationQuoteSchema(
-  Schema.Tuple([officeReservationQuoteItemSchema])
-);
-
-export type OfficeReservationQuote = typeof officeReservationQuoteSchema.Type;
+import type { OfficeReservationQuote } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
 /** Every booked seat's price for the days booked: one seat's price per seat. */
 export const getOfficeSeatsAmount = ({

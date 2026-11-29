@@ -1,6 +1,12 @@
 import "./temporal";
 import {
   CallerContextLive,
+  CapabilityRpcHandlers,
+  EdgeGatewayRpcHandlers,
+  ReservationAccessRpcHandlers,
+  ReservationAvailabilityRpcHandlers,
+  ReservationInvoiceRpcHandlers,
+  ReservationPricingRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -20,14 +26,15 @@ import {
   SandboxProbeRpcs,
 } from "@deskohub/workspace-cloud-run/sandbox-probe/rpcs";
 import {
-  EmailPreferencesRpcs,
   WorkspaceRpcSerialization,
+  WorkspaceRpcs,
 } from "@deskohub/workspace-rpc";
 import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Config, Effect, Layer, Schema } from "effect";
 import { RpcServer } from "effect/rpc";
 import { runWorkspaceServer, WorkspaceHttpServer } from "./http-server";
-import { workspaceRpcOptions } from "./rpc-options";
+import { rejectPreviewGeneration } from "./routes";
+import { privateRpcResponses, workspaceRpcOptions } from "./rpc-options";
 
 const fixtureHandlers = SandboxEmailPreferencesRpcs.toLayer(
   Effect.gen(function* () {
@@ -49,21 +56,25 @@ const fixtureHandlers = SandboxEmailPreferencesRpcs.toLayer(
 
 const rpcRoutes = RpcServer.layerHttp({
   ...workspaceRpcOptions,
-  group: EmailPreferencesRpcs.merge(
-    SandboxProbeRpcs,
-    SandboxEmailPreferencesRpcs
-  ),
+  group: WorkspaceRpcs.merge(SandboxProbeRpcs, SandboxEmailPreferencesRpcs),
 }).pipe(
+  Layer.provide(privateRpcResponses),
   Layer.provide(
     Layer.mergeAll(
       WorkspaceRpcHandlers,
+      CapabilityRpcHandlers,
+      EdgeGatewayRpcHandlers,
+      ReservationAccessRpcHandlers,
+      ReservationAvailabilityRpcHandlers,
+      ReservationInvoiceRpcHandlers,
+      ReservationPricingRpcHandlers,
       CallerContextLive,
       WorkspaceRpcSerialization,
       probeHandlers,
       fixtureHandlers
     )
   ),
-  Layer.provide(WorkspaceBackendLive)
+  Layer.provide(Layer.merge(WorkspaceBackendLive, rejectPreviewGeneration))
 );
 
 const sandbox = Layer.unwrap(

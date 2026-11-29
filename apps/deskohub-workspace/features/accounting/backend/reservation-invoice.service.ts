@@ -4,31 +4,26 @@ import {
   DotyposCustomerIdSchema,
   DotyposService,
 } from "@deskohub/dotypos";
+import {
+  getPostOrderContext as loadPostOrderInvoiceContext,
+  type PostOrderInvoiceAccess,
+  type PostOrderInvoiceState,
+} from "@deskohub/workspace-backend/features/accounting/post-order-invoice-context";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Data, Effect, Layer, Result } from "effect";
-import type { AccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
+import { Context, Data, Effect, Layer } from "effect";
 import {
   type InvoiceBuyerAddress,
   toDotyposCustomerBillingDetails,
 } from "@/features/accounting/billing-identity";
 import type { InvoiceBuyer } from "@/features/accounting/invoice";
 import type { InvoiceId } from "@/features/accounting/manual-invoice";
-import {
-  type PaymentAttemptId,
-  paymentAttemptIdSchema,
-} from "@/features/checkout/checkout-identifiers";
-import type { Locale } from "@/features/i18n";
-import { openReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import type { ReservationAccessToken } from "@/features/reservation/reservation-access-token";
 import { getReservationInvoiceBuyer } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
@@ -39,12 +34,13 @@ import {
   type InvoiceRepositoryError,
   type ReservationInvoice,
 } from "./invoice.repository";
-import { isFulfilledReservation } from "./invoice-eligibility";
 import {
   type InvoiceEmailDeliveryError,
   InvoiceEmailDeliveryService,
 } from "./invoice-email-delivery.service";
 import type { AccountingRecordUnavailable } from "./sealed-accounting-json";
+
+export type { PostOrderInvoiceState } from "@deskohub/workspace-backend/features/accounting/post-order-invoice-context";
 
 type ReservationInvoiceProcessingError =
   | AccountingRecordUnavailable
@@ -57,23 +53,6 @@ type ReservationInvoiceProcessingError =
 class PostOrderInvoiceUnavailableError extends Data.TaggedError(
   "PostOrderInvoiceUnavailableError"
 )<{ readonly message: string }> {}
-
-/**
- * What the post-order page offers: creating the invoice, resending the live
- * one, nothing because the reservation's latest invoice was cancelled and no
- * new one can be created here, or nothing at all.
- */
-export type PostOrderInvoiceState =
-  | "create"
-  | "issued"
-  | "cancelled"
-  | "unavailable";
-
-interface PostOrderInvoiceAccess {
-  readonly orderId: WorkspaceReservationId;
-  readonly locale: Locale;
-  readonly accessToken?: ReservationAccessToken;
-}
 
 type InvoiceIssueRequest = Parameters<IInvoiceRepository["issue"]>[0];
 
@@ -191,57 +170,13 @@ export class ReservationInvoiceService extends Context.Service<
       const invoices = yield* InvoiceRepository;
       const reservations = yield* WorkspaceReservationRepository;
 
-      const getPostOrderContext = Effect.fn(
-        "ReservationInvoiceService.getPostOrderContext"
-      )(function* (input: PostOrderInvoiceAccess) {
-        if (!input.accessToken) return { state: "unavailable" as const };
-        const authorized = yield* openReservationAccessToken({
-          token: input.accessToken,
-          orderId: input.orderId,
-          locale: input.locale,
-        }).pipe(Effect.result);
-        if (Result.isFailure(authorized)) {
-          return { state: "unavailable" as const };
-        }
-
-        const reservation = yield* reservations.findById(input.orderId);
-        if (!isPostOrderInvoiceableReservation(reservation, input.locale)) {
-          // Cancelling a reservation's invoice cancels the reservation too, so
-          // its link still says what happened to the invoice.
-          return reservation?.locale === input.locale &&
-            (yield* hasCancelledLatestInvoice(reservation))
-            ? { state: "cancelled" as const }
-            : { state: "unavailable" as const };
-        }
-
-        const paymentAttemptId = reservation.activePaymentAttemptId;
-        const source = yield* accountingSnapshots.find(paymentAttemptId);
-        if (!isDeliverableReservationSnapshot(source, reservation)) {
-          return { state: "unavailable" as const };
-        }
-
-        const invoice =
-          yield* invoices.findLiveByPaymentAttemptId(paymentAttemptId);
-        if (invoice) {
-          return { state: "issued" as const, paymentAttemptId };
-        }
-        // Only a reservation that asked for no invoice creates one here, a
-        // replacement of a cancelled one included; issuance refuses it for a
-        // reservation that is being cancelled.
-        if (!isUnrequestedPersonalInvoice(reservation, source)) {
-          return (yield* hasCancelledLatestInvoice(reservation))
-            ? { state: "cancelled" as const }
-            : { state: "unavailable" as const };
-        }
-
-        return { state: "create" as const, paymentAttemptId, source };
-      });
-
-      /** The reservation has no live invoice and its latest one is cancelled. */
-      const hasCancelledLatestInvoice = (reservation: WorkspaceReservation) =>
-        invoices
-          .findLatestByReservationId(reservation.id)
-          .pipe(Effect.map((latest) => Boolean(latest?.cancellation)));
+      const getPostOrderContext = (input: PostOrderInvoiceAccess) =>
+        loadPostOrderInvoiceContext(input, {
+          findReservation: reservations.findById,
+          findSnapshot: accountingSnapshots.find,
+          findLiveInvoice: invoices.findLiveByPaymentAttemptId,
+          findLatestInvoice: invoices.findLatestByReservationId,
+        });
 
       /**
        * Issues the payment attempt's invoice. Dotypos takes the buyer before
@@ -483,33 +418,6 @@ export class ReservationInvoiceService extends Context.Service<
   );
 }
 
-type PostOrderInvoiceableReservation = WorkspaceReservation & {
-  readonly fulfilledAt: Temporal.Instant;
-  readonly activePaymentAttemptId: PaymentAttemptId;
-};
-
-/** A paid, confirmed reservation in the page's locale whose access code was delivered. */
-const isPostOrderInvoiceableReservation = (
-  reservation: WorkspaceReservation | null,
-  locale: Locale
-): reservation is PostOrderInvoiceableReservation =>
-  reservation !== null &&
-  reservation.locale === locale &&
-  reservation.paymentState === "paid" &&
-  reservation.reservationState === "confirmed" &&
-  isFulfilledReservation(reservation) &&
-  Boolean(reservation.activePaymentAttemptId);
-
-/** The reservation's own snapshot, with a frozen recipient to deliver to. */
-const isDeliverableReservationSnapshot = (
-  source: AccountingDocumentSnapshot | null,
-  reservation: WorkspaceReservation
-): source is AccountingDocumentSnapshot =>
-  source !== null &&
-  Boolean(source.delivery) &&
-  source.workspaceReservationId === reservation.id &&
-  source.dotyposCustomerId === reservation.dotyposCustomerId;
-
 /**
  * A post-order request only submits a person, so the request it lost to
  * committed a person too; any other buyer is not this reservation's.
@@ -521,13 +429,3 @@ const requirePerson = Effect.fnUntraced(function* (buyer: InvoiceBuyer) {
     });
   }
 });
-
-/** A personal reservation that asked for no invoice when it was paid. */
-const isUnrequestedPersonalInvoice = (
-  reservation: WorkspaceReservation,
-  source: AccountingDocumentSnapshot
-) =>
-  reservation.reservationPurpose === "personal" &&
-  source.billing?.purpose === "personal" &&
-  source.billing.invoice === "none" &&
-  source.buyer.kind === "person";

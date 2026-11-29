@@ -9,6 +9,11 @@ import {
   requireGoogleInvoker,
 } from "@/shared/backend/service-route";
 import {
+  CloudTasksInvalidationPublisher,
+  reservationInvalidationTags,
+  runWithFrontendInvalidation,
+} from "./frontend-invalidation-client";
+import {
   type QueueConsumer,
   type QueueDelivery,
   type QueueDeliveryOutcome,
@@ -38,13 +43,19 @@ const cloudTasksDeliveryMetadata = (
     parseRetryCount(headers.get("x-cloudtasks-taskretrycount")) + 1,
 });
 
+const reservationWriteTopics = new Set<WorkspaceQueueTopic>([
+  "workspace-late-payment-recovery",
+  "workspace-paid-fulfillment",
+  "workspace-reservation-hold-cleanup",
+]);
+
 const cloudTasksLogAnnotations = (headers: Headers) => ({
   cloudTasksQueue: headers.get("x-cloudtasks-queuename") ?? undefined,
   cloudTasksEta: headers.get("x-cloudtasks-tasketa") ?? undefined,
 });
 
 const decodeJsonBody = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Unknown)
+  Schema.fromJsonString(Schema.Json)
 );
 
 /**
@@ -100,18 +111,34 @@ export const defineCloudTasksQueueRoute = (
                 Effect.logWarning(
                   "Cloud Tasks queue message ignored: body is not JSON"
                 ).pipe(Effect.as(acknowledged("invalid"))),
-              onSome: (payload) =>
-                consume(
-                  {
-                    payload,
-                    ...cloudTasksDeliveryMetadata(request.headers, topic),
-                  },
+              onSome: Effect.fnUntraced(function* (payload: Schema.Json) {
+                const metadata = cloudTasksDeliveryMetadata(
+                  request.headers,
+                  topic
+                );
+                const operation = consume(
+                  { payload, ...metadata },
                   queueDeliveryModeForStage(env.VERCEL_ENV)
-                ).pipe(Effect.map(cloudTasksResponse)),
+                );
+                if (!env.WORKSPACE_TASKS_PROJECT_ID) {
+                  return yield* operation.pipe(Effect.map(cloudTasksResponse));
+                }
+                return yield* runWithFrontendInvalidation(
+                  operation,
+                  `${metadata.topic}:${metadata.messageId}:${metadata.deliveryCount}`,
+                  metadata.deliveryCount > 1 &&
+                    reservationWriteTopics.has(topic)
+                    ? reservationInvalidationTags
+                    : []
+                ).pipe(
+                  Effect.provide(CloudTasksInvalidationPublisher),
+                  Effect.map(cloudTasksResponse)
+                );
+              }),
             })
           ),
           Effect.catch((error) =>
-            Effect.logWarning("Cloud Tasks queue message body unreadable", {
+            Effect.logWarning("Cloud Tasks queue delivery failed", {
               cause: error,
             }).pipe(Effect.as(retryResponse()))
           ),

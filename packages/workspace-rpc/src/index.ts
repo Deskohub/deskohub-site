@@ -1,14 +1,46 @@
 export {
+  CacheInvalidationRequest,
+  cloudinaryImageTag,
+  cloudinarySearchTag,
+  Mutation,
+  WorkspaceCacheTag,
+  WorkspaceCacheTagBatch,
+  workspaceCacheTag,
+  workspaceCacheTags,
+} from "./cache-tags";
+export {
   type AnonymousCaller,
   Caller,
+  CallerAuthenticationUnavailable,
   CallerContext,
+  CallerForbidden,
   CallerHeaders,
+  CallerUnauthenticated,
   decodeCallerHeaders,
   InvalidCallerHeaders,
   layerCallerContextClient,
+  RequireAdministrator,
+  RequireCustomer,
 } from "./caller";
+export { allowlistCallerCookies } from "./caller-cookies";
+export {
+  CapabilitiesRpcs,
+  CapabilityCookie,
+  CapabilityExchange,
+  CapabilityExchangeRejected,
+} from "./capabilities";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";
+export {
+  authGatewayPasskeyGateHeader,
+  authGatewayScreeningHeader,
+  authGatewaySignInCodeGateHeader,
+  EdgeGatewayRpcs,
+  GatewaySurfaceRejected,
+  gatewayRequestBodyLimit,
+  HttpExchangeRequest,
+  HttpExchangeResponse,
+} from "./edge-gateway";
 export {
   CampaignUnsubscribeOutcome,
   CampaignUnsubscribeRejected,
@@ -18,5 +50,34 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  ReservationAccessRpcs,
+  ReservationAccessState,
+  ReservationAccessUnavailable,
+  UnlimitedAccessState,
+} from "./reservation-access";
+export {
+  type ReservationAccessToken,
+  type ReservationInvitationToken,
+  reservationAccessTokenQueryParam,
+  reservationAccessTokenSchema,
+  reservationInvitationTokenQueryParam,
+  reservationInvitationTokenSchema,
+} from "./reservation-access-token";
+export {
+  ReservationAvailabilityQueryRejected,
+  ReservationAvailabilityRpcs,
+  ReservationAvailabilityUnavailable,
+} from "./reservation-availability";
+export {
+  ReservationInvoiceRpcs,
+  ReservationInvoiceUnavailable,
+} from "./reservation-invoice";
+export {
+  ReservationAdvertisement,
+  ReservationPricingRpcs,
+  ReservationPricingUnavailable,
+  ReservationPromotionPreview,
+} from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
 export { WorkspaceRpcs } from "./workspace-rpcs";

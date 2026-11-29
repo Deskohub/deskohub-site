@@ -1,5 +1,5 @@
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 import { Effect, Layer } from "effect";
-import { parseBetterAuthSecrets } from "@/features/account/backend/auth/auth-secrets";
 import { WorkspaceE2EAccountResourceService } from "../account/resources.service";
 import {
   resolveWorkspaceE2ESessionSigningSecret,

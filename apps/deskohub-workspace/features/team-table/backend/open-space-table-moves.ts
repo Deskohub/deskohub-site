@@ -4,6 +4,11 @@ import {
   DotyposService,
   type DotyposTableId,
 } from "@deskohub/dotypos";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import {
+  formatOpenSpaceMoveMarker,
+  withoutOpenSpaceMoveMarkers,
+} from "@deskohub/workspace-domain/features/reservation/open-space-move-marker";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -31,12 +36,7 @@ import {
 } from "@/features/checkout/backend/reservation/workspace-table-selection";
 import { movablePassDay } from "@/features/passes/backend/movable-pass-day";
 import { getCapacityInventory } from "@/features/passes/backend/pass-day-capacity-bookings";
-import { formatPassDayMarker } from "@/features/passes/pass-day-marker";
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import {
-  formatOpenSpaceMoveMarker,
-  withoutOpenSpaceMoveMarkers,
-} from "@/features/reservation/backend/open-space-move-marker";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { findReservationOrderId } from "@/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
