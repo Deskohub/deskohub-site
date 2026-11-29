@@ -256,8 +256,6 @@ export function UnlimitedPassChoose({
               }}
             />
             <p role="status" className="text-sm text-navy-blue/75">
-              {availability.status === "loading" &&
-                m.reservationAvailabilityLoading({}, { locale })}
               {availability.status === "ready" &&
                 enabled.size === 0 &&
                 m.unlimitedPassCheckoutNoStarts({}, { locale })}

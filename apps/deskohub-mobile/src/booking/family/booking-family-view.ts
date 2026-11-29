@@ -121,6 +121,28 @@ export const quotableSelection = (
   );
 
 /**
+ * Whether Continue can stay enabled while availability finishes loading in the
+ * background: the selection is complete, its quote is fresh, no supporting
+ * availability read failed, and every blocker is `AvailabilityPending`.
+ */
+export const isPendingAvailabilityContinuation = ({
+  selection,
+  blockers,
+  quote,
+  supportingReads,
+}: {
+  readonly selection: Option.Option<BookingSelection>;
+  readonly blockers: ReadonlyArray<{ readonly _tag: string }>;
+  readonly quote: Option.Option<CustomerBookingQuote | CustomerTeamTableQuote>;
+  readonly supportingReads: ReadonlyArray<BookingRead<unknown>>;
+}): boolean =>
+  Option.isSome(selection) &&
+  Option.exists(quote, ({ family }) => family === selection.value.family) &&
+  blockers.length > 0 &&
+  blockers.every((blocker) => blocker._tag === "AvailabilityPending") &&
+  firstFailedRead(supportingReads) === undefined;
+
+/**
  * What Continue hands the checkout: only a complete, available selection
  * with its quote, whose token checkout starts from.
  */
