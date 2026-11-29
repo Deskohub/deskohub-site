@@ -118,6 +118,7 @@ test("forwards only scoped cookies and rejects merged transport cookies", async 
       cookie,
     })
   );
+  expect(allowlistCallerCookies(cookie, "customer")).toBe(session);
   const decoded = await Effect.runPromise(decodeCallerHeaders(encoded));
   expect(decoded.cookie).toBe(`${session}; ${pending}`);
   expect(

@@ -36,6 +36,7 @@ const handlers = ProtectedRpcs.toLayer({
 const runProtected = (
   options: {
     readonly session?: boolean;
+    readonly unverified?: boolean;
     readonly deleting?: boolean;
     readonly review?: boolean;
     readonly granted?: boolean;
@@ -64,7 +65,7 @@ const runProtected = (
             user: {
               id: "synthetic-account",
               email: ["synthetic", "example.test"].join("@"),
-              emailVerified: true,
+              emailVerified: !options.unverified,
               name: "Synthetic customer",
               createdAt: new Date(0),
               updatedAt: new Date(0),
@@ -120,16 +121,46 @@ test("resolves an authoritative cookie session for a customer RPC", async () => 
     _tag: "Failure",
     failure: { _tag: "CallerUnauthenticated" },
   });
-  for (const options of [
-    { session: true, deleting: true },
-    { session: true, review: true },
-  ]) {
-    expect(await runProtected(options, "customer")).toMatchObject({
+  expect(
+    await runProtected({ session: true, deleting: true }, "customer")
+  ).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerDeletionPending" },
+  });
+  expect(
+    await runProtected({ session: true, review: true }, "customer")
+  ).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerForbidden" },
+  });
+});
+
+test("preserves unverified email for customers and denies administrator access", async () => {
+  const options = { session: true, unverified: true, granted: true };
+  expect(await runProtected(options, "customer")).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerEmailUnverified" },
+  });
+  expect(await runProtected(options, "admin")).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerUnauthenticated" },
+  });
+});
+
+test.each([{ deleting: true }, { review: true }])(
+  "denies a granted administrator whose account is restricted",
+  async (restriction) => {
+    expect(
+      await runProtected(
+        { session: true, granted: true, ...restriction },
+        "admin"
+      )
+    ).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "CallerForbidden" },
     });
   }
-});
+);
 
 test("checks the active account's administrator grant on each RPC", async () => {
   expect(await runProtected({ session: true }, "admin")).toMatchObject({

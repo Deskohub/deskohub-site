@@ -33,7 +33,7 @@ export class Caller extends Context.Service<
   AnonymousCaller & {
     readonly session?: Result.Result<
       Option.Option<VerifiedCallerSession>,
-      CallerAuthenticationUnavailable
+      CallerAuthenticationUnavailable | CallerEmailUnverified
     >;
   }
 >()("@deskohub/workspace-rpc/Caller") {}
@@ -66,6 +66,16 @@ export class CallerAuthenticationUnavailable extends Schema.TaggedError<CallerAu
   {}
 ) {}
 
+export class CallerDeletionPending extends Schema.TaggedError<CallerDeletionPending>()(
+  "CallerDeletionPending",
+  {}
+) {}
+
+export class CallerEmailUnverified extends Schema.TaggedError<CallerEmailUnverified>()(
+  "CallerEmailUnverified",
+  {}
+) {}
+
 export class RequireCustomer extends RpcMiddleware.Service<
   RequireCustomer,
   { provides: CurrentCustomerSession; requires: Caller }
@@ -74,6 +84,8 @@ export class RequireCustomer extends RpcMiddleware.Service<
     CallerUnauthenticated,
     CallerForbidden,
     CallerAuthenticationUnavailable,
+    CallerDeletionPending,
+    CallerEmailUnverified,
   ]),
 }) {}
 
