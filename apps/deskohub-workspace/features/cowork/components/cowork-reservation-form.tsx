@@ -113,6 +113,10 @@ import {
 import { CoworkOptionalAddonToggle } from "./cowork-optional-addon-toggle";
 import { getCoworkReservationSelectionSummary } from "./cowork-reservation-selection-summary";
 import { formatCoworkOvernightStay } from "./cowork-stay-display";
+import {
+  CoworkTeamTableCta,
+  type CoworkTeamTableOffer,
+} from "./cowork-team-table-cta";
 import { useCoworkAddonNormalization } from "./use-cowork-addon-normalization";
 import { useCoworkAdvertisedPrices } from "./use-cowork-advertised-prices";
 import { useCoworkSelectionAvailability } from "./use-cowork-selection-availability";
@@ -140,6 +144,8 @@ type CoworkReservationFormProps = {
   initialAvailability?: ReadonlyArray<PreloadedWorkspaceAvailability>;
   replacementToken?: string;
   submittedCode?: CanonicalPromotionCode;
+  /** Configured Team Table offer when enabled; shown only under Open Space. */
+  teamTableOffer?: CoworkTeamTableOffer;
   /** The workspace date the server rendered, which anchors the calendar range. */
   today: string;
 };
@@ -198,6 +204,7 @@ export function CoworkReservationForm({
   initialAvailability,
   replacementToken,
   submittedCode,
+  teamTableOffer,
   today,
 }: CoworkReservationFormProps) {
   const searchParams = useSearchParams();
@@ -566,6 +573,13 @@ export function CoworkReservationForm({
           </FormItem>
         )}
       />
+      {selectedTier === "open-space" && teamTableOffer && (
+        <CoworkTeamTableCta
+          locale={locale}
+          offer={teamTableOffer}
+          selectedDate={selection.date}
+        />
+      )}
 
       <div data-cowork-date-addon-row className="grid gap-5 md:grid-cols-2">
         <div data-cowork-date-column className="space-y-5">

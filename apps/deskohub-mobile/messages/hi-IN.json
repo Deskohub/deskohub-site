@@ -83,7 +83,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} दिन",
         "countPlural=other": "{formattedCount} दिन"
@@ -98,7 +100,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} व्यक्ति",
         "countPlural=other": "{formattedCount} लोग"
@@ -428,8 +432,13 @@
   "passes_days_gone": "बीते दिन: {count}",
   "passes_days_remaining": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "आज समेत {count} दिन बाकी है",
         "countPlural=other": "आज समेत {count} दिन बाकी हैं"
@@ -442,8 +451,13 @@
   "passes_ended": "समाप्त",
   "passes_ends_in": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} दिन में खत्म होगा",
         "countPlural=other": "{count} दिनों में खत्म होगा"
@@ -460,8 +474,13 @@
   "passes_gifted_by": "{name} की ओर से उपहार",
   "passes_in_days": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} दिन में",
         "countPlural=other": "{count} दिनों में"
@@ -493,8 +512,13 @@
   "passes_to_book": "{count} बुक करने के लिए",
   "passes_today_included": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "दिन बाकी है, आज सहित",
         "countPlural=other": "दिन बाकी हैं, आज सहित"
@@ -914,7 +938,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "इकलौती सीट भर चुकी है। किसी और को जोड़ने के लिए पहले किसी को हटाएँ।",
         "countPlural=other": "सभी {formattedCount} सीटें भर चुकी हैं। किसी और को जोड़ने के लिए पहले किसी को हटाएँ।"
@@ -1034,7 +1060,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "आपके कोड से {formattedCount} व्यक्ति जुड़ा",
         "countPlural=other": "आपके कोड से {formattedCount} लोग जुड़े"
@@ -1048,7 +1076,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} आपकी छूट में गिना जा रहा है",
         "countPlural=other": "{formattedCount} आपकी छूट में गिने जा रहे हैं"
@@ -1112,5 +1142,8 @@
   "booking_team_table_no_times": "इस तारीख़ को कोई समय खाली नहीं है।",
   "booking_team_table_people_over_capacity": "टेबल पर सभी के लिए जगह नहीं है। आगे बढ़ने के लिए सूची से किसी को हटाएँ।",
   "booking_team_table_times_unavailable": "शुरू और समाप्त होने के उपलब्ध समय चुनें।",
-  "booking_team_table_attendee_required": "कम से कम एक व्यक्ति जोड़ें।"
+  "booking_team_table_attendee_required": "कम से कम एक व्यक्ति जोड़ें।",
+  "booking_cowork_team_table_heading": "क्या आपको पूरी टेबल चाहिए?",
+  "booking_cowork_team_table_from_price": "{price} से",
+  "booking_cowork_team_table_seats_label": "सीटें: {seats}"
 }

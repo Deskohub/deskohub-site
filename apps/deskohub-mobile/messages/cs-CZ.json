@@ -83,7 +83,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} den",
         "countPlural=few": "{formattedCount} dny",
@@ -99,7 +101,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} osoba",
         "countPlural=few": "{formattedCount} osoby",
@@ -430,8 +434,13 @@
   "passes_days_gone": "Uplynulé dny: {count}",
   "passes_days_remaining": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Zbývá {count} den včetně dneška",
         "countPlural=few": "Zbývají {count} dny včetně dneška",
@@ -445,8 +454,13 @@
   "passes_ended": "Ukončeno",
   "passes_ends_in": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "končí za {count} den",
         "countPlural=few": "končí za {count} dny",
@@ -464,8 +478,13 @@
   "passes_gifted_by": "Dárek od {name}",
   "passes_in_days": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "za {count} den",
         "countPlural=few": "za {count} dny",
@@ -498,8 +517,13 @@
   "passes_to_book": "K rezervaci: {count}",
   "passes_today_included": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "den zbývá včetně dneška",
         "countPlural=few": "dny zbývají včetně dneška",
@@ -920,7 +944,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Jediné místo je obsazené. Chceš-li přidat dalšího člověka, někoho odeber.",
         "countPlural=few": "Všechna {formattedCount} místa jsou obsazená. Chceš-li přidat dalšího člověka, někoho odeber.",
@@ -1041,7 +1067,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "S tvým kódem se připojil {formattedCount} člověk",
         "countPlural=few": "S tvým kódem se připojili {formattedCount} lidé",
@@ -1056,7 +1084,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} se počítá do tvé slevy",
         "countPlural=few": "{formattedCount} se počítají do tvé slevy",
@@ -1121,5 +1151,8 @@
   "booking_team_table_no_times": "Na tento den už nejsou volné časy.",
   "booking_team_table_people_over_capacity": "U stolu není dost místa pro všechny. Pokud chceš pokračovat, odeber někoho ze seznamu.",
   "booking_team_table_times_unavailable": "Vyber volný začátek a konec rezervace.",
-  "booking_team_table_attendee_required": "Přidej alespoň jednoho účastníka."
+  "booking_team_table_attendee_required": "Přidej alespoň jednoho účastníka.",
+  "booking_cowork_team_table_heading": "Potřebuješ celý stůl?",
+  "booking_cowork_team_table_from_price": "od {price}",
+  "booking_cowork_team_table_seats_label": "Počet míst: {seats}"
 }

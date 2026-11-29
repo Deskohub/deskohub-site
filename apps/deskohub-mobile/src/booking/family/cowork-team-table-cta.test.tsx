@@ -1,0 +1,82 @@
+import { describe, expect, mock, test } from "bun:test";
+import { CustomerPlainDate } from "@deskohub/workspace-customer-api";
+import { Option, Schema } from "effect";
+import type { ReactElement } from "react";
+import { elementTree, type HostProps } from "../../ui/testing/element-tree";
+import {
+  teamTableBookingHref,
+  teamTableDatePreselectionOf,
+} from "../booking-preselection";
+import { openingTeamTableDraft } from "../selection/team-table-selection";
+import { czk } from "../testing/sample-booking-catalog";
+import { CoworkTeamTableCta } from "./cowork-team-table-cta";
+import { teamTableOfferSummary } from "./team-table-offerings";
+
+const makeOffering = (seats: number, oneHourPriceCzk: number) => ({
+  product: { kind: "table" as const, seats, durationMinutes: 60 },
+  name: `Table for ${seats}`,
+  price: czk(oneHourPriceCzk),
+  advertisedPrice: { price: czk(oneHourPriceCzk), discount: czk(0) },
+});
+
+describe("teamTableOfferSummary", () => {
+  test("returns undefined when no offerings are configured", () => {
+    expect(teamTableOfferSummary([])).toBeUndefined();
+  });
+
+  test("sorts seat counts and computes minimum base price dynamically", () => {
+    const summary = teamTableOfferSummary([
+      makeOffering(4, 320),
+      makeOffering(2, 160),
+    ]);
+    expect(summary).toEqual({
+      seatCounts: [2, 4],
+      minBasePrice: czk(120),
+    });
+  });
+});
+
+describe("teamTableBookingHref and date preselection", () => {
+  test("builds href with or without selected date and decodes date-only preselection", () => {
+    const date = Schema.decodeSync(CustomerPlainDate)("2026-12-01");
+    expect(teamTableBookingHref()).toBe("/book/table");
+    expect(teamTableBookingHref(date)).toBe("/book/table?date=2026-12-01");
+
+    const decoded = teamTableDatePreselectionOf({ date: "2026-12-01" });
+    expect(Option.getOrUndefined(decoded)).toBe(date);
+    expect(
+      Option.isNone(teamTableDatePreselectionOf({ date: "invalid" }))
+    ).toBe(true);
+
+    const draft = openingTeamTableDraft(2, undefined, undefined, date);
+    expect(draft.seats).toBe(2);
+    expect(draft.date).toBe(date);
+  });
+});
+
+describe("CoworkTeamTableCta", () => {
+  test("renders accessible button with dynamic seats and formatted min base price, and invokes onPress", () => {
+    const summary = teamTableOfferSummary([
+      makeOffering(4, 320),
+      makeOffering(2, 160),
+    ]);
+    expect(summary).toBeDefined();
+    if (!summary) return;
+
+    const onPress = mock(() => undefined);
+    const button = elementTree(CoworkTeamTableCta, {
+      locale: "en-US",
+      summary,
+      onPress,
+    }) as ReactElement<HostProps>;
+
+    expect(button.props.testID).toBe("cowork-team-table-cta");
+    expect(button.props.accessibilityRole).toBe("button");
+    expect(String(button.props.accessibilityLabel)).toContain("Seats: 2, 4");
+    expect(String(button.props.accessibilityLabel)).toContain("Team Table");
+
+    const pressHandler = button.props.onPress as (() => void) | undefined;
+    pressHandler?.();
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});

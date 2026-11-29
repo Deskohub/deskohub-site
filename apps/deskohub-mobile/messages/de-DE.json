@@ -83,7 +83,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} Tag",
         "countPlural=other": "{formattedCount} Tage"
@@ -98,7 +100,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} Person",
         "countPlural=other": "{formattedCount} Personen"
@@ -428,8 +432,13 @@
   "passes_days_gone": "Tage vergangen: {count}",
   "passes_days_remaining": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Noch {count} Tag einschließlich heute",
         "countPlural=other": "Noch {count} Tage einschließlich heute"
@@ -442,8 +451,13 @@
   "passes_ended": "Beendet",
   "passes_ends_in": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "endet in {count} Tag",
         "countPlural=other": "endet in {count} Tagen"
@@ -460,8 +474,13 @@
   "passes_gifted_by": "Geschenk von {name}",
   "passes_in_days": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "in {count} Tag",
         "countPlural=other": "in {count} Tagen"
@@ -493,8 +512,13 @@
   "passes_to_book": "{count} buchbar",
   "passes_today_included": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Tag übrig, heute eingeschlossen",
         "countPlural=other": "Tage übrig, heute eingeschlossen"
@@ -914,7 +938,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Der einzige Platz ist belegt. Entferne jemanden, um eine weitere Person hinzuzufügen.",
         "countPlural=other": "Alle {formattedCount} Plätze sind belegt. Entferne jemanden, um eine weitere Person hinzuzufügen."
@@ -1034,7 +1060,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} Person ist mit deinem Code dazugekommen",
         "countPlural=other": "{formattedCount} Personen sind mit deinem Code dazugekommen"
@@ -1048,7 +1076,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} zählt für deinen Rabatt",
         "countPlural=other": "{formattedCount} zählen für deinen Rabatt"
@@ -1112,5 +1142,8 @@
   "booking_team_table_no_times": "An diesem Tag sind keine Zeiten mehr frei.",
   "booking_team_table_people_over_capacity": "Am Tisch ist zu wenig Platz für alle. Entferne jemanden aus der Liste, um fortzufahren.",
   "booking_team_table_times_unavailable": "Wähle einen freien Beginn und ein freies Ende.",
-  "booking_team_table_attendee_required": "Füge mindestens eine Person hinzu."
+  "booking_team_table_attendee_required": "Füge mindestens eine Person hinzu.",
+  "booking_cowork_team_table_heading": "Brauchst du einen ganzen Tisch?",
+  "booking_cowork_team_table_from_price": "ab {price}",
+  "booking_cowork_team_table_seats_label": "Plätze: {seats}"
 }

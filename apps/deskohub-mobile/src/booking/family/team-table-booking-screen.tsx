@@ -15,7 +15,10 @@ import { m } from "../../i18n/messages";
 import { ChoiceList } from "../../ui/choice-list";
 import { Notice } from "../../ui/notice";
 import { space } from "../../ui/tokens";
-import { teamTablePreselectionOf } from "../booking-preselection";
+import {
+  teamTableDatePreselectionOf,
+  teamTablePreselectionOf,
+} from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
 import { checkoutRequestAtom } from "../checkout/checkout-flow";
 import {
@@ -26,6 +29,7 @@ import {
 } from "../data/booking-queries";
 import { selectionKey } from "../selection/booking-selection";
 import { officePeopleCount } from "../selection/office-people";
+import type { PragueDate } from "../selection/prague-date";
 import { pragueToday } from "../selection/prague-date";
 import {
   isTeamTableDateAvailable,
@@ -82,18 +86,22 @@ function TeamTableCatalog() {
   const refresh = useAtomRefresh(offeringsAtom);
   const params = useLocalSearchParams();
   const preselection = Option.getOrUndefined(teamTablePreselectionOf(params));
+  const preselectedDate = Option.getOrUndefined(
+    teamTableDatePreselectionOf(params)
+  );
   const value = Option.getOrUndefined(readValue(catalog));
   const capacities = teamTableCapacities(value?.offerings ?? []);
   const first = capacities[0];
   if (first !== undefined) {
     return (
       <TeamTableSelectionStep
-        key={JSON.stringify(preselection ?? null)}
+        key={JSON.stringify([preselection ?? null, preselectedDate ?? null])}
         catalog={catalog}
         refreshCatalog={refresh}
         capacities={capacities}
         initialOffering={first}
         preselection={preselection}
+        preselectedDate={preselectedDate}
         restarting={Option.isSome(restartReasonOf(params.restart))}
       />
     );
@@ -137,6 +145,7 @@ function TeamTableSelectionStep({
   capacities,
   initialOffering,
   preselection,
+  preselectedDate,
   restarting,
 }: {
   readonly catalog: BookingRead<CustomerTeamTableOfferings>;
@@ -144,6 +153,7 @@ function TeamTableSelectionStep({
   readonly capacities: ReadonlyArray<TeamTableOffering>;
   readonly initialOffering: TeamTableOffering;
   readonly preselection: CustomerTeamTableSelection | undefined;
+  readonly preselectedDate: PragueDate | undefined;
   readonly restarting: boolean;
 }) {
   const locale = useAppLocale();
@@ -164,7 +174,8 @@ function TeamTableSelectionStep({
       preselection ?? restartedSelection,
       restartedSelection !== undefined && restart?._tag === "Booking"
         ? restart.people
-        : undefined
+        : undefined,
+      preselectedDate
     );
   });
   const offering = capacities.find(
