@@ -2,6 +2,7 @@ import "./temporal";
 import {
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
+  AdminPaymentsRpcHandlers,
   AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
@@ -53,6 +54,7 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
         WorkspaceRpcHandlers,
         AccountRpcHandlers,
         AdminAccessRpcHandlers,
+        AdminPaymentsRpcHandlers,
         AvatarRpcHandlers,
         CustomerInvoicesRpcHandlers,
         CapabilityRpcHandlers,

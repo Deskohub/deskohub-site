@@ -46,6 +46,15 @@ export {
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
 export {
+  AdminPaymentsRpcs,
+  AdminPaymentsUnavailable,
+  FioManualRefundRequest,
+  FioOrderMovementsRequest,
+  FioRefundUnavailable,
+  FioSettlementQueueRequest,
+  FioStaffSettlement,
+} from "./admin-payments";
+export {
   AvatarCommitRequest,
   AvatarReleaseRequest,
   AvatarRpcs,

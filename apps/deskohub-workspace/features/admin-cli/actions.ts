@@ -16,7 +16,7 @@ import { CurrentAdministrator } from "@/features/administrators/backend/current-
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { resolveActionLocale } from "@/features/i18n/server/action-locale";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
-import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 import { CliAuthentication } from "./cli-authentication.service";
 import {
@@ -78,7 +78,7 @@ const approveCliAuthenticationAction = defineAdministrationAction(
   },
   // The code travels to the backend only in the request body.
   Effect.fn(function* (input, { locale }) {
-    return yield* withAdminAccessTransport(
+    return yield* withAdministrationTransport(
       locale,
       Effect.gen(function* () {
         const approvedBy = yield* CurrentAdministrator;
@@ -128,7 +128,7 @@ const revokeCliSessionAction = defineAdministrationAction(
     revalidates: sessionsPath,
   },
   Effect.fn(function* (input, { locale }) {
-    return yield* withAdminAccessTransport(
+    return yield* withAdministrationTransport(
       locale,
       Effect.gen(function* () {
         const administrator = yield* CurrentAdministrator;
@@ -173,7 +173,7 @@ const renameCliSessionAction = defineAdministrationAction(
     revalidates: sessionsPath,
   },
   Effect.fn(function* (input, { locale }) {
-    const renamed = yield* withAdminAccessTransport(
+    const renamed = yield* withAdministrationTransport(
       locale,
       Effect.gen(function* () {
         const administrator = yield* CurrentAdministrator;

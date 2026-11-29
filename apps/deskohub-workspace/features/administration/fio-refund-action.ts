@@ -1,19 +1,14 @@
 "use server";
 
-import { Clock, Data, Effect, Schema } from "effect";
+import { Layer, Schema } from "effect";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import type { OrderId } from "@/features/order/order";
 import { administrationHref } from "./administration-href";
-import { administrationFioSettlements } from "./fio-settlement-layer.server";
+import {
+  FioRefundUnavailable,
+  recordFioManualRefund as recordRefundWhereTransportPlaces,
+} from "./fio-settlement-transport.server";
 import { m } from "./i18n";
-
-class FioRefundUnavailable extends Data.TaggedError("FioRefundUnavailable") {}
-
-type RecordedFioRefund = {
-  readonly orderId: OrderId;
-  readonly refundedAt: string;
-};
 
 const recordRefund = defineAdministrationAction(
   {
@@ -27,13 +22,13 @@ const recordRefund = defineAdministrationAction(
       timeout: m.administrationActionTimedOut,
       unexpected: m.administrationActionFailedUnexpectedly,
     },
-    capabilities: administrationFioSettlements,
+    capabilities: Layer.empty,
     fallback: m.administrationFioRefundFailed,
     publicFailure: (failure, locale) =>
       failure instanceof FioRefundUnavailable
         ? m.administrationFioRefundUnavailable({}, { locale })
         : undefined,
-    revalidates: (_, { orderId }: RecordedFioRefund) => [
+    revalidates: (_, { orderId }: { readonly orderId: OrderId }) => [
       administrationHref("/[locale]/admin"),
       administrationHref("/[locale]/admin/orders"),
       administrationHref("/[locale]/admin/orders/[orderId]", { orderId }),
@@ -42,17 +37,8 @@ const recordRefund = defineAdministrationAction(
       }),
     ],
   },
-  Effect.fn(function* ({ settlementId }) {
-    const settlements = yield* FioPaymentSettlementRepository;
-    const now = yield* Clock.currentTimeMillis;
-    const row = yield* settlements.markManualRefunded(
-      settlementId,
-      Temporal.Instant.fromEpochMilliseconds(now)
-    );
-    if (!row?.refundedAt || !row.orderId)
-      return yield* new FioRefundUnavailable();
-    return { orderId: row.orderId, refundedAt: row.refundedAt.toString() };
-  })
+  ({ settlementId }, { locale }) =>
+    recordRefundWhereTransportPlaces(locale, settlementId)
 );
 
 export const recordFioManualRefund: typeof recordRefund = async (

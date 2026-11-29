@@ -32,6 +32,11 @@ import type {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
+import type {
+  FioManualRefundRequest,
+  FioOrderMovementsRequest,
+  FioSettlementQueueRequest,
+} from "./admin-payments";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
@@ -398,6 +403,20 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminAccess.grantAdministrator", payload)),
       revokeAdministrator: (payload: typeof RevokeAdministratorRequest.Type) =>
         withBackendFailures(client("AdminAccess.revokeAdministrator", payload)),
+      listFioOrderMovements: (payload: typeof FioOrderMovementsRequest.Type) =>
+        withBackendFailures(
+          client("AdminPayments.listFioOrderMovements", payload)
+        ),
+      listFioSettlementQueue: (
+        payload: typeof FioSettlementQueueRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminPayments.listFioSettlementQueue", payload)
+        ),
+      recordFioManualRefund: (payload: typeof FioManualRefundRequest.Type) =>
+        withBackendFailures(
+          client("AdminPayments.recordFioManualRefund", payload)
+        ),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
