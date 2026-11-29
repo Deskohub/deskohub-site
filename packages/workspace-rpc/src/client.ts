@@ -400,6 +400,10 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminAccess.grantAdministrator", payload)),
       revokeAdministrator: (payload: typeof RevokeAdministratorRequest.Type) =>
         withBackendFailures(client("AdminAccess.revokeAdministrator", payload)),
+      authorizeEmailImageUpload: () =>
+        withBackendFailures(
+          client("AdminEmails.authorizeImageUpload", undefined)
+        ),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>

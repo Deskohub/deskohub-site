@@ -1,4 +1,7 @@
+import { campaignImageFolderRoot } from "@deskohub/workspace-domain/features/email-campaigns/campaign-image-storage";
 import { Config, Effect, Option } from "effect";
+
+export { campaignImageFolder } from "@deskohub/workspace-domain/features/email-campaigns/campaign-image-storage";
 
 /**
  * The Cloudinary account campaign images must come from, read from config
@@ -9,13 +12,6 @@ import { Config, Effect, Option } from "effect";
 export const campaignImageCloudName = Config.option(
   Config.String("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME")
 ).pipe(Effect.orDie);
-
-/** Campaign body images live under this folder, one subfolder per environment. */
-const campaignImageFolderRoot = "email-campaigns";
-
-/** The Cloudinary folder the campaign editor uploads body images to. */
-export const campaignImageFolder = (environment: string): string =>
-  `${campaignImageFolderRoot}/${environment}`;
 
 /** A version segment, which Cloudinary puts ahead of the public ID. */
 const deliveryVersionPattern = /^v\d+$/;

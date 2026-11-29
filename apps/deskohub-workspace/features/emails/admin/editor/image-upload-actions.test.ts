@@ -25,8 +25,9 @@ class StubCampaignImageService extends Context.Service<
 mock.module(
   "@/features/email-campaigns/backend/campaign-image.service",
   () => ({
-    CampaignImageService: Object.assign(StubCampaignImageService, {
-      Live: Layer.succeed(StubCampaignImageService, { authorizeUpload }),
+    CampaignImageService: StubCampaignImageService,
+    CampaignImageServiceLive: Layer.succeed(StubCampaignImageService, {
+      authorizeUpload,
     }),
   })
 );
