@@ -2,6 +2,7 @@ import "./temporal";
 import {
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
+  AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
@@ -74,6 +75,7 @@ const rpcRoutes = RpcServer.layerHttp({
       WorkspaceRpcHandlers,
       AccountRpcHandlers,
       AdminAccessRpcHandlers,
+      AvatarRpcHandlers,
       CustomerInvoicesRpcHandlers,
       CapabilityRpcHandlers,
       CheckoutRpcHandlers,

@@ -32,6 +32,7 @@ import type {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
+import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -411,6 +412,12 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminCli.revokeSession", payload)),
       renameCliSession: (payload: typeof RenameCliSessionRequest.Type) =>
         withBackendFailures(client("AdminCli.renameSession", payload)),
+      prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
+        withBackendFailures(client("Avatar.prepareUpload", payload)),
+      commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
+        withBackendFailures(client("Avatar.commitUpload", payload)),
+      removeAvatar: (payload: typeof AvatarReleaseRequest.Type) =>
+        withBackendFailures(client("Avatar.remove", payload)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>

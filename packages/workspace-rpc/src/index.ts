@@ -46,6 +46,13 @@ export {
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
 export {
+  AvatarCommitRequest,
+  AvatarReleaseRequest,
+  AvatarRpcs,
+  AvatarUnavailable,
+} from "./avatar";
+
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
