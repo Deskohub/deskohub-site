@@ -24,6 +24,7 @@ import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
 import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
+import { reopenPaymentPageRpc } from "./reopen-payment-page-rpc";
 
 const checkoutKeys = Layer.unwrap(
   Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(
@@ -72,6 +73,7 @@ const customerAccountRejection = (
 
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({
+    "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
     "Checkout.preparePayState": Effect.fnUntraced(function* (input) {
       const { locale } = yield* Caller;
       const submission = yield* Schema.decodeUnknownEffect(

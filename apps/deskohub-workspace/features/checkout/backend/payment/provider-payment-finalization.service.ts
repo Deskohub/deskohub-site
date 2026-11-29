@@ -25,7 +25,10 @@ import type {
   OrderPaymentHandler,
   PaymentOrder,
 } from "./order-payment-handler";
-import { OrderPaymentHandlers } from "./order-payment-handlers.service";
+import {
+  liveOrderPaymentHandlers,
+  OrderPaymentHandlers,
+} from "./order-payment-handlers.service";
 import { PaymentProviders, type PaymentVerification } from "./payment-provider";
 import { PaymentProvidersLive } from "./payment-providers";
 import { paymentVerificationLogFields } from "./payment-verification-log-fields";
@@ -114,7 +117,7 @@ export class ProviderPaymentFinalizationService extends Context.Service<
 
   static Live = this.Default.pipe(
     Layer.provide(PaymentAttemptRepository.Default),
-    Layer.provide(OrderPaymentHandlers.Live),
+    Layer.provide(liveOrderPaymentHandlers),
     Layer.provide(CheckoutAnalytics.Live),
     Layer.provide(WorkspaceDatabase.Default),
     Layer.provide(PaymentProvidersLive)

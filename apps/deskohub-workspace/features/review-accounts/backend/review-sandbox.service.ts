@@ -5,6 +5,7 @@ import {
   type ReviewSandboxHoldResult,
   ReviewSandboxHolds,
 } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-holds";
+import { makeReviewSandboxOwnership } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-ownership";
 
 export type { ReviewSandboxHoldRequest } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-holds";
 
@@ -165,22 +166,7 @@ export class ReviewSandbox extends Context.Service<
         );
       });
 
-      const isOrderOf = Effect.fn("ReviewSandbox.isOrderOf")(function* (input: {
-        readonly accountId: CustomerAccountId;
-        readonly orderId: WorkspaceReservationId;
-      }) {
-        if (isReviewSampleOrderId(input.orderId)) {
-          const now = yield* currentInstant;
-          return getReviewSampleReservations(input.accountId, now).some(
-            (sample) => sample.orderId === input.orderId
-          );
-        }
-        const hold = yield* findHold(input.orderId);
-        return Option.exists(
-          hold,
-          (found) => found.accountId === input.accountId
-        );
-      });
+      const isOrderOf = yield* makeReviewSandboxOwnership;
 
       return {
         prepareHold,

@@ -3,7 +3,11 @@ import { CurrentCustomerAccount } from "@/features/account/backend/current-custo
 import type { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerReservationHistoryWithAccessService } from "@/features/account/backend/customer-reservation-history-with-access.service";
 import { ReservationInvoicePdfService } from "@/features/accounting/backend/reservation-invoice-pdf.service";
-import { CheckoutPaymentPageService } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
+import {
+  type CheckoutPaymentPageService,
+  checkoutPaymentPageWithAuthorization,
+  type liveCheckoutPaymentPage,
+} from "@/features/checkout/backend/checkout/checkout-payment-page.service";
 import { CheckoutPaymentRetryService } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
 import { CheckoutStatusService } from "@/features/checkout/backend/checkout/checkout-status.service";
 import { ReferralReleaseGateForRun } from "@/features/referrals/referral-release-gate-run";
@@ -80,7 +84,7 @@ export type CustomerReservationServiceLayers = {
     >
   ) => Layer.Layer<
     CheckoutPaymentPageService,
-    Layer.Error<typeof CheckoutPaymentPageService.Live>
+    Layer.Error<typeof liveCheckoutPaymentPage>
   >;
   /** Payment retries, for orders `authorization` lets a customer retry. */
   readonly paymentRetry: (
@@ -157,7 +161,7 @@ export class CustomerReservationLayers extends Context.Service<
     invitationResend: resendReservationInvitationServices,
     invitationAdd: addReservationInviteesServices,
     checkoutStatus: CheckoutStatusService.Live,
-    paymentPage: CheckoutPaymentPageService.withAuthorization,
+    paymentPage: checkoutPaymentPageWithAuthorization,
     paymentRetry: (authorization) =>
       CheckoutPaymentRetryService.withAuthorization(authorization).pipe(
         Layer.provide(ReferralReleaseGateForRun)

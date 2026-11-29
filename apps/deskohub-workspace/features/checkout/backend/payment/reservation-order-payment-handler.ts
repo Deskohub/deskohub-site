@@ -13,7 +13,7 @@ import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.re
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import type { AdmittingOrderPaymentHandler } from "./order-payment-handler";
 
-export type ReservationPaymentAdmissionDetails = Pick<
+type ReservationPaymentAdmissionDetails = Pick<
   Parameters<
     PaymentLifecycleRepository["Service"]["completeInternalPayment"]
   >[0],

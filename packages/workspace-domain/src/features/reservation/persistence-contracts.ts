@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { orderIdSchema } from "../order/order";
+import { type OrderId, orderIdSchema } from "../order/order";
 import { storedCoworkReservationDetailsSchema } from "./cowork-reservation-product";
 import { storedMeetingRoomReservationDetailsSchema } from "./meeting-room-reservation";
 import { storedOfficeReservationDetailsSchema } from "./office-reservation";
@@ -33,3 +33,8 @@ export type StoredWorkspaceReservationDetails =
 const decodeOrderId = Schema.decodeOption(orderIdSchema);
 export const findReservationOrderId = (reservationId: WorkspaceReservationId) =>
   decodeOrderId(reservationId);
+
+/** The reservation ID carried by an order already known to be a reservation. */
+export const reservationIdForOrder = (
+  orderId: OrderId
+): WorkspaceReservationId => workspaceReservationIdSchema.make(orderId);

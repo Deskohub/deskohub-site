@@ -61,7 +61,33 @@ export const PreparePayStateRequest = Schema.Struct({
   ),
 });
 
+const PaymentPageReopening = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("opened"),
+    providerRedirectUrl: Schema.NonEmptyString,
+  }),
+  Schema.Struct({ state: Schema.Literal("not_found") }),
+  Schema.Struct({
+    state: Schema.Literal("closed"),
+    reason: Schema.Literals([
+      "paid",
+      "late_payment",
+      "released",
+      "no_active_attempt",
+      "window_elapsed",
+    ]),
+  }),
+]);
+
 export class CheckoutRpcs extends RpcGroup.make(
+  Rpc.make("Checkout.reopenPaymentPage", {
+    payload: Schema.Struct({
+      orderId: Schema.NonEmptyString,
+      mockPayments: Schema.optionalKey(Schema.Literal(true)),
+    }),
+    success: Mutation(PaymentPageReopening),
+    error: PayStateRejected,
+  }),
   Rpc.make("Checkout.preparePayState", {
     payload: PreparePayStateRequest,
     success: Mutation(Schema.JsonObject),
