@@ -1,20 +1,21 @@
 import "server-only";
 
+import {
+  findAndroidRelease,
+  findMobileReleaseVersions,
+  MobileReleaseLookupError,
+} from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+import {
+  type AndroidRelease,
+  mobileReleaseVersionOrder,
+} from "@deskohub/workspace-domain/features/mobile/android-release";
 import { Effect, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   fromSharedSnapshot,
   readSharedSnapshot,
 } from "@/shared/backend/shared-snapshot";
-import {
-  type AndroidRelease,
-  mobileReleaseVersionOrder,
-} from "../android-release";
-import {
-  findAndroidRelease,
-  findMobileReleaseVersions,
-  MobileReleaseLookupError,
-} from "./android-release-lookup";
+import { withMobileTransport } from "@/shared/rpc/mobile-transport.server";
 import {
   type AndroidReleaseSnapshot,
   failedLookupLifetime,
@@ -94,14 +95,17 @@ async function loadSharedMobileReleaseVersions(): Promise<MobileReleaseVersionsS
 
   return await readSharedSnapshot(
     "mobile-releases.release-versions.load",
-    findMobileReleaseVersions().pipe(
+    withMobileTransport(
+      findMobileReleaseVersions().pipe(Effect.provide(FetchHttpClient.layer)),
+      (client) => client.androidReleaseVersions()
+    ).pipe(
+      Effect.mapError(MobileReleaseLookupError.fromCause),
       Effect.map(
         (versions): MobileReleaseVersionsSnapshot => ({
           outcome: "found",
           versions,
         })
-      ),
-      Effect.provide(FetchHttpClient.layer)
+      )
     ),
     {
       complete: { lifetime: tagLifetime },
@@ -131,9 +135,17 @@ async function loadSharedAndroidRelease(
 
   return await readSharedSnapshot(
     "mobile-releases.android-release.load",
-    findAndroidRelease(versionName).pipe(
-      Effect.map(toAndroidReleaseSnapshot),
-      Effect.provide(FetchHttpClient.layer)
+    withMobileTransport(
+      findAndroidRelease(versionName).pipe(
+        Effect.provide(FetchHttpClient.layer)
+      ),
+      (client) =>
+        client
+          .androidRelease(versionName)
+          .pipe(Effect.map(Option.fromNullishOr))
+    ).pipe(
+      Effect.mapError(MobileReleaseLookupError.fromCause),
+      Effect.map(toAndroidReleaseSnapshot)
     ),
     {
       complete: { lifetime: releaseLifetime },

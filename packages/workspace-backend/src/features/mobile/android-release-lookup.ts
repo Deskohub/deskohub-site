@@ -1,4 +1,10 @@
 import {
+  GitHubRelease,
+  mobileReleaseVersion,
+  mobileReleaseVersionOrder,
+  selectLatestAndroidRelease,
+} from "@deskohub/workspace-domain/features/mobile/android-release";
+import {
   Array as Arr,
   Data,
   Effect,
@@ -8,12 +14,6 @@ import {
   Schema,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import {
-  GitHubRelease,
-  mobileReleaseVersion,
-  mobileReleaseVersionOrder,
-  selectLatestAndroidRelease,
-} from "../android-release";
 
 /** GitHub could not say which Android release is the latest. */
 export class MobileReleaseLookupError extends Data.TaggedError(

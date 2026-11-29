@@ -1,23 +1,19 @@
-import "server-only";
-
 import { isMatchingSecret } from "@deskohub/secret-comparison";
+import { MobileUpdatePublication } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
 import { Effect, Option, Schema } from "effect";
-import { NextResponse } from "next/server";
-import { env } from "@/env";
-import { WorkspaceRouteFailure } from "@/shared/backend/workspace-route";
-import { MobileUpdatePublication } from "../mobile-update-publication";
+import { MobileUpdateFailure } from "./mobile-update-failure";
 import { MobileUpdatePublications } from "./mobile-update-publications.service";
 
 /**
  * The release pipeline's publish request must carry the deployment's publish
  * token as a bearer token. A deployment without one cannot publish (503).
  */
-const authorizePublisher = (request: Request) =>
-  Option.fromNullishOr(env.MOBILE_UPDATES_PUBLISH_TOKEN).pipe(
+const authorizePublisher = (request: Request, token: string | undefined) =>
+  Option.fromNullishOr(token).pipe(
     Effect.fromOption,
     Effect.mapError(
       () =>
-        new WorkspaceRouteFailure({
+        new MobileUpdateFailure({
           statusCode: 503,
           publicMessage: "Publishing mobile updates is not configured",
           code: "mobile_updates_publishing_unconfigured",
@@ -30,7 +26,7 @@ const authorizePublisher = (request: Request) =>
           `Bearer ${token}`
         ),
       () =>
-        new WorkspaceRouteFailure({
+        new MobileUpdateFailure({
           statusCode: 401,
           publicMessage: "Unauthorized",
         })
@@ -42,7 +38,7 @@ const readPublication = (request: Request) =>
     Effect.flatMap(Schema.decodeUnknownEffect(MobileUpdatePublication)),
     Effect.mapError(
       (cause) =>
-        new WorkspaceRouteFailure({
+        new MobileUpdateFailure({
           statusCode: 400,
           publicMessage: "The body is not a mobile update publication",
           cause,
@@ -61,7 +57,7 @@ const recordPublication = ({
     Effect.catchTags({
       MobileUpdatePublicationConflict: (conflict) =>
         Effect.fail(
-          new WorkspaceRouteFailure({
+          new MobileUpdateFailure({
             statusCode: 409,
             publicMessage: "Another publication already has this id",
             cause: conflict,
@@ -69,7 +65,7 @@ const recordPublication = ({
         ),
       MobileUpdatePublicationsUnavailable: (failure) =>
         Effect.fail(
-          WorkspaceRouteFailure.unavailable(
+          MobileUpdateFailure.unavailable(
             "Mobile updates are unavailable",
             "mobile_updates_unavailable"
           )(failure)
@@ -82,9 +78,12 @@ const recordPublication = ({
  * 200 when the same publication was already recorded, 409 when its id holds
  * a different one.
  */
-export const publishMobileUpdate = (request: Request) =>
+export const publishMobileUpdate = (
+  request: Request,
+  token: string | undefined
+) =>
   Effect.Do.pipe(
-    Effect.tap(() => authorizePublisher(request)),
+    Effect.tap(() => authorizePublisher(request, token)),
     Effect.bind("publication", () => readPublication(request)),
     Effect.tap(({ publication }) =>
       Effect.annotateLogsScoped({
@@ -98,12 +97,7 @@ export const publishMobileUpdate = (request: Request) =>
     Effect.tap(({ status }) =>
       Effect.logInfo("Mobile update publication recorded", { status })
     ),
-    Effect.map(({ status }) =>
-      NextResponse.json(
-        { status },
-        { status: status === "published" ? 201 : 200 }
-      )
-    ),
+    Effect.map(({ status }) => status),
     Effect.scoped,
     Effect.withSpan("publishMobileUpdate")
   );

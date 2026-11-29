@@ -1,3 +1,7 @@
+import type {
+  MobileUpdatePlatform,
+  MobileUpdatePublication,
+} from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
 import {
   Context,
   Data,
@@ -8,10 +12,6 @@ import {
   Schedule,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type {
-  MobileUpdatePlatform,
-  MobileUpdatePublication,
-} from "../mobile-update-publication";
 import type { ManifestReply } from "./manifest-verification";
 import { MobileUpdatePublishConfig } from "./mobile-update-publish-config";
 

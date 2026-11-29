@@ -1,7 +1,7 @@
 import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
+import { parseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Array as Arr, Option, Order, Schema } from "effect";
 import { compare, valid } from "semver";
-import { parseInstant } from "@/shared/utils/temporal";
 
 /** The APK a published mobile release offers Android users. */
 export type AndroidRelease = {

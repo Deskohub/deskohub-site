@@ -1,12 +1,10 @@
-import "server-only";
-
+import { MobileUpdatePlatform } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { preferredMediaType } from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
+import { encodeMultipartMixed } from "@deskohub/workspace-domain/shared/utils/multipart-mixed";
 import { Effect, Match, Option, Schema } from "effect";
 import { serializeDictionary } from "structured-headers";
-import { WorkspaceRouteFailure } from "@/shared/backend/workspace-route";
-import { preferredMediaType } from "@/shared/utils/media-type-negotiation";
-import { encodeMultipartMixed } from "@/shared/utils/multipart-mixed";
-import { MobileUpdatePlatform } from "../mobile-update-publication";
 import { signManifestBody } from "./manifest-signing";
+import { MobileUpdateFailure } from "./mobile-update-failure";
 import {
   MobileUpdatePublications,
   type PublishedMobileUpdate,
@@ -27,7 +25,7 @@ interface ManifestReply {
 }
 
 const rejected = (statusCode: 400 | 406, publicMessage: string) =>
-  new WorkspaceRouteFailure({ statusCode, publicMessage });
+  new MobileUpdateFailure({ statusCode, publicMessage });
 
 const decodePlatform = Schema.decodeUnknownEffect(MobileUpdatePlatform);
 
@@ -154,29 +152,31 @@ const formDataPart = (name: string, contentType: string) => ({
 });
 
 /** The reply's part headers, with its signature when the app expects one. */
-const partHeaders = ({
-  request,
-  reply,
-  body,
-}: {
-  readonly request: ManifestRequest;
-  readonly reply: ManifestReply;
-  readonly body: string;
-}) =>
-  Effect.succeed(
-    formDataPart(reply.part, "application/json; charset=utf-8")
-  ).pipe(
-    Effect.flatMap((headers) =>
-      request.expectsSignature
-        ? signManifestBody(body).pipe(
-            Effect.map((signature) => ({
-              ...headers,
-              "expo-signature": signature,
-            }))
-          )
-        : Effect.succeed(headers)
-    )
-  );
+const partHeaders =
+  (privateKey: string | undefined) =>
+  ({
+    request,
+    reply,
+    body,
+  }: {
+    readonly request: ManifestRequest;
+    readonly reply: ManifestReply;
+    readonly body: string;
+  }) =>
+    Effect.succeed(
+      formDataPart(reply.part, "application/json; charset=utf-8")
+    ).pipe(
+      Effect.flatMap((headers) =>
+        request.expectsSignature
+          ? signManifestBody(body, privateKey).pipe(
+              Effect.map((signature) => ({
+                ...headers,
+                "expo-signature": signature,
+              }))
+            )
+          : Effect.succeed(headers)
+      )
+    );
 
 const manifestResponse = ({
   headers,
@@ -210,7 +210,10 @@ const manifestResponse = ({
  * newest publication for its platform and runtime version, signed when the
  * app expects a signature.
  */
-export const respondToManifestRequest = (request: Request) =>
+export const respondToManifestRequest = (
+  request: Request,
+  privateKey: string | undefined
+) =>
   Effect.Do.pipe(
     Effect.bind("request", () => readManifestRequest(request)),
     Effect.tap(({ request: { platform, runtimeVersion } }) =>
@@ -223,18 +226,18 @@ export const respondToManifestRequest = (request: Request) =>
     ),
     Effect.let("reply", replyTo),
     Effect.let("body", ({ reply }) => JSON.stringify(reply.body)),
-    Effect.bind("headers", partHeaders),
+    Effect.bind("headers", partHeaders(privateKey)),
     Effect.tap(({ reply }) =>
       Effect.logInfo("Mobile update check answered", { reply: reply.part })
     ),
     Effect.map(manifestResponse),
     Effect.scoped,
     Effect.catchTags({
-      MobileUpdatePublicationsUnavailable: WorkspaceRouteFailure.unavailable(
+      MobileUpdatePublicationsUnavailable: MobileUpdateFailure.unavailable(
         "Mobile updates are unavailable",
         "mobile_updates_unavailable"
       ),
-      ManifestSigningUnavailable: WorkspaceRouteFailure.unavailable(
+      ManifestSigningUnavailable: MobileUpdateFailure.unavailable(
         "Mobile update signing is unavailable",
         "mobile_updates_signing_unavailable"
       ),

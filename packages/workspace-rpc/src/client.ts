@@ -30,6 +30,7 @@ import {
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
 import type { GalleryImagesRequest } from "./gallery";
+import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -337,6 +338,16 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("ReservationAvailability.meetingDates", payload)
         ),
+      latestAndroidRelease: () =>
+        withBackendFailures(client("Mobile.latestAndroidRelease", undefined)),
+      androidReleaseVersions: () =>
+        withBackendFailures(client("Mobile.androidReleaseVersions", undefined)),
+      androidRelease: (versionName: string) =>
+        withBackendFailures(client("Mobile.androidRelease", { versionName })),
+      mobileManifest: (payload: typeof MobileManifestRequest.Type) =>
+        withBackendFailures(client("Mobile.manifest", payload)),
+      publishMobileUpdate: (payload: typeof MobilePublishRequest.Type) =>
+        withBackendFailures(client("Mobile.publish", payload)),
       galleryImages: (payload: typeof GalleryImagesRequest.Type) =>
         withBackendFailures(client("Gallery.images", payload)),
       reservationTables: () =>

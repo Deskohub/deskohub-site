@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { encodeMultipartMixed, parseMultipartMixed } from "./multipart-mixed";
+import {
+  encodeMultipartMixed,
+  parseMultipartMixed,
+} from "@deskohub/workspace-domain/shared/utils/multipart-mixed";
 
 describe("multipart/mixed bodies", () => {
   test("frames each part with its headers between boundary delimiters", () => {

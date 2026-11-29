@@ -2,6 +2,7 @@ export { EdgeGatewayRpcHandlers } from "./features/account/auth/edge-gateway-han
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
+export { MobileRpcHandlers } from "./features/mobile/mobile-rpc-handlers";
 export { ReservationAccessRpcHandlers } from "./features/reservation/access-rpc-handlers";
 export { ReservationAvailabilityRpcHandlers } from "./features/reservation/availability-rpc-handlers";
 export { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rpc-handlers";
