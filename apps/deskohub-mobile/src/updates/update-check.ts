@@ -87,11 +87,11 @@ export const runUpdateCheck = ({
 
 /**
  * Runs the update checks one app session needs and returns the function that
- * stops them. Before launch, expo-updates already checked for a JS update or
- * rollback and started on it (`checkAutomatically: "ON_LOAD"` in
- * app.config.ts), so launch checks only for a newer APK, which expo-updates
- * can't install. Each return to the foreground once the interval has passed
- * runs every planned check, offering a JS update published while the app ran.
+ * stops them. Cold start already checked for a JS update or rollback before
+ * mounting the app (`launch-update.ts`), so launch checks only for a newer
+ * APK, which expo-updates can't install. Each return to the foreground once
+ * the interval has passed runs every planned check, offering a JS update
+ * published while the app ran.
  */
 export const scheduleUpdateChecks = ({
   plan,

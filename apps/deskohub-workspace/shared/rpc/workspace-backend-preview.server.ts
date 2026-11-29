@@ -109,6 +109,9 @@ export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
 export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+export const referralsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_REFERRALS_TRANSPORT")
+);
 export const checkoutBackend = resolveBackend(
   resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
 );

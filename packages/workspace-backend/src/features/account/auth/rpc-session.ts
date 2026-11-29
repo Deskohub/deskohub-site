@@ -3,6 +3,8 @@ import { CurrentCustomerSession } from "@deskohub/workspace-customer-api";
 import {
   Caller,
   CallerAuthenticationUnavailable,
+  CallerDeletionPending,
+  CallerEmailUnverified,
   CallerForbidden,
   CallerUnauthenticated,
   RequireAdministrator,
@@ -54,10 +56,17 @@ export const resolveRpcSession = Effect.fnUntraced(function* (
   }).pipe(
     Effect.flatMap((session) =>
       decodeCustomerAccountSession(session).pipe(
-        Effect.catch(({ reason }) =>
-          reason === "unavailable"
-            ? Effect.fail(new CallerAuthenticationUnavailable())
-            : Effect.succeed(null)
+        Effect.catch(
+          Effect.fnUntraced(function* ({ reason }) {
+            switch (reason) {
+              case "unavailable":
+                return yield* new CallerAuthenticationUnavailable();
+              case "unverified-email":
+                return yield* new CallerEmailUnverified();
+              case "unauthenticated":
+                return null;
+            }
+          })
         )
       )
     ),
@@ -87,14 +96,19 @@ const requiredSession = Effect.gen(function* () {
   if (session === undefined) return yield* new CallerUnauthenticated();
   const resolved = yield* Effect.fromResult(session);
   if (Option.isNone(resolved)) return yield* new CallerUnauthenticated();
-  const { customer, deletionPending, review } = resolved.value;
-  if (deletionPending || review) return yield* new CallerForbidden();
+  return resolved.value;
+});
+
+const requiredActiveCustomer = Effect.gen(function* () {
+  const { customer, deletionPending, review } = yield* requiredSession;
+  if (deletionPending) return yield* new CallerDeletionPending();
+  if (review) return yield* new CallerForbidden();
   return customer;
 });
 
 export const RequireCustomerLive = Layer.succeed(RequireCustomer, (effect) =>
-  Effect.flatMap(requiredSession, (session) =>
-    Effect.provideService(effect, CurrentCustomerSession, session)
+  Effect.flatMap(requiredActiveCustomer, (customer) =>
+    Effect.provideService(effect, CurrentCustomerSession, customer)
   )
 );
 
@@ -103,17 +117,27 @@ export const RequireAdministratorLive = Layer.effect(
   Effect.map(
     AccountRoleGrants,
     (grants) => (effect) =>
-      Effect.flatMap(requiredSession, ({ accountId, email }) =>
-        grants.has({ accountId, role: "administrator" }).pipe(
-          Effect.mapError(() => new CallerAuthenticationUnavailable()),
-          Effect.filterOrFail(Boolean, () => new CallerForbidden()),
-          Effect.andThen(
-            Effect.provideService(effect, CurrentAdministrationCaller, {
-              actor: { accountId, email },
-              channel: { _tag: "AdminUi" },
-            })
+      Effect.flatMap(
+        requiredSession.pipe(
+          Effect.catchTag("CallerEmailUnverified", () =>
+            Effect.fail(new CallerUnauthenticated())
           )
-        )
+        ),
+        ({ customer, deletionPending, review }) => {
+          if (deletionPending || review)
+            return Effect.fail(new CallerForbidden());
+          const { accountId, email } = customer;
+          return grants.has({ accountId, role: "administrator" }).pipe(
+            Effect.mapError(() => new CallerAuthenticationUnavailable()),
+            Effect.filterOrFail(Boolean, () => new CallerForbidden()),
+            Effect.andThen(
+              Effect.provideService(effect, CurrentAdministrationCaller, {
+                actor: { accountId, email },
+                channel: { _tag: "AdminUi" },
+              })
+            )
+          );
+        }
       )
   )
 );

@@ -49,6 +49,8 @@ export interface LoadingDieBox {
   readonly width: number;
   readonly height: number;
   readonly dieHeight: number;
+  /** Vertical centre of the die at rest (frame 0), in document units. */
+  readonly dieCenterY: number;
 }
 
 /** One frame drawn as SVG, in document units, for renderers without a Lottie player. */
@@ -178,6 +180,7 @@ export function loadingDieBox(motion: LoadingDieMotion): LoadingDieBox {
     width: document.w,
     height: document.h,
     dieHeight: rest.bottom - rest.top,
+    dieCenterY: (rest.top + rest.bottom) / 2,
   };
   boxes.set(motion, box);
   return box;

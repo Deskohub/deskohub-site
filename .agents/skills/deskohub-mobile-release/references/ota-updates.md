@@ -100,17 +100,23 @@ rollback stays hidden for the session and applies at the next cold start.
 
 ## Client
 
-`app.config.ts` sets `checkAutomatically: "ON_LOAD"` and
-`fallbackToCacheTimeout: 15_000`: every cold start of a release build asks the
-manifest endpoint first and waits up to 15 seconds for a new update or a
-rollback to download, then launches it, so starting the app never ends on a
-restart offer. Offline, the app launches the update it has once the request
-fails, which a stalled connection can hold up for the same 15 seconds. A
-download that outlasts the wait finishes in the background and applies at
-the next cold start, unless a foreground check (below) finds it first and
-offers the restart. Error recovery after a failed launch still works as
-before. Both settings are part of the native runtime fingerprint, so they
-reach installed apps only with a new APK.
+`app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"` and
+`fallbackToCacheTimeout: 0`: a cold start boots the cached bundle immediately
+so JS (`src/updates/launch-update.ts` and `use-launch-update.ts`, mounted in
+`app/_layout.tsx`) can check for a new update or rollback while keeping the
+native splash up (up to 5 seconds on a stalled connection). When nothing is
+available, or the device is offline, the app opens with no extra UI. When an
+update or rollback needs to be fetched and applied, `app/_layout.tsx` hides the
+static splash and renders `LaunchUpdateScreen` (splash navy, the animated white
+logo die, and `"Updating…"`), downloads for up to 15 seconds, and reloads
+straight into it over a solid navy reload backdrop (`reloadIntoUpdate`, no
+native system spinner). The restarted bundle sees `restartCount > 0` and opens
+directly without re-checking. A download that outlasts the 15-second wait lets
+the app open and finishes in the background, handing the ready update to
+`UpdateOfferProvider` so the Restart banner offers it (and applying at the next
+cold start otherwise). `ON_ERROR_RECOVERY` keeps native error recovery active
+after a failed launch. Both settings in `app.config.ts` are part of the native
+runtime fingerprint, so they reach installed apps only with a new APK.
 
 `app/_layout.tsx` mounts `UpdateBanner`. `use-update-prompt.ts` records an
 applied update on launch, and `scheduleUpdateChecks` (`update-check.ts`) plans

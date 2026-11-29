@@ -1,5 +1,3 @@
-export type { ReferralSignupIntent } from "@deskohub/workspace-backend/features/referrals/signup-intent.repository";
-
 import { ReferralSignupIntentRepository as Capability } from "@deskohub/workspace-backend/features/referrals/signup-intent.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
