@@ -18,7 +18,7 @@ import {
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
 import type { Locale } from "@/features/i18n";
-import { openReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
+import { openReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
 import {
   type WorkspaceReservation,
@@ -28,7 +28,6 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import type { ReservationAccessToken } from "@/features/reservation/reservation-access-token";
 import { getReservationInvoiceBuyer } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
@@ -72,7 +71,7 @@ export type PostOrderInvoiceState =
 interface PostOrderInvoiceAccess {
   readonly orderId: WorkspaceReservationId;
   readonly locale: Locale;
-  readonly accessToken?: ReservationAccessToken;
+  readonly accessCookie?: string;
 }
 
 type InvoiceIssueRequest = Parameters<IInvoiceRepository["issue"]>[0];
@@ -194,13 +193,15 @@ export class ReservationInvoiceService extends Context.Service<
       const getPostOrderContext = Effect.fn(
         "ReservationInvoiceService.getPostOrderContext"
       )(function* (input: PostOrderInvoiceAccess) {
-        if (!input.accessToken) return { state: "unavailable" as const };
-        const authorized = yield* openReservationAccessToken({
-          token: input.accessToken,
+        if (!input.accessCookie) return { state: "unavailable" as const };
+        const authorized = yield* openReservationAccessCookie({
+          value: input.accessCookie,
           orderId: input.orderId,
-          locale: input.locale,
         }).pipe(Effect.result);
-        if (Result.isFailure(authorized)) {
+        if (
+          Result.isFailure(authorized) ||
+          authorized.success.locale !== input.locale
+        ) {
           return { state: "unavailable" as const };
         }
 

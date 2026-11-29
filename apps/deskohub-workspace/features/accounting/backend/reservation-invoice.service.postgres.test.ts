@@ -29,7 +29,10 @@ import {
   buildCoworkReservationQuote,
   type CoworkReservationQuoteOrder,
 } from "@/features/checkout/checkout-quote.test-utils";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
+import {
+  createReservationAccessCookieCapability,
+  sealReservationAccessCookie,
+} from "@/features/reservation/backend/reservation-access-cookie";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
@@ -332,8 +335,8 @@ describe.skipIf(!testDatabase)(
         purpose: "personal",
         invoice: "none",
       });
-      const accessToken = await Effect.runPromise(
-        createReservationAccessToken({
+      const accessCookie = await Effect.runPromise(
+        makeInvoiceAccessCookie({
           orderId: fixture.reservationId,
           locale: "en-US",
         })
@@ -343,7 +346,7 @@ describe.skipIf(!testDatabase)(
       const access = {
         orderId: fixture.reservationId,
         locale: "en-US" as const,
-        accessToken,
+        accessCookie,
       };
 
       const before = await runService(
@@ -387,8 +390,8 @@ describe.skipIf(!testDatabase)(
         purpose: "personal",
         invoice: "none",
       });
-      const accessToken = await Effect.runPromise(
-        createReservationAccessToken({
+      const accessCookie = await Effect.runPromise(
+        makeInvoiceAccessCookie({
           orderId: fixture.reservationId,
           locale: "en-US",
         })
@@ -419,7 +422,7 @@ describe.skipIf(!testDatabase)(
               service.createPostOrderInvoice({
                 orderId: fixture.reservationId,
                 locale: "en-US",
-                accessToken,
+                accessCookie,
                 address,
               })
             ),
@@ -446,3 +449,12 @@ describe.skipIf(!testDatabase)(
     });
   }
 );
+
+const makeInvoiceAccessCookie = (
+  input: Parameters<typeof createReservationAccessCookieCapability>[0]
+) =>
+  createReservationAccessCookieCapability(input).pipe(
+    Effect.flatMap((capability) =>
+      sealReservationAccessCookie({ orderId: input.orderId, capability })
+    )
+  );

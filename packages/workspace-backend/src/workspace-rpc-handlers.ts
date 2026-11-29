@@ -2,12 +2,14 @@ import {
   Caller,
   CallerContext,
   CampaignUnsubscribeRejected,
+  CapabilitiesRpcs,
   decodeCallerHeaders,
   EmailPreferencesRpcs,
   MarketingManagementAccessToken,
 } from "@deskohub/workspace-rpc";
 import { Cause, Clock, Effect, Exit, Layer, Match, References } from "effect";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
+import { exchangeCapability } from "./features/reservation/backend/exchange-capability";
 
 export const CallerContextLive = Layer.succeed(
   CallerContext,
@@ -108,5 +110,12 @@ export const WorkspaceRpcHandlers = EmailPreferencesRpcs.toLayer(
           campaignRpc(Effect.uninterruptible(preferences.unsubscribe(token)))
         ),
     });
+  })
+);
+
+export const CapabilityRpcHandlers = CapabilitiesRpcs.toLayer(
+  CapabilitiesRpcs.of({
+    "Capabilities.exchange": (input) =>
+      Effect.flatMap(Caller, ({ locale }) => exchangeCapability(input, locale)),
   })
 );

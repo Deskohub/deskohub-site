@@ -1,6 +1,7 @@
 import "./temporal";
 import {
   CallerContextLive,
+  CapabilityRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -20,8 +21,8 @@ import {
   SandboxProbeRpcs,
 } from "@deskohub/workspace-cloud-run/sandbox-probe/rpcs";
 import {
-  EmailPreferencesRpcs,
   WorkspaceRpcSerialization,
+  WorkspaceRpcs,
 } from "@deskohub/workspace-rpc";
 import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Config, Effect, Layer, Schema } from "effect";
@@ -50,14 +51,12 @@ const fixtureHandlers = SandboxEmailPreferencesRpcs.toLayer(
 
 const rpcRoutes = RpcServer.layerHttp({
   ...workspaceRpcOptions,
-  group: EmailPreferencesRpcs.merge(
-    SandboxProbeRpcs,
-    SandboxEmailPreferencesRpcs
-  ),
+  group: WorkspaceRpcs.merge(SandboxProbeRpcs, SandboxEmailPreferencesRpcs),
 }).pipe(
   Layer.provide(
     Layer.mergeAll(
       WorkspaceRpcHandlers,
+      CapabilityRpcHandlers,
       CallerContextLive,
       WorkspaceRpcSerialization,
       probeHandlers,

@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import { m } from "@/features/i18n";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   type WorkspaceActionExecute,
@@ -32,7 +31,6 @@ const { act, cleanup, fireEvent, render } = await import(
   "@testing-library/react"
 );
 const { PostOrderInvoicePage } = await import("./post-order-invoice-page");
-const accessToken = reservationAccessTokenSchema.make("signed-capability");
 const locale = "en-US";
 const orderId = workspaceReservationIdSchema.make("reservation-id");
 
@@ -79,7 +77,6 @@ describe("PostOrderInvoicePage", () => {
     const { execute } = captureAction();
     const view = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState="create"
         locale={locale}
         orderId={orderId}
@@ -151,7 +148,6 @@ describe("PostOrderInvoicePage", () => {
     const { execute, settle } = captureAction();
     const view = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState="create"
         locale={locale}
         orderId={orderId}
@@ -169,7 +165,6 @@ describe("PostOrderInvoicePage", () => {
     expect(execute.mock.calls[1]?.[0]).toEqual({
       locale,
       orderId,
-      accessToken,
       operation: "create",
       address: {
         line1: "Test street 1",
@@ -182,42 +177,12 @@ describe("PostOrderInvoicePage", () => {
     expect(view.container.querySelector("output")).toBeNull();
   });
 
-  test("doesn't send invoice requests without reservation access", async () => {
-    const { execute } = captureAction();
-    const view = render(
-      <PostOrderInvoicePage
-        initialState="create"
-        locale={locale}
-        orderId={orderId}
-      />
-    );
-    fillAddress(view);
-    await submitAddress(view);
-    expect(execute).not.toHaveBeenCalled();
-    cleanup();
-
-    const resendView = render(
-      <PostOrderInvoicePage
-        initialState="issued"
-        locale={locale}
-        orderId={orderId}
-      />
-    );
-    fireEvent.click(
-      resendView.getByRole("button", {
-        name: m.postOrderInvoiceResendButton({}, { locale }),
-      })
-    );
-    expect(execute).not.toHaveBeenCalled();
-  });
-
   test.each([false, true])(
     "shows the created invoice and offers a resend only on failed delivery (delivered %s)",
     async (delivered) => {
       const { settle } = captureAction();
       const view = render(
         <PostOrderInvoicePage
-          accessToken={accessToken}
           initialState="create"
           locale={locale}
           orderId={orderId}
@@ -252,7 +217,6 @@ describe("PostOrderInvoicePage", () => {
     const { settle } = captureAction();
     const view = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState="create"
         locale={locale}
         orderId={orderId}
@@ -283,7 +247,6 @@ describe("PostOrderInvoicePage", () => {
     const { execute, settle } = captureAction();
     const view = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState="issued"
         locale={locale}
         orderId={orderId}
@@ -300,7 +263,6 @@ describe("PostOrderInvoicePage", () => {
     expect(execute).toHaveBeenCalledWith({
       locale,
       orderId,
-      accessToken,
       operation: "resend",
     });
     expect(view.container.querySelector("output")).toBeNull();
@@ -315,7 +277,6 @@ describe("PostOrderInvoicePage", () => {
     const { settle } = captureAction();
     const view = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialDeliveryFailed
         initialState="created"
         locale={locale}
@@ -346,7 +307,6 @@ describe("PostOrderInvoicePage", () => {
     captureAction({ isExecuting: true });
     const createView = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState="create"
         locale={locale}
         orderId={orderId}
@@ -363,7 +323,6 @@ describe("PostOrderInvoicePage", () => {
 
     const resendView = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState="issued"
         locale={locale}
         orderId={orderId}
@@ -393,7 +352,6 @@ describe("PostOrderInvoicePage", () => {
     captureAction();
     const view = render(
       <PostOrderInvoicePage
-        accessToken={accessToken}
         initialState={initialState}
         locale={locale}
         orderId={orderId}

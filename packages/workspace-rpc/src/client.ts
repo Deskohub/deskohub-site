@@ -16,6 +16,10 @@ import {
 } from "effect/http";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import { InvalidCallerHeaders } from "./caller";
+import type {
+  CapabilityExchange,
+  CapabilityExchangeRejected,
+} from "./capabilities";
 import {
   type CampaignUnsubscribeRejected,
   type CampaignUnsubscribeToken,
@@ -231,16 +235,20 @@ const mapClientError = (
   return new BackendUnavailable({ reason: "protocol" });
 };
 
-const withBackendFailures = <A, R>(
+const withBackendFailures = <
+  A,
+  E extends CampaignUnsubscribeRejected | CapabilityExchangeRejected,
+  R,
+>(
   effect: Effect.Effect<
     A,
     | BackendUnavailable
-    | CampaignUnsubscribeRejected
+    | E
     | InvalidCallerHeaders
     | RpcClientError.RpcClientError,
     R
   >
-): Effect.Effect<A, BackendUnavailable | CampaignUnsubscribeRejected, R> =>
+): Effect.Effect<A, BackendUnavailable | E, R> =>
   effect.pipe(
     Effect.catchCause((cause) => {
       if (
@@ -282,6 +290,8 @@ const withBackendFailures = <A, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      exchange: (payload: typeof CapabilityExchange.Type) =>
+        withBackendFailures(client("Capabilities.exchange", payload)),
       openPreferences: (payload: {
         readonly token: CampaignUnsubscribeToken;
       }) => withBackendFailures(client(openPreferences, payload)),

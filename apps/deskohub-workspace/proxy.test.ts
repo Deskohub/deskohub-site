@@ -1123,27 +1123,30 @@ test("prevents private reservation responses from being cached", async () => {
   }
 });
 
-test("exchanges a valid reservation capability for a private cookie", async () => {
-  const orderId = workspaceReservationIdSchema.make("reservation-id");
-  const accessToken = Effect.runSync(
-    createReservationAccessToken({ orderId, locale: "en-US" })
-  );
-  const response = await proxy(
-    new NextRequest(
-      `https://workspace.example/en-US/reservation/access/${orderId}?${reservationAccessTokenQueryParam}=${encodeURIComponent(accessToken)}`
-    )
-  );
+test.each(["access", "invoice"])(
+  "exchanges a valid reservation capability on %s for a private cookie",
+  async (route) => {
+    const orderId = workspaceReservationIdSchema.make("reservation-id");
+    const accessToken = Effect.runSync(
+      createReservationAccessToken({ orderId, locale: "en-US" })
+    );
+    const response = await proxy(
+      new NextRequest(
+        `https://workspace.example/en-US/reservation/${route}/${orderId}?${reservationAccessTokenQueryParam}=${encodeURIComponent(accessToken)}`
+      )
+    );
 
-  expect(response.status).toBe(307);
-  expect(response.headers.get("location")).toBe(
-    `https://workspace.example/en-US/reservation/access/${orderId}`
-  );
-  expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-  expect(
-    response.cookies.get(getReservationAccessCookieName(orderId))?.value
-  ).toEqual(expect.any(String));
-});
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      `https://workspace.example/en-US/reservation/${route}/${orderId}`
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(
+      response.cookies.get(getReservationAccessCookieName(orderId))?.value
+    ).toEqual(expect.any(String));
+  }
+);
 
 test("exchanges a pass holder's link only on its own access page", async () => {
   const orderId = orderIdSchema.make("01900000-0000-7000-8000-000000000014");

@@ -7,6 +7,7 @@ import recorded from "./fixtures/wire-baseline.json";
 import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
+  CapabilityExchangeRejected,
   InvalidCallerHeaders,
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
@@ -28,24 +29,35 @@ const caller = {
   clientAddress: Option.some("192.0.2.20"),
   userAgent: Option.some("Deskohub Wire Fixture/1.0"),
 } as const;
-const request = { token: "synthetic-campaign-token" };
+const campaignRequest = { token: "synthetic-campaign-token" };
+const capabilityRequest = {
+  kind: "reservation-access",
+  token: "c3ludGhldGlj.Zml4dHVyZQ",
+  orderId: "synthetic-reservation",
+};
+const capabilityCookie = {
+  name: `__Host-deskohub-reservation-access-${"a".repeat(43)}`,
+  value: "Y29va2ll.Zml4dHVyZQ",
+  httpOnly: true,
+  maxAge: 86400,
+  path: "/",
+  sameSite: "lax",
+  secure: true,
+  expiresAt: 1800000000000,
+};
 
 const successValues = {
+  "Capabilities.exchange": [capabilityCookie],
   "EmailPreferences.openPreferences": [
     { accessToken: "synthetic-management-access-token" },
   ],
   "EmailPreferences.unsubscribeOneClick": ["withdrawn", "unchanged"],
 };
 
-const failures = {
-  rejected: new CampaignUnsubscribeRejected(),
-  "invalid-caller": new InvalidCallerHeaders(),
-};
-
 type ExpectedExit =
   | {
       readonly _tag: "Success";
-      readonly value: string | { readonly accessToken: string };
+      readonly value: unknown;
     }
   | { readonly _tag: "Failure"; readonly error: string };
 
@@ -138,6 +150,14 @@ const getSamples = Effect.gen(function* () {
         expected,
         readCandidate,
       });
+    };
+    const isCapability = tag === "Capabilities.exchange";
+    const request = isCapability ? capabilityRequest : campaignRequest;
+    const failures = {
+      rejected: isCapability
+        ? new CapabilityExchangeRejected()
+        : new CampaignUnsubscribeRejected(),
+      "invalid-caller": new InvalidCallerHeaders(),
     };
     const payloadBytes = binary(encode(rpc.payloadSchema)(request));
     add("payload", "request-payload", payloadBytes, request, (bytes) =>
