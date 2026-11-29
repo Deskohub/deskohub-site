@@ -181,7 +181,7 @@ describe("Avatar.prepareUpload", () => {
       public_id: ticket.token,
       transformation: "c_limit,w_512,h_512",
       format: "webp",
-      allowed_formats: "jpg,jpeg,png,webp",
+      allowed_formats: "webp",
     });
     expect(calls.operations).toEqual([`sign ${stagingFolder}/${ticket.token}`]);
     expect(calls.locked).toBe(1);

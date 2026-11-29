@@ -1,4 +1,5 @@
 import { CloudinaryService } from "@deskohub/cloudinary/runtime";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { AvatarRpcs, AvatarUnavailable } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Schema } from "effect";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
@@ -13,7 +14,6 @@ import { CustomerAccountLinkRepository } from "./backend/customer-account-link.r
 import { CustomerAccountSections } from "./backend/customer-account-sections";
 import type { CustomerAuthentication } from "./backend/customer-authentication.service";
 import {
-  type accountStagingFolder,
   CustomerAvatarSettings,
   CustomerAvatarStagingToken,
   CustomerAvatarUnavailableError,
@@ -76,7 +76,7 @@ const admit = (released: boolean) =>
  * session rechecked, and uninterruptible while provider work is in flight.
  */
 const guarded = <A, E, R>(
-  accountId: Parameters<typeof accountStagingFolder>[1],
+  accountId: CustomerAccountId,
   mutation: Effect.Effect<A, E, R>
 ) =>
   Effect.flatMap(CustomerAccountSections, (sections) =>

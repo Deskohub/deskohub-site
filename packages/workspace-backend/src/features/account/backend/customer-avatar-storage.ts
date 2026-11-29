@@ -413,8 +413,15 @@ export const toAvatar = (asset: CloudinaryAsset): CustomerAvatar => ({
  */
 const customerAvatarDirectTransformation = `c_limit,w_${customerAvatarOutputMaxDimension},h_${customerAvatarOutputMaxDimension}`;
 
-/** Input formats a direct upload may carry; anything else is refused. */
-const directUploadFormats = ["jpg", "jpeg", "png", "webp"] as const;
+/**
+ * Cloudinary stores an upload whose format is in `allowed_formats` as-is and
+ * converts any other input to the signed fallback `format` before storing it.
+ * Allowing only WebP with a WebP fallback therefore stores every accepted
+ * upload as WebP; it does not restrict input formats. The browser pre-check
+ * limits input to JPEG, PNG, and WebP up to 2 MiB, and the commit refuses any
+ * staged asset that isn't WebP.
+ */
+const directUploadFormats = ["webp"] as const;
 
 /** The opaque, per-upload staging token the browser hands back on commit. */
 export const CustomerAvatarStagingToken = Schema.String.check(Schema.isUUID());
