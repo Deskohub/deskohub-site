@@ -12,12 +12,12 @@ const decode = Schema.decodeUnknownSync(CacheInvalidationRequest);
 test("the largest batch fits in the Cloud Tasks payload budget", () => {
   const prefix = "workspace-cdn:img:";
   const tags = Array.from({ length: 128 }, (_, index) =>
-    cloudinaryImageTag(String(index).padStart(256 - prefix.length, "漢"))
+    cloudinaryImageTag(String(index).padStart(256 - prefix.length, '"'))
   );
   expect(tags.every((tag) => tag.length === 256)).toBe(true);
-  expect(Buffer.byteLength(JSON.stringify(decode({ tags })))).toBeLessThan(
-    100 * 1024
-  );
+  const json = JSON.stringify(decode({ tags }));
+  expect(Buffer.byteLength(json)).toBeLessThan(64 * 1024);
+  expect(Buffer.from(json).toString("base64").length).toBeLessThan(100 * 1024);
 });
 
 test("rejects duplicate, empty, oversized and unknown tag batches", () => {

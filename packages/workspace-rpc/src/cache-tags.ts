@@ -9,10 +9,17 @@ export const workspaceCacheTags = {
   cloudinary: "workspace-cdn:all",
 } as const;
 
+const utf8 = new TextEncoder();
+
 const cloudinaryTag = Schema.String.check(
   Schema.isMaxLength(256),
+  Schema.makeFilter(
+    (tag: string) =>
+      utf8.encode(JSON.stringify(tag)).byteLength <= 512 ||
+      "Cache tag exceeds its JSON byte budget"
+  ),
   Schema.isPattern(
-    /^workspace-cdn:(?:img:[^\r\n]+|search(?::tags:[0-9a-z]{1,7})?(?::limit:[1-9][0-9]*)?)$/u
+    /^workspace-cdn:(?:img:[^\p{Cc}\p{Cs}]+|search(?::tags:[0-9a-z]{1,7})?(?::limit:[1-9][0-9]*)?)$/u
   )
 );
 
