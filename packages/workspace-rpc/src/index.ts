@@ -14,6 +14,12 @@ export {
   AccountDataExportUnavailable,
 } from "./account-data-export";
 export {
+  AvatarCommitRequest,
+  AvatarReleaseRequest,
+  AvatarRpcs,
+  AvatarUnavailable,
+} from "./avatar";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
