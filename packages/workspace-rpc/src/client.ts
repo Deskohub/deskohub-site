@@ -21,6 +21,17 @@ import type {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
 } from "./account";
+import type {
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+import type {
+  ApproveCliAuthenticationRequest,
+  DescribeCliApprovalRequest,
+  RenameCliSessionRequest,
+  RevokeCliSessionRequest,
+} from "./admin-access/cli-sessions";
+import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
@@ -381,8 +392,28 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
       deleteAccount: () =>
         withBackendFailures(client("Account.deleteAccount", undefined)),
+      listAdministrators: () =>
+        withBackendFailures(
+          client("AdminAccess.listAdministrators", undefined)
+        ),
+      grantAdministrator: (payload: typeof GrantAdministratorRequest.Type) =>
+        withBackendFailures(client("AdminAccess.grantAdministrator", payload)),
+      revokeAdministrator: (payload: typeof RevokeAdministratorRequest.Type) =>
+        withBackendFailures(client("AdminAccess.revokeAdministrator", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
+      describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
+        withBackendFailures(client("AdminCli.describeApproval", payload)),
+      approveCliAuthentication: (
+        payload: typeof ApproveCliAuthenticationRequest.Type
+      ) =>
+        withBackendFailures(client("AdminCli.approveAuthentication", payload)),
+      listCliSessions: () =>
+        withBackendFailures(client("AdminCli.listSessions", undefined)),
+      revokeCliSession: (payload: typeof RevokeCliSessionRequest.Type) =>
+        withBackendFailures(client("AdminCli.revokeSession", payload)),
+      renameCliSession: (payload: typeof RenameCliSessionRequest.Type) =>
+        withBackendFailures(client("AdminCli.renameSession", payload)),
       prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
         withBackendFailures(client("Avatar.prepareUpload", payload)),
       commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
@@ -423,6 +454,12 @@ export const makeWorkspaceRpcClient = () =>
         readonly orderId: string;
         readonly mockPayments?: true;
       }) => withBackendFailures(client("Checkout.reopenPaymentPage", payload)),
+      createStandaloneAccessCode: (
+        payload: typeof CreateStandaloneAccessCodeRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminAccess.createStandaloneAccessCode", payload)
+        ),
       refreshReservationStatus: (
         payload: typeof RefreshReservationStatusRequest.Type
       ) =>

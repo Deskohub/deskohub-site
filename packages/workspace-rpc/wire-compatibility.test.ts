@@ -10,6 +10,10 @@ import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baselin
 import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
   type: "json",
 };
+import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
+import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
+  type: "json",
+};
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
 import avatarRecorded from "./fixtures/avatar-baseline.json" with {
   type: "json",
@@ -83,10 +87,15 @@ import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json
 };
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import {
+  AdminCliUnavailable,
+  AdministratorAccountNotFound,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
   CheckoutStatusUnavailable,
+  CliApprovalUnavailable,
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
@@ -95,6 +104,7 @@ import {
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
   ReservationPricingUnavailable,
+  StandaloneAccessCodeUnavailable,
   WorkspaceCacheTag,
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
@@ -123,6 +133,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...avatarRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
+  ...adminAccessRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -380,6 +391,28 @@ const paymentContext = {
   documents: paymentDocuments,
 };
 
+const adminEmail = ["operator", "example.test"].join(String.fromCharCode(64));
+const adminAccountId = "synthetic-administrator";
+const cliCode = "A".repeat(43);
+const cliSessionId = "0190a3c4-1111-7aaa-8bbb-0123456789ab";
+const accessAttemptId = "0190a3c4-2222-7aaa-8bbb-0123456789ab";
+const cliApproval = {
+  id: "0190a3c4-3333-7aaa-8bbb-0123456789ab",
+  clientName: "Synthetic laptop",
+  cliVersion: "1.2.3",
+  buildTarget: "linux-x64-baseline",
+  createdAt: "2026-09-10T09:00:00.000Z",
+  expiresAt: "2026-09-10T09:05:00.000Z",
+  state: "pending",
+} as const;
+const accessCodeResult = {
+  attemptId: accessAttemptId,
+  providerCredentialId: "synthetic-credential",
+  name: "Synthetic guest",
+  startsAt: "2026-09-10T10:00",
+  endsAt: "2026-09-10T12:00",
+  issuedAt: "2026-09-10T09:00:00.000Z",
+} as const;
 const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
 
 const statusTimes = {
@@ -1223,6 +1256,85 @@ const successValues = {
     },
     { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
   ],
+  "AdminAccess.listAdministrators": [
+    [],
+    [
+      {
+        accountId: adminAccountId,
+        email: adminEmail,
+        grantedBy: null,
+        grantedAt: "2026-09-10T09:00:00.000Z",
+      },
+    ],
+  ],
+  "AdminAccess.grantAdministrator": [
+    { result: { changed: true, email: adminEmail }, invalidated: [] },
+  ],
+  "AdminAccess.revokeAdministrator": [
+    { result: { changed: false }, invalidated: [] },
+  ],
+  "AdminAccess.createStandaloneAccessCode": [
+    {
+      result: {
+        status: "succeeded",
+        outcome: { ...accessCodeResult, outcome: "created", pin: "7654321" },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "succeeded",
+        outcome: { ...accessCodeResult, outcome: "already-created" },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "failed",
+        outcome: {
+          outcome: "ambiguous",
+          cleanupTarget: {
+            attemptId: accessAttemptId,
+            name: "Synthetic guest",
+          },
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "failed", outcome: { outcome: "rejected" } },
+      invalidated: [],
+    },
+  ],
+  "AdminCli.describeApproval": [
+    { administratorEmail: adminEmail, request: null },
+    { administratorEmail: adminEmail, request: cliApproval },
+  ],
+  "AdminCli.approveAuthentication": [
+    { result: { ...cliApproval, state: "approved" }, invalidated: [] },
+  ],
+  "AdminCli.listSessions": [
+    {
+      administratorEmail: adminEmail,
+      sessions: [
+        {
+          id: cliSessionId,
+          approvedBy: "Synthetic operator",
+          approvedByEmail: adminEmail,
+          clientName: "Synthetic laptop",
+          cliVersion: "1.2.3",
+          buildTarget: "darwin-arm64",
+          createdAt: "2026-09-10T09:00:00.000Z",
+          lastUsedAt: "2026-09-10T09:30:00.000Z",
+          expiresAt: null,
+          revokedAt: null,
+          status: "active",
+        },
+      ],
+    },
+  ],
+  "AdminCli.revokeSession": [{ result: { revoked: true }, invalidated: [] }],
+  "AdminCli.renameSession": [{ result: { renamed: true }, invalidated: [] }],
   "Mobile.latestAndroidRelease": [
     null,
     {
@@ -1799,6 +1911,56 @@ const getCallSample = (tag: string) => {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
       };
+    case "AdminAccess.listAdministrators":
+      return {
+        request: undefined,
+        rejected: new AdministratorRosterUnavailable(),
+      };
+    case "AdminAccess.grantAdministrator":
+      return {
+        request: { email: adminEmail },
+        rejected: new AdministratorAccountNotFound(),
+      };
+    case "AdminAccess.revokeAdministrator":
+      return {
+        request: { accountId: adminAccountId },
+        rejected: new AdministratorSelfRevocation(),
+      };
+    case "AdminAccess.createStandaloneAccessCode":
+      return {
+        request: {
+          attemptId: accessAttemptId,
+          name: "Synthetic guest",
+          startsAt: "2026-09-10T10:00",
+          endsAt: "2026-09-10T12:00",
+        },
+        rejected: new StandaloneAccessCodeUnavailable(),
+      };
+    case "AdminCli.describeApproval":
+      return {
+        request: { code: cliCode },
+        rejected: new AdminCliUnavailable(),
+      };
+    case "AdminCli.approveAuthentication":
+      return {
+        request: {
+          code: cliCode,
+          sessionLifetime: { _tag: "Duration", amount: 30, unit: "days" },
+        },
+        rejected: new CliApprovalUnavailable({ message: "Request expired" }),
+      };
+    case "AdminCli.listSessions":
+      return { request: undefined, rejected: new AdminCliUnavailable() };
+    case "AdminCli.revokeSession":
+      return {
+        request: { sessionId: cliSessionId },
+        rejected: new AdminCliUnavailable(),
+      };
+    case "AdminCli.renameSession":
+      return {
+        request: { sessionId: cliSessionId, clientName: "Renamed laptop" },
+        rejected: new AdminCliUnavailable(),
+      };
     case "Mobile.latestAndroidRelease":
     case "Mobile.androidReleaseVersions":
       return { request: undefined, rejected: new MobileUnavailable() };
@@ -2115,6 +2277,11 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag === "Checkout.clearDiscountCode"
       ) {
         reader = readCheckoutDiscountBaseline;
+      } else if (
+        sample.tag.startsWith("AdminAccess.") ||
+        sample.tag.startsWith("AdminCli.")
+      ) {
+        reader = readAdminAccessBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {

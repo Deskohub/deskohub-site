@@ -1,6 +1,7 @@
 import "./temporal";
 import {
   AccountRpcHandlers,
+  AdminAccessRpcHandlers,
   AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
@@ -73,6 +74,7 @@ const rpcRoutes = RpcServer.layerHttp({
     Layer.mergeAll(
       WorkspaceRpcHandlers,
       AccountRpcHandlers,
+      AdminAccessRpcHandlers,
       AvatarRpcHandlers,
       CustomerInvoicesRpcHandlers,
       CapabilityRpcHandlers,

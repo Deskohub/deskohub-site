@@ -7,11 +7,51 @@ export {
   AccountRpcs,
 } from "./account";
 export {
+  AdminAccessRpcs,
+  AdminCliSessionRpcs,
+  AdministratorRosterRpcs,
+  StandaloneAccessCodeRpcs,
+} from "./admin-access";
+export {
+  AdministratorAccountNotFound,
+  AdministratorReviewAccount,
+  AdministratorRosterEntry,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+export {
+  type CliSessionLifetime,
+  cliSessionLifetimeAmountLimits,
+  cliSessionLifetimeAmountSchema,
+  cliSessionLifetimeSchema,
+  cliSessionLifetimeUnitSchema,
+  cliSessionLifetimeUnits,
+} from "./admin-access/cli-session-lifetime";
+export {
+  AdminCliUnavailable,
+  ApproveCliAuthenticationRequest,
+  CliApprovalRequest,
+  CliApprovalUnavailable,
+  CliSessionAdministrationItem,
+  DescribeCliApprovalRequest,
+  RenameCliSessionRequest,
+  RevokeCliSessionRequest,
+} from "./admin-access/cli-sessions";
+export {
+  CreateStandaloneAccessCodeRequest,
+  CreateStandaloneAccessCodeResponse,
+  StandaloneAccessCodeCreationFailure,
+  StandaloneAccessCodeUnavailable,
+} from "./admin-access/standalone-access-codes";
+export {
   AvatarCommitRequest,
   AvatarReleaseRequest,
   AvatarRpcs,
   AvatarUnavailable,
 } from "./avatar";
+
 export {
   CacheInvalidationRequest,
   cloudinaryImageTag,

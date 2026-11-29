@@ -6,6 +6,7 @@ import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { formatInstantDateTime } from "@/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { AdministratorRoster } from "../backend/administrator-roster.service";
+import { listAdministrators } from "../backend/administrator-roster-transport.server";
 import { CurrentAdministrator } from "../backend/current-administrator";
 import { runAdministrationPage } from "../server/administration-request.server";
 
@@ -26,16 +27,15 @@ export type AdministratorsPageData = {
 };
 
 export const loadAdministrators = async (): Promise<AdministratorsPageData> => {
+  const locale = await getRequestLocale();
   const { actor, grants } = await runAdministrationPage(
     "administrators.list",
-    Effect.gen(function* () {
-      const actor = yield* CurrentAdministrator;
-      const roster = yield* AdministratorRoster;
-      return { actor, grants: yield* roster.list };
+    Effect.all({
+      actor: CurrentAdministrator,
+      grants: listAdministrators(locale),
     }),
     AdministratorRoster.Live
   );
-  const locale = await getRequestLocale();
   return {
     actorAccountId: actor.accountId,
     administrators: grants.map(

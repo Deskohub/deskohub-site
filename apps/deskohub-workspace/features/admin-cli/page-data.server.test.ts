@@ -37,6 +37,9 @@ mock.module("next/server", () => ({
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));
+mock.module("next/root-params", () => ({
+  locale: () => Promise.resolve("en-US"),
+}));
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();
 
