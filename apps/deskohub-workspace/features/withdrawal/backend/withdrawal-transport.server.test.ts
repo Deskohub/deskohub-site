@@ -112,7 +112,11 @@ test("settles the withdrawal the backend recorded for this submission", async ()
     contract,
     refundTermsKey: "terms",
   });
-  expect(settleRecorded).toHaveBeenCalledWith({ contract, receiptEmail });
+  expect(settleRecorded).toHaveBeenCalledWith({
+    contract,
+    receiptEmail,
+    submittedAt: Temporal.Instant.from(receipt.submittedAt),
+  });
 });
 
 test("leaves a repeated submission's settlement to its own run", async () => {

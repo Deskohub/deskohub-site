@@ -26,6 +26,7 @@ import {
   type WithdrawalId,
   withdrawalIdSchema,
 } from "../withdrawal-identifiers";
+import { contractWithdrawalFixture } from "./contract-withdrawal.test-utils";
 import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
 import {
   type ContractWithdrawal,
@@ -812,6 +813,69 @@ describe("WithdrawalService.settleDue", () => {
       harness.log.filter((entry) => entry.startsWith("receipt"))
     ).toHaveLength(1);
     expect(harness.log.at(-1)).toBe("cancel refund 66667");
+  });
+});
+
+describe("WithdrawalService.settleRecorded", () => {
+  const recordedRow = (claimedAt: Temporal.Instant | null) => {
+    const submittedAt = Temporal.Instant.from("2027-01-10T08:00:00Z");
+    return {
+      submittedAt,
+      row: contractWithdrawalFixture({
+        contract,
+        accountId,
+        submittedAt,
+        settlementClaimedAt: claimedAt,
+      }),
+    };
+  };
+
+  test("settles the recording's withdrawal under the claim it took", async () => {
+    const harness = makeHarness({});
+    const { row, submittedAt } = recordedRow(
+      Temporal.Instant.from("2027-01-10T08:00:00Z")
+    );
+    harness.rows.set(row.id, row);
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt,
+      })
+    );
+    expect(onlyRow(harness).settledAt).not.toBeNull();
+    expect(
+      harness.log.filter((entry) => entry.startsWith("receipt"))
+    ).toHaveLength(1);
+  });
+
+  test("leaves a withdrawal another run claimed to that run", async () => {
+    const harness = makeHarness({});
+    const { row, submittedAt } = recordedRow(
+      Temporal.Instant.from("2027-01-10T08:20:00Z")
+    );
+    harness.rows.set(row.id, row);
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt,
+      })
+    );
+    expect(onlyRow(harness).settledAt).toBeNull();
+    expect(harness.log).toEqual([]);
+  });
+
+  test("does nothing when no withdrawal was recorded", async () => {
+    const harness = makeHarness({});
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt: Temporal.Instant.from("2027-01-10T08:00:00Z"),
+      })
+    );
+    expect(harness.log).toEqual([]);
   });
 });
 

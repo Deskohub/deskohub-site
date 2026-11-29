@@ -166,6 +166,7 @@ export const withdrawWithTransport = Effect.fnUntraced(function* (
       withdrawals.settleRecorded({
         contract,
         receiptEmail: receipt.receiptEmail,
+        submittedAt: Temporal.Instant.from(receipt.submittedAt),
       })
     ).pipe(
       Effect.provide(withdrawalLayer),

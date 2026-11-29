@@ -114,6 +114,8 @@ interface IWithdrawalService {
   readonly settleRecorded: (input: {
     readonly contract: WithdrawableContractRef;
     readonly receiptEmail: string;
+    /** The recording's submission instant, which its claim was taken at. */
+    readonly submittedAt: Temporal.Instant;
   }) => Effect.Effect<void, WithdrawalUnavailableError>;
   /**
    * Settles the contract's withdrawal now, as `settleDue` would with every
@@ -420,13 +422,24 @@ export class WithdrawalService extends Context.Service<
           (effect, input) => effect.pipe(annotateWithdrawalInput(input))
         ),
         settleRecorded: Effect.fn("WithdrawalService.settleRecorded")(
-          function* ({ contract, receiptEmail }) {
+          function* ({ contract, receiptEmail, submittedAt }) {
             const recorded = yield* repository
               .findByContract(contract)
               .pipe(Effect.mapError(ledgerUnavailable));
-            if (Option.isSome(recorded)) {
-              yield* settle(recorded.value, receiptEmail);
+            if (Option.isNone(recorded)) {
+              return yield* Effect.logWarning(
+                "Recorded withdrawal was not found to settle"
+              );
             }
+            const { settlementClaimedAt } = recorded.value;
+            // Only the recording's own claim; a later run's claim is its own.
+            if (
+              !settlementClaimedAt ||
+              Temporal.Instant.compare(settlementClaimedAt, submittedAt) !== 0
+            ) {
+              return;
+            }
+            yield* settle(recorded.value, receiptEmail);
           }
         ),
         settleNow: Effect.fn("WithdrawalService.settleNow")(
