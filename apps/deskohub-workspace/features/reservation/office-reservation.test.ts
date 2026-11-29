@@ -2,6 +2,10 @@ import "@/shared/polyfills/temporal";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getWorkspaceOfficeProductKey,
+  workspaceOfficeProductKeySchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import { Result, Schema } from "effect";
 import {
   getOfficeReservationDayCount,
@@ -13,7 +17,6 @@ import {
   getOfficeReservationOrder,
   getOfficeReservationSelection,
   getStoredOfficeReservationDetails,
-  getWorkspaceOfficeProductKey,
   isOfficeReservationWithinMaximumDuration,
   normalizedOfficeReservationOrderSchema,
   officeReservationDetailsSchema,
@@ -21,7 +24,6 @@ import {
   officeReservationSchema,
   storedOfficeReservationDetailsSchema,
   workspaceOfficeProductIdentitySchema,
-  workspaceOfficeProductKeySchema,
 } from "./office-reservation";
 import { getCurrentWorkspaceDate } from "./reservation-date";
 
