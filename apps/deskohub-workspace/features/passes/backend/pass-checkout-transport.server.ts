@@ -168,6 +168,22 @@ const updateInvalidated = <A>({
   return result;
 };
 
+/**
+ * A buyer the backend refuses to recognise answers as signed out, as an
+ * inactive session does on this deployment.
+ */
+const signedOutWhenRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+  const signedOut = () => Effect.succeed({ status: "signed_out" as const });
+  return effect.pipe(
+    Effect.catchTags({
+      CallerUnauthenticated: signedOut,
+      CallerDeletionPending: signedOut,
+      CallerEmailUnverified: signedOut,
+      CallerForbidden: signedOut,
+    })
+  );
+};
+
 /** Replays what a backend payment step left for this deployment. */
 const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
   readonly analytics: Parameters<typeof capturePaymentAnalytics>[0];
@@ -234,8 +250,11 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
       }),
     "protected-reservation",
     checkoutSubmitDeadline
-  ).pipe(Effect.map(updateInvalidated));
-  return result.checkout;
+  ).pipe(
+    Effect.map((response) => updateInvalidated(response).checkout),
+    signedOutWhenRefused
+  );
+  return result;
 });
 
 export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
@@ -266,8 +285,11 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
       }),
     "protected-reservation",
     checkoutSubmitDeadline
-  ).pipe(Effect.map(updateInvalidated));
-  return result.checkout;
+  ).pipe(
+    Effect.map((response) => updateInvalidated(response).checkout),
+    signedOutWhenRefused
+  );
+  return result;
 });
 
 export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
@@ -298,8 +320,11 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
       }),
     "protected-reservation",
     checkoutSubmitDeadline
-  ).pipe(Effect.map(updateInvalidated));
-  return result.checkout;
+  ).pipe(
+    Effect.map((response) => updateInvalidated(response).checkout),
+    signedOutWhenRefused
+  );
+  return result;
 });
 
 export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
@@ -340,9 +365,13 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
       }),
     "protected-reservation",
     checkoutSubmitDeadline
-  ).pipe(Effect.map(updateInvalidated));
-  yield* replayPaymentEffects(result);
-  return result.checkout;
+  ).pipe(
+    Effect.map(updateInvalidated),
+    Effect.tap(replayPaymentEffects),
+    Effect.map(({ checkout }) => checkout),
+    signedOutWhenRefused
+  );
+  return result;
 });
 
 export type PassPurchaseStatusViewer = "buyer" | "site";
@@ -359,7 +388,7 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
   preview: Effect.Success<typeof passesBackend>["preview"]
 ) {
   const headers = yield* currentRequestHeaders;
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const refresh = withWorkspaceRpcClient(
     RequestCaller.customer(headers, locale),
     preview,
     (client) =>
@@ -370,6 +399,17 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
       }),
     "protected-reservation"
   );
-  yield* replayPaymentEffects(result);
-  return { status: result.status, invalidated };
+  const first = yield* refresh;
+  yield* replayPaymentEffects(first.result);
+  if (first.result.fulfillments.length === 0) {
+    return { status: first.result.status, invalidated: first.invalidated };
+  }
+  // The refresh settled a payment that this deployment just delivered, so
+  // the status page reads the delivered purchase.
+  const delivered = yield* refresh;
+  yield* replayPaymentEffects(delivered.result);
+  return {
+    status: delivered.result.status,
+    invalidated: [...first.invalidated, ...delivered.invalidated],
+  };
 });

@@ -286,6 +286,9 @@ const beginUnlimitedAction = defineWorkspaceAction(
           statusPath: result.statusPath,
           ...retiredOrders(result),
         };
+      case "signed_out":
+        // A signed-out buyer's Continue retired nothing.
+        return { status: result.status, retiredPredecessorOrderIds: [] };
       default:
         return { ...result, ...retiredOrders(result) };
     }
