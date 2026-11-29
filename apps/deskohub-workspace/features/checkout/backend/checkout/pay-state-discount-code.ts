@@ -1,3 +1,7 @@
+import type {
+  ApplyDiscountCodeResult,
+  ClearDiscountCodeResult,
+} from "@deskohub/workspace-domain/features/checkout/pay-state-discount-code-result";
 import { Effect, Match, Option } from "effect";
 import type { DiscountCodeRejection } from "@/features/checkout/discount-code-rejection";
 import {
@@ -75,21 +79,7 @@ export type DiscountCodeUnavailable =
   | { readonly status: "unavailable"; readonly reason: "code" }
   | { readonly status: "unavailable"; readonly reason: "code_already_applied" };
 
-/**
- * A rejection's replacement Pay state, when it has one, carries the attempted
- * code as signed requested intent; the correction route must use it so the
- * attempt survives the failure instead of falling back to the previous token.
- */
-type RejectionReplacement = FreshPayState | NoFreshPayState;
-
-export type ApplyDiscountCodeResult =
-  | ({ readonly status: "applied" } & FreshPayState)
-  | ({ readonly status: "accepted" } & FreshPayState)
-  | ({ readonly status: "already_accepted" } & FreshPayState)
-  | ({ readonly status: "pricing_changed" } & FreshPayState)
-  | ({ readonly status: "already_attributed" } & RejectionReplacement)
-  | ({ readonly status: "ineligible" } & RejectionReplacement)
-  | (DiscountCodeUnavailable & RejectionReplacement);
+export type { ApplyDiscountCodeResult, ClearDiscountCodeResult };
 
 const referralRejections = {
   already_attributed: "referral-already-attributed",
@@ -395,17 +385,6 @@ export const applyDiscountCodeToPayState = Effect.fn(
   },
   (effect) => effect.pipe(Effect.catchTags(codeChangeUnavailable))
 );
-
-export type ClearDiscountCodeResult =
-  /**
-   * `cleared`: a replacement Pay state without the entered code or the
-   * intended one. When removing the code changed the summary, it asks the
-   * customer to review the new price before paying.
-   */
-  | ({ readonly status: "cleared" } & FreshPayState)
-  /** The Pay state carried no code; its own token is returned as is. */
-  | ({ readonly status: "unchanged" } & FreshPayState)
-  | (DiscountCodeChangeUnavailable & NoFreshPayState);
 
 /**
  * Removes the entered code from a Pay state. Its other displayed discounts,
