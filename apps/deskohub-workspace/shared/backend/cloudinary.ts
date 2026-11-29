@@ -1,20 +1,10 @@
 import "server-only";
 
-import {
-  CloudinaryService,
-  makeCloudinaryRuntimeConfigLayer,
-} from "@deskohub/cloudinary/server";
-import { Layer } from "effect";
+import { makeWorkspaceCloudinaryLayer } from "@deskohub/workspace-backend/shared/cloudinary";
 import { env } from "@/env";
 
-const WorkspaceCloudinaryRuntimeConfigLayer = makeCloudinaryRuntimeConfigLayer({
+export const WorkspaceCloudinaryLayer = makeWorkspaceCloudinaryLayer({
   cloudName: env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
   apiKey: env.CLOUDINARY_API_KEY,
   apiSecret: env.CLOUDINARY_API_SECRET,
-  defaultPageSize: 60,
-  serviceName: "workspace",
 });
-
-export const WorkspaceCloudinaryLayer = CloudinaryService.Live.pipe(
-  Layer.provide(WorkspaceCloudinaryRuntimeConfigLayer)
-);

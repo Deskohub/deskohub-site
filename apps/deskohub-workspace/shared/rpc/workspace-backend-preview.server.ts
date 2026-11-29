@@ -112,6 +112,9 @@ export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
 export const checkoutBackend = resolveBackend(
   resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
 );
+export const galleryBackend = resolveBackend(
+  resolveTransport("WORKSPACE_GALLERY_TRANSPORT")
+);
 export const reservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
 );

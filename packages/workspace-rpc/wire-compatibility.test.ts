@@ -7,6 +7,8 @@ import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json";
 import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-baseline";
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
+import { readGalleryBaseline } from "./fixtures/gallery-baseline";
+import galleryRecorded from "./fixtures/gallery-baseline.json";
 import openPayStateSample from "./fixtures/open-pay-state-sample.json";
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
 import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
@@ -29,10 +31,12 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
+import { GalleryUnavailable } from "./src/gallery";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
+  ...galleryRecorded,
   ...checkoutRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
@@ -192,6 +196,23 @@ const successValues = {
       invalidated: [],
     },
     { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
+  ],
+  "Gallery.images": [
+    [],
+    [
+      {
+        public_id: "workspace/synthetic-gallery",
+        secure_url: "https://images.example.test/gallery.jpg",
+        url: "https://images.example.test/gallery.jpg",
+        width: 1200,
+        height: 800,
+        format: "jpg",
+        resource_type: "image",
+        version: 1234,
+        created_at: "2026-06-10T00:00:00Z",
+        context: { custom: { "caption-cs-CZ": "Galerie" } },
+      },
+    ],
   ],
   "Checkout.reissuePayState": [
     {
@@ -479,6 +500,18 @@ const getCallSample = (tag: string) => {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
       };
+    case "Gallery.images":
+      return {
+        request: {
+          expression: [["gallery", "!landing-carousel"], ["Workspace gallery"]],
+          options: {
+            maxResults: 80,
+            sortBy: "created_at",
+            sortDirection: "desc",
+          },
+        },
+        rejected: new GalleryUnavailable(),
+      };
     case "ReservationAvailability.tables":
       return {
         request: undefined,
@@ -730,6 +763,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag === "Checkout.clearDiscountCode"
       ) {
         reader = readCheckoutDiscountBaseline;
+      } else if (sample.tag === "Gallery.images") {
+        reader = readGalleryBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }

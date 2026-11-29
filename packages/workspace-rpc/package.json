@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./gallery": "./src/gallery.ts",
     ".": "./src/index.ts",
     "./cache-tags": "./src/cache-tags.ts",
     "./testing": "./src/testing.ts"
@@ -15,6 +16,7 @@
   },
   "dependencies": {
     "@deskohub/cache-tag-hash": "workspace:*",
+    "@deskohub/cloudinary": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "@deskohub/workspace-admin-api": "workspace:*",
     "@deskohub/workspace-customer-api": "workspace:*",

@@ -5,10 +5,10 @@ import { Effect } from "effect";
 import { notFound, redirect } from "next/navigation";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 
-const external = await import("@deskohub/cloudinary/server");
+const external = await import("@deskohub/cloudinary/runtime");
 let load = Effect.interrupt;
 const nextCache = recordNextCache();
-mock.module("@deskohub/cloudinary/server", () => ({
+mock.module("@deskohub/cloudinary/runtime", () => ({
   ...external,
   getGalleryImages: () => load,
 }));
