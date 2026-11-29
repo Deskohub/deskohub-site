@@ -1,3 +1,4 @@
+import { isCoworkOpenSpaceDayCutoffReached } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import {
   Effect,
   Match,
@@ -20,7 +21,6 @@ import {
   coworkStaySchema,
   overnightCoworkStayTier,
 } from "@/features/reservation/cowork-stay";
-import { isOpenSpaceDayCutoffReached } from "@/features/reservation/open-space-hours";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
@@ -47,6 +47,7 @@ const openingHours: WorkspaceOpeningHours = workspaceSiteConstants.openingHours;
 export {
   getCoworkReservationInterval,
   getCoworkReservationIntervalInput,
+  isCoworkOpenSpaceDayCutoffReached,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 
 const dateSchema = Schema.String.check(
@@ -57,18 +58,6 @@ const dateSchema = Schema.String.check(
     message: m.reservationValidationDatePast(),
   })
 );
-
-/**
- * Same-day cutoff for Open Space: submission and final new payment
- * initiation fail at the configured closing time on the reserved Prague date.
- */
-export const isCoworkOpenSpaceDayCutoffReached = (input: {
-  readonly entryTier: WorkspaceCoworkProductTier;
-  readonly date: string;
-  readonly now?: Temporal.Instant;
-}) =>
-  input.entryTier === "open-space" &&
-  isOpenSpaceDayCutoffReached(input.date, input.now);
 
 const getCoworkReservationDateIssues = (data: {
   readonly entryTier: WorkspaceCoworkProductTier;
@@ -426,5 +415,4 @@ export const getCoworkReservationDefaultValues = (
     marketingConsent: false,
   };
 };
-export type { WorkspaceCoworkProductTier };
 export { getAllowedMonitorOptionsForCoworkTier };

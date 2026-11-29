@@ -22,6 +22,10 @@ import mobileRecorded from "./fixtures/mobile-baseline.json" with {
 import openPayStateSample from "./fixtures/open-pay-state-sample.json" with {
   type: "json",
 };
+import { readPassesReadsBaseline } from "./fixtures/passes-reads-baseline";
+import passesReadsRecorded from "./fixtures/passes-reads-baseline.json" with {
+  type: "json",
+};
 import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
 import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json" with {
   type: "json",
@@ -61,6 +65,7 @@ import {
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
+import { PassesUnavailable } from "./src/passes";
 import {
   ReferralNoticeAccessRefused,
   ReferralsUnavailable,
@@ -78,6 +83,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
+  ...passesReadsRecorded,
 };
 
 const requestId = "17";
@@ -261,7 +267,111 @@ const preparedPayState = {
   expiresAt: "2026-06-10T09:30:00Z",
 };
 
+const passOrderId = "72823c14-d2de-4a19-94ec-8b70ad590242";
+const passStartDates = ["2026-06-10", "2026-06-11"];
+
 const successValues = {
+  "Passes.accountEntryPacks": [
+    {
+      result: {
+        held: [
+          {
+            orderId: passOrderId,
+            tier: "open-space",
+            entryCount: 10,
+            entriesLeft: 4,
+            boughtAt: "2026-06-01T08:00:00Z",
+            validUntil: "2026-12-01",
+            status: "active",
+            bookable: true,
+            canViewOrderStatus: true,
+            gift: { buyerName: "Fixture Buyer" },
+          },
+        ],
+        boughtForOthers: [
+          {
+            orderId: passOrderId,
+            invitation: "sent",
+            claimed: false,
+            canResend: true,
+            maskedHolderEmail: "h\u2022\u2022\u2022",
+            product: { kind: "entry-pack", tier: "reserved-desk", size: 5 },
+          },
+          {
+            orderId: passOrderId,
+            invitation: "not_sent",
+            claimed: true,
+            canResend: false,
+            product: { kind: "unlimited", tier: "open-space" },
+          },
+        ],
+      },
+      invalidated: [],
+    },
+    { result: "unavailable", invalidated: [] },
+  ],
+  "Passes.accountUnlimitedPasses": [
+    {
+      result: [
+        {
+          orderId: passOrderId,
+          tier: "reserved-desk",
+          boughtAt: "2026-06-01T08:00:00Z",
+          boughtForYou: false,
+          firstDay: "2026-06-01",
+          lastDay: "2026-06-30",
+          seating: { kind: "assigned", name: "Desk 4" },
+          canViewOrderStatus: true,
+          renewable: true,
+          status: "active",
+          day: 3,
+          totalDays: 30,
+          daysLeft: 28,
+        },
+        {
+          orderId: passOrderId,
+          tier: "open-space",
+          boughtForYou: true,
+          firstDay: "2026-07-01",
+          lastDay: "2026-07-30",
+          seating: { kind: "shared" },
+          canViewOrderStatus: false,
+          renewable: false,
+          status: "upcoming",
+        },
+        {
+          orderId: passOrderId,
+          tier: "open-space",
+          boughtForYou: false,
+          firstDay: "2026-01-01",
+          lastDay: "2026-01-30",
+          seating: { kind: "shared" },
+          canViewOrderStatus: true,
+          renewable: false,
+          status: "expired",
+        },
+      ],
+      invalidated: [],
+    },
+  ],
+  "Passes.unlimitedStartDates": [
+    { status: "unavailable" },
+    {
+      status: "ready",
+      today: "2026-06-10",
+      lastStartDate: "2026-08-10",
+      starts: {
+        "open-space": passStartDates,
+        "reserved-desk": [],
+        "reserved-desk-workstation": {
+          "2x27-qhd": passStartDates,
+          "2x32-qhd": [],
+          "2x27-4k": [],
+          "2x32-4k": ["2026-06-12"],
+        },
+      },
+    },
+  ],
   "Referrals.accountSummary": [
     {
       result: {
@@ -630,6 +740,17 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Passes.accountEntryPacks":
+    case "Passes.accountUnlimitedPasses":
+      return { request: {}, rejected: new PassesUnavailable() };
+    case "Passes.unlimitedStartDates":
+      return {
+        request: {
+          startsOn: "2026-06-10",
+          predecessorOrderIds: [passOrderId],
+        },
+        rejected: new PassesUnavailable(),
+      };
     case "Referrals.accountSummary":
       return {
         request: {
@@ -980,6 +1101,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       let reader = read;
       if (sample.tag.startsWith("Referrals.")) {
         reader = readReferralsBaseline;
+      } else if (sample.tag.startsWith("Passes.")) {
+        reader = readPassesReadsBaseline;
       } else if (
         sample.tag === "Checkout.applyDiscountCode" ||
         sample.tag === "Checkout.clearDiscountCode"
