@@ -5,6 +5,12 @@
  * a server-only capability.
  */
 
+import type { AccountDataExportSectionContents } from "@deskohub/workspace-rpc";
+
+/** An archive section's entry name. */
+type AccountDataExportSectionPath =
+  keyof typeof AccountDataExportSectionContents.Type;
+
 /**
  * The version of the exported archive shape. Increase it whenever an
  * exported section's meaning changes, never to flag data freshness.
@@ -24,7 +30,7 @@ export const accountDataExportManifestPath = "manifest.json";
  * presents localized section names from the message catalogs instead.
  */
 export type AccountDataExportSection = {
-  readonly path: string;
+  readonly path: AccountDataExportSectionPath;
   readonly manifestDescription: string;
 };
 

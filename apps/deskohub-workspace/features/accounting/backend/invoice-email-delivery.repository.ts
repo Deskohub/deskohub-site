@@ -41,7 +41,7 @@ interface InvoiceEmailDeliveryClaim {
  * internal copy, the attempt count, the failure code and the provider's
  * delivery id are not part of it.
  */
-export interface CustomerInvoiceDelivery {
+interface CustomerInvoiceDelivery {
   readonly invoiceNumber: InvoiceNumber;
   readonly state: InvoiceEmailDeliveryState;
   readonly createdAt: Temporal.Instant;

@@ -4,7 +4,6 @@ import { WorkspaceDatabase } from "@/db/database.service";
 
 export {
   type CreateWorkspaceReservationDraftInput,
-  type CustomerReservationRecord,
   decodeOptionalWorkspaceReservation,
   type ExpectedReservationHold,
   ensureUpdated,

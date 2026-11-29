@@ -1,3 +1,4 @@
+export { AccountDataExportRpcHandlers } from "./features/account/account-data-export-rpc-handlers";
 export { AccountRpcHandlers } from "./features/account/account-rpc-handlers";
 export { EdgeGatewayRpcHandlers } from "./features/account/auth/edge-gateway-handlers";
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";

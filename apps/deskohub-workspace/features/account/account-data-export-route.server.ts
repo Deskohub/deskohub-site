@@ -7,8 +7,12 @@ import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { createDownloadResponse } from "@/shared/utils/download-response";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import { AccountDataExportService } from "./backend/account-data-export.service";
+import { AccountDataExportServiceWithTransport } from "./backend/account-data-export-transport.server";
 
-/** The service the route reads, live unless a test provides a fake. */
+/**
+ * The service the route reads, over the account transport unless a test
+ * provides a fake.
+ */
 type AccountDataExportServiceLayer = Layer.Layer<
   AccountDataExportService,
   unknown
@@ -23,7 +27,7 @@ type AccountDataExportParams = {
  * as a ZIP attachment. Every response is private.
  */
 export const makeAccountDataExportGet = (
-  service: AccountDataExportServiceLayer = AccountDataExportService.Live
+  service: AccountDataExportServiceLayer = AccountDataExportServiceWithTransport
 ) =>
   defineWorkspaceRoute(
     {

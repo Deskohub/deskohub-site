@@ -72,7 +72,6 @@ import {
 
 export type {
   Invoice,
-  InvoiceMetadata,
   ReservationInvoice,
   UnreadableInvoice,
 } from "@deskohub/workspace-backend/features/accounting/invoice-record";

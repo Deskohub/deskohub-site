@@ -3,7 +3,6 @@ import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 
 export {
-  type ReservationAccessGrantStatus,
   ReservationAccessStorageError,
 } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
 

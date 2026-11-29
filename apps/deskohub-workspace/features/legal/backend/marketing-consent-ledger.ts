@@ -9,7 +9,6 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { getLegalDocumentVersion } from "../document-version";
 
 export {
-  type CustomerMarketingConsent,
   type MarketingConsentRecord,
   MarketingConsentUnavailable,
   marketingConsentState,
