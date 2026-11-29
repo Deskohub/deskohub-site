@@ -1,9 +1,6 @@
 import "server-only";
 
-import {
-  authenticateGoogleInvoker,
-  type GoogleInvoker,
-} from "@deskohub/google-oidc";
+import { authenticateGoogleInvoker } from "@deskohub/google-oidc";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import { Data, Effect } from "effect";
 import { NextResponse } from "next/server";
@@ -75,7 +72,7 @@ const isAuthorizedCronRequest = (request: Request) => {
  */
 export const requireGoogleInvoker = (
   request: Request,
-  invoker: GoogleInvoker | undefined
+  invoker: Parameters<typeof authenticateGoogleInvoker>[1]
 ) =>
   authenticateGoogleInvoker(request, invoker).pipe(
     Effect.tapError((rejection) =>

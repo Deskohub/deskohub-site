@@ -366,6 +366,7 @@ export const workspaceServerEnvSchema = Schema.Struct({
   // The canonical public origin on a host other than Vercel, which then
   // replaces the Vercel deployment and production hosts.
   WORKSPACE_PUBLIC_ORIGIN: toEnvSchema(Schema.optional(originSchema)),
+  WORKSPACE_CACHE_INVALIDATORS: optionalNonEmptyStringSchema,
   // The source commit the build was made from, on a host other than Vercel.
   WORKSPACE_REVISION_SHA: optionalNonEmptyStringSchema,
   WORKSPACE_RUNTIME_HOST: toEnvSchema(Schema.optional(runtimeHostSchema)),

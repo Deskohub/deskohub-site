@@ -1,4 +1,14 @@
 export {
+  CacheInvalidationRequest,
+  cloudinaryImageTag,
+  cloudinarySearchTag,
+  Mutation,
+  WorkspaceCacheTag,
+  WorkspaceCacheTagBatch,
+  workspaceCacheTag,
+  workspaceCacheTags,
+} from "./cache-tags";
+export {
   type AnonymousCaller,
   Caller,
   CallerContext,
