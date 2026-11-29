@@ -1,4 +1,12 @@
-import { Context, Data, Effect, Layer } from "effect";
+import {
+  authorizeCustomerInvoices,
+  CustomerInvoiceNotFoundError,
+  CustomerInvoiceRecords,
+  type CustomerInvoicesLoadError,
+  type CustomerInvoicesUnavailableError,
+  failCustomerInvoicesLoad,
+} from "@deskohub/workspace-backend/features/account/backend/customer-invoice-records";
+import { Context, Effect, Layer } from "effect";
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import {
   type CorrectiveDocumentPdfFile,
@@ -19,54 +27,16 @@ import {
 import type { Locale } from "@/features/i18n";
 import { workspaceSiteConstants } from "@/shared/utils";
 import type { CsvColumn } from "@/shared/utils/csv";
-import { currentPlainDate, type PlainDate } from "@/shared/utils/temporal";
-import {
-  type CustomerAccountAccessError,
-  isCustomerAccountAccessDenial,
-  type LinkedCustomerAccount,
-} from "../customer-account";
+import { currentPlainDate } from "@/shared/utils/temporal";
 import { getReservationProductName } from "../reservation-product-name";
 import { CurrentCustomerAccount } from "./current-customer-account";
-import { requireAccountActivity } from "./customer-account-activity";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
-import { requireLinkedCustomerAccount } from "./linked-customer-account";
 
-/**
- * The session has no active account whose invoices it may see: signed out,
- * no linked Dotypos customer, a review account, or deletion pending.
- * `account` is the refusal, for callers that say why.
- */
-export class CustomerInvoicesUnavailableError extends Data.TaggedError(
-  "CustomerInvoicesUnavailableError"
-)<{
-  readonly account: CustomerAccountAccessError;
-}> {}
-
-/**
- * No invoice of the account's customer has this id, or, for its corrective
- * document, the invoice isn't cancelled.
- */
-export class CustomerInvoiceNotFoundError extends Data.TaggedError(
-  "CustomerInvoiceNotFoundError"
-) {}
-
-/** Which step failed; the only detail a load failure keeps or logs. */
-export type CustomerInvoiceLoadFailureCode =
-  | "account.authority"
-  | "invoice.read"
-  | "invoice.pdf"
-  | "corrective-document.read"
-  | "corrective-document.pdf";
-
-/**
- * The account or its invoices couldn't be read. It keeps a fixed code, never
- * the database, decryption, or renderer cause.
- */
-export class CustomerInvoicesLoadError extends Data.TaggedError(
-  "CustomerInvoicesLoadError"
-)<{
-  readonly code: CustomerInvoiceLoadFailureCode;
-}> {}
+export {
+  CustomerInvoiceNotFoundError,
+  CustomerInvoicesLoadError,
+  CustomerInvoicesUnavailableError,
+} from "@deskohub/workspace-backend/features/account/backend/customer-invoice-records";
 
 /**
  * An invoice in the account's list: its summary, with the product an order's
@@ -132,6 +102,74 @@ interface ICustomerInvoiceService {
   >;
 }
 
+const workspaceTimeZone = workspaceSiteConstants.location.timeZone;
+
+/** The service's presentation over the account's authorized records. */
+function makeCustomerInvoiceService(
+  records: CustomerInvoiceRecords["Service"]
+): ICustomerInvoiceService {
+  const listWithToday = Effect.Do.pipe(
+    Effect.bind("issued", () => records.list),
+    Effect.bind("today", () => currentPlainDate(workspaceTimeZone)),
+    Effect.map(({ issued, today }) => ({
+      today,
+      summaries: issued.map((invoice) =>
+        getCustomerInvoiceSummary(invoice, today)
+      ),
+    }))
+  );
+
+  const list = ({ locale }: { readonly locale: Locale }) =>
+    listWithToday.pipe(
+      Effect.map(({ summaries }) =>
+        summaries.map(
+          ({ reservation, ...summary }): CustomerInvoiceListing => ({
+            ...summary,
+            reservation: reservation && {
+              ...reservation,
+              productName: getReservationProductName(
+                reservation.product,
+                locale
+              ),
+            },
+          })
+        )
+      ),
+      Effect.withSpan("CustomerInvoiceService.list")
+    );
+
+  const pdf = Effect.fn("CustomerInvoiceService.pdf")(function* (
+    invoiceId: string
+  ) {
+    const invoice = yield* records.find(invoiceId);
+    return yield* renderInvoicePdfFile(invoice.document).pipe(
+      Effect.catch(() => failCustomerInvoicesLoad("invoice.pdf"))
+    );
+  });
+
+  const correctiveDocumentPdf = Effect.fn(
+    "CustomerInvoiceService.correctiveDocumentPdf"
+  )(function* (invoiceId: string) {
+    const document = yield* records.correctiveDocument(invoiceId);
+    return yield* renderCorrectiveDocumentPdfFile(document).pipe(
+      Effect.catch(() => failCustomerInvoicesLoad("corrective-document.pdf"))
+    );
+  });
+
+  const csv = Effect.fn("CustomerInvoiceService.csv")(function* (
+    locale: Locale
+  ) {
+    const { today, summaries } = yield* listWithToday;
+    return {
+      filename: `invoices-${today}.csv`,
+      columns: getCustomerInvoiceCsvColumns(locale),
+      rows: summaries,
+    } satisfies CustomerInvoiceExport;
+  });
+
+  return { list, pdf, correctiveDocumentPdf, csv };
+}
+
 /**
  * A signed-in customer's own issued invoices. Every operation re-authorizes
  * from the authoritative session: it resolves the account's Dotypos customer
@@ -142,6 +180,15 @@ export class CustomerInvoiceService extends Context.Service<
   CustomerInvoiceService,
   ICustomerInvoiceService
 >()("@deskohub-workspace/account/CustomerInvoiceService") {
+  /**
+   * Over the account's own invoice records, wherever they are read: the
+   * records authorize every call.
+   */
+  static FromRecords = Layer.effect(
+    this,
+    Effect.map(CustomerInvoiceRecords, makeCustomerInvoiceService)
+  );
+
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
@@ -150,130 +197,50 @@ export class CustomerInvoiceService extends Context.Service<
       const invoices = yield* InvoiceRepository;
       const cancellations = yield* InvoiceCancellationRepository;
 
-      const authorize: Effect.Effect<
-        LinkedCustomerAccount,
-        CustomerInvoicesUnavailableError | CustomerInvoicesLoadError
-      > = requireLinkedCustomerAccount.pipe(
-        Effect.provideService(CurrentCustomerAccount, currentAccount),
-        Effect.tap((account) =>
-          requireAccountActivity(links, account.accountId)
-        ),
-        Effect.catchTag(
-          "CustomerAccountAccessError",
-          (
-            error
-          ): Effect.Effect<
-            never,
-            CustomerInvoicesUnavailableError | CustomerInvoicesLoadError
-          > =>
-            isCustomerAccountAccessDenial(error)
-              ? Effect.fail(
-                  new CustomerInvoicesUnavailableError({ account: error })
-                )
-              : failLoad("account.authority")
-        )
+      const authorize = authorizeCustomerInvoices(links).pipe(
+        Effect.provideService(CurrentCustomerAccount, currentAccount)
       );
 
-      const listWithToday = (
-        account: LinkedCustomerAccount
-      ): Effect.Effect<
-        {
-          readonly today: PlainDate;
-          readonly summaries: readonly CustomerInvoiceSummary[];
-        },
-        CustomerInvoicesLoadError
-      > =>
-        Effect.Do.pipe(
-          Effect.bind("issued", () =>
-            invoices
-              .listForCustomer(account.dotyposCustomerId)
-              .pipe(Effect.catch(() => failLoad("invoice.read")))
-          ),
-          Effect.bind("today", () => currentPlainDate(workspaceTimeZone)),
-          Effect.map(({ issued, today }) => ({
-            today,
-            summaries: issued.map((invoice) =>
-              getCustomerInvoiceSummary(invoice, today)
-            ),
-          }))
-        );
-
-      const list = ({ locale }: { readonly locale: Locale }) =>
-        authorize.pipe(
-          Effect.flatMap(listWithToday),
-          Effect.map(({ summaries }) =>
-            summaries.map(
-              ({ reservation, ...summary }): CustomerInvoiceListing => ({
-                ...summary,
-                reservation: reservation && {
-                  ...reservation,
-                  productName: getReservationProductName(
-                    reservation.product,
-                    locale
-                  ),
-                },
-              })
-            )
-          ),
-          Effect.withSpan("CustomerInvoiceService.list")
-        );
-
-      /** One of the account's invoices, after re-authorizing the session. */
-      const findOwnInvoice = Effect.fnUntraced(function* (invoiceId: string) {
+      const find = Effect.fnUntraced(function* (invoiceId: string) {
         const account = yield* authorize;
         const invoice = yield* invoices
           .findForCustomer(account.dotyposCustomerId, invoiceId)
-          .pipe(Effect.catch(() => failLoad("invoice.read")));
+          .pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")));
         if (!invoice) return yield* new CustomerInvoiceNotFoundError();
         return invoice;
       });
 
-      const pdf = Effect.fn("CustomerInvoiceService.pdf")(function* (
-        invoiceId: string
-      ) {
-        const invoice = yield* findOwnInvoice(invoiceId);
-        return yield* renderInvoicePdfFile(invoice.document).pipe(
-          Effect.catch(() => failLoad("invoice.pdf"))
-        );
+      return makeCustomerInvoiceService({
+        list: authorize.pipe(
+          Effect.flatMap((account) =>
+            invoices
+              .listForCustomer(account.dotyposCustomerId)
+              .pipe(
+                Effect.catch(() => failCustomerInvoicesLoad("invoice.read"))
+              )
+          )
+        ),
+        find,
+        correctiveDocument: Effect.fnUntraced(function* (invoiceId: string) {
+          const invoice = yield* find(invoiceId);
+          if (!invoice.cancellation) {
+            return yield* new CustomerInvoiceNotFoundError();
+          }
+          const document = yield* cancellations
+            .loadCorrectiveDocument(invoice.id)
+            .pipe(
+              Effect.catch(() =>
+                failCustomerInvoicesLoad("corrective-document.read")
+              )
+            );
+          // A cancellation always has its corrective document; a missing one
+          // can't be served, so it fails like an unreadable one.
+          if (!document) {
+            return yield* failCustomerInvoicesLoad("corrective-document.read");
+          }
+          return document;
+        }),
       });
-
-      const correctiveDocumentPdf = Effect.fn(
-        "CustomerInvoiceService.correctiveDocumentPdf"
-      )(function* (invoiceId: string) {
-        const invoice = yield* findOwnInvoice(invoiceId);
-        if (!invoice.cancellation) {
-          return yield* new CustomerInvoiceNotFoundError();
-        }
-        const document = yield* cancellations
-          .loadCorrectiveDocument(invoice.id)
-          .pipe(Effect.catch(() => failLoad("corrective-document.read")));
-        // A cancellation always has its corrective document; a missing one
-        // can't be served, so it fails like an unreadable one.
-        if (!document) return yield* failLoad("corrective-document.read");
-        return yield* renderCorrectiveDocumentPdfFile(document).pipe(
-          Effect.catch(() => failLoad("corrective-document.pdf"))
-        );
-      });
-
-      const csv = Effect.fn("CustomerInvoiceService.csv")(function* (
-        locale: Locale
-      ) {
-        const { today, summaries } = yield* authorize.pipe(
-          Effect.flatMap(listWithToday)
-        );
-        return {
-          filename: `invoices-${today}.csv`,
-          columns: getCustomerInvoiceCsvColumns(locale),
-          rows: summaries,
-        } satisfies CustomerInvoiceExport;
-      });
-
-      return {
-        list,
-        pdf,
-        correctiveDocumentPdf,
-        csv,
-      } satisfies ICustomerInvoiceService;
     })
   );
 
@@ -291,11 +258,3 @@ export class CustomerInvoiceService extends Context.Service<
     Layer.provide(CurrentCustomerAccount.Live)
   );
 }
-
-const workspaceTimeZone = workspaceSiteConstants.location.timeZone;
-
-/** Logs the step's fixed code, never its cause, and fails with it. */
-const failLoad = (code: CustomerInvoiceLoadFailureCode) =>
-  Effect.logError("Customer invoices could not be loaded", {
-    failureCode: code,
-  }).pipe(Effect.andThen(Effect.fail(new CustomerInvoicesLoadError({ code }))));

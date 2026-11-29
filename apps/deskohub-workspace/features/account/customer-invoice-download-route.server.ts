@@ -8,6 +8,7 @@ import { createCsvDownloadResponse } from "@/shared/utils/csv";
 import { createDownloadResponse } from "@/shared/utils/download-response";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import { CustomerInvoiceService } from "./backend/customer-invoice.service";
+import { CustomerInvoiceServiceWithTransport } from "./backend/customer-invoice-transport.server";
 
 /** The service the routes read, live unless a test provides a fake. */
 type CustomerInvoiceServiceLayer = Layer.Layer<CustomerInvoiceService, unknown>;
@@ -28,7 +29,7 @@ type CustomerInvoiceExportParams = {
  * customer's invoices as a PDF attachment.
  */
 export const makeCustomerInvoicePdfGet = (
-  service: CustomerInvoiceServiceLayer = CustomerInvoiceService.Live
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
 ) =>
   makeCustomerDocumentPdfGet("account.invoice-pdf", service, (invoices, id) =>
     invoices.pdf(id)
@@ -40,7 +41,7 @@ export const makeCustomerInvoicePdfGet = (
  * invoices, as a PDF attachment.
  */
 export const makeCustomerCorrectiveDocumentPdfGet = (
-  service: CustomerInvoiceServiceLayer = CustomerInvoiceService.Live
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
 ) =>
   makeCustomerDocumentPdfGet(
     "account.corrective-document-pdf",
@@ -92,7 +93,7 @@ const makeCustomerDocumentPdfGet = (
  * as a CSV attachment with headers in the route locale.
  */
 export const makeCustomerInvoiceExportGet = (
-  service: CustomerInvoiceServiceLayer = CustomerInvoiceService.Live
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
 ) =>
   defineWorkspaceRoute(
     {
