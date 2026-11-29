@@ -182,8 +182,7 @@ const submitInput: typeof SubmitReservationRequest.Type = {
 const submit = () =>
   Effect.runPromise(
     submitReservationRpc(submitInput).pipe(
-      Effect.provide(caller),
-      Effect.provide(database)
+      Effect.provide(Layer.merge(caller, database))
     )
   );
 
@@ -311,8 +310,7 @@ test("returns a Fio poll wake from a resumed QR payment", async () => {
   };
   const { result } = await Effect.runPromise(
     continueReservationPaymentRpc(input).pipe(
-      Effect.provide(caller),
-      Effect.provide(database)
+      Effect.provide(Layer.merge(caller, database))
     )
   );
   expect(result).toEqual({

@@ -339,9 +339,7 @@ export const getOfficeReservationMaximumDayCount = (input: {
   return maximumDayCount;
 };
 
-export {
-  getOfficeReservationIntervalInput,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation";
+export { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 const normalizeOfficeReservationOrder = (
   reservation: OfficeReservationOrderInput
