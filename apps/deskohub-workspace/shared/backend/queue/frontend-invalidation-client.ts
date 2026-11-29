@@ -1,3 +1,4 @@
+import { collectCacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import {
   CacheInvalidationRequest,
   type WorkspaceCacheTag,
@@ -39,3 +40,16 @@ export const enqueueFrontendInvalidation = Effect.fn(
     options: { idempotencyKey: generation },
   });
 });
+
+/** Finish a background mutation by publishing its deduplicated invalidations. */
+export const runWithFrontendInvalidation = <A, E, R>(
+  mutation: Effect.Effect<A, E, R>,
+  generation: string
+) =>
+  collectCacheInvalidation(mutation).pipe(
+    Effect.flatMap(({ result, invalidated }) =>
+      enqueueFrontendInvalidation(invalidated, generation).pipe(
+        Effect.as(result)
+      )
+    )
+  );

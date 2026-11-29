@@ -21,14 +21,20 @@ export const deliverFrontendInvalidation = Effect.fn(
   }
 ) {
   const { origin, preview, bypass } = settings;
-  if (!origin || (preview && !bypass)) {
+  const frontend = origin === undefined ? null : URL.parse(origin);
+  if (
+    frontend === null ||
+    frontend.protocol !== "https:" ||
+    frontend.origin !== origin ||
+    (preview && !bypass)
+  ) {
     return yield* new CacheInvalidationDeliveryFailed({ reason: "config" });
   }
 
   yield* Effect.tryPromise({
     try: async (signal) => {
       const identityUrl = new URL(metadataIdentity);
-      identityUrl.searchParams.set("audience", origin);
+      identityUrl.searchParams.set("audience", frontend.origin);
       identityUrl.searchParams.set("format", "full");
       const response = await fetch(identityUrl, {
         headers: { "Metadata-Flavor": "Google" },
@@ -45,7 +51,7 @@ export const deliverFrontendInvalidation = Effect.fn(
     Effect.flatMap((token) =>
       Effect.tryPromise({
         try: (signal) =>
-          fetch(new URL("/api/internal/cache-invalidations", origin), {
+          fetch(new URL("/api/internal/cache-invalidations", frontend), {
             method: "POST",
             headers: {
               authorization: `Bearer ${token}`,
