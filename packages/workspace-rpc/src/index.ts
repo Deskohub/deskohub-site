@@ -13,6 +13,8 @@ export {
   Caller,
   CallerAuthenticationUnavailable,
   CallerContext,
+  CallerDeletionPending,
+  CallerEmailUnverified,
   CallerForbidden,
   CallerHeaders,
   CallerUnauthenticated,
@@ -56,6 +58,11 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  ReferralNoticeAccessRefused,
+  ReferralsRpcs,
+  ReferralsUnavailable,
+} from "./referrals";
 export {
   ReservationAccessRpcs,
   ReservationAccessState,

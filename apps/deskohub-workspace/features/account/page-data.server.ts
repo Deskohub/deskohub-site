@@ -7,10 +7,12 @@ import {
   liveAccountPageLayers,
 } from "@/features/account/account-page-capabilities.server";
 import {
+  AccountReferralOverviewLoader,
   type CustomerAccountStateWithHistory,
   loadAccountStateWithHistory,
 } from "@/features/account/backend/account-state";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { referralOverviewWithTransport } from "./backend/referrals-transport.server";
 
 // The account page state is the account state with the reservation history
 // each state shows. Loading it never fails, and keeps the account state's
@@ -30,6 +32,10 @@ export const loadCustomerAccountPage = cache(
   (): Promise<CustomerAccountStateWithHistory> =>
     loadAccountStateWithHistory.pipe(
       Effect.provide(accountPageCapabilities(liveAccountPageLayers)),
+      Effect.provideService(
+        AccountReferralOverviewLoader,
+        referralOverviewWithTransport
+      ),
       runWorkspaceEffect("account.page", { boundary: "page" })
     )
 );

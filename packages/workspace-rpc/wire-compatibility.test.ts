@@ -4,20 +4,40 @@ import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
-import checkoutRecorded from "./fixtures/checkout-baseline.json";
+import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
+  type: "json",
+};
 import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-baseline";
-import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
+import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json" with {
+  type: "json",
+};
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
-import galleryRecorded from "./fixtures/gallery-baseline.json";
+import galleryRecorded from "./fixtures/gallery-baseline.json" with {
+  type: "json",
+};
 import { readMobileBaseline } from "./fixtures/mobile-baseline";
-import mobileRecorded from "./fixtures/mobile-baseline.json";
-import openPayStateSample from "./fixtures/open-pay-state-sample.json";
+import mobileRecorded from "./fixtures/mobile-baseline.json" with {
+  type: "json",
+};
+import openPayStateSample from "./fixtures/open-pay-state-sample.json" with {
+  type: "json",
+};
 import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
-import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json";
+import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json" with {
+  type: "json",
+};
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
-import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
-import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
-import recorded from "./fixtures/wire-baseline.json";
+import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json" with {
+  type: "json",
+};
+import { readReferralsBaseline } from "./fixtures/referrals-baseline";
+import referralsRecorded from "./fixtures/referrals-baseline.json" with {
+  type: "json",
+};
+import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
+  type: "json",
+};
+import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
@@ -37,10 +57,15 @@ import {
 import { encodeCallerHeaders } from "./src/caller";
 import { GalleryUnavailable } from "./src/gallery";
 import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
+import {
+  ReferralNoticeAccessRefused,
+  ReferralsUnavailable,
+} from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
+  ...referralsRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
@@ -232,6 +257,24 @@ const preparedPayState = {
 };
 
 const successValues = {
+  "Referrals.accountSummary": [
+    {
+      result: {
+        code: "SYNTHETIC-REF",
+        inviteeCount: 2,
+        eligibleInviteeCount: 1,
+        discount: "5",
+        savings: [{ value: 500, exponent: 2, currency: "CZK" }],
+      },
+      invalidated: [],
+    },
+  ],
+  "Referrals.acknowledgeSignupNotice": [
+    {
+      result: { status: "acknowledged" },
+      invalidated: [],
+    },
+  ],
   "Checkout.preparePayState": [
     {
       result: { status: "ready", ...preparedPayState },
@@ -566,6 +609,20 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Referrals.accountSummary":
+      return {
+        request: {
+          released: true,
+          accountId: "synthetic-account",
+          dotyposCustomerId: "synthetic-customer",
+        },
+        rejected: new ReferralsUnavailable(),
+      };
+    case "Referrals.acknowledgeSignupNotice":
+      return {
+        request: { released: true },
+        rejected: new ReferralNoticeAccessRefused({ reason: "profile-error" }),
+      };
     case "ReservationInvoice.state":
       return {
         request: { orderId: "reservation-1" },
@@ -837,8 +894,15 @@ const getSamples = Effect.gen(function* () {
         `error/${kind}`,
         kind === "rejected" ? "rejected" : "invalid-caller",
         binary(encode(schema)(error)),
-        { _tag: error._tag },
-        (bytes) => ({ _tag: decode(schema)(bytes)._tag })
+        error instanceof ReferralNoticeAccessRefused
+          ? { _tag: error._tag, reason: error.reason }
+          : { _tag: error._tag },
+        (bytes) => {
+          const decoded = decode(schema)(bytes);
+          return decoded instanceof ReferralNoticeAccessRefused
+            ? { _tag: decoded._tag, reason: decoded.reason }
+            : { _tag: decoded._tag };
+        }
       );
       addExit(kind, Exit.fail(error), { _tag: "Failure", error: error._tag });
     }
@@ -847,7 +911,6 @@ const getSamples = Effect.gen(function* () {
 }).pipe(Effect.provide(WorkspaceRpcSerialization));
 
 const samples = Effect.runSync(getSamples);
-
 const cacheSamples = Effect.runSync(
   Effect.gen(function* () {
     const { codecFor } = yield* RpcSerialization.RpcSerialization;
@@ -893,7 +956,9 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (
+      if (sample.tag.startsWith("Referrals.")) {
+        reader = readReferralsBaseline;
+      } else if (
         sample.tag === "Checkout.applyDiscountCode" ||
         sample.tag === "Checkout.clearDiscountCode"
       ) {

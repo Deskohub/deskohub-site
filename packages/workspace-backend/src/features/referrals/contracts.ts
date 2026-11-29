@@ -4,7 +4,9 @@ import type {
   CustomerAccountFailureCode,
   CustomerSessionReadDiagnostic,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+
+export type { ReferralAccountSummary } from "@deskohub/workspace-domain/features/referrals/account-overview";
+
 import { Data } from "effect";
 import type { DatabaseQueryError } from "../../db/sql-constraint";
 
@@ -25,43 +27,6 @@ export type CheckoutReferralEvaluation =
 export type ReferralCodeKind =
   | { readonly kind: "referral" }
   | { readonly kind: "other" };
-
-export type ReferralAccountSummary = {
-  readonly code: ReferralCode;
-  /** Every customer who joined with this customer's referral. */
-  readonly inviteeCount: number;
-  /** Invited customers who currently count toward the referrer discount. */
-  readonly eligibleInviteeCount: number;
-  /** Exact percentage represented as a canonical decimal, without a percent sign. */
-  readonly discount: string;
-  /**
-   * Referral discounts applied to this customer's own paid bookings, less
-   * the refunded share of each payment, one positive total per currency,
-   * ordered by currency code. Empty when referrals have saved nothing yet.
-   */
-  readonly savings: readonly Money[];
-};
-
-/**
- * The account referral summary with the customer's absolute share link and
- * the programme's discounts: per eligible invitee and for the invitee.
- */
-export type ReferralAccountOverview = {
-  readonly summary: ReferralAccountSummary;
-  readonly shareUrl: string;
-  /**
-   * The referrer discount one eligible invitee earns, as an exact
-   * percentage in canonical decimal form, like `summary.discount`.
-   */
-  readonly discountPerInvitee: string;
-  /**
-   * The discount an invited customer gets on their first booking, as an
-   * exact percentage in the same form.
-   */
-  readonly invitationDiscount: string;
-  /** The currency savings are counted in while there are none yet. */
-  readonly savingsCurrency: string;
-};
 
 /** A verdict that the code can't refer this customer now. */
 export type ReferralRejection =

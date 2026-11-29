@@ -43,7 +43,9 @@ export const checkoutAccountAuthentication = Layer.effect(
   })
 );
 
-const referralService = ReferralService.withLabels(checkoutDiscountLabels).pipe(
+export const checkoutReferralService = ReferralService.withLabels(
+  checkoutDiscountLabels
+).pipe(
   Layer.provide(
     CustomerAccountSections.Default.pipe(
       Layer.provide(CustomerAccountLinkRepository.Default)
@@ -102,7 +104,7 @@ export const checkoutDiscountRuntime = (
       )
     ),
     Layer.provideMerge(
-      referralService.pipe(
+      checkoutReferralService.pipe(
         Layer.provide(
           Layer.succeed(ReferralRelease, Effect.succeed(release.referrals))
         ),

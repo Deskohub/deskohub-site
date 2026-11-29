@@ -164,6 +164,16 @@ Object.assign(SignupIntents, {
 const realSignupIntentModule = await import(
   "@/features/referrals/signup-intent.repository"
 );
+const backendSignupIntentModule = await import(
+  "@deskohub/workspace-backend/features/referrals/signup-intent.repository"
+);
+mock.module(
+  "@deskohub/workspace-backend/features/referrals/signup-intent.repository",
+  () => ({
+    ...backendSignupIntentModule,
+    ReferralSignupIntentRepository: SignupIntents,
+  })
+);
 mock.module("@/features/referrals/signup-intent.repository", () => ({
   ...realSignupIntentModule,
   ReferralSignupIntentRepository: SignupIntents,

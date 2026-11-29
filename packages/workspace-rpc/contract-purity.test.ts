@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { isBuiltin } from "node:module";
 import ts from "typescript";
-import manifest from "./package.json";
+import manifest from "./package.json" with { type: "json" };
 
 const allowedDependencies = new Set([
   "@deskohub/cache-tag-hash",
