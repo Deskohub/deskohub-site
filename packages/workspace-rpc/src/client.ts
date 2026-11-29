@@ -15,6 +15,12 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
+import type {
+  AccountAresLookupRequest,
+  AccountLocalePreferenceRequest,
+  AccountProfileCompletionRequest,
+  AccountProfileUpdateRequest,
+} from "./account";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -314,6 +320,20 @@ export const makeWorkspaceRpcClient = () =>
       unlimitedPassStartDates: (
         payload: typeof UnlimitedStartDatesRequest.Type
       ) => withBackendFailures(client("Passes.unlimitedStartDates", payload)),
+      updateAccountProfile: (
+        payload: typeof AccountProfileUpdateRequest.Type
+      ) => withBackendFailures(client("Account.updateProfile", payload)),
+      completeAccountProfile: (
+        payload: typeof AccountProfileCompletionRequest.Type
+      ) => withBackendFailures(client("Account.completeProfile", payload)),
+      updateAccountLocalePreference: (
+        payload: typeof AccountLocalePreferenceRequest.Type
+      ) =>
+        withBackendFailures(client("Account.updateLocalePreference", payload)),
+      lookupAresBusiness: (payload: typeof AccountAresLookupRequest.Type) =>
+        withBackendFailures(client("Account.lookupAresBusiness", payload)),
+      accountCustomerLink: () =>
+        withBackendFailures(client("Account.customerLink", undefined)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
