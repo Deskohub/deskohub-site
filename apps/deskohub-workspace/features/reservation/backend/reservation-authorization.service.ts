@@ -1,22 +1,18 @@
-import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Data, Effect, Layer, Option, Result } from "effect";
-import type { SqlError } from "effect/sql";
+import { ReservationAuthorizationUnavailableError } from "@deskohub/workspace-backend/features/reservation/backend/reservation-authorization-error";
 import {
-  type CustomerAccountAccessError,
-  CustomerAccountReservationOwnership,
-} from "@/features/account";
+  authorizeReservationCustomer,
+  unlessReservationAccountDenied,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-customer-authorization";
+import { Context, Effect, Layer, Option, Result } from "effect";
+import { CustomerAccountReservationOwnership } from "@/features/account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import type { CustomerAccountId } from "@/features/account/customer-account";
 import type { Locale } from "@/features/i18n";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type {
   ReservationAccessToken,
   ReservationInvitationToken,
 } from "@/features/reservation/reservation-access-token";
-import {
-  type ReservationInviteeStorageError,
-  ReservationInvitees,
-} from "@/features/reservation-invitees/backend/reservation-invitees.service";
+import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import {
   openReservationAccessCookie,
@@ -27,11 +23,9 @@ import {
   openReservationInvitationCookie,
   openReservationInvitationToken,
 } from "./reservation-invitation-capability";
-import type { WorkspaceReservationDetailsMalformedError } from "./stored-reservation-details.server";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "./workspace-reservation.repository";
+import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
+
+export { ReservationAuthorizationUnavailableError };
 
 /** What a visitor may see of a reservation. */
 type ReservationPermission =
@@ -103,23 +97,6 @@ export type ReservationAuthorizationInput = {
   readonly orderId: WorkspaceReservationId;
   readonly permission: ReservationPermission;
 };
-
-/**
- * The signed-in account, its customer link, the reservation, or the review
- * sandbox couldn't be read, so whether the visitor may see the reservation
- * is unknown.
- */
-export class ReservationAuthorizationUnavailableError extends Data.TaggedError(
-  "ReservationAuthorizationUnavailableError"
-)<{
-  readonly orderId: WorkspaceReservationId;
-  readonly cause:
-    | CustomerAccountAccessError
-    | ReservationInviteeStorageError
-    | EffectDrizzleQueryError
-    | SqlError.SqlError
-    | WorkspaceReservationDetailsMalformedError;
-}> {}
 
 export interface IReservationAuthorizationService {
   /** Denies the visitor whenever a read fails. */
@@ -196,21 +173,6 @@ const openedInvitation = Effect.fn(
   return Option.none();
 });
 
-/**
- * The visitor's account, or `None` for a signed-out, unverified, or unlinked
- * visitor. A failed read stays a failure.
- */
-const unlessDenied = <A>(
-  account: Effect.Effect<A, CustomerAccountAccessError>
-) =>
-  account.pipe(
-    Effect.asSome,
-    Effect.catchIf(
-      (error) => error.reason !== "unavailable",
-      () => Effect.succeedNone
-    )
-  );
-
 export class ReservationAuthorizationService extends Context.Service<
   ReservationAuthorizationService,
   IReservationAuthorizationService
@@ -222,30 +184,6 @@ export class ReservationAuthorizationService extends Context.Service<
       const reservations = yield* WorkspaceReservationRepository;
       const reviewSandbox = yield* ReviewSandbox;
       const invitees = yield* ReservationInvitees;
-
-      /**
-       * The active account sees the reservation as its author, or as the
-       * signed-in account linked to the reservation's customer.
-       */
-      const isAuthorOrCustomerOf = Effect.fnUntraced(function* (
-        accountId: CustomerAccountId,
-        reservation: WorkspaceReservation,
-        permission: ReservationPermission
-      ) {
-        if (
-          grants("author", permission) &&
-          reservation.authorAccountId === accountId
-        ) {
-          return true;
-        }
-        if (!grants("customer", permission)) return false;
-
-        const account = yield* unlessDenied(ownership.resolve);
-        return (
-          Option.isSome(account) &&
-          account.value.dotyposCustomerId === reservation.dotyposCustomerId
-        );
-      });
 
       /**
        * Whether the visitor was invited: an invitation cookie or link whose
@@ -267,7 +205,9 @@ export class ReservationAuthorizationService extends Context.Service<
             return true;
         }
 
-        const account = yield* unlessDenied(ownership.activeAccount);
+        const account = yield* unlessReservationAccountDenied(
+          ownership.activeAccount
+        );
         if (Option.isNone(account)) return false;
         const linked = yield* ownership.resolve.pipe(Effect.option);
         const invited = yield* invitees.findInvitedReservations({
@@ -281,40 +221,19 @@ export class ReservationAuthorizationService extends Context.Service<
         return invited.includes(input.orderId);
       });
 
-      const decideCustomer = Effect.fnUntraced(function* (
-        input: ReservationAuthorizationInput
-      ) {
-        if (
-          grants("capability", input.permission) &&
-          (yield* capabilityIsValid(input))
-        ) {
-          return true;
-        }
-
-        // Both account grants need an active signed-in account; only the
-        // customer grant also needs the account's linked Dotypos customer.
-        const accountId = yield* unlessDenied(ownership.activeAccountId);
-        if (Option.isNone(accountId)) return false;
-
-        const reservation = yield* reservations.findById(input.orderId);
-        // A review account's sandbox order is the account's own booking, so
-        // it sees what an author sees: the status, never an access code.
-        if (!reservation) {
-          return (
-            grants("author", input.permission) &&
-            (yield* reviewSandbox.isOrderOf({
-              accountId: accountId.value,
-              orderId: input.orderId,
-            }))
-          );
-        }
-
-        return yield* isAuthorOrCustomerOf(
-          accountId.value,
-          reservation,
-          input.permission
-        );
-      });
+      const decideCustomer = (input: ReservationAuthorizationInput) =>
+        authorizeReservationCustomer({
+          orderId: input.orderId,
+          capability: grants("capability", input.permission)
+            ? capabilityIsValid(input)
+            : Effect.succeed(false),
+          author: grants("author", input.permission),
+          customer: grants("customer", input.permission),
+          activeAccountId: ownership.activeAccountId,
+          linkedAccount: ownership.resolve,
+          findReservation: reservations.findById,
+          isSandboxOrder: reviewSandbox.isOrderOf,
+        });
 
       const decide = Effect.fnUntraced(function* (
         input: ReservationAuthorizationInput

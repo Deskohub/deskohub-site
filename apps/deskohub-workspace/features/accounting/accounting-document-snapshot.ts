@@ -25,42 +25,20 @@ import type {
 import { Match } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import type { Locale } from "@/features/i18n";
-import { getMeetingRoomReservationDate } from "@/features/reservation/meeting-room-reservation-time";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import {
   defaultReservationBillingSelection,
   getReservationInvoiceBuyer,
 } from "@/features/reservation/reservation-billing";
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { getTableReservationDetails } from "@/features/reservation/table-reservation";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { companyRegistrationIdSchema } from "./billing-identity";
 
+export { getAccountingDocumentSnapshotFirstServiceDate } from "@deskohub/workspace-backend/features/accounting/accounting-document-service-date";
 export {
   companyRegistrationIdSchema,
   vatRegistrationIdSchema,
 } from "./billing-identity";
-
-/**
- * Prague date the snapshot's reservation starts. Discount-code service dates
- * are judged on it, so an overnight or multi-day reservation's later days
- * never count.
- */
-export const getAccountingDocumentSnapshotFirstServiceDate = (
-  snapshot: AccountingDocumentSnapshot
-): string =>
-  Match.value(snapshot.reservation).pipe(
-    Match.discriminatorsExhaustive("kind")({
-      cowork: (reservation) => reservation.date,
-      "meeting-room": getMeetingRoomReservationDate,
-      office: (reservation) => reservation.startsOn,
-      table: ({ startsAt }) =>
-        plainDateStringSchema.make(
-          getWorkspaceDate(Temporal.Instant.from(startsAt)).toString()
-        ),
-    })
-  );
 
 export const workspaceAccountingSupplier: typeof accountingSupplierSchema.Type =
   {

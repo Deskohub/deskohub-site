@@ -4,7 +4,7 @@ import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { PaymentAttemptRepository } from "../repositories/payment-attempt.repository";
 import { PaymentRefundRepository } from "../repositories/payment-refund.repository";
 import { WebhookEventRepository } from "../repositories/webhook-event.repository";
-import { OrderPaymentHandlers } from "./order-payment-handlers.service";
+import { liveOrderPaymentHandlers } from "./order-payment-handlers.service";
 import { PaymentRefundService } from "./payment-refund.service";
 
 export const paymentWebhookDependencies = Layer.mergeAll(
@@ -14,5 +14,5 @@ export const paymentWebhookDependencies = Layer.mergeAll(
   PaymentRefundService.Default.pipe(
     Layer.provide(PaymentRefundRepository.Default)
   ),
-  OrderPaymentHandlers.Live
+  liveOrderPaymentHandlers
 ).pipe(Layer.provide(WorkspaceDatabase.Default));

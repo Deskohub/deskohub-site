@@ -80,6 +80,7 @@ import {
   toCheckoutStatusKind,
 } from "./checkout-reservation-status-kind";
 import {
+  livePaymentPageProviderStatus,
   type PaymentPageProviderObservation,
   PaymentPageProviderStatus,
 } from "./payment-page-provider-status";
@@ -1140,7 +1141,7 @@ export class CheckoutStatusService extends Context.Service<
     this.Default.pipe(
       Layer.provide(records),
       Layer.provide(ProviderPaymentFinalizationService.Live),
-      Layer.provide(PaymentPageProviderStatus.Live),
+      Layer.provide(livePaymentPageProviderStatus),
       Layer.provide(LatePaymentVerificationService.Live),
       Layer.provide(LatePaymentRecoveryRepository.Default),
       Layer.provide(PaymentAttemptRepository.Default),

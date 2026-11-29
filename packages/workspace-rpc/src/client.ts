@@ -321,6 +321,10 @@ export const makeWorkspaceRpcClient = () =>
       clearDiscountCode: (
         payload: typeof ClearCheckoutDiscountCodeRequest.Type
       ) => withBackendFailures(client("Checkout.clearDiscountCode", payload)),
+      reopenPaymentPage: (payload: {
+        readonly orderId: string;
+        readonly mockPayments?: true;
+      }) => withBackendFailures(client("Checkout.reopenPaymentPage", payload)),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>

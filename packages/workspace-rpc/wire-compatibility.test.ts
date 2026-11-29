@@ -34,6 +34,10 @@ import { readReferralsBaseline } from "./fixtures/referrals-baseline";
 import referralsRecorded from "./fixtures/referrals-baseline.json" with {
   type: "json",
 };
+import { readReopenPaymentPageBaseline } from "./fixtures/reopen-payment-page-baseline";
+import reopenPaymentPageRecorded from "./fixtures/reopen-payment-page-baseline.json" with {
+  type: "json",
+};
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
   type: "json",
 };
@@ -70,6 +74,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...mobileRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
+  ...reopenPaymentPageRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
@@ -274,6 +279,17 @@ const successValues = {
       result: { status: "acknowledged" },
       invalidated: [],
     },
+  ],
+  "Checkout.reopenPaymentPage": [
+    {
+      result: {
+        state: "opened",
+        providerRedirectUrl: "https://payment.example.test/hosted",
+      },
+      invalidated: [],
+    },
+    { result: { state: "not_found" }, invalidated: [] },
+    { result: { state: "closed", reason: "window_elapsed" }, invalidated: [] },
   ],
   "Checkout.preparePayState": [
     {
@@ -575,6 +591,11 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "Checkout.reopenPaymentPage":
+      return {
+        request: { orderId: preparedPayState.orderId, mockPayments: true },
+        rejected: new PayStateRejected(),
+      };
     case "Checkout.preparePayState":
       return {
         request: preparePayStateRequest,
@@ -771,7 +792,8 @@ const getSamples = Effect.gen(function* () {
   for (const [tag, successes] of Object.entries(successValues)) {
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
-    const protectedRead = isProtectedRead(tag);
+    const protectedRead =
+      isProtectedRead(tag) || tag === "Checkout.reopenPaymentPage";
     const expectedHeaders = protectedRead
       ? { ...baselineHeaders, cookie: protectedCookie }
       : baselineHeaders;
@@ -969,6 +991,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readGalleryBaseline;
       } else if (sample.tag === "Checkout.preparePayState") {
         reader = readPreparePayStateBaseline;
+      } else if (sample.tag === "Checkout.reopenPaymentPage") {
+        reader = readReopenPaymentPageBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }

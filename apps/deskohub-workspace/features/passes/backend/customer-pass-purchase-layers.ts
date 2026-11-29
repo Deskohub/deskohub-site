@@ -6,7 +6,7 @@ import { CustomerAccountSections } from "@/features/account/backend/customer-acc
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
-import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
+import { liveOrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
@@ -52,7 +52,7 @@ export const customerPassPurchaseLayers = {
   payment: Layer.mergeAll(
     buyerCheckout,
     AccountingStorage.Live,
-    OrderPaymentHandlers.Live,
+    liveOrderPaymentHandlers,
     LatePaymentVerificationService.Live,
     LegalEvidenceEventRepository.Default.pipe(
       Layer.provide(WorkspaceDatabase.Default)

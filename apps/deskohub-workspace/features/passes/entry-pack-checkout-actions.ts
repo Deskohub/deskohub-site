@@ -12,7 +12,7 @@ import { AccountingSnapshotKeyService } from "@/features/accounting/backend/acco
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
-import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
+import { liveOrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
@@ -106,7 +106,7 @@ const payLayer = Layer.mergeAll(
       )
     )
   ),
-  OrderPaymentHandlers.Live,
+  liveOrderPaymentHandlers,
   LatePaymentVerificationService.Live,
   LegalEvidenceEventRepository.Default.pipe(
     Layer.provide(WorkspaceDatabase.Default)

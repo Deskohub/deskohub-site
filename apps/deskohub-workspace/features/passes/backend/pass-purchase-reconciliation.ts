@@ -28,7 +28,10 @@ import {
 } from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
-import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
+import {
+  liveOrderPaymentHandlers,
+  OrderPaymentHandlers,
+} from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
 import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
@@ -317,7 +320,7 @@ export const runPassPurchaseReconciliation = Effect.fn(
       WorkspaceDatabaseAdvisoryLock.Default,
       WorkspaceDotyposLayer,
       ReservationAdministrationService.Live,
-      OrderPaymentHandlers.Live,
+      liveOrderPaymentHandlers,
       PaymentProvidersLive,
       ProviderPaymentFinalizationService.Live
     )
