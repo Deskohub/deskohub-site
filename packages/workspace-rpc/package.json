@@ -16,6 +16,8 @@
   "dependencies": {
     "@deskohub/cache-tag-hash": "workspace:*",
     "@deskohub/i18n": "workspace:*",
+    "@deskohub/workspace-admin-api": "workspace:*",
+    "@deskohub/workspace-customer-api": "workspace:*",
     "effect": "4.1.4"
   },
   "devDependencies": {

@@ -11,7 +11,8 @@
   "plugin.inlang.messageFormat": {
     "pathPattern": [
       "./features/i18n/messages/{languageTag}.json",
-      "../../packages/i18n/messages/reservations/{languageTag}.json"
+      "../../packages/i18n/messages/reservations/{languageTag}.json",
+      "../../packages/i18n/messages/workspace-auth/{languageTag}.json"
     ]
   }
 }

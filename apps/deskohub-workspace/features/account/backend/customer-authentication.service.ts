@@ -1,116 +1,36 @@
-import type { User as BetterAuthUser } from "better-auth";
-import { Context, Data, Effect, Layer, Option, Schema } from "effect";
+import {
+  type BetterAuthSecretsMessage,
+  parseBetterAuthSecrets,
+} from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
+import {
+  type AuthoritySession,
+  type CustomerAccountSession,
+  decodeCustomerAccountSession as decodeSession,
+} from "@deskohub/workspace-backend/features/account/auth/customer-account-session";
+import { Context, Data, Effect, Layer } from "effect";
 import { env } from "@/env";
-import { type Locale, locales } from "@/features/i18n";
-import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import type { RequestHeadersError } from "@/shared/backend/utils/request-headers";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
-  type CustomerAccountId,
   type CustomerSessionReadDiagnostic,
-  customerAccountIdSchema,
   customerAccountUnavailable,
 } from "../customer-account";
-import {
-  type BetterAuthSecretsMessage,
-  parseBetterAuthSecrets,
-} from "./auth/auth-secrets";
 
-type AuthoritySession = {
-  readonly user: BetterAuthUser;
-  readonly session?: {
-    readonly createdAt: Date;
-    readonly signedInWithCredential?: boolean | null;
-  };
-} | null;
-
-/**
- * The closed account-domain view of an authoritative Better Auth session.
- * Better Auth user, provider, and session field types never cross this
- * adapter, so domain code sees only these facts.
- */
-export type CustomerAccountSession = {
-  readonly accountId: CustomerAccountId;
-  readonly email: typeof reservationCustomerEmailSchema.Type;
-  readonly deletionRequested: boolean;
-  /** The account's saved name; `null` when it is blank. */
-  readonly displayName: string | null;
-  /** When the account was created, as Better Auth recorded it. */
-  readonly accountCreatedAt: Temporal.Instant;
-  /** When the account was last updated, as Better Auth recorded it. */
-  readonly accountUpdatedAt: Temporal.Instant;
-  /** When the presented session authenticated a credential, if recorded. */
-  readonly verifiedSignInAt?: Temporal.Instant;
-  /**
-   * The saved locale preference on the account. Absent for an account that
-   * has none yet; never defaulted.
-   */
-  readonly localePreference?: Locale;
-};
-
-const decodeLocalePreference = Schema.decodeUnknownOption(
-  Schema.Literals(locales)
-);
+export type { CustomerAccountSession };
 
 const accessError = (reason: CustomerAccountAccessError["reason"]) =>
   new CustomerAccountAccessError({ reason });
 
-/**
- * Better Auth's account timestamp as a domain instant. A value that is not a
- * valid date fails closed as an unavailable session instead of a defect.
- */
-const accountInstant = (value: Date) =>
-  Effect.try({
-    try: () => Temporal.Instant.fromEpochMilliseconds(value.getTime()),
-    catch: () => customerAccountUnavailable("authentication.session"),
-  });
-
-export const decodeCustomerAccountSession = (
-  session: AuthoritySession
-): Effect.Effect<CustomerAccountSession | null, CustomerAccountAccessError> =>
-  Effect.gen(function* () {
-    if (!session) return null;
-
-    const accountId = Option.getOrUndefined(
-      Schema.decodeOption(customerAccountIdSchema)(session.user.id)
-    );
-    const email = Option.getOrUndefined(
-      Schema.decodeOption(reservationCustomerEmailSchema)(session.user.email)
-    );
-    if (!accountId || !email) {
-      return yield* accessError("unauthenticated");
-    }
-    if (session.user.emailVerified !== true) {
-      return yield* accessError("unverified-email");
-    }
-
-    const localePreference = Option.getOrUndefined(
-      decodeLocalePreference(
-        "locale" in session.user ? session.user.locale : undefined
-      )
-    );
-    const accountCreatedAt = yield* accountInstant(session.user.createdAt);
-    const accountUpdatedAt = yield* accountInstant(session.user.updatedAt);
-    const verifiedSignInAt =
-      session.session?.signedInWithCredential === true
-        ? yield* accountInstant(session.session.createdAt)
-        : undefined;
-
-    return {
-      accountId,
-      email,
-      deletionRequested:
-        "deletionRequestedAt" in session.user &&
-        session.user.deletionRequestedAt != null,
-      displayName: session.user.name.trim() === "" ? null : session.user.name,
-      accountCreatedAt,
-      accountUpdatedAt,
-      ...(verifiedSignInAt && { verifiedSignInAt }),
-      ...(localePreference && { localePreference }),
-    } satisfies CustomerAccountSession;
-  });
+export const decodeCustomerAccountSession = (session: AuthoritySession) =>
+  decodeSession(session).pipe(
+    Effect.mapError(({ reason }) =>
+      reason === "unavailable"
+        ? customerAccountUnavailable("authentication.session")
+        : accessError(reason)
+    )
+  );
 
 /**
  * The environment facts behind the authoritative session read. Secret

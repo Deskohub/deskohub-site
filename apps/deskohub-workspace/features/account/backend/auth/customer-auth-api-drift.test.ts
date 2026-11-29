@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { passkey } from "@better-auth/passkey";
 import {
+  disabledCustomerAgentClientPaths,
+  makeCustomerAgentAuthorizationPlugins,
+} from "@deskohub/workspace-backend/features/account/auth/customer-agent-authorization-server";
+import {
   CustomerAuthApi,
   type CustomerAuthEndpoints,
 } from "@deskohub/workspace-customer-api";
@@ -11,10 +15,6 @@ import {
   type HttpApiGroup,
 } from "effect/http-api";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
-import {
-  disabledCustomerAgentClientPaths,
-  makeCustomerAgentAuthorizationPlugins,
-} from "./customer-agent-authorization-server";
 
 /**
  * The customer API package describes the Better Auth endpoints its clients

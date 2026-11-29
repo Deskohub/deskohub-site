@@ -2,7 +2,7 @@ import { APIError } from "better-auth";
 import { Context, Effect, Layer } from "effect";
 
 export type CustomerAccountDeletionEndpointResult =
-  | { readonly status: "deleted" }
+  | { readonly status: "deleted"; readonly setCookies: readonly string[] }
   | { readonly status: "reauthentication-required" }
   | { readonly status: "refused" }
   | {
@@ -38,11 +38,18 @@ export class CustomerAccountDeletionEndpoint extends Context.Service<
           const { auth } = await import(
             "@/features/account/server/auth.server"
           );
-          await auth.api.deleteUser({ body: {}, headers: requestHeaders });
+          const { headers } = await auth.api.deleteUser({
+            body: {},
+            headers: requestHeaders,
+            returnHeaders: true,
+          });
+          return {
+            status: "deleted",
+            setCookies: headers.getSetCookie(),
+          } as const;
         },
         catch: toDeletionRejection,
       }).pipe(
-        Effect.as<CustomerAccountDeletionEndpointResult>({ status: "deleted" }),
         Effect.catch((rejection) => Effect.succeed(rejection)),
         Effect.withSpan("CustomerAccountDeletionEndpoint.deleteCurrentAccount")
       ),

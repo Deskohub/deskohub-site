@@ -1,7 +1,7 @@
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { connection } from "next/server";
 import { env } from "@/env";
 import { markUnindexedResponse } from "@/shared/utils/unindexed-response";
-import { nativeApp } from "./native-app";
 
 /** The site paths the native app opens instead of the browser. */
 const appPathPattern = "/app/*";

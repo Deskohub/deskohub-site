@@ -53,6 +53,19 @@ mock.module("@/features/referrals/referral-release-gate.server", () => ({
   ),
 }));
 
+const cookieAdapterPath = "@/shared/rpc/apply-set-cookies.server";
+const { applySetCookies: writeDeletionCookies } = await import(
+  "@/shared/rpc/apply-set-cookies.server"
+);
+let deletionCookieWriteFails = false;
+mock.module(cookieAdapterPath, () => ({
+  applySetCookies: async (values: readonly string[]) => {
+    if (deletionCookieWriteFails)
+      throw new Error("Synthetic cookie write failure");
+    await writeDeletionCookies(values);
+  },
+}));
+
 let deleteUser: (args: { body: object; headers: Headers }) => Promise<unknown>;
 mock.module("@/features/account/server/auth.server", () => ({
   auth: {
@@ -403,7 +416,8 @@ describe("account actions", () => {
       accountId: activeSession.accountId,
       dotyposCustomerId: Schema.decodeSync(dotyposCustomerIdSchema)("60111"),
     });
-    deleteUser = () => Promise.resolve({ success: true });
+    deleteUser = () => Promise.resolve({ headers: new Headers() });
+    deletionCookieWriteFails = false;
     preferenceSaveEffect = Effect.succeed(undefined);
     preferenceSaveCalls = [];
     request.reset();
@@ -901,7 +915,12 @@ describe("account actions", () => {
     const seen: { body: object; headers: Headers }[] = [];
     deleteUser = async (args) => {
       seen.push(args);
-      return { success: true };
+      return {
+        headers: new Headers({
+          "set-cookie":
+            "__Secure-better-auth.session_token=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
+        }),
+      };
     };
     const { deleteCustomerAccount } = await importActions();
 
@@ -910,6 +929,26 @@ describe("account actions", () => {
     expect(result).toEqual({ data: { status: "deleted" } });
     expect(seen).toHaveLength(1);
     expect(seen[0]?.headers.get("referer")).toContain("deskohub.test");
+    expect(request.cookieWrites()).toEqual([
+      { name: "__Secure-better-auth.session_token", value: "" },
+    ]);
+    expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
+  });
+
+  test("reports a completed deletion when clearing the browser cookie fails", async () => {
+    deletionCookieWriteFails = true;
+    deleteUser = async () => ({
+      headers: new Headers({
+        "set-cookie":
+          "__Secure-better-auth.session_token=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
+      }),
+    });
+    const { deleteCustomerAccount } = await importActions();
+
+    expect(await deleteCustomerAccount({ confirmed: true })).toEqual({
+      data: { status: "deleted" },
+    });
+    expect(request.cookieWrites()).toEqual([]);
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
 

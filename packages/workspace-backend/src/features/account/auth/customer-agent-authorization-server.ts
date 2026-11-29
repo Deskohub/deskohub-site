@@ -2,19 +2,19 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { getOAuthProviderApi } from "@better-auth/oauth-provider";
-import type { BetterAuthPlugin } from "better-auth";
-import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
-import { Option, Schema } from "effect";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
   agentScopes,
   customerPassesAgentScope,
   offlineAccessAgentScope,
-} from "../../agent-scopes";
+} from "@deskohub/workspace-domain/features/account/agent-scopes";
 import {
   customerAgentConsentPath,
   customerAgentSignInPath,
-} from "../../customer-agent-routes";
+} from "@deskohub/workspace-domain/features/account/customer-agent-sign-in-routes";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import type { BetterAuthPlugin } from "better-auth";
+import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
+import { Option, Schema } from "effect";
 
 /**
  * OAuth endpoints a signed-in customer could otherwise call to register or

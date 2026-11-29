@@ -8,6 +8,7 @@ import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
+  GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
   WorkspaceCacheTag,
@@ -50,7 +51,31 @@ const capabilityCookie = {
   expiresAt: 1800000000000,
 };
 
+const gatewayRequest = {
+  surface: "better-auth",
+  method: "POST",
+  pathAndQuery: "/api/auth/example?token=synthetic",
+  headers: [["content-type", "application/json"]],
+  body: new TextEncoder().encode("{}"),
+};
+
 const successValues = {
+  "EdgeGateway.forward": [
+    {
+      status: 200,
+      headers: [
+        [
+          "set-cookie",
+          "__Secure-better-auth.session_token=synthetic; Secure; SameSite=Lax",
+        ],
+        [
+          "set-cookie",
+          "__Host-example=synthetic; Secure; SameSite=Lax; Path=/",
+        ],
+      ],
+      body: new TextEncoder().encode("{}"),
+    },
+  ],
   "Capabilities.exchange": [capabilityCookie],
   "EmailPreferences.openPreferences": [
     { accessToken: "synthetic-management-access-token" },
@@ -156,11 +181,14 @@ const getSamples = Effect.gen(function* () {
       });
     };
     const isCapability = tag === "Capabilities.exchange";
-    const request = isCapability ? capabilityRequest : campaignRequest;
+    const isGateway = tag === "EdgeGateway.forward";
+    const ordinaryRequest = isCapability ? capabilityRequest : campaignRequest;
+    const request = isGateway ? gatewayRequest : ordinaryRequest;
+    const ordinaryRejection = isCapability
+      ? new CapabilityExchangeRejected()
+      : new CampaignUnsubscribeRejected();
     const failures = {
-      rejected: isCapability
-        ? new CapabilityExchangeRejected()
-        : new CampaignUnsubscribeRejected(),
+      rejected: isGateway ? new GatewaySurfaceRejected() : ordinaryRejection,
       "invalid-caller": new InvalidCallerHeaders(),
     };
     const payloadBytes = binary(encode(rpc.payloadSchema)(request));

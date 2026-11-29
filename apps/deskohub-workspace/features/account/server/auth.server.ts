@@ -1,5 +1,12 @@
 import "server-only";
 
+import {
+  type BetterAuthHostEnvironment,
+  resolveBetterAuthAllowedHosts,
+  resolveCustomerMcpResource,
+  resolvePasskeyRelyingParty,
+} from "@deskohub/workspace-backend/features/account/auth/auth-hosts";
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 import { Layer } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { env } from "@/env";
@@ -7,13 +14,6 @@ import {
   PasskeyReleaseGateForRun,
   SignInCodeReleaseGateForRun,
 } from "@/features/account/backend/account-release-gates-run";
-import {
-  type BetterAuthHostEnvironment,
-  resolveBetterAuthAllowedHosts,
-  resolveCustomerMcpResource,
-  resolvePasskeyRelyingParty,
-} from "@/features/account/backend/auth/auth-hosts";
-import { parseBetterAuthSecrets } from "@/features/account/backend/auth/auth-secrets";
 import {
   makeWorkspaceAuth,
   makeWorkspaceAuthDatabase,
@@ -41,7 +41,10 @@ const hostEnvironment: BetterAuthHostEnvironment = {
   vercelEnv: env.VERCEL_ENV,
   customerFacingHost: workspaceSiteConstants.brand.domain,
   projectProductionUrl: deploymentHosts.productionUrl,
-  deploymentUrl: deploymentHosts.deploymentUrl,
+  deploymentUrl:
+    env.VERCEL_ENV === "preview" && env.WORKSPACE_RUNTIME_HOST !== "container"
+      ? (env.VERCEL_URL ?? deploymentHosts.deploymentUrl)
+      : deploymentHosts.deploymentUrl,
   branchUrl: deploymentHosts.branchUrl,
 };
 

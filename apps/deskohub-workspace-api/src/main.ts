@@ -2,6 +2,7 @@ import "./temporal";
 import {
   CallerContextLive,
   CapabilityRpcHandlers,
+  EdgeGatewayRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -31,6 +32,7 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       Layer.mergeAll(
         WorkspaceRpcHandlers,
         CapabilityRpcHandlers,
+        EdgeGatewayRpcHandlers,
         CallerContextLive,
         WorkspaceRpcSerialization
       )

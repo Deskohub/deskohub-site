@@ -1,6 +1,7 @@
 import "server-only";
 
 import { connection } from "next/server";
+import { routeBetterAuth } from "@/shared/rpc/better-auth-gateway.server";
 import { auth } from "./auth.server";
 
 /**
@@ -17,5 +18,5 @@ import { auth } from "./auth.server";
  */
 export const serveCustomerAgentDiscovery = async (request: Request) => {
   await connection();
-  return auth.handler(request);
+  return routeBetterAuth(request, auth.handler);
 };

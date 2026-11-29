@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { passkey } from "@better-auth/passkey";
+import { authOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
+import { makeCustomerAgentAuthorizationPlugins } from "@deskohub/workspace-backend/features/account/auth/customer-agent-authorization-server";
 import { getAuthTables } from "better-auth/db";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
-import { authOptions } from "@/features/account/backend/auth/auth-options";
-import { makeCustomerAgentAuthorizationPlugins } from "@/features/account/backend/auth/customer-agent-authorization-server";
 import {
   authAccount,
   authOauthAccessToken,

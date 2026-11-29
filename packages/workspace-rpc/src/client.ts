@@ -20,6 +20,10 @@ import type {
   CapabilityExchange,
   CapabilityExchangeRejected,
 } from "./capabilities";
+import type {
+  GatewaySurfaceRejected,
+  HttpExchangeRequest,
+} from "./edge-gateway";
 import {
   type CampaignUnsubscribeRejected,
   type CampaignUnsubscribeToken,
@@ -237,7 +241,10 @@ const mapClientError = (
 
 const withBackendFailures = <
   A,
-  E extends CampaignUnsubscribeRejected | CapabilityExchangeRejected,
+  E extends
+    | CampaignUnsubscribeRejected
+    | CapabilityExchangeRejected
+    | GatewaySurfaceRejected,
   R,
 >(
   effect: Effect.Effect<
@@ -290,6 +297,8 @@ const withBackendFailures = <
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      forward: (payload: typeof HttpExchangeRequest.Type) =>
+        withBackendFailures(client("EdgeGateway.forward", payload)),
       exchange: (payload: typeof CapabilityExchange.Type) =>
         withBackendFailures(client("Capabilities.exchange", payload)),
       openPreferences: (payload: {

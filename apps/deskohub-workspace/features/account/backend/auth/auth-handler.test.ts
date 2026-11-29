@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { DotyposCustomerSchema, DotyposUncertain } from "@deskohub/dotypos";
+import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect";
@@ -62,7 +63,6 @@ import {
   verifyMagicLink,
   workspaceLogs,
 } from "./auth-handler.test-utils";
-import { betterAuthMagicLinkOptions } from "./auth-options";
 
 const database = () => requireTestDatabase(testDatabase);
 

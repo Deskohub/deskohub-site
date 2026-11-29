@@ -15,9 +15,12 @@ await Bun.build({
     {
       name: "standalone-workspace-api",
       setup(build) {
-        build.onResolve({ filter: /^(next|server-only)(\/|$)/ }, ({ path }) => {
-          throw new Error(`The Workspace API cannot import ${path}.`);
-        });
+        build.onResolve(
+          { filter: /^(next|server-only|botid\/server|react\/cache)(\/|$)/ },
+          ({ path }) => {
+            throw new Error(`The Workspace API cannot import ${path}.`);
+          }
+        );
       },
     },
   ],

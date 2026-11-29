@@ -1200,7 +1200,14 @@ describe("requestDeletion", () => {
   testCustomerEndpointGuards(requestDeletion);
 
   test("deletes the account through Better Auth with the request's session", async () => {
-    const { deletions, services } = deletingWith({ status: "deleted" });
+    const clearingCookies = [
+      "__Secure-better-auth.session_token=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
+      "__Host-deskohub-synthetic=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax",
+    ];
+    const { deletions, services } = deletingWith({
+      status: "deleted",
+      setCookies: clearingCookies,
+    });
     const api = makeCustomerApiTestServer({ services });
 
     const response = await api.handle(
@@ -1212,6 +1219,15 @@ describe("requestDeletion", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "deleted" });
+    expect(response.headers.getSetCookie()).toHaveLength(2);
+    for (const value of response.headers.getSetCookie()) {
+      expect(value).not.toContain("Domain=");
+      expect(value).toContain("Secure");
+      expect(value).toContain("HttpOnly");
+      expect(value).toContain("Max-Age=0");
+      expect(value).toContain("SameSite=Lax");
+    }
+
     expect(deletions.map((headers) => headers.get("cookie"))).toEqual([
       "session=test",
     ]);
@@ -1243,7 +1259,10 @@ describe("requestDeletion", () => {
   });
 
   test("deletes nothing without the customer's confirmation", async () => {
-    const { deletions, services } = deletingWith({ status: "deleted" });
+    const { deletions, services } = deletingWith({
+      status: "deleted",
+      setCookies: [],
+    });
     const api = makeCustomerApiTestServer({ services });
 
     const response = await api.handle(

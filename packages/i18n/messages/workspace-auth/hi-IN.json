@@ -1,0 +1,10 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "accountMagicLinkEmailSubject": "Deskohub Workspace के लिए आपका साइन-इन लिंक",
+  "accountMagicLinkEmailHeading": "Deskohub Workspace में साइन-इन",
+  "accountMagicLinkEmailBody": "नीचे दिए बटन पर क्लिक करें और अपना Workspace खाता खोलें। लिंक सिर्फ़ एक बार काम करता है और 10 मिनट तक मान्य है।",
+  "accountMagicLinkEmailButton": "साइन इन करें",
+  "accountMagicLinkEmailCodeIntro": "या यह कोड दर्ज करें:",
+  "accountMagicLinkEmailCodeExpiry": "कोड 10 मिनट तक मान्य है। नया email मँगाने पर यह कोड मान्य नहीं रहेगा।",
+  "accountMagicLinkEmailNote": "अगर यह email आपने नहीं मँगाया था, तो इसे अनदेखा करें।"
+}

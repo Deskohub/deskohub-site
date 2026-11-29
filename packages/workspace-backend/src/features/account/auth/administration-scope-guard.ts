@@ -1,15 +1,15 @@
-import { APIError } from "better-auth";
-import { type createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
-import { Effect, Match, Option, Schema } from "effect";
-import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import {
   administrationAgentScope,
   consentRequiredAgentScopes,
-} from "../../agent-scopes";
+} from "@deskohub/workspace-domain/features/account/agent-scopes";
 import {
   type CustomerAccountId,
   customerAccountIdSchema,
-} from "../../customer-account";
+} from "@deskohub/workspace-domain/features/account/customer-account";
+import { APIError } from "better-auth";
+import { type createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { Effect, Match, Option, Schema } from "effect";
+import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 
 type AuthRequest = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];

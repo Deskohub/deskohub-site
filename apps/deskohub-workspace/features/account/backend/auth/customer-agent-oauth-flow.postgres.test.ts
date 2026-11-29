@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { customerAgentRefreshTokenReuseSeconds } from "@deskohub/workspace-backend/features/account/auth/customer-agent-authorization-server";
 import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -38,7 +39,6 @@ import {
   type CustomerAgentAuthority,
   CustomerAgentAuthorization,
 } from "./customer-agent-authorization.service";
-import { customerAgentRefreshTokenReuseSeconds } from "./customer-agent-authorization-server";
 import { CustomerAgentClientDirectory } from "./customer-agent-client-directory.service";
 import { CustomerAgentConnections } from "./customer-agent-connections.service";
 import {

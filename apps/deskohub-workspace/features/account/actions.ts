@@ -1,6 +1,6 @@
 "use server";
 
-import { Effect, Layer, Match, Schema } from "effect";
+import { Data, Effect, Layer, Match, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { accountActionError } from "@/features/account/account-action-guards";
@@ -10,7 +10,10 @@ import {
   type CompanyLookupOutcome,
   CompanyLookupService,
 } from "@/features/account/backend/company-lookup.service";
-import { requestCurrentAccountDeletion } from "@/features/account/backend/current-account-deletion";
+import {
+  type CustomerAccountDeletionResult,
+  requestCurrentAccountDeletion,
+} from "@/features/account/backend/current-account-deletion";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
@@ -35,6 +38,7 @@ import { ReferralReleaseGateRequest } from "@/features/referrals/referral-releas
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
+import { applySetCookies } from "@/shared/rpc/apply-set-cookies.server";
 
 const deleteCustomerAccountConfirmedSchema = Schema.toStandardSchemaV1(
   Schema.Struct({ confirmed: Schema.Literal(true) }),
@@ -170,6 +174,10 @@ const updateLocalePreferenceAction = defineWorkspaceAction(
 
 export type { CustomerAccountDeletionResult } from "@/features/account/backend/current-account-deletion";
 
+class DeletionCookieWriteFailed extends Data.TaggedError(
+  "DeletionCookieWriteFailed"
+) {}
+
 /**
  * Deletes the signed-in account through Better Auth's delete-user endpoint
  * and revalidates the account layout on every outcome, which covers every
@@ -183,6 +191,27 @@ const deleteCustomerAccountAction = defineWorkspaceAction(
   },
   (_input, { locale }) =>
     requestCurrentAccountDeletion.pipe(
+      Effect.tap((result) =>
+        result.status === "deleted"
+          ? Effect.tryPromise({
+              try: () => applySetCookies(result.setCookies),
+              catch: () => new DeletionCookieWriteFailed(),
+            }).pipe(
+              Effect.catch(() =>
+                Effect.logWarning(
+                  "Account deleted but cookie clearing failed.",
+                  {
+                    code: "account.delete.cookie-clear",
+                  }
+                )
+              )
+            )
+          : Effect.void
+      ),
+      Effect.map(
+        (result): CustomerAccountDeletionResult =>
+          result.status === "deleted" ? { status: "deleted" } : result
+      ),
       Effect.tap(() =>
         Effect.sync(() => {
           revalidatePath(getAccountPath(locale), "layout");

@@ -470,7 +470,7 @@ export async function verifyVercel(target, env, request = fetch) {
       latest?.state === "success" &&
       [origin, `${origin}/`].includes(latest.environment_url)
     )
-      return { deploymentId: deployment.id };
+      return { deploymentId: deployment.id, origin };
   }
   throw new PreviewError(
     "The exact Vercel preview has no current successful GitHub deployment record.",
@@ -617,9 +617,13 @@ async function mainCommand(command, env) {
     case "recheck":
       await pullRequestTarget(target, env);
       break;
-    case "vercel":
-      await verifyVercel(target, env);
+    case "vercel": {
+      const { origin } = await verifyVercel(target, env);
+      if (env.GITHUB_OUTPUT) {
+        appendFileSync(env.GITHUB_OUTPUT, `public_origin=${origin}\n`);
+      }
       break;
+    }
     case "neon-recheck":
       await verifyNeon(env);
       break;

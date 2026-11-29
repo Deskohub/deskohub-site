@@ -5,6 +5,7 @@ import {
   type PreviewTarget,
   previewCommitLabel,
   previewDatabaseSecret,
+  previewEmailSecret,
   previewGenerationLabel,
   previewNeonBranchLabel,
   previewPilot,
@@ -119,13 +120,31 @@ export const requireOwnedServices = (
 
 type Candidate = Omit<PreviewTarget, "databaseVersion">;
 
+const matchesPreviewAuth = (
+  service: PreviewServiceReadback,
+  target: Candidate
+) => {
+  const email = service.template?.containers[0]?.env?.find(
+    (item) => item.name === "EMAIL_API_KEY"
+  );
+  const reference = email?.valueSource?.secretKeyRef;
+  return (
+    environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
+      target.publicOrigin &&
+    (target.emailApiKeyVersion
+      ? reference?.secret === previewEmailSecret &&
+        reference.version === target.emailApiKeyVersion
+      : email === undefined)
+  );
+};
+
 /** Reuse a version from a partial apply or exact retry, and refuse drift. */
 export const versionFromAppliedCandidate = (
   services: PreviewSnapshot,
   target: Candidate
 ) => {
   const versions = new Set<string>();
-  for (const service of services.values()) {
+  for (const [role, service] of services) {
     const environment = environmentOf(service);
     if (
       environment.get("WORKSPACE_PREVIEW_COMMIT_SHA") !==
@@ -144,7 +163,8 @@ export const versionFromAppliedCandidate = (
       environment.get("WORKSPACE_PREVIEW_DATABASE_ENDPOINT") !==
         target.binding.databaseEndpoint ||
       environment.get("WORKSPACE_PREVIEW_SIGNING_VERSION") !==
-        target.signingVersion
+        target.signingVersion ||
+      (role === "api" && !matchesPreviewAuth(service, target))
     ) {
       throw new Error(
         "An immutable deployment already has a different backend candidate"
@@ -208,10 +228,11 @@ export const verifyPreviewRouting = (
       taggedCloudRunOrigin(target.workerBaseOrigin, previewWorkerTag(target)) ||
     (role === "api" &&
       (databaseReference?.secret !== previewDatabaseSecret ||
-        databaseReference.version !== target.databaseVersion))
+        databaseReference.version !== target.databaseVersion ||
+        !matchesPreviewAuth(service, target)))
   ) {
     throw new Error(
-      `Generation is bound to an unexpected ${role} destination or database`
+      `Generation is bound to an unexpected ${role} destination, database, or auth configuration`
     );
   }
 };

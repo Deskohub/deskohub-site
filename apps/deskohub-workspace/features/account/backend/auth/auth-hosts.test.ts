@@ -4,7 +4,7 @@ import {
   resolveBetterAuthAllowedHosts,
   resolveCustomerMcpResource,
   resolvePasskeyRelyingParty,
-} from "./auth-hosts";
+} from "@deskohub/workspace-backend/features/account/auth/auth-hosts";
 
 describe("Better Auth allowed hosts resolution", () => {
   const invalidMessage = (

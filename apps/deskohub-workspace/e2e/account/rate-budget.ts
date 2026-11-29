@@ -1,5 +1,5 @@
+import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { Effect } from "effect";
-import { betterAuthMagicLinkOptions } from "@/features/account/backend/auth/auth-options";
 
 /**
  * The deployed Better Auth magic-link endpoints rate limit each client IP and

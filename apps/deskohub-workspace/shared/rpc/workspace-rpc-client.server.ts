@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { GoogleIdToken } from "@deskohub/google-oidc";
 import {
   type AnonymousCaller,
+  allowlistCallerCookies,
   BackendUnavailable,
   layerCallerContextClient,
   layerWorkspaceRpcProtocol,
@@ -89,6 +90,7 @@ export const workspaceRpcCaller = (request: Request): AnonymousCaller => {
 
   return {
     correlationId: crypto.randomUUID(),
+    cookie: allowlistCallerCookies(headers.get("cookie")),
     locale: resolveWorkspaceLocale(
       {
         pathname: new URL(request.url).pathname,

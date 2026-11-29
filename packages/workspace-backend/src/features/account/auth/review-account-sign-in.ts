@@ -1,13 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { APIError, type AuthContext } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { createLocalAccountIssuer } from "better-auth/db";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Data, Effect, Option, Predicate, Schema } from "effect";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
-import { customerAccountIdSchema } from "@/features/account/customer-account";
-import type { Locale } from "@/features/i18n";
-import { ReviewAccounts } from "@/features/review-accounts";
+import { WorkspaceLockSections } from "../../../db/workspace-locks";
+import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import type { ReviewAccountCredential } from "./review-account-credentials";
 import { digestAddress } from "./sign-in-code";
 

@@ -1,4 +1,5 @@
-import { androidApkKeyHashOrigin, nativeApp } from "./native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
+import { androidApkKeyHashOrigin } from "./android-apk-key-hash-origin";
 
 export type BetterAuthHostEnvironment = {
   readonly vercelEnv: "development" | "preview" | "production";
