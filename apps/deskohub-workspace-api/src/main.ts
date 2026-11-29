@@ -4,6 +4,7 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
+  CustomerInvoicesRpcHandlers,
   EdgeGatewayRpcHandlers,
   GalleryRpcHandlers,
   LegalRpcHandlers,
@@ -48,6 +49,7 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       Layer.mergeAll(
         WorkspaceRpcHandlers,
         AccountRpcHandlers,
+        CustomerInvoicesRpcHandlers,
         CapabilityRpcHandlers,
         CheckoutRpcHandlers,
         EdgeGatewayRpcHandlers,

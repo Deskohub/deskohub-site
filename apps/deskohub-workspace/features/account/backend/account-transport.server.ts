@@ -78,7 +78,7 @@ const accountRefusal = ({ reason, linkReason, code }: AccountAccessRefused) =>
  * A local failure passes through; a remote refusal reads as the account
  * sections raise it, and any transport failure is unavailable.
  */
-const accountFailure = (error: {
+export const accountFailure = (error: {
   readonly _tag: string;
 }): CustomerAccountAccessError => {
   if (error instanceof CustomerAccountAccessError) return error;

@@ -33,6 +33,7 @@ import type {
   PreparePayStateRequest,
   SubmitReservationRequest,
 } from "./checkout";
+import type { CustomerInvoiceRequest } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -409,6 +410,16 @@ export const makeWorkspaceRpcClient = () =>
       unlimitedAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(
           client("ReservationAccess.unlimitedState", payload)
+        ),
+      customerInvoices: () =>
+        withBackendFailures(client("CustomerInvoices.list", undefined)),
+      customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>
+        withBackendFailures(client("CustomerInvoices.invoice", payload)),
+      customerCorrectiveDocument: (
+        payload: typeof CustomerInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("CustomerInvoices.correctiveDocument", payload)
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type

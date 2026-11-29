@@ -4,6 +4,7 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
+  CustomerInvoicesRpcHandlers,
   EdgeGatewayRpcHandlers,
   GalleryRpcHandlers,
   LegalRpcHandlers,
@@ -70,6 +71,7 @@ const rpcRoutes = RpcServer.layerHttp({
     Layer.mergeAll(
       WorkspaceRpcHandlers,
       AccountRpcHandlers,
+      CustomerInvoicesRpcHandlers,
       CapabilityRpcHandlers,
       CheckoutRpcHandlers,
       EdgeGatewayRpcHandlers,

@@ -57,6 +57,13 @@ export {
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";
 export {
+  CustomerInvoiceNotFound,
+  CustomerInvoiceRequest,
+  CustomerInvoicesLoadFailed,
+  CustomerInvoicesRpcs,
+  CustomerInvoicesUnavailable,
+} from "./customer-invoices";
+export {
   authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
   authGatewaySignInCodeGateHeader,
