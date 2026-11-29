@@ -1,3 +1,4 @@
+import { formatDisjunctiveList } from "@deskohub/i18n";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
@@ -35,14 +36,14 @@ function ChairIcon({ className }: { readonly className?: string }) {
       stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"
-      strokeWidth={2.1}
+      strokeWidth={2}
       viewBox="0 0 24 24"
     >
-      <path d="M6 3l1.5 10" />
+      <path d="M6 2l1.5 11" />
       <path d="M7.5 13h9.5" />
-      <path d="M7.5 13v8" />
-      <path d="M17 13v8" />
-      <path d="M7.5 17.5h9.5" />
+      <path d="M7.5 13v10" />
+      <path d="M17 13v10" />
+      <path d="M7.5 18h9.5" />
     </svg>
   );
 }
@@ -87,7 +88,7 @@ export function CoworkTeamTableCta({
   readonly offer: CoworkTeamTableOffer;
   readonly selectedDate?: string;
 }) {
-  const seatList = offer.seatCounts.join(", ");
+  const seatList = formatDisjunctiveList(offer.seatCounts.map(String), locale);
   const fromPrice = formatMoney(offer.minBaseAmount, locale);
   const searchParams = selectedDate
     ? new URLSearchParams({ date: selectedDate })
@@ -105,9 +106,9 @@ export function CoworkTeamTableCta({
           <p className="text-sm font-semibold leading-snug text-navy-blue">
             {m.coworkTeamTableCtaHeading({}, { locale })}
           </p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-navy-blue/75">
-            <span className="inline-flex items-center gap-1">
-              <ChairIcon className="size-3.5 shrink-0 text-burned-orange sm:size-[15px]" />
+          <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium text-navy-blue/75">
+            <span>
+              <ChairIcon className="mr-1 inline-block size-3.5 align-baseline text-burned-orange sm:size-[15px]" />
               <span aria-hidden="true">{seatList}</span>
               <span className="sr-only">
                 {m.coworkTeamTableCtaSeatsLabel(

@@ -72,15 +72,64 @@ describe("CoworkTeamTableCta", () => {
 
     expect(button.props.testID).toBe("cowork-team-table-cta");
     expect(button.props.accessibilityRole).toBe("button");
-    expect(String(button.props.accessibilityLabel)).toContain("Seats: 2, 4");
+    expect(String(button.props.accessibilityLabel)).toContain("Seats: 2 or 4");
     expect(String(button.props.accessibilityLabel)).toContain("Team Table");
 
     const serialized = JSON.stringify(button);
     expect(serialized).toContain('"size":26,"stroke":"#b83b06"');
     expect(serialized).toContain('"size":14,"stroke":"#b83b06"');
+    expect(serialized).toContain('"alignItems":"baseline"');
+    expect(serialized).toContain(
+      '"variant":"caption","tone":"muted","children":"2 or 4"'
+    );
+    expect(serialized).toContain(
+      '"variant":"caption","tone":"muted","children":"from '
+    );
 
     const pressHandler = button.props.onPress as (() => void) | undefined;
     pressHandler?.();
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test("formats 1-seat, 3-seat, and Czech disjunctive seat lists", () => {
+    const singleSummary = teamTableOfferSummary([makeOffering(4, 320)]);
+    const twoSummary = teamTableOfferSummary([
+      makeOffering(2, 160),
+      makeOffering(4, 320),
+    ]);
+    const threeSummary = teamTableOfferSummary([
+      makeOffering(2, 160),
+      makeOffering(4, 320),
+      makeOffering(6, 480),
+    ]);
+    expect(singleSummary).toBeDefined();
+    expect(twoSummary).toBeDefined();
+    expect(threeSummary).toBeDefined();
+    if (!(singleSummary && twoSummary && threeSummary)) return;
+
+    const singleButton = elementTree(CoworkTeamTableCta, {
+      locale: "en-US",
+      summary: singleSummary,
+      onPress: () => undefined,
+    }) as ReactElement<HostProps>;
+    expect(String(singleButton.props.accessibilityLabel)).toContain("Seats: 4");
+
+    const threeButton = elementTree(CoworkTeamTableCta, {
+      locale: "en-US",
+      summary: threeSummary,
+      onPress: () => undefined,
+    }) as ReactElement<HostProps>;
+    expect(String(threeButton.props.accessibilityLabel)).toContain(
+      "Seats: 2, 4, or 6"
+    );
+
+    const csButton = elementTree(CoworkTeamTableCta, {
+      locale: "cs-CZ",
+      summary: twoSummary,
+      onPress: () => undefined,
+    }) as ReactElement<HostProps>;
+    expect(String(csButton.props.accessibilityLabel)).toContain(
+      "Počet míst: 2 nebo 4"
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { formatDisjunctiveList } from "@deskohub/i18n";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
@@ -83,37 +84,37 @@ function ChairIcon({
       {...iconHiddenProps(Platform.OS)}
     >
       <Path
-        d="M6 3l1.5 10"
+        d="M6 2l1.5 11"
         stroke={stroke}
-        strokeWidth={2.1}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
         d="M7.5 13h9.5"
         stroke={stroke}
-        strokeWidth={2.1}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
-        d="M7.5 13v8"
+        d="M7.5 13v10"
         stroke={stroke}
-        strokeWidth={2.1}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
-        d="M17 13v8"
+        d="M17 13v10"
         stroke={stroke}
-        strokeWidth={2.1}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
-        d="M7.5 17.5h9.5"
+        d="M7.5 18h9.5"
         stroke={stroke}
-        strokeWidth={2.1}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -130,7 +131,10 @@ export function CoworkTeamTableCta({
   readonly summary: TeamTableOfferSummary;
   readonly onPress: () => void;
 }) {
-  const seatList = summary.seatCounts.join(", ");
+  const seatList = formatDisjunctiveList(
+    summary.seatCounts.map(String),
+    locale
+  );
   const heading = m.booking_cowork_team_table_heading({}, { locale });
   const fromPrice = m.booking_cowork_team_table_from_price(
     { price: formatMoney(summary.minBasePrice, locale) },
@@ -216,12 +220,12 @@ const styles = StyleSheet.create({
   meta: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
+    alignItems: "baseline",
     gap: space.xs,
   },
   seats: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "baseline",
     gap: 4,
   },
   pill: {
