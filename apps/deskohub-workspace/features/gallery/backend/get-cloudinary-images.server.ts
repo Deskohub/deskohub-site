@@ -6,13 +6,11 @@ import {
   type SearchOptions,
   type UnnormalizedLogicalExpression,
 } from "@deskohub/cloudinary";
-import { getGalleryImages } from "@deskohub/cloudinary/server";
-import { Effect } from "effect";
+import type { GalleryTagTerm } from "@deskohub/workspace-rpc/gallery";
 import { cacheLife } from "next/cache";
-import { WorkspaceCloudinaryLayer } from "@/shared/backend/cloudinary";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { cloudinaryTags } from "@/shared/utils/cache-tags";
-import type { CloudinaryTag } from "../types/cloudinary-tag";
+import { readGalleryImagesWithTransport } from "./gallery-transport.server";
 
 /**
  * Gallery lists come from Cloudinary's CDN tag lists, which Cloudinary
@@ -37,7 +35,7 @@ const cloudinaryFailureCacheLife = {
 } as const;
 
 interface GetCloudinaryImagesOptions extends SearchOptions {
-  tags: UnnormalizedLogicalExpression<CloudinaryTag>;
+  tags: UnnormalizedLogicalExpression<GalleryTagTerm>;
 }
 
 export async function getCloudinaryImages({
@@ -71,13 +69,14 @@ export async function getCloudinaryImages({
   // catches it. Serve no photos and refresh soon. The expiry stays at the
   // 5-minute prerender threshold so callers without a Suspense boundary
   // remain part of the static shell instead of becoming dynamic holes.
-  // `getGalleryImages` logs the lookup failure; the reader logs the served
+  // The provider logs the lookup failure; the reader logs the served
   // fallback under a stable code.
   return await readSharedSnapshot(
     "gallery.images.load",
-    getGalleryImages(expression, { maxResults, sortBy, sortDirection }).pipe(
-      Effect.provide(WorkspaceCloudinaryLayer)
-    ),
+    readGalleryImagesWithTransport({
+      expression,
+      options: { maxResults, sortBy, sortDirection },
+    }),
     {
       complete: { lifetime: cloudinaryGalleryCacheLife, tags: galleryTags },
       failure: {

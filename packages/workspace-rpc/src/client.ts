@@ -25,6 +25,7 @@ import {
   unsubscribeOneClick,
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
+import type { GalleryImagesRequest } from "./gallery";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -326,6 +327,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("ReservationAvailability.meetingDates", payload)
         ),
+      galleryImages: (payload: typeof GalleryImagesRequest.Type) =>
+        withBackendFailures(client("Gallery.images", payload)),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)

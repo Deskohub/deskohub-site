@@ -789,6 +789,7 @@
         "@better-auth/mcp": "1.7.2",
         "@better-auth/oauth-provider": "1.7.2",
         "@better-auth/passkey": "1.7.2",
+        "@deskohub/cloudinary": "workspace:*",
         "@deskohub/dotypos": "workspace:*",
         "@deskohub/email": "workspace:*",
         "@deskohub/email-resend": "workspace:*",
@@ -885,6 +886,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@deskohub/cache-tag-hash": "workspace:*",
+        "@deskohub/cloudinary": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
         "@deskohub/workspace-customer-api": "workspace:*",

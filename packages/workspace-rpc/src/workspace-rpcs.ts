@@ -2,6 +2,7 @@ import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
 import { EdgeGatewayRpcs } from "./edge-gateway";
 import { EmailPreferencesRpcs } from "./email-preferences";
+import { GalleryRpcs } from "./gallery";
 import { ReservationAccessRpcs } from "./reservation-access";
 import { ReservationAvailabilityRpcs } from "./reservation-availability";
 import { ReservationInvoiceRpcs } from "./reservation-invoice";
@@ -11,6 +12,7 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   CapabilitiesRpcs,
   CheckoutRpcs,
   EdgeGatewayRpcs,
+  GalleryRpcs,
   ReservationAvailabilityRpcs,
   ReservationPricingRpcs,
   ReservationAccessRpcs,
