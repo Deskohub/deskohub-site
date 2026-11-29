@@ -1,7 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
+import { formatDisjunctiveList } from "@deskohub/i18n";
 import { CustomerPlainDate } from "@deskohub/workspace-customer-api";
 import { Option, Schema } from "effect";
 import type { ReactElement } from "react";
+import type { AppLocale } from "../../i18n/app-locale";
+import { m } from "../../i18n/messages";
+import { formatMoney } from "../../i18n/money-format";
 import { elementTree, type HostProps } from "../../ui/testing/element-tree";
 import {
   teamTableBookingHref,
@@ -18,6 +22,12 @@ const makeOffering = (seats: number, oneHourPriceCzk: number) => ({
   price: czk(oneHourPriceCzk),
   advertisedPrice: { price: czk(oneHourPriceCzk), discount: czk(0) },
 });
+
+const seatsLabel = (seatCounts: readonly number[], locale: AppLocale) =>
+  m.booking_cowork_team_table_seats_label(
+    { seats: formatDisjunctiveList(seatCounts.map(String), locale) },
+    { locale }
+  );
 
 describe("teamTableOfferSummary", () => {
   test("returns undefined when no offerings are configured", () => {
@@ -72,8 +82,12 @@ describe("CoworkTeamTableCta", () => {
 
     expect(button.props.testID).toBe("cowork-team-table-cta");
     expect(button.props.accessibilityRole).toBe("button");
-    expect(String(button.props.accessibilityLabel)).toContain("Seats: 2 or 4");
-    expect(String(button.props.accessibilityLabel)).toContain("Team Table");
+    expect(String(button.props.accessibilityLabel)).toContain(
+      seatsLabel([2, 4], "en-US")
+    );
+    expect(String(button.props.accessibilityLabel)).toContain(
+      m.booking_checkout_line_team_table({}, { locale: "en-US" })
+    );
 
     const serialized = JSON.stringify(button);
     expect(serialized).toContain('"size":32,"stroke":"#b83b06"');
@@ -81,10 +95,17 @@ describe("CoworkTeamTableCta", () => {
     expect(serialized).toContain('"gap":0');
     expect(serialized).toContain('"alignItems":"baseline"');
     expect(serialized).toContain(
-      '"variant":"caption","tone":"muted","children":"2 or 4"'
+      `"variant":"caption","tone":"muted","children":${JSON.stringify(
+        formatDisjunctiveList(["2", "4"], "en-US")
+      )}`
     );
     expect(serialized).toContain(
-      '"variant":"caption","tone":"muted","children":"from '
+      `"variant":"caption","tone":"muted","children":${JSON.stringify(
+        m.booking_cowork_team_table_from_price(
+          { price: formatMoney(czk(120), "en-US") },
+          { locale: "en-US" }
+        )
+      )}`
     );
 
     const pressHandler = button.props.onPress as (() => void) | undefined;
@@ -92,7 +113,7 @@ describe("CoworkTeamTableCta", () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
-  test("formats 1-seat, 3-seat, and Czech disjunctive seat lists", () => {
+  test("labels 1-seat, 3-seat, and Czech seat lists from the locale messages", () => {
     const singleSummary = teamTableOfferSummary([makeOffering(4, 320)]);
     const twoSummary = teamTableOfferSummary([
       makeOffering(2, 160),
@@ -113,7 +134,9 @@ describe("CoworkTeamTableCta", () => {
       summary: singleSummary,
       onPress: () => undefined,
     }) as ReactElement<HostProps>;
-    expect(String(singleButton.props.accessibilityLabel)).toContain("Seats: 4");
+    expect(String(singleButton.props.accessibilityLabel)).toContain(
+      seatsLabel([4], "en-US")
+    );
 
     const threeButton = elementTree(CoworkTeamTableCta, {
       locale: "en-US",
@@ -121,7 +144,7 @@ describe("CoworkTeamTableCta", () => {
       onPress: () => undefined,
     }) as ReactElement<HostProps>;
     expect(String(threeButton.props.accessibilityLabel)).toContain(
-      "Seats: 2, 4, or 6"
+      seatsLabel([2, 4, 6], "en-US")
     );
 
     const csButton = elementTree(CoworkTeamTableCta, {
@@ -130,7 +153,7 @@ describe("CoworkTeamTableCta", () => {
       onPress: () => undefined,
     }) as ReactElement<HostProps>;
     expect(String(csButton.props.accessibilityLabel)).toContain(
-      "Počet míst: 2 nebo 4"
+      seatsLabel([2, 4], "cs-CZ")
     );
   });
 });

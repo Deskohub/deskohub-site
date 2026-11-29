@@ -1,9 +1,39 @@
 import { describe, expect, test } from "bun:test";
+import { formatDisjunctiveList } from "@deskohub/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
+import { type Locale, m } from "@/features/i18n";
+import { formatMoney } from "@/shared/money/money";
 import {
   buildCoworkTeamTableOffer,
   CoworkTeamTableCta,
 } from "./cowork-team-table-cta";
+
+const markupOf = (text: string) => renderToStaticMarkup(text);
+
+const seatList = (seatCounts: readonly number[], locale: Locale) =>
+  formatDisjunctiveList(seatCounts.map(String), locale);
+
+const seatsLabelMarkup = (seatCounts: readonly number[], locale: Locale) =>
+  `class="sr-only">${markupOf(
+    m.coworkTeamTableCtaSeatsLabel(
+      { seats: seatList(seatCounts, locale) },
+      { locale }
+    )
+  )}</span>`;
+
+const copyMarkup = (
+  offer: NonNullable<ReturnType<typeof buildCoworkTeamTableOffer>>,
+  locale: Locale
+) => ({
+  heading: markupOf(m.coworkTeamTableCtaHeading({}, { locale })),
+  fromPrice: markupOf(
+    m.coworkTeamTableCtaFromPrice(
+      { price: formatMoney(offer.minBaseAmount, locale) },
+      { locale }
+    )
+  ),
+  action: markupOf(m.coworkTeamTableCtaAction({}, { locale })),
+});
 
 describe("buildCoworkTeamTableOffer", () => {
   test("returns undefined when no valid positive seat capacities exist", () => {
@@ -36,12 +66,13 @@ describe("CoworkTeamTableCta", () => {
       />
     );
 
-    expect(html).toContain("Need a whole table?");
-    expect(html).toContain(">2 or 4<");
-    expect(html).toContain('class="sr-only">Seats: 2 or 4</span>');
-    expect(html).toContain("from CZK\u00a0120");
+    const copy = copyMarkup(offer, "en-US");
+    expect(html).toContain(copy.heading);
+    expect(html).toContain(`>${markupOf(seatList([2, 4], "en-US"))}<`);
+    expect(html).toContain(seatsLabelMarkup([2, 4], "en-US"));
+    expect(html).toContain(copy.fromPrice);
     expect(html).toContain('href="/en-US/reservation/table?date=2026-12-01"');
-    expect(html).toContain("Team Table");
+    expect(html).toContain(copy.action);
     expect(html).not.toContain("<label");
     expect(html).toContain('<rect x="2" y="7" width="20" height="3.5" rx="1"');
     expect(html).toContain('<path d="M6 2l1.5 11"');
@@ -62,7 +93,7 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain("h-8 w-8 shrink-0 text-burned-orange sm:h-9 sm:w-9");
   });
 
-  test("formats 1-seat and 3-seat disjunctive lists and Czech locale without date query param", () => {
+  test("labels 1-seat, 3-seat, and Czech seat lists and omits the date query param", () => {
     const singleOffer = buildCoworkTeamTableOffer([4]);
     const twoOffer = buildCoworkTeamTableOffer([2, 4]);
     const threeOffer = buildCoworkTeamTableOffer([2, 4, 6]);
@@ -75,22 +106,23 @@ describe("CoworkTeamTableCta", () => {
       <CoworkTeamTableCta locale="en-US" offer={singleOffer} />
     );
     expect(singleHtml).toContain(">4<");
-    expect(singleHtml).toContain('class="sr-only">Seats: 4</span>');
+    expect(singleHtml).toContain(seatsLabelMarkup([4], "en-US"));
 
     const threeHtml = renderToStaticMarkup(
       <CoworkTeamTableCta locale="en-US" offer={threeOffer} />
     );
-    expect(threeHtml).toContain(">2, 4, or 6<");
-    expect(threeHtml).toContain('class="sr-only">Seats: 2, 4, or 6</span>');
+    expect(threeHtml).toContain(`>${markupOf(seatList([2, 4, 6], "en-US"))}<`);
+    expect(threeHtml).toContain(seatsLabelMarkup([2, 4, 6], "en-US"));
 
     const csHtml = renderToStaticMarkup(
       <CoworkTeamTableCta locale="cs-CZ" offer={twoOffer} />
     );
-    expect(csHtml).toContain("Potřebuješ celý stůl?");
-    expect(csHtml).toContain(">2 nebo 4<");
-    expect(csHtml).toContain('class="sr-only">Počet míst: 2 nebo 4</span>');
-    expect(csHtml).toContain("od 120\u00a0Kč");
+    const csCopy = copyMarkup(twoOffer, "cs-CZ");
+    expect(csHtml).toContain(csCopy.heading);
+    expect(csHtml).toContain(`>${markupOf(seatList([2, 4], "cs-CZ"))}<`);
+    expect(csHtml).toContain(seatsLabelMarkup([2, 4], "cs-CZ"));
+    expect(csHtml).toContain(csCopy.fromPrice);
     expect(csHtml).toContain('href="/cs-CZ/reservation/table"');
-    expect(csHtml).toContain("Týmový stůl");
+    expect(csHtml).toContain(csCopy.action);
   });
 });
