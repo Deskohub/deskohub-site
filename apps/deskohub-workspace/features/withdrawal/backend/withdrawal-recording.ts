@@ -1,10 +1,8 @@
 export {
-  makeWithdrawalQuote,
   type WithdrawalFailure,
   type WithdrawalInput,
   WithdrawalNameRequiredError,
   WithdrawalRecording,
-  type WithdrawalRecordingResult,
   WithdrawalRefundChangedError,
   WithdrawalRefusedError,
   type WithdrawalSubmission,
