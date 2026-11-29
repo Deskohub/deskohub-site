@@ -31,6 +31,15 @@ export {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 export {
+  AdministratorAccountNotFound,
+  AdministratorReviewAccount,
+  AdministratorRosterEntry,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
