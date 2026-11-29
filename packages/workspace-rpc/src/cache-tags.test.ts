@@ -33,7 +33,7 @@ test("rejects duplicate, empty, oversized and unknown tag batches", () => {
 test("round trips a typed mutation", () => {
   const schema = Mutation(Schema.Boolean);
   const wire = { result: true, invalidated: [workspaceCacheTags.reservations] };
-  expect(
-    Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema)(wire))
-  ).toEqual(wire);
+  expect(Schema.encodeSync(schema)(Schema.decodeSync(schema)(wire))).toEqual(
+    wire
+  );
 });

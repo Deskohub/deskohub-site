@@ -2,6 +2,7 @@ import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Option, Schema } from "effect";
 import { revalidateTag } from "next/cache";
 import { env } from "@/env";
+import { workspaceDeploymentHosts } from "@/shared/backend/config/workspace-url.config";
 import { requireGoogleInvoker } from "@/shared/backend/service-route";
 import {
   defineWorkspaceRoute,
@@ -24,14 +25,19 @@ export const POST = defineWorkspaceRoute(
         .map((email) => email.trim())
         .filter(Boolean)
     );
+    const hosts = workspaceDeploymentHosts();
+    const host =
+      env.VERCEL_ENV === "production"
+        ? hosts.productionUrl
+        : (hosts.branchUrl ?? hosts.deploymentUrl);
+    const origin =
+      host === undefined
+        ? undefined
+        : URL.parse(host.includes("://") ? host : `https://${host}`)?.origin;
     yield* requireGoogleInvoker(
       request,
-      emails.size > 0
-        ? {
-            emails,
-            audience: new URL(env.WORKSPACE_PUBLIC_ORIGIN ?? request.url)
-              .origin,
-          }
+      origin !== undefined && emails.size > 0
+        ? { emails, audience: origin }
         : undefined
     );
 
