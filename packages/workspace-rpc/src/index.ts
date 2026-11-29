@@ -43,12 +43,16 @@ export {
   CheckoutQueuePublication,
   CheckoutRpcs,
   ContinueReservationPaymentRequest,
+  NexiWebhookRefused,
+  NexiWebhookRequest,
+  nexiWebhookFailures,
   OpenPayStateRequest,
   PaymentAnalytics,
   PayStateRejected,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
   SubmitReservationRequest,
+  WebhookPaymentAnalytics,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";

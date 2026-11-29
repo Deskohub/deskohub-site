@@ -27,6 +27,7 @@ import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
   ContinueReservationPaymentRequest,
+  NexiWebhookRequest,
   OpenPayStateRequest,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
@@ -397,6 +398,8 @@ export const makeWorkspaceRpcClient = () =>
         ),
       preparePaymentRetry: (payload: typeof PreparePaymentRetryRequest.Type) =>
         withBackendFailures(client("Checkout.preparePaymentRetry", payload)),
+      processNexiWebhook: (payload: typeof NexiWebhookRequest.Type) =>
+        withBackendFailures(client("Checkout.processNexiWebhook", payload)),
       reopenPaymentPage: (payload: {
         readonly orderId: string;
         readonly mockPayments?: true;
