@@ -2,12 +2,12 @@ import type { DotyposReservationId } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import type {
   WithdrawalAssessment,
   WithdrawalRefundBasis,
 } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
 import type { WithdrawableContractKind } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Data, type Effect, type Option } from "effect";
 
 /** Names one contract across product families. */

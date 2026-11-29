@@ -126,4 +126,13 @@ export {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
+export {
+  WithdrawalContract,
+  WithdrawalQuoteOutcome,
+  WithdrawalQuoteRequest,
+  WithdrawalRecordOutcome,
+  WithdrawalRecordRequest,
+  WithdrawalRpcs,
+  WithdrawalUnavailable,
+} from "./withdrawals";
 export { WorkspaceRpcs } from "./workspace-rpcs";

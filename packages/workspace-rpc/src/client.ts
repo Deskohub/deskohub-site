@@ -64,6 +64,10 @@ import type {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
+import type {
+  WithdrawalQuoteRequest,
+  WithdrawalRecordRequest,
+} from "./withdrawals";
 import { WorkspaceRpcs } from "./workspace-rpcs";
 
 interface WorkspaceRpcProtocolOptions {
@@ -364,6 +368,10 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Legal.resolveSilentAnalyticsGrant", payload)
         ),
+      quoteWithdrawal: (payload: typeof WithdrawalQuoteRequest.Type) =>
+        withBackendFailures(client("Withdrawals.quote", payload)),
+      recordWithdrawal: (payload: typeof WithdrawalRecordRequest.Type) =>
+        withBackendFailures(client("Withdrawals.record", payload)),
       updateAccountProfile: (
         payload: typeof AccountProfileUpdateRequest.Type
       ) => withBackendFailures(client("Account.updateProfile", payload)),

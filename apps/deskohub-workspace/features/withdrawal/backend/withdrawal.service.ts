@@ -47,94 +47,22 @@ import {
   withdrawalStepDoneAt,
 } from "./withdrawal.repository";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
+import {
+  type WithdrawalFailure,
+  type WithdrawalInput,
+  type WithdrawalNameRequiredError,
+  WithdrawalRecording,
+  type WithdrawalRefundChangedError,
+  type WithdrawalSubmission,
+  WithdrawalUnavailableError,
+} from "./withdrawal-recording";
 
-export class WithdrawalRefusedError extends Data.TaggedError(
-  "WithdrawalRefusedError"
-)<{
-  readonly reason: WithdrawalRefusal;
-}> {}
-
-/**
- * The statement has no name to carry: the profile has none and the customer
- * didn't type one.
- */
-export class WithdrawalNameRequiredError extends Data.TaggedError(
-  "WithdrawalNameRequiredError"
-) {}
-
-export class WithdrawalRefundChangedError extends Data.TaggedError(
-  "WithdrawalRefundChangedError"
-)<{
-  readonly quote: WithdrawalQuote;
-}> {}
-
-/** The withdrawal ledger or the contract's family couldn't be read. */
-export class WithdrawalUnavailableError extends Data.TaggedError(
-  "WithdrawalUnavailableError"
-)<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-type WithdrawalInput = {
-  readonly accountId: CustomerAccountId;
-  readonly contract: WithdrawableContractRef;
-  readonly locale: Locale;
-};
-
-/**
- * A withdrawal statement. `customerName` is the name the customer typed for
- * it, used only when the profile has none.
- */
-type WithdrawalSubmission = WithdrawalInput & {
-  readonly customerName?: string;
-  readonly refundTermsKey?: string;
-};
-
-function makeWithdrawalQuote(
-  contract: WithdrawableContract,
-  assessment: Extract<WithdrawalAssessment, { withdrawable: true }>,
-  customerName: string | null,
-  receiptEmail: string
-): WithdrawalQuote {
-  const { refundAmount, refundBasis, periodEndsAt } = assessment;
-  const moneyTerms = ({ value, currency, exponent }: Money) => [
-    value,
-    currency,
-    exponent,
-  ];
-  const basisTerms =
-    refundBasis.kind === "full"
-      ? ["full"]
-      : ["partial", refundBasis.unit, refundBasis.unstarted, refundBasis.total];
-  const refundTermsKey = createHash("sha256")
-    .update(
-      JSON.stringify([
-        contract.ref.kind,
-        contract.ref.id,
-        moneyTerms(contract.paidAmount),
-        moneyTerms(refundAmount),
-        basisTerms,
-      ])
-    )
-    .digest("hex");
-  return {
-    contractId: contract.ref.id,
-    contractLabel: contract.label,
-    customerName,
-    receiptEmail,
-    paidAmount: contract.paidAmount,
-    refundAmount,
-    refundBasis,
-    refundTermsKey,
-    periodEndsAt,
-  };
-}
-
-type WithdrawalFailure =
-  | WithdrawalRefusedError
-  | WithdrawalUnavailableError
-  | CustomerAccountAccessError;
+export {
+  WithdrawalNameRequiredError,
+  WithdrawalRefundChangedError,
+  WithdrawalRefusedError,
+  WithdrawalUnavailableError,
+} from "./withdrawal-recording";
 
 /**
  * What a manual settlement did. `in_progress` means the attempt couldn't
@@ -176,6 +104,14 @@ interface IWithdrawalService {
     | WithdrawalRefundChangedError
   >;
   /**
+   * Settles a withdrawal the backend just recorded for this request, under
+   * the claim its recording took: the same run `withdraw` starts locally.
+   */
+  readonly settleRecorded: (input: {
+    readonly contract: WithdrawableContractRef;
+    readonly receiptEmail: string;
+  }) => Effect.Effect<void, WithdrawalUnavailableError>;
+  /**
    * Settles the contract's withdrawal now, as `settleDue` would with every
    * waiting step due, for an administrator who fixed a failure's cause.
    * Answers none when the contract has no withdrawal.
@@ -205,64 +141,13 @@ export class WithdrawalService extends Context.Service<
       const emails = yield* WithdrawalEmails;
       const families = yield* WithdrawableContractFamilies;
       const sections = yield* CustomerAccountSections;
-      const contacts = yield* CustomerAccountContactService;
+      const recording = yield* WithdrawalRecording;
 
       const ledgerUnavailable = (cause: unknown) =>
         new WithdrawalUnavailableError({
           message: "The withdrawal ledger could not be read or written.",
           cause,
         });
-
-      /** The customer's profile name, when one can be read; never fails. */
-      const currentCustomerName = contacts.current.pipe(
-        Effect.map((contact) => contact?.name ?? null),
-        Effect.orElseSucceed(() => null)
-      );
-
-      /** Reads the contract and its standing under the account's hold. */
-      const assessHeld = Effect.fnUntraced(function* (
-        family: WithdrawableContractFamily,
-        input: WithdrawalInput,
-        now: Temporal.Instant
-      ) {
-        const existing = yield* repository
-          .findByContract(input.contract)
-          .pipe(Effect.mapError(ledgerUnavailable));
-        if (Option.isSome(existing)) {
-          return yield* new WithdrawalRefusedError({
-            reason:
-              existing.value.accountId === input.accountId
-                ? "already_withdrawn"
-                : "not_found",
-          });
-        }
-        const contract = yield* family
-          .find({
-            contractId: input.contract.id,
-            accountId: input.accountId,
-            locale: input.locale,
-            assessedAt: now,
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new WithdrawalUnavailableError({
-                  message: "The contract could not be read.",
-                  cause,
-                })
-            )
-          );
-        if (Option.isNone(contract)) {
-          return yield* new WithdrawalRefusedError({ reason: "not_found" });
-        }
-        const assessment = contract.value.assess(now);
-        if (!assessment.withdrawable) {
-          return yield* new WithdrawalRefusedError({
-            reason: assessment.reason,
-          });
-        }
-        return { contract: contract.value, assessment };
-      });
 
       /** The account's login email, read under a hold without a session. */
       const accountEmail = (accountId: CustomerAccountId) =>
@@ -512,128 +397,11 @@ export class WithdrawalService extends Context.Service<
       });
 
       return {
-        quote: Effect.fn("WithdrawalService.quote")(
-          function* (input) {
-            const family = families.get(input.contract.kind);
-            const customerName = yield* currentCustomerName;
-            return yield* sections.withActiveAccount(
-              input.accountId,
-              Effect.gen(function* () {
-                const held = yield* HeldCustomerAccount;
-                const { contract, assessment } = yield* assessHeld(
-                  family,
-                  input,
-                  Temporal.Now.instant()
-                );
-                return makeWithdrawalQuote(
-                  contract,
-                  assessment,
-                  customerName,
-                  held.email
-                );
-              })
-            );
-          },
-          (effect, input) => effect.pipe(annotateWithdrawalInput(input))
-        ),
+        quote: recording.quote,
         withdraw: Effect.fn("WithdrawalService.withdraw")(
           function* (input) {
-            const family = families.get(input.contract.kind);
-            const profileName = yield* currentCustomerName;
-            const customerName =
-              profileName ?? (input.customerName?.trim() || null);
-            const passPurchaseOrderId =
-              input.contract.kind === "entry-pack"
-                ? Option.getOrUndefined(
-                    decodePassWithdrawalOrderId(input.contract.id)
-                  )
-                : undefined;
             const { withdrawal, recorded, receiptEmail } =
-              yield* sections.withActiveAccount(
-                input.accountId,
-                Effect.gen(function* () {
-                  const held = yield* HeldCustomerAccount;
-                  const submittedAt = Temporal.Now.instant();
-                  const assessed = yield* assessHeld(
-                    family,
-                    input,
-                    submittedAt
-                  ).pipe(
-                    Effect.catchIf(
-                      (error) =>
-                        error._tag === "WithdrawalRefusedError" &&
-                        error.reason === "already_withdrawn",
-                      () => Effect.succeed(undefined)
-                    )
-                  );
-                  if (!assessed) {
-                    const existing = yield* repository
-                      .findByContract(input.contract)
-                      .pipe(
-                        Effect.mapError(ledgerUnavailable),
-                        Effect.flatMap(
-                          Option.match({
-                            onNone: () =>
-                              Effect.fail(
-                                new WithdrawalRefusedError({
-                                  reason: "not_found",
-                                })
-                              ),
-                            onSome: Effect.succeed,
-                          })
-                        )
-                      );
-                    return {
-                      withdrawal: existing,
-                      recorded: false,
-                      receiptEmail: held.email,
-                    };
-                  }
-                  if (input.refundTermsKey === undefined) {
-                    return yield* new WithdrawalRefusedError({
-                      reason: "not_withdrawable",
-                    });
-                  }
-                  const { contract, assessment } = assessed;
-                  const quote = makeWithdrawalQuote(
-                    contract,
-                    assessment,
-                    profileName,
-                    held.email
-                  );
-                  if (input.refundTermsKey !== quote.refundTermsKey) {
-                    return yield* new WithdrawalRefundChangedError({ quote });
-                  }
-                  if (customerName === null) {
-                    return yield* new WithdrawalNameRequiredError();
-                  }
-                  const result = yield* repository
-                    .record({
-                      contract: contract.ref,
-                      accountId: input.accountId,
-                      locale: input.locale,
-                      contractLabel: contract.label,
-                      statementName: customerName,
-                      submittedAt,
-                      periodEndsAt: assessment.periodEndsAt,
-                      paidAmount: contract.paidAmount,
-                      refundAmount: assessment.refundAmount,
-                      refundBasis: assessment.refundBasis,
-                      bookingIntervals: contract.bookingIntervals,
-                    })
-                    .pipe(
-                      Effect.mapError((error) =>
-                        error._tag === "WithdrawalContractChangedError"
-                          ? new WithdrawalRefusedError({
-                              reason: "not_withdrawable",
-                            })
-                          : ledgerUnavailable(error)
-                      )
-                    );
-                  return { ...result, receiptEmail: held.email };
-                }),
-                passPurchaseOrderId ? { passPurchaseOrderId } : undefined
-              );
+              yield* recording.record(input);
             if (recorded) {
               yield* Effect.logInfo("Withdrawal recorded");
               yield* settle(withdrawal, receiptEmail);
@@ -646,6 +414,16 @@ export class WithdrawalService extends Context.Service<
             } satisfies WithdrawalReceipt;
           },
           (effect, input) => effect.pipe(annotateWithdrawalInput(input))
+        ),
+        settleRecorded: Effect.fn("WithdrawalService.settleRecorded")(
+          function* ({ contract, receiptEmail }) {
+            const recorded = yield* repository
+              .findByContract(contract)
+              .pipe(Effect.mapError(ledgerUnavailable));
+            if (Option.isSome(recorded)) {
+              yield* settle(recorded.value, receiptEmail);
+            }
+          }
         ),
         settleNow: Effect.fn("WithdrawalService.settleNow")(
           function* (contract) {

@@ -66,6 +66,10 @@ import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json
   type: "json",
 };
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
+import { readWithdrawalsBaseline } from "./fixtures/withdrawals-baseline";
+import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
+  type: "json",
+};
 import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
@@ -94,6 +98,7 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
@@ -112,6 +117,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
   ...passesReadsRecorded,
+  ...withdrawalsRecorded,
 };
 
 const requestId = "17";
@@ -352,7 +358,41 @@ const paymentContext = {
   documents: paymentDocuments,
 };
 
+const withdrawalQuote = {
+  contractId: passOrderId,
+  contractLabel: "Fixture pass",
+  customerName: null,
+  receiptEmail: "fixture-recipient",
+  paidAmount: { value: 120_000, exponent: 2, currency: "CZK" },
+  refundAmount: { value: 80_000, exponent: 2, currency: "CZK" },
+  refundBasis: { kind: "partial", unit: "day", unstarted: 20, total: 30 },
+  refundTermsKey: "fixture-terms",
+  periodEndsAt: "2026-06-15T08:00:00Z",
+} as const;
+
 const successValues = {
+  "Withdrawals.quote": [
+    { status: "available", quote: withdrawalQuote },
+    { status: "refused", reason: "period_ended" },
+  ],
+  "Withdrawals.record": [
+    {
+      status: "withdrawn",
+      recorded: true,
+      receipt: {
+        withdrawalId: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
+        submittedAt: "2026-06-02T08:00:00Z",
+        refundAmount: withdrawalQuote.refundAmount,
+        receiptEmail: withdrawalQuote.receiptEmail,
+      },
+    },
+    {
+      status: "refund_changed",
+      quote: { ...withdrawalQuote, refundBasis: { kind: "full" } },
+    },
+    { status: "refused", reason: "already_withdrawn" },
+    { status: "name_required" },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -1299,6 +1339,20 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Withdrawals.quote":
+      return {
+        request: { contract: { kind: "reservation", id: "reservation-1" } },
+        rejected: new WithdrawalUnavailable(),
+      };
+    case "Withdrawals.record":
+      return {
+        request: {
+          contract: { kind: "entry-pack", id: passOrderId },
+          refundTermsKey: "fixture-terms",
+          customerName: "Fixture Customer",
+        },
+        rejected: new WithdrawalUnavailable(),
+      };
     case "Passes.accountEntryPacks":
     case "Passes.accountUnlimitedPasses":
       return { request: {}, rejected: new PassesUnavailable() };
@@ -1762,6 +1816,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReferralsBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
         reader = readPassesReadsBaseline;
+      } else if (sample.tag.startsWith("Withdrawals.")) {
+        reader = readWithdrawalsBaseline;
       } else if (sample.tag.startsWith("Legal.")) {
         reader = readLegalBaseline;
       } else if (
