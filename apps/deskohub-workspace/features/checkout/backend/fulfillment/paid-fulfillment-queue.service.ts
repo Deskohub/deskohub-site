@@ -1,22 +1,14 @@
-import { Context, Data, Duration, Effect, Layer, Schema } from "effect";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import {
-  type WorkspaceReservationId,
-  workspaceReservationIdSchema,
-} from "@/features/reservation/persistence-contracts";
+  PaidFulfillmentQueueError,
+  type PaidFulfillmentRequest,
+  PaidFulfillmentQueueService as QueueService,
+} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { Duration, Effect, Layer, Schema } from "effect";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { defineQueueTopic } from "@/shared/backend/queue/queue-topic";
 
-/**
- * The fulfillment of a paid order, or the replacement invoice a restored
- * reservation is owed. A run for an order already fulfilled issues and sends
- * its invoice alone, so a replacement reuses the order's message.
- */
-type PaidFulfillmentRequest = {
-  readonly orderId: WorkspaceReservationId;
-  /** The cancelled invoice a restore replaces; set only for that retry. */
-  readonly replacesInvoiceId?: InvoiceId;
-};
+export { PaidFulfillmentQueueError };
 
 /**
  * One message per order: the key is the order's fulfillment idempotency. A
@@ -38,29 +30,7 @@ export const paidFulfillmentTopic = defineQueueTopic({
   retention: Duration.hours(24),
 });
 
-export class PaidFulfillmentQueueError extends Data.TaggedError(
-  "PaidFulfillmentQueueError"
-)<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
-
-interface IPaidFulfillmentQueueService {
-  readonly enqueue: (
-    input: PaidFulfillmentRequest
-  ) => Effect.Effect<void, PaidFulfillmentQueueError>;
-}
-
-/**
- * Defers paid-order fulfillment to a durable queue so request paths that learn
- * about a payment (the status page, hold cleanup) never run Dotypos, access
- * code, email, and invoice work inline. The consumer retries until
- * fulfillment leaves the pending states.
- */
-export class PaidFulfillmentQueueService extends Context.Service<
-  PaidFulfillmentQueueService,
-  IPaidFulfillmentQueueService
->()("PaidFulfillmentQueueService") {
+export class PaidFulfillmentQueueService extends QueueService {
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
