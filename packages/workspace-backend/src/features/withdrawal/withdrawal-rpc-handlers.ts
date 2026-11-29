@@ -13,6 +13,7 @@ import {
   WithdrawalUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -132,37 +133,39 @@ export const makeWithdrawalRpcHandlers = <E, R>(
         ),
       "Withdrawals.record": ({ contract, refundTermsKey, customerName }) =>
         refusedAs(
-          forCustomer(({ accountId, locale, recording: service }) =>
-            service.record({
-              accountId,
-              locale,
-              contract: contractRef(contract),
-              ...(refundTermsKey !== undefined && { refundTermsKey }),
-              ...(customerName !== undefined && { customerName }),
-            })
-          ).pipe(
-            Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
-              status: "withdrawn" as const,
-              recorded,
-              receipt: toWithdrawalReceiptData({
-                withdrawalId: withdrawal.id,
-                submittedAt: withdrawal.submittedAt,
-                refundAmount: withdrawal.refundAmount,
-                receiptEmail,
-              }),
-            })),
-            Effect.catchTags({
-              WithdrawalRefusedError: ({ reason }) =>
-                Effect.succeed({ status: "refused" as const, reason }),
-              WithdrawalNameRequiredError: () =>
-                Effect.succeed({ status: "name_required" as const }),
-              WithdrawalRefundChangedError: ({ quote }) =>
-                Effect.succeed({
-                  status: "refund_changed" as const,
-                  quote: toWithdrawalQuoteData(quote),
+          collectCacheInvalidation(
+            forCustomer(({ accountId, locale, recording: service }) =>
+              service.record({
+                accountId,
+                locale,
+                contract: contractRef(contract),
+                ...(refundTermsKey !== undefined && { refundTermsKey }),
+                ...(customerName !== undefined && { customerName }),
+              })
+            ).pipe(
+              Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
+                status: "withdrawn" as const,
+                recorded,
+                receipt: toWithdrawalReceiptData({
+                  withdrawalId: withdrawal.id,
+                  submittedAt: withdrawal.submittedAt,
+                  refundAmount: withdrawal.refundAmount,
+                  receiptEmail,
                 }),
-            }),
-            Effect.provide(recording)
+              })),
+              Effect.catchTags({
+                WithdrawalRefusedError: ({ reason }) =>
+                  Effect.succeed({ status: "refused" as const, reason }),
+                WithdrawalNameRequiredError: () =>
+                  Effect.succeed({ status: "name_required" as const }),
+                WithdrawalRefundChangedError: ({ quote }) =>
+                  Effect.succeed({
+                    status: "refund_changed" as const,
+                    quote: toWithdrawalQuoteData(quote),
+                  }),
+              }),
+              Effect.provide(recording)
+            )
           )
         ),
     })

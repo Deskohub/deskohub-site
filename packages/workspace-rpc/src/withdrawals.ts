@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AccountAccessRefused } from "./account";
+import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
 /** The withdrawal ledger or a contract couldn't be read or written. */
@@ -105,7 +106,7 @@ export class WithdrawalRpcs extends RpcGroup.make(
   }).middleware(RequireCustomer),
   Rpc.make("Withdrawals.record", {
     payload: WithdrawalRecordRequest,
-    success: WithdrawalRecordOutcome,
+    success: Mutation(WithdrawalRecordOutcome),
     error: Schema.Union([AccountAccessRefused, WithdrawalUnavailable]),
   }).middleware(RequireCustomer)
 ).middleware(CallerContext) {}

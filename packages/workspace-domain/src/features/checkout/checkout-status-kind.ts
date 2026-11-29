@@ -1,5 +1,5 @@
-export const checkoutStatusKinds = [
-  "not_found",
+/** The statuses of an order that was found. */
+export const checkoutReservationStatusKinds = [
   "created",
   "pending",
   "payment_pending_delayed",
@@ -16,6 +16,11 @@ export const checkoutStatusKinds = [
   "late_payment_checking",
   "late_payment_refund",
   "late_payment_review",
+] as const;
+
+export const checkoutStatusKinds = [
+  "not_found",
+  ...checkoutReservationStatusKinds,
 ] as const;
 
 export type CheckoutStatusKind = (typeof checkoutStatusKinds)[number];

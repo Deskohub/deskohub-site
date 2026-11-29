@@ -158,14 +158,17 @@ describe("withdrawal RPCs", () => {
     expect(exit).toMatchObject({
       _tag: "Success",
       value: {
-        status: "withdrawn",
-        recorded: true,
-        receipt: {
-          withdrawalId,
-          submittedAt: "2026-06-02T08:00:00Z",
-          refundAmount: quote.refundAmount,
-          receiptEmail,
+        result: {
+          status: "withdrawn",
+          recorded: true,
+          receipt: {
+            withdrawalId,
+            submittedAt: "2026-06-02T08:00:00Z",
+            refundAmount: quote.refundAmount,
+            receiptEmail,
+          },
         },
+        invalidated: [],
       },
     });
   });
@@ -191,7 +194,10 @@ describe("withdrawal RPCs", () => {
     const exit = await call((client) =>
       client["Withdrawals.record"]({ contract })
     );
-    expect(exit).toMatchObject({ _tag: "Success", value: outcome });
+    expect(exit).toMatchObject({
+      _tag: "Success",
+      value: { result: outcome, invalidated: [] },
+    });
   });
 
   test("an account refusal answers as the account's refusal", async () => {

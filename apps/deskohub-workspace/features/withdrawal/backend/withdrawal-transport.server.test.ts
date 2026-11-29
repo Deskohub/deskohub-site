@@ -6,9 +6,9 @@ import {
   AccountAccessRefused,
   BackendUnavailable,
   WithdrawalUnavailable,
+  workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
-import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
@@ -40,9 +40,18 @@ const receipt = {
 const quoteWithdrawal = mock<WithdrawalClient["quoteWithdrawal"]>(() =>
   Effect.succeed({ status: "available", quote })
 );
+const invalidated = [workspaceCacheTags.reservationRecords];
 const recordWithdrawal = mock<WithdrawalClient["recordWithdrawal"]>(() =>
-  Effect.succeed({ status: "withdrawn", recorded: true, receipt })
+  Effect.succeed({
+    result: { status: "withdrawn", recorded: true, receipt },
+    invalidated,
+  })
 );
+const update = mock((_tag: string) => undefined);
+mock.module("next/cache", () => ({
+  revalidateTag: mock(() => undefined),
+  updateTag: update,
+}));
 const remote = mock(
   (
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
@@ -102,12 +111,14 @@ test("quotes remotely and answers the backend's outcome", async () => {
 
 test("settles the withdrawal the backend recorded for this submission", async () => {
   settleRecorded.mockClear();
+  update.mockClear();
   const result = await Effect.runPromise(
     withRequest(
       withdrawWithTransport("cs-CZ", contract, { refundTermsKey: "terms" })
     )
   );
   expect(result).toEqual({ status: "withdrawn", receipt });
+  expect(update.mock.calls).toEqual(invalidated.map((tag) => [tag]));
   expect(recordWithdrawal).toHaveBeenLastCalledWith({
     contract,
     refundTermsKey: "terms",
@@ -122,7 +133,10 @@ test("settles the withdrawal the backend recorded for this submission", async ()
 test("leaves a repeated submission's settlement to its own run", async () => {
   settleRecorded.mockClear();
   recordWithdrawal.mockImplementationOnce(() =>
-    Effect.succeed({ status: "withdrawn", recorded: false, receipt })
+    Effect.succeed({
+      result: { status: "withdrawn", recorded: false, receipt },
+      invalidated: [],
+    })
   );
   await Effect.runPromise(
     withRequest(
@@ -135,7 +149,7 @@ test("leaves a repeated submission's settlement to its own run", async () => {
 test("answers a refusal without settling", async () => {
   settleRecorded.mockClear();
   recordWithdrawal.mockImplementationOnce(() =>
-    Effect.succeed({ status: "name_required" })
+    Effect.succeed({ result: { status: "name_required" }, invalidated: [] })
   );
   const result = await Effect.runPromise(
     withRequest(withdrawWithTransport("cs-CZ", contract, {}))
@@ -164,7 +178,7 @@ test("keeps the receipt when the settlement can't start now", async () => {
 test.each([
   {
     error: new AccountAccessRefused({ reason: "unverified-email" }),
-    expected: new CustomerAccountAccessError({ reason: "unverified-email" }),
+    expected: "unverified-email",
   },
   {
     error: new WithdrawalUnavailable(),
@@ -181,7 +195,5 @@ test.each([
   );
   expect(Exit.isFailure(exit)).toBe(true);
   const failure = Exit.isFailure(exit) ? JSON.stringify(exit.cause) : "";
-  expect(failure).toContain(
-    typeof expected === "string" ? expected : expected.reason
-  );
+  expect(failure).toContain(expected);
 });

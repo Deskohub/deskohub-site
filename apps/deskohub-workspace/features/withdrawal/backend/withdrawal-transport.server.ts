@@ -2,6 +2,7 @@ import "server-only";
 
 import { AccountAccessRefused } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { updateTag } from "next/cache";
 import { accountFailure } from "@/features/account/backend/account-transport.server";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
@@ -75,6 +76,12 @@ const remoteFailure = (error: { readonly _tag: string }) =>
         message: "The Workspace backend could not serve the withdrawal.",
         cause: error,
       });
+
+/** Expires the cache tags the backend mutation invalidated. */
+const expireTags = (tags: ReadonlyArray<string>) =>
+  Effect.sync(() => {
+    for (const tag of tags) updateTag(tag);
+  });
 
 /** Runs one withdrawal RPC as the signed-in customer of this request. */
 const callWithdrawals = <A, E extends { readonly _tag: string }>(
@@ -156,9 +163,11 @@ export const withdrawWithTransport = Effect.fnUntraced(function* (
       })
     );
   }
-  const outcome = yield* callWithdrawals(locale, (client) =>
-    client.recordWithdrawal({ contract, ...statement })
+  const { result: outcome, invalidated } = yield* callWithdrawals(
+    locale,
+    (client) => client.recordWithdrawal({ contract, ...statement })
   );
+  yield* expireTags(invalidated);
   if (outcome.status !== "withdrawn") return outcome;
   const { recorded, receipt } = outcome;
   if (recorded) {

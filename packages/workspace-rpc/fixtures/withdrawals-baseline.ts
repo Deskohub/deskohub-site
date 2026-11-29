@@ -2,6 +2,8 @@ import { Cause, Effect, Exit, Option, Schema } from "effect-rpc-baseline";
 import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 import type { readBaseline } from "./baseline-reader";
 
+const mutation = <T extends Schema.Top>(result: T) =>
+  Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const refused = Schema.TaggedStruct("AccountAccessRefused", {
   reason: Schema.String,
@@ -73,21 +75,23 @@ const schemasByTag: Readonly<
       refundTermsKey: Schema.optionalKey(Schema.String),
       customerName: Schema.optionalKey(Schema.String),
     }),
-    success: Schema.Union([
-      Schema.Struct({
-        status: Schema.Literal("withdrawn"),
-        recorded: Schema.Boolean,
-        receipt: Schema.Struct({
-          withdrawalId: Schema.String,
-          submittedAt: Schema.String,
-          refundAmount: money,
-          receiptEmail: Schema.String,
+    success: mutation(
+      Schema.Union([
+        Schema.Struct({
+          status: Schema.Literal("withdrawn"),
+          recorded: Schema.Boolean,
+          receipt: Schema.Struct({
+            withdrawalId: Schema.String,
+            submittedAt: Schema.String,
+            refundAmount: money,
+            receiptEmail: Schema.String,
+          }),
         }),
-      }),
-      Schema.Struct({ status: Schema.Literal("refund_changed"), quote }),
-      Schema.Struct({ status: Schema.Literal("refused"), reason: refusal }),
-      Schema.Struct({ status: Schema.Literal("name_required") }),
-    ]),
+        Schema.Struct({ status: Schema.Literal("refund_changed"), quote }),
+        Schema.Struct({ status: Schema.Literal("refused"), reason: refusal }),
+        Schema.Struct({ status: Schema.Literal("name_required") }),
+      ])
+    ),
   },
 };
 
