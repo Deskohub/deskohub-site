@@ -32,6 +32,7 @@ export {
   CapabilityExchangeRejected,
 } from "./capabilities";
 export {
+  CheckoutQueuePublication,
   CheckoutRpcs,
   ContinueReservationPaymentRequest,
   OpenPayStateRequest,

@@ -44,19 +44,51 @@ const ContinueReservationPaymentRequest = Schema.Struct({
   release: paymentRelease,
 });
 
-const PaymentAnalytics = Schema.Struct({
-  kind: Schema.Literals(["started", "completed"]),
-  attempt: Schema.Struct({
-    id: Schema.NonEmptyString,
-    workspaceReservationId: Schema.NullOr(Schema.NonEmptyString),
-    provider: Schema.Literals(["nexi", "mock", "internal", "fio"]),
-    amount: Schema.Struct({
-      value: Schema.Int,
-      exponent: Schema.Int,
-      currency: Schema.NonEmptyString,
-    }),
+const paymentAnalyticsAttempt = Schema.Struct({
+  id: Schema.NonEmptyString,
+  workspaceReservationId: Schema.NullOr(Schema.NonEmptyString),
+  provider: Schema.Literals(["nexi", "mock", "internal", "fio"]),
+  amount: Schema.Struct({
+    value: Schema.Int,
+    exponent: Schema.Int,
+    currency: Schema.NonEmptyString,
   }),
-  timestamp: Schema.NonEmptyString,
+});
+
+const PaymentAnalytics = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literals(["started", "completed"]),
+    attempt: paymentAnalyticsAttempt,
+    timestamp: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("failed"),
+    attempt: paymentAnalyticsAttempt,
+    timestamp: Schema.NonEmptyString,
+    failureReason: Schema.TemplateLiteral([
+      Schema.Literals(["nexi", "mock"]),
+      "_",
+      Schema.String,
+    ]),
+  }),
+]);
+
+/**
+ * A queue message the backend produced during the call. The caller
+ * publishes it to the live queue topic with the same idempotency key.
+ */
+const CheckoutQueuePublication = Schema.Struct({
+  topic: Schema.Literals([
+    "workspace-paid-fulfillment",
+    "workspace-fio-account-poll",
+    "workspace-late-payment-recovery",
+  ]),
+  message: Schema.JsonObject,
+  options: Schema.Struct({
+    idempotencyKey: Schema.NonEmptyString,
+    delaySeconds: Schema.optionalKey(Schema.Number),
+    retentionSeconds: Schema.optionalKey(Schema.Number),
+  }),
 });
 
 const ContinueReservationPaymentResult = Schema.Union([
@@ -129,6 +161,7 @@ const submit = {
       checkout: SubmitReservationResult,
       analytics: Schema.Array(PaymentAnalytics),
       forgetReferral: Schema.Boolean,
+      publications: Schema.Array(CheckoutQueuePublication),
     }),
     invalidated: Schema.Array(Schema.String),
   }),
@@ -140,6 +173,7 @@ const continuation = {
     result: Schema.Struct({
       checkout: ContinueReservationPaymentResult,
       analytics: Schema.Array(PaymentAnalytics),
+      publications: Schema.Array(CheckoutQueuePublication),
     }),
     invalidated: Schema.Array(Schema.String),
   }),

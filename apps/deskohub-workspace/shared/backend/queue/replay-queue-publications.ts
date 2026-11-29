@@ -1,0 +1,27 @@
+import { Effect, Schedule } from "effect";
+import { type QueuePublication, QueuePublisher } from "./queue-publisher";
+import { VercelQueuePublisher } from "./vercel-queue-publisher";
+
+/**
+ * Publishes queue messages a backend call produced but could not send,
+ * under their original idempotency keys. A message that still fails after
+ * retries fails the caller, so none is dropped silently.
+ */
+export const replayQueuePublications = Effect.fnUntraced(
+  function* (publications: readonly QueuePublication[]) {
+    if (!publications.length) return;
+    const publisher = yield* QueuePublisher;
+    yield* Effect.forEach(
+      publications,
+      (publication) =>
+        publisher.publish(publication).pipe(
+          Effect.retry({
+            schedule: Schedule.exponential("100 millis"),
+            times: 3,
+          })
+        ),
+      { concurrency: "unbounded", discard: true }
+    );
+  },
+  (effect) => effect.pipe(Effect.provide(VercelQueuePublisher))
+);

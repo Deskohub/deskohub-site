@@ -1,17 +1,16 @@
 import { NexiCurrencySchema } from "@deskohub/nexi";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { passPaymentReturnTargetParam } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import { isEarlyPerformanceRequestRequired } from "@deskohub/workspace-domain/features/legal/early-performance";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
-import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
+import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import {
   QueueMessageSendError,
+  type QueuePublication,
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
@@ -35,6 +34,7 @@ import {
   PaidFulfillmentQueueError,
   PaidFulfillmentQueueService,
 } from "./backend/fulfillment/paid-fulfillment-queue.service";
+import { makeCheckoutCallbackUrls } from "./backend/payment/checkout-callback-urls";
 import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
@@ -57,87 +57,104 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
+import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
 import {
   checkoutNexiService,
   reservationPaymentAccount,
 } from "./reopen-payment-page-rpc";
 
-const queueServices = Layer.unwrap(
-  Effect.map(QueuePublisher, (publisher) =>
-    Layer.merge(
-      Layer.succeed(PaidFulfillmentQueueService, {
-        enqueue: ({ orderId, replacesInvoiceId }) =>
-          publisher
-            .publish({
-              topic: "workspace-paid-fulfillment",
-              message: { orderId },
-              options: {
-                idempotencyKey: replacesInvoiceId
-                  ? `paid-fulfillment:${orderId}:replacing:${replacesInvoiceId}`
-                  : `paid-fulfillment:${orderId}`,
-              },
-            })
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError(
-                (cause) =>
-                  new PaidFulfillmentQueueError({
-                    message: "Paid fulfillment could not be enqueued.",
-                    cause,
-                  })
-              )
-            ),
-      }),
-      FioPollWake.withPublication((job) =>
-        publisher
-          .publish({
-            topic: "workspace-fio-account-poll",
-            message: job,
-            options: { idempotencyKey: job.deliveryId },
-          })
-          .pipe(
-            Effect.timeoutOrElse({
-              duration: Duration.seconds(5),
-              orElse: () =>
-                new QueueMessageSendError({
-                  topic: "workspace-fio-account-poll",
-                }),
-            })
-          )
-      ).pipe(Layer.provide(FioAccountPollRepository.Default))
+/** Enqueues fulfillment of a paid order, once per order and replaced invoice. */
+export const enqueuePaidFulfillment = ({
+  orderId,
+  replacesInvoiceId,
+}: {
+  readonly orderId: WorkspaceReservationId;
+  readonly replacesInvoiceId?: string | undefined;
+}) =>
+  Effect.flatMap(QueuePublisher, (publisher) =>
+    publisher.publish({
+      topic: "workspace-paid-fulfillment",
+      message: { orderId },
+      options: {
+        idempotencyKey: replacesInvoiceId
+          ? `paid-fulfillment:${orderId}:replacing:${replacesInvoiceId}`
+          : `paid-fulfillment:${orderId}`,
+      },
+    })
+  ).pipe(
+    Effect.asVoid,
+    Effect.mapError(
+      (cause) =>
+        new PaidFulfillmentQueueError({
+          message: "Paid fulfillment could not be enqueued.",
+          cause,
+        })
     )
-  )
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+  );
 
-const orderHandlers = Layer.effect(
-  OrderPaymentHandlers,
-  Effect.gen(function* () {
-    const publisher = yield* QueuePublisher;
-    const fulfillment = yield* PaidFulfillmentQueueService;
-    const reservation = yield* makeReservationOrderPaymentHandler({
-      fulfill: (orderId: WorkspaceReservationId) =>
-        fulfillment.enqueue({ orderId }),
-      enqueueRecovery: ({
-        paymentAttemptId,
-      }: {
-        paymentAttemptId: PaymentAttemptId;
-      }) =>
-        publisher
-          .publish({
-            topic: "workspace-late-payment-recovery",
-            message: { paymentAttemptId },
-            options: {
-              idempotencyKey: `late-payment-recovery:${paymentAttemptId}`,
-            },
-          })
-          .pipe(Effect.asVoid),
-    });
-    const context = yield* Effect.context<WorkspaceDatabase>();
-    return OrderPaymentHandlers.make({ reservation }, (orderId) =>
-      findOrderKind(orderId).pipe(Effect.provideContext(context))
-    );
-  })
-).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
+/** Wakes the Fio account poll for one delivery. */
+export const publishFioPollWake = (job: {
+  readonly accountKey: string;
+  readonly deliveryId: string;
+}) =>
+  Effect.flatMap(QueuePublisher, (publisher) =>
+    publisher.publish({
+      topic: "workspace-fio-account-poll",
+      message: job,
+      options: { idempotencyKey: job.deliveryId },
+    })
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.seconds(5),
+      orElse: () =>
+        new QueueMessageSendError({ topic: "workspace-fio-account-poll" }),
+    })
+  );
+
+/** Enqueues recovery of a payment that settled after its order lapsed. */
+export const enqueueLatePaymentRecovery = ({
+  paymentAttemptId,
+}: {
+  readonly paymentAttemptId: PaymentAttemptId;
+}) =>
+  Effect.flatMap(QueuePublisher, (publisher) =>
+    publisher.publish({
+      topic: "workspace-late-payment-recovery",
+      message: { paymentAttemptId },
+      options: {
+        idempotencyKey: `late-payment-recovery:${paymentAttemptId}`,
+      },
+    })
+  ).pipe(Effect.asVoid);
+
+const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
+  Layer.merge(
+    Layer.succeed(PaidFulfillmentQueueService, {
+      enqueue: (input) =>
+        enqueuePaidFulfillment(input).pipe(Effect.provide(publisher)),
+    }),
+    FioPollWake.withPublication((job) =>
+      publishFioPollWake(job).pipe(Effect.provide(publisher))
+    ).pipe(Layer.provide(FioAccountPollRepository.Default))
+  );
+
+const orderHandlers = (publisher: Layer.Layer<QueuePublisher>) =>
+  Layer.effect(
+    OrderPaymentHandlers,
+    Effect.gen(function* () {
+      const fulfillment = yield* PaidFulfillmentQueueService;
+      const reservation = yield* makeReservationOrderPaymentHandler({
+        fulfill: (orderId: WorkspaceReservationId) =>
+          fulfillment.enqueue({ orderId }),
+        enqueueRecovery: (input: { paymentAttemptId: PaymentAttemptId }) =>
+          enqueueLatePaymentRecovery(input).pipe(Effect.provide(publisher)),
+      });
+      const context = yield* Effect.context<WorkspaceDatabase>();
+      return OrderPaymentHandlers.make({ reservation }, (orderId) =>
+        findOrderKind(orderId).pipe(Effect.provideContext(context))
+      );
+    })
+  );
 
 export const checkoutPaymentMode = (requested: PaymentProviderMode) =>
   Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
@@ -222,52 +239,20 @@ export const getCheckoutUrls = Effect.gen(function* () {
   const bypass = yield* Config.option(
     Config.Redacted("VERCEL_AUTOMATION_BYPASS_SECRET")
   );
-  const appendBypass = (url: URL, setCookie = false) => {
-    if (stage !== "preview" || Option.isNone(bypass)) return;
-    url.searchParams.set(
-      "x-vercel-protection-bypass",
-      Redacted.value(bypass.value)
-    );
-    if (setCookie) url.searchParams.set("x-vercel-set-bypass-cookie", "true");
-  };
+  const urls = makeCheckoutCallbackUrls({
+    origin,
+    bypassSecret:
+      stage === "preview" && Option.isSome(bypass)
+        ? Redacted.value(bypass.value)
+        : undefined,
+  });
   const paymentSession = makeStartPaymentSession(
-    (provider) =>
-      Effect.sync(() => {
-        const url = new URL(
-          provider === "nexi"
-            ? "/api/webhooks/nexi"
-            : "/api/webhooks/mock-payment",
-          origin
-        );
-        if (provider === "nexi") appendBypass(url);
-        return url.toString();
-      }),
-    (locale, orderId, provider, outcome, passReturnTarget) =>
-      Effect.sync(() => {
-        const url = new URL(
-          `/${locale}/checkout/pay/return/${orderId}`,
-          origin
-        );
-        if (outcome) url.searchParams.set("outcome", outcome);
-        if (passReturnTarget)
-          url.searchParams.set(passPaymentReturnTargetParam, passReturnTarget);
-        if (provider === "nexi") appendBypass(url);
-        return url.toString();
-      })
+    (provider) => Effect.sync(() => urls.notificationUrl(provider)),
+    (...args) => Effect.sync(() => urls.payReturnUrl(...args))
   );
   const reservationStatusPath: Parameters<
     typeof makeCheckoutServiceLayer
-  >[0]["reservationStatusPath"] = ({
-    locale,
-    orderId,
-    outcome,
-    setBypassCookie,
-  }) => {
-    const url = new URL(`/${locale}/reservation/status/${orderId}`, origin);
-    if (outcome) url.searchParams.set("outcome", outcome);
-    appendBypass(url, setBypassCookie);
-    return `${url.pathname}${url.search}`;
-  };
+  >[0]["reservationStatusPath"] = urls.reservationStatusPath;
   return { paymentSession, reservationStatusPath };
 });
 
@@ -280,18 +265,14 @@ export const checkoutPaymentRuntime = (input: {
     typeof makeCheckoutServiceLayer
   >[0]["legalEvidence"];
   readonly analytics: ICheckoutAnalytics;
+  /** Collects the queue messages the caller publishes after the call. */
+  readonly publications: QueuePublication[];
 }) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const { providers, timeout } = yield* getProviderRuntime(input.provider);
       const urls = yield* getCheckoutUrls;
-      const keys = Layer.unwrap(
-        Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(
-          Effect.map((keyRing) =>
-            SealedStateKeys.fromConfiguration(Redacted.value(keyRing))
-          )
-        )
-      );
+      const publisher = collectQueuePublications(input.publications);
       const snapshot = AccountingDocumentSnapshots.Default.pipe(
         Layer.provide(readAccountingSnapshotKeys)
       );
@@ -306,7 +287,7 @@ export const checkoutPaymentRuntime = (input: {
             LegalEvidenceEventRepository.Default,
             CustomerAccountSections.Default,
             Layer.succeed(CheckoutAnalytics, input.analytics),
-            orderHandlers,
+            orderHandlers(publisher),
             PaymentPageProviderStatus.withVerificationTimeout(
               Duration.millis(timeout)
             ),
@@ -318,7 +299,7 @@ export const checkoutPaymentRuntime = (input: {
           )
         ),
         Layer.provideMerge(PayableCheckout.Default),
-        Layer.provide(queueServices),
+        Layer.provide(queueServices(publisher)),
         Layer.provideMerge(PaymentLifecycleRepository.Default),
         Layer.provideMerge(snapshot)
       );
@@ -337,7 +318,7 @@ export const checkoutPaymentRuntime = (input: {
           )
         ),
         Layer.provideMerge(providers),
-        Layer.provideMerge(keys),
+        Layer.provideMerge(checkoutPayStateKeys),
         Layer.provide(checkoutAccountAuthentication),
         Layer.provide(ContainerDotypos)
       );

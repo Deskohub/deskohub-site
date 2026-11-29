@@ -306,6 +306,7 @@ const successValues = {
           },
         ],
         forgetReferral: false,
+        publications: [],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -317,6 +318,7 @@ const successValues = {
         },
         analytics: [],
         forgetReferral: false,
+        publications: [],
       },
       invalidated: [],
     },
@@ -333,6 +335,7 @@ const successValues = {
         },
         analytics: [],
         forgetReferral: false,
+        publications: [],
       },
       invalidated: [],
     },
@@ -341,6 +344,7 @@ const successValues = {
         checkout: { status: "in_progress" },
         analytics: [],
         forgetReferral: false,
+        publications: [],
       },
       invalidated: [],
     },
@@ -349,6 +353,7 @@ const successValues = {
         checkout: { status: "rejected", reason: "legal_consent_required" },
         analytics: [],
         forgetReferral: false,
+        publications: [],
       },
       invalidated: [],
     },
@@ -361,8 +366,50 @@ const successValues = {
         },
         analytics: [],
         forgetReferral: false,
+        publications: [],
       },
       invalidated: [],
+    },
+    {
+      result: {
+        checkout: {
+          status: "redirect",
+          redirectUrl: "/cs-CZ/reservation/status/sample",
+          paid: true,
+        },
+        analytics: [
+          {
+            kind: "failed",
+            attempt: {
+              id: preparedPayState.orderId,
+              workspaceReservationId: preparedPayState.orderId,
+              provider: "nexi",
+              amount: { value: 25000, exponent: 2, currency: "CZK" },
+            },
+            timestamp: preparedPayState.expiresAt,
+            failureReason: "nexi_hpp_create_unconfirmed",
+          },
+        ],
+        forgetReferral: true,
+        publications: [
+          {
+            topic: "workspace-paid-fulfillment",
+            message: { orderId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `paid-fulfillment:${preparedPayState.orderId}`,
+            },
+          },
+          {
+            topic: "workspace-late-payment-recovery",
+            message: { paymentAttemptId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `late-payment-recovery:${preparedPayState.orderId}`,
+              delaySeconds: 60,
+            },
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
     },
   ],
   "Referrals.accountSummary": [
@@ -385,15 +432,33 @@ const successValues = {
           redirectUrl: "https://payment.example.test/hosted",
         },
         analytics: [],
+        publications: [
+          {
+            topic: "workspace-fio-account-poll",
+            message: {
+              accountKey: "synthetic-account",
+              deliveryId: preparedPayState.orderId,
+            },
+            options: { idempotencyKey: preparedPayState.orderId },
+          },
+        ],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
     {
-      result: { checkout: { status: "qr_pending" }, analytics: [] },
+      result: {
+        checkout: { status: "qr_pending" },
+        analytics: [],
+        publications: [],
+      },
       invalidated: [],
     },
     {
-      result: { checkout: { status: "unavailable" }, analytics: [] },
+      result: {
+        checkout: { status: "unavailable" },
+        analytics: [],
+        publications: [],
+      },
       invalidated: [],
     },
   ],

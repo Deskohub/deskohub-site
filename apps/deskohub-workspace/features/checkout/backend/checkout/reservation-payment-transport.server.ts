@@ -28,6 +28,7 @@ import { checkoutSubmissionError } from "@/features/reservation/actions/submit-w
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -76,7 +77,8 @@ const capturePaymentAnalytics = Effect.fnUntraced(
   function* (events: readonly (typeof PaymentAnalytics.Type)[]) {
     if (!events.length) return;
     const analytics = yield* CheckoutAnalytics;
-    for (const { kind, attempt, timestamp } of events) {
+    for (const recorded of events) {
+      const { attempt, timestamp } = recorded;
       const event = {
         attempt: {
           ...attempt,
@@ -90,9 +92,16 @@ const capturePaymentAnalytics = Effect.fnUntraced(
         },
         timestamp: Temporal.Instant.from(timestamp),
       };
-      yield* kind === "started"
-        ? analytics.paymentStarted(event)
-        : analytics.paymentCompleted(event);
+      if (recorded.kind === "failed") {
+        yield* analytics.paymentFailed({
+          ...event,
+          failureReason: recorded.failureReason,
+        });
+      } else if (recorded.kind === "started") {
+        yield* analytics.paymentStarted(event);
+      } else {
+        yield* analytics.paymentCompleted(event);
+      }
     }
   },
   (effect) =>
@@ -123,6 +132,7 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   );
+  yield* replayQueuePublications(result.publications);
   for (const tag of invalidated) updateTag(tag);
   yield* capturePaymentAnalytics(result.analytics);
   const checkout = result.checkout;
@@ -184,6 +194,7 @@ export const continueReservationPaymentRemotely = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   );
+  yield* replayQueuePublications(result.publications);
   for (const tag of invalidated) updateTag(tag);
   yield* capturePaymentAnalytics(result.analytics);
   return result.checkout;

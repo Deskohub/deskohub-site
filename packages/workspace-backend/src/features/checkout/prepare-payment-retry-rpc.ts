@@ -8,11 +8,10 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Match, Redacted, Schema } from "effect";
+import { Effect, Layer, Match, Schema } from "effect";
 import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
@@ -37,20 +36,13 @@ import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payme
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { WorkspaceTableAssignmentService } from "./backend/reservation/workspace-table-assignment.service";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
+import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
 import { collectHoldCleanup } from "./prepare-pay-state-runtime";
 import {
   checkoutProviderLookup,
   reservationPaymentAccount,
   reservationPaymentAuthorization,
 } from "./reopen-payment-page-rpc";
-
-const keys = Layer.unwrap(
-  Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(
-    Effect.map((keyRing) =>
-      SealedStateKeys.fromConfiguration(Redacted.value(keyRing))
-    )
-  )
-);
 
 const services = (
   { release, mockPayments }: typeof PreparePaymentRetryRequest.Type,
@@ -99,7 +91,7 @@ const services = (
       )
     ),
     Layer.provide(PayableCheckout.Default),
-    Layer.provide(keys),
+    Layer.provide(checkoutPayStateKeys),
     Layer.provide(repositories),
     Layer.provide(ContainerDotypos)
   );

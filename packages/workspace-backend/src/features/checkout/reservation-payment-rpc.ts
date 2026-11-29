@@ -5,12 +5,14 @@ import {
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
+  CheckoutQueuePublication,
   type ContinueReservationPaymentRequest,
   type PaymentAnalytics,
   PayStateRejected,
   type SubmitReservationRequest,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
@@ -30,7 +32,7 @@ import {
   getCheckoutUrls,
 } from "./checkout-payment-runtime";
 
-const paymentAnalytics = (
+export const paymentAnalytics = (
   events: (typeof PaymentAnalytics.Type)[]
 ): ICheckoutAnalytics => {
   const collect =
@@ -43,7 +45,15 @@ const paymentAnalytics = (
     paymentStarted: collect("started"),
     paymentCompleted: collect("completed"),
     paymentAbandoned: () => Effect.void,
-    paymentFailed: () => Effect.void,
+    paymentFailed: ({ attempt, timestamp, failureReason }) =>
+      Effect.sync(() => {
+        events.push({
+          kind: "failed",
+          attempt,
+          timestamp: timestamp.toString(),
+          failureReason,
+        });
+      }),
     reservationStarted: () => Effect.void,
     reservationAbandoned: () => Effect.void,
     reservationCompleted: () => Effect.void,
@@ -53,16 +63,24 @@ const paymentAnalytics = (
   };
 };
 
+/** The collected queue messages in their wire form, for the caller to publish. */
+const encodePublications = (publications: readonly QueuePublication[]) =>
+  Schema.decodeUnknownEffect(Schema.Array(CheckoutQueuePublication))(
+    publications
+  );
+
 const runtime = (
   input:
     | typeof SubmitReservationRequest.Type
     | typeof ContinueReservationPaymentRequest.Type,
-  events: (typeof PaymentAnalytics.Type)[]
+  events: (typeof PaymentAnalytics.Type)[],
+  publications: QueuePublication[]
 ) =>
   checkoutPaymentRuntime({
     release: input.release,
     provider: input.provider,
     analytics: paymentAnalytics(events),
+    publications,
     legalEvidence: (evidence) =>
       makePaymentSubmitLegalEvidence({
         ...evidence,
@@ -82,8 +100,9 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
 ) {
   const { locale } = yield* Caller;
   const analytics: (typeof PaymentAnalytics.Type)[] = [];
+  const publications: QueuePublication[] = [];
   const referral = { value: input.referralCode };
-  const checkout = runtime(input, analytics);
+  const checkout = runtime(input, analytics, publications);
   const remembered = RememberedReferral.inMemory(referral).pipe(
     Layer.provide(checkoutDiscountRuntime(input.release)),
     Layer.provide(
@@ -128,6 +147,7 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
           checkout: { ...result, freshSummary, changedKeys },
           analytics,
           forgetReferral: false,
+          publications: yield* encodePublications(publications),
         };
       }
       return {
@@ -135,6 +155,7 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         analytics,
         forgetReferral:
           input.referralCode !== undefined && referral.value === undefined,
+        publications: yield* encodePublications(publications),
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
@@ -148,7 +169,14 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
 ) {
   const { locale } = yield* Caller;
   const analytics: (typeof PaymentAnalytics.Type)[] = [];
+  const publications: QueuePublication[] = [];
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
+  const respond = <Checkout>(checkout: Checkout) =>
+    Effect.map(encodePublications(publications), (encoded) => ({
+      checkout,
+      analytics,
+      publications: encoded,
+    }));
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const mode = yield* checkoutPaymentMode(input.provider);
@@ -156,8 +184,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
         reservationId,
         makePublicReservationPaymentAccount(() => mode === "mock")
       );
-      if (!payment)
-        return { checkout: { status: "unavailable" as const }, analytics };
+      if (!payment) return yield* respond({ status: "unavailable" as const });
       const checkout = yield* CheckoutService;
       const result = yield* checkout.resumeReservationPayment(
         {
@@ -168,16 +195,16 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
         locale
       );
       if (result.status === "redirect") {
-        return {
-          checkout: { status: result.status, redirectUrl: result.redirectUrl },
-          analytics,
-        };
+        return yield* respond({
+          status: result.status,
+          redirectUrl: result.redirectUrl,
+        });
       }
       if (result.status === "qr_pending")
-        return { checkout: { status: result.status }, analytics };
-      return { checkout: { status: "unavailable" as const }, analytics };
+        return yield* respond({ status: result.status });
+      return yield* respond({ status: "unavailable" as const });
     }).pipe(
-      Effect.provide(runtime(input, analytics)),
+      Effect.provide(runtime(input, analytics, publications)),
       Effect.mapError(() => new PayStateRejected())
     )
   );
