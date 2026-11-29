@@ -1,18 +1,19 @@
 "use server";
 
-import type { CloudinaryConfigError } from "@deskohub/cloudinary";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { Effect, Layer, type Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
 import { AccountFeatureWithheldError } from "@/features/account/backend/account-feature-withheld";
 import { AccountAvatarReleaseGate } from "@/features/account/backend/account-release-gates";
+import {
+  commitAvatarUploadOverRpc,
+  prepareAvatarUploadOverRpc,
+  removeAvatarOverRpc,
+} from "@/features/account/backend/avatar-transport.server";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import {
-  CustomerAvatarService,
-  type CustomerAvatarUnavailableError,
-} from "@/features/account/backend/customer-avatar.service";
+import { CustomerAvatarService } from "@/features/account/backend/customer-avatar.service";
 import {
   admitCurrentAvatarMutation,
   removeAccountAvatar,
@@ -23,6 +24,7 @@ import { getAccountPath } from "@/features/account/routes";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
+import { avatarBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 
 export type {
@@ -53,6 +55,10 @@ const avatarUploadInputSchema: StandardSchemaV1<unknown, AvatarUploadInput> = {
   },
 };
 
+const avatarCommitInputSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({ token: Schema.NonEmptyString })
+);
+
 const avatarRemoveInputSchema: StandardSchemaV1<unknown, undefined> = {
   "~standard": {
     version: 1,
@@ -69,17 +75,9 @@ const unavailableError = (locale: Locale) =>
     message: m.accountUnavailableDescription({}, { locale }),
   });
 
-type AvatarActionError =
-  | AccountFeatureWithheldError
-  | CloudinaryConfigError
-  | CustomerAccountAccessError
-  | CustomerAvatarUnavailableError
-  | PublicSafeActionError
-  | Schema.SchemaError;
-
 const mapAvatarActionError =
   (locale: Locale) =>
-  (error: AvatarActionError): PublicSafeActionError => {
+  (error: { readonly _tag: string }): PublicSafeActionError => {
     if (error instanceof PublicSafeActionError) return error;
     if (
       error instanceof CustomerAccountAccessError ||
@@ -142,10 +140,17 @@ const uploadAvatarMutation = Effect.fn(
  */
 const removeAvatarMutation = Effect.fn(
   function* (locale: Locale) {
-    const account = yield* admitCurrentAvatarMutation;
-    const outcome = yield* removeAccountAvatar(account).pipe(
-      Effect.provide(CustomerAvatarService.Live)
+    const { transport } = yield* avatarBackend.pipe(
+      Effect.mapError(() => unavailableError(locale))
     );
+    const outcome =
+      transport === "local"
+        ? yield* Effect.flatMap(admitCurrentAvatarMutation, (account) =>
+            removeAccountAvatar(account).pipe(
+              Effect.provide(CustomerAvatarService.Live)
+            )
+          )
+        : yield* removeAvatarOverRpc(locale);
     if (outcome.status === "removed") {
       yield* revalidateAccount(locale);
     }
@@ -156,6 +161,66 @@ const removeAvatarMutation = Effect.fn(
       Effect.provide(avatarAdmissionLayer),
       Effect.mapError(mapAvatarActionError(locale))
     )
+);
+
+/**
+ * Signed parameters for the browser's direct upload to the media provider.
+ * Only an RPC deployment issues them; the image never reaches this action.
+ */
+const prepareAvatarUploadMutation = Effect.fn(
+  function* (locale: Locale) {
+    const { transport } = yield* avatarBackend.pipe(
+      Effect.mapError(() => unavailableError(locale))
+    );
+    if (transport === "local") return yield* unavailableError(locale);
+    return yield* prepareAvatarUploadOverRpc(locale);
+  },
+  (effect, locale) =>
+    effect.pipe(
+      Effect.provide(AccountAvatarReleaseGate.Live),
+      Effect.mapError(mapAvatarActionError(locale))
+    )
+);
+
+/**
+ * Makes the browser's finished direct upload the customer's avatar and
+ * revalidates the account pages once it is live.
+ */
+const commitAvatarUploadMutation = Effect.fn(
+  function* (token: string, locale: Locale) {
+    const { transport } = yield* avatarBackend.pipe(
+      Effect.mapError(() => unavailableError(locale))
+    );
+    if (transport === "local") return yield* unavailableError(locale);
+    const outcome = yield* commitAvatarUploadOverRpc(token, locale);
+    if (outcome.status === "uploaded") {
+      yield* revalidateAccount(locale);
+    }
+    return outcome;
+  },
+  (effect, _token, locale) =>
+    effect.pipe(
+      Effect.provide(AccountAvatarReleaseGate.Live),
+      Effect.mapError(mapAvatarActionError(locale))
+    )
+);
+
+const prepareCustomerAvatarUploadAction = defineWorkspaceAction(
+  {
+    operation: "account.prepare-avatar-upload",
+    schema: avatarRemoveInputSchema,
+    logInput: false,
+  },
+  (_input, { locale }) => prepareAvatarUploadMutation(locale)
+);
+
+const commitCustomerAvatarUploadAction = defineWorkspaceAction(
+  {
+    operation: "account.commit-avatar-upload",
+    schema: avatarCommitInputSchema,
+    logInput: false,
+  },
+  (input, { locale }) => commitAvatarUploadMutation(input.token, locale)
 );
 
 const uploadCustomerAvatarAction = defineWorkspaceAction(
@@ -189,3 +254,15 @@ export const removeCustomerAvatar: typeof removeCustomerAvatarAction = async (
   "use server";
   return await removeCustomerAvatarAction(...args);
 };
+
+export const prepareCustomerAvatarUpload: typeof prepareCustomerAvatarUploadAction =
+  async (...args: Parameters<typeof prepareCustomerAvatarUploadAction>) => {
+    "use server";
+    return await prepareCustomerAvatarUploadAction(...args);
+  };
+
+export const commitCustomerAvatarUpload: typeof commitCustomerAvatarUploadAction =
+  async (...args: Parameters<typeof commitCustomerAvatarUploadAction>) => {
+    "use server";
+    return await commitCustomerAvatarUploadAction(...args);
+  };

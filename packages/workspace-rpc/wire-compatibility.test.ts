@@ -6,6 +6,10 @@ import { readAccountBaseline } from "./fixtures/account-baseline";
 import accountRecorded from "./fixtures/account-baseline.json" with {
   type: "json",
 };
+import { readAvatarBaseline } from "./fixtures/avatar-baseline";
+import avatarRecorded from "./fixtures/avatar-baseline.json" with {
+  type: "json",
+};
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
 import checkoutRecorded from "./fixtures/checkout-baseline.json" with {
@@ -102,6 +106,7 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
+import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
 import { GalleryUnavailable } from "./src/gallery";
@@ -119,6 +124,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...referralsRecorded,
   ...legalRecorded,
   ...accountRecorded,
+  ...avatarRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...checkoutRecorded,
@@ -149,7 +155,8 @@ const webhookAt = "2099-07-01T09:30:00Z";
 const errorFields = (error: { readonly _tag: string }) => {
   if (
     error instanceof ReferralNoticeAccessRefused ||
-    error instanceof AccountAccessRefused
+    error instanceof AccountAccessRefused ||
+    error instanceof AvatarUnavailable
   )
     return { _tag: error._tag, reason: error.reason };
   if (error instanceof CustomerInvoicesUnavailable) {
@@ -378,6 +385,8 @@ const paymentContext = {
   documents: paymentDocuments,
 };
 
+const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
+
 const statusTimes = {
   reservedFrom: "2026-06-10T08:00:00Z",
   reservedUntil: "2026-06-10T16:00:00Z",
@@ -397,6 +406,41 @@ const statusPeople = {
 };
 
 const successValues = {
+  "Avatar.prepareUpload": [
+    {
+      token: avatarToken,
+      url: "https://api.cloudinary.invalid/v1_1/synthetic/image/upload",
+      fields: {
+        allowed_formats: "jpg,jpeg,png,webp",
+        folder: "avatars/production-staging/synthetic-account",
+        format: "webp",
+        public_id: avatarToken,
+        transformation: "c_limit,w_512,h_512",
+        signature: "synthetic-signature",
+      },
+    },
+  ],
+  "Avatar.commitUpload": [
+    {
+      result: {
+        status: "uploaded",
+        avatar: {
+          url: "https://res.cloudinary.invalid/image/upload/v7/avatars/production/synthetic-account",
+          version: 7,
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "rejected", reason: "image-dimensions-too-large" },
+      invalidated: [],
+    },
+    { result: { status: "retryable" }, invalidated: [] },
+  ],
+  "Avatar.remove": [
+    { result: { status: "removed" }, invalidated: [] },
+    { result: { status: "retryable" }, invalidated: [] },
+  ],
   "Checkout.refreshReservationStatus": [
     {
       result: {
@@ -1538,6 +1582,24 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Avatar.prepareUpload":
+      return {
+        request: { released: true },
+        rejected: new AvatarUnavailable({ reason: "withheld" }),
+      };
+    case "Avatar.commitUpload":
+      return {
+        request: { released: true, token: avatarToken },
+        rejected: new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
+    case "Avatar.remove":
+      return {
+        request: { released: false },
+        rejected: new AvatarUnavailable({ reason: "namespace" }),
+      };
     case "Passes.accountEntryPacks":
     case "Passes.accountUnlimitedPasses":
       return { request: {}, rejected: new PassesUnavailable() };
@@ -2232,6 +2294,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       let reader = read;
       if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("Avatar.")) {
+        reader = readAvatarBaseline;
       } else if (sample.tag.startsWith("CustomerInvoices.")) {
         reader = readCustomerInvoicesBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {
