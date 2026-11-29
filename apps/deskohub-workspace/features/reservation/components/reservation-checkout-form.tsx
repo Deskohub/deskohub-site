@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { FieldPath, FieldValues, UseFormReturn } from "react-hook-form";
 import { usePrepareReservationSiteTool } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
@@ -29,6 +29,7 @@ import {
   type ReservationFormData,
   type ReservationFormFieldVisitor,
   type ReservationFormSubmission,
+  type ReservationFormSubmissionContext,
   type ReservationSubmitOptions,
   submitReservationForm,
 } from "./reservation-checkout-form-submission";
@@ -333,6 +334,127 @@ function ReservationContactStep({
   );
 }
 
+/**
+ * Keeps the latest committed submission context and lets a submit wait for a
+ * background availability check (and any advertised price refresh it triggers)
+ * to finish.
+ */
+function useAvailabilitySubmissionWait<
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  baseSubmission: Omit<
+    ReservationFormSubmissionContext<Input, Data>,
+    "awaitAvailability"
+  >
+) {
+  type Context = ReservationFormSubmissionContext<Input, Data>;
+  const waitersRef = useRef<Array<(settled: Context | undefined) => void>>([]);
+  const [isAwaitingAvailability, setIsAwaitingAvailability] = useState(false);
+
+  const latestRef = useRef<Context | undefined>(undefined);
+  const awaitAvailability = () => {
+    const latest = latestRef.current;
+    if (
+      latest &&
+      !latest.availability.isPending &&
+      !latest.advertisedPrice.isFetching
+    ) {
+      return Promise.resolve(latest);
+    }
+    setIsAwaitingAvailability(true);
+    return new Promise<Context | undefined>((resolve) => {
+      waitersRef.current.push(resolve);
+    });
+  };
+  const submission: Context = {
+    ...baseSubmission,
+    awaitAvailability,
+  };
+
+  const isAvailabilityPending = submission.availability.isPending;
+  const isPriceFetching = submission.advertisedPrice.isFetching;
+
+  useEffect(() => {
+    latestRef.current = submission;
+  });
+
+  useEffect(() => {
+    if (
+      !isAwaitingAvailability ||
+      isAvailabilityPending ||
+      isPriceFetching ||
+      waitersRef.current.length === 0
+    ) {
+      return;
+    }
+    const latest = latestRef.current;
+    if (!latest) return;
+    const pendingWaiters = waitersRef.current;
+    waitersRef.current = [];
+    setIsAwaitingAvailability(false);
+    for (const resolve of pendingWaiters) resolve(latest);
+  }, [isAvailabilityPending, isAwaitingAvailability, isPriceFetching]);
+
+  useEffect(
+    () => () => {
+      const pendingWaiters = waitersRef.current;
+      waitersRef.current = [];
+      for (const resolve of pendingWaiters) resolve(undefined);
+    },
+    []
+  );
+
+  return { isAwaitingAvailability, submission };
+}
+
+/**
+ * The submit section, hidden on the contact step when support must sort out
+ * the account before it can book.
+ */
+function ReservationCheckoutFooter({
+  advertisedPrice,
+  availability,
+  checkoutCustomer,
+  disabled,
+  isAwaitingAvailability,
+  isContactStep,
+  locale,
+  submissionError,
+}: {
+  readonly advertisedPrice: ReservationCheckoutAdvertisedPrice;
+  readonly availability: ReservationCheckoutFormProps<
+    FieldValues,
+    ReservationFormData
+  >["availability"];
+  readonly checkoutCustomer: ReservationCheckoutCustomerForm;
+  readonly disabled: boolean;
+  readonly isAwaitingAvailability: boolean;
+  readonly isContactStep: boolean;
+  readonly locale: Locale;
+  readonly submissionError?: string;
+}) {
+  if (isContactStep && checkoutCustomer.status === "support-required") {
+    return null;
+  }
+
+  return (
+    <ReservationSubmitSection
+      continues={!isContactStep}
+      disabled={disabled}
+      isAvailabilityLoading={availability.isPending}
+      isPriceLoading={advertisedPrice.isFetching && !advertisedPrice.token}
+      locale={locale}
+      onRetryPrice={advertisedPrice.retry}
+      pending={isAwaitingAvailability}
+      priceError={advertisedPrice.isError}
+      retryingPrice={advertisedPrice.isFetching}
+      submissionError={submissionError}
+      unavailableMessage={availability.unavailableMessage}
+    />
+  );
+}
+
 export function ReservationCheckoutForm<
   Input extends FieldValues,
   Data extends ReservationFormData,
@@ -368,7 +490,8 @@ export function ReservationCheckoutForm<
         onEntryPackUnavailable();
       }),
   });
-  const submission = {
+  const isSubmissionActiveRef = useRef(false);
+  const { isAwaitingAvailability, submission } = useAvailabilitySubmissionWait({
     advertisedPrice,
     asksMarketingConsent,
     availability,
@@ -384,7 +507,7 @@ export function ReservationCheckoutForm<
     getReservation,
     displayedOfficePrice: heldOfficePrice?.summary,
     locale,
-  };
+  });
   const submit = (options?: ReservationSubmitOptions) =>
     submitReservationForm(submission, options);
   useReservationFormSiteTool({
@@ -426,12 +549,17 @@ export function ReservationCheckoutForm<
             // The selection step's button submits too, so the date and time
             // fields can stop an entry they can't take before the step moves
             // on.
+            event.preventDefault();
+            if (isSubmissionActiveRef.current) return;
+            isSubmissionActiveRef.current = true;
+            const finish = () => {
+              isSubmissionActiveRef.current = false;
+            };
             if (isContactStep) {
-              void submit({ event });
+              void submit({ event }).finally(finish);
               return;
             }
-            event.preventDefault();
-            void continueReservationToContact(submission);
+            void continueReservationToContact(submission).finally(finish);
           }}
           ref={formRef}
         >
@@ -456,29 +584,18 @@ export function ReservationCheckoutForm<
             selectionSummary={selectionSummary}
             total={displayedPrice.total}
           />
-          {/* Support has to sort out the account before it can book, so the
-              contact step shows only what was chosen and how to reach
-              support. */}
-          {!(
-            isContactStep && checkoutCustomer.status === "support-required"
-          ) && (
-            <ReservationSubmitSection
-              disabled={isSubmitDisabled}
-              isAvailabilityLoading={availability.isPending}
-              isPriceLoading={
-                advertisedPrice.isFetching && !advertisedPrice.token
-              }
-              locale={locale}
-              continues={!isContactStep}
-              onRetryPrice={advertisedPrice.retry}
-              priceError={advertisedPrice.isError}
-              retryingPrice={advertisedPrice.isFetching}
-              submissionError={
-                checkout.submissionError ?? emailVerification.error
-              }
-              unavailableMessage={availability.unavailableMessage}
-            />
-          )}
+          <ReservationCheckoutFooter
+            advertisedPrice={advertisedPrice}
+            availability={availability}
+            checkoutCustomer={checkoutCustomer}
+            disabled={isSubmitDisabled}
+            isAwaitingAvailability={isAwaitingAvailability}
+            isContactStep={isContactStep}
+            locale={locale}
+            submissionError={
+              checkout.submissionError ?? emailVerification.error
+            }
+          />
         </form>
       </Form>
     </ReservationFormCard>

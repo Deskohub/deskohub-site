@@ -1,0 +1,333 @@
+import { beforeEach, expect, mock, test } from "bun:test";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  checkoutSummaryChangedKeysSchema,
+  checkoutSummarySchema,
+} from "@deskohub/workspace-domain/features/checkout/checkout-summary";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  Caller,
+  type ContinueReservationPaymentRequest,
+  type SubmitReservationRequest,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc";
+import { workspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
+import { Effect, Layer, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { WorkspaceDatabase } from "../../db/database.service";
+import {
+  databaseClient,
+  databasePostgresLayer,
+} from "../../db/database-client";
+import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import type {
+  QueueMessageSendError,
+  QueuePublication,
+  QueuePublisher,
+} from "../../shared/backend/queue/queue-publisher";
+import { CacheInvalidation } from "../../shared/cache-invalidation";
+import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
+import {
+  CheckoutAnalytics,
+  type ICheckoutAnalytics,
+} from "./backend/analytics/checkout-analytics.service";
+import { CheckoutError } from "./backend/checkout/checkout-error";
+import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
+
+const orderId = workspaceReservationIdSchema.make(
+  "72823c14-d2de-4a19-94ec-8b70ad590242"
+);
+const attempt = {
+  id: paymentAttemptIdSchema.make("0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11"),
+  workspaceReservationId: orderId,
+  provider: "nexi" as const,
+  amount: { value: 0, exponent: 2, currency: "CZK" },
+};
+const wireSummary = {
+  sections: [],
+  total: { value: 0, exponent: 2, currency: "CZK" },
+};
+const timestamp = Temporal.Instant.from("2099-07-01T09:30:00Z");
+
+type Outcome = Effect.Effect<
+  unknown,
+  CheckoutError | PaidFulfillmentQueueError | QueueMessageSendError,
+  CheckoutAnalytics | CacheInvalidation | QueuePublisher
+>;
+let submitOutcome: () => Outcome = () =>
+  Effect.succeed({ status: "in_progress" });
+let referralCookie: { value?: string } = {};
+let forgetsReferral = false;
+
+const runtime = await import("./checkout-payment-runtime");
+mock.module("./checkout-payment-runtime", () => ({
+  ...runtime,
+  checkoutPaymentMode: () => Effect.succeed("nexi"),
+  getCheckoutUrls: Effect.succeed({
+    reservationStatusPath: () => "/cs-CZ/reservation/status/sample",
+  }),
+  checkoutPaymentRuntime: (input: {
+    readonly analytics: ICheckoutAnalytics;
+    readonly publications: QueuePublication[];
+  }) =>
+    Layer.mergeAll(
+      collectQueuePublications(input.publications),
+      Layer.succeed(CheckoutAnalytics, input.analytics),
+      Layer.succeed(Resume, {
+        resume: runtime
+          .publishFioPollWake({
+            accountKey: "synthetic-account",
+            deliveryId: "delivery-1",
+          })
+          .pipe(Effect.as({ status: "qr_pending" as const })),
+      })
+    ),
+}));
+const discountRuntime = await import("./checkout-discount-runtime");
+mock.module("./checkout-discount-runtime", () => ({
+  ...discountRuntime,
+  checkoutDiscountRuntime: () => Layer.empty,
+}));
+const rememberedReferral = await import(
+  "../referrals/remembered-referral.service"
+);
+mock.module("../referrals/remembered-referral.service", () => ({
+  ...rememberedReferral,
+  RememberedReferral: {
+    ...rememberedReferral.RememberedReferral,
+    inMemory: (cookie: { value?: string }) => {
+      referralCookie = cookie;
+      return Layer.empty;
+    },
+  },
+}));
+mock.module("./backend/checkout/submit-reservation", () => ({
+  submitReservation: () =>
+    submitOutcome().pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          if (forgetsReferral) delete referralCookie.value;
+        })
+      )
+    ),
+}));
+mock.module("./backend/checkout/public-reservation-payment-window", () => ({
+  makePublicReservationPaymentAccount: () => () => Effect.succeed(undefined),
+  readAuthorPaymentWindow: () =>
+    Effect.succeed({ window: { accountKey: "synthetic-account" } }),
+}));
+
+class Resume extends (await import("effect")).Context.Service<
+  Resume,
+  {
+    readonly resume: Effect.Effect<
+      { readonly status: "qr_pending" },
+      QueueMessageSendError,
+      QueuePublisher
+    >;
+  }
+>()("test/Resume") {}
+mock.module("./backend/checkout/checkout.service", () => ({
+  CheckoutService: Effect.map(Resume, ({ resume }) => ({
+    resumeReservationPayment: () => resume,
+  })),
+}));
+
+const { submitReservationRpc, continueReservationPaymentRpc } = await import(
+  "./reservation-payment-rpc"
+);
+
+const caller = Layer.succeed(Caller, {
+  correlationId: crypto.randomUUID(),
+  locale: "cs-CZ",
+  clientAddress: Option.none(),
+  userAgent: Option.none(),
+});
+
+// The mocked runtime never queries it; nothing listens on port 1.
+const database = Layer.mergeAll(
+  Layer.effect(
+    WorkspaceDatabase,
+    Effect.map(databaseClient, WorkspaceDatabase.make)
+  ),
+  Layer.effect(
+    WorkspaceDatabaseAdvisoryLock,
+    Effect.map(SqlClient.SqlClient, (client) =>
+      WorkspaceDatabaseAdvisoryLock.make({ client, maxConnections: 1 })
+    )
+  )
+).pipe(
+  Layer.provide(
+    databasePostgresLayer({
+      connectionString: "postgres://workspace:workspace@127.0.0.1:1/workspace",
+      maxConnections: 1,
+    })
+  )
+);
+
+const document = { path: "/cs-CZ/terms", hash: "a".repeat(64) };
+const release = {
+  calendarSales: false,
+  customerDiscounts: false,
+  discountCodes: false,
+  referrals: true,
+  coworkPasses: false,
+  office: false,
+  teamTable: false,
+  overnight: false,
+};
+const submitInput: typeof SubmitReservationRequest.Type = {
+  payStateToken: "synthetic.iv.payload.tag",
+  provider: "nexi",
+  release,
+  referralCode: "SYNTHETIC-REF",
+  documents: { termsAndConditions: document, operatingRules: document },
+};
+
+const submit = () =>
+  Effect.runPromise(
+    submitReservationRpc(submitInput).pipe(
+      Effect.provide(Layer.merge(caller, database))
+    )
+  );
+
+beforeEach(() => {
+  submitOutcome = () => Effect.succeed({ status: "in_progress" });
+  forgetsReferral = false;
+});
+
+test("returns zero-total fulfillment and late-payment recovery for the caller to publish", async () => {
+  submitOutcome = () =>
+    Effect.gen(function* () {
+      yield* runtime.enqueuePaidFulfillment({ orderId });
+      yield* runtime.enqueueLatePaymentRecovery({
+        paymentAttemptId: attempt.id,
+      });
+      const analytics = yield* CheckoutAnalytics;
+      yield* analytics.paymentFailed({
+        attempt,
+        timestamp,
+        failureReason: "nexi_hpp_create_unconfirmed",
+      });
+      yield* analytics.paymentCompleted({ attempt, timestamp });
+      const cache = yield* CacheInvalidation;
+      yield* cache.invalidate([
+        workspaceCacheTag(workspaceCacheTags.reservationRecords),
+      ]);
+      return {
+        status: "redirect" as const,
+        redirectUrl: "/cs-CZ/reservation/status/sample",
+        paid: true as const,
+      };
+    });
+  const response = await submit();
+  const { result, invalidated } = response;
+  expect(result.publications).toEqual([
+    {
+      topic: "workspace-paid-fulfillment",
+      message: { orderId },
+      options: { idempotencyKey: `paid-fulfillment:${orderId}` },
+    },
+    {
+      topic: "workspace-late-payment-recovery",
+      message: { paymentAttemptId: attempt.id },
+      options: { idempotencyKey: `late-payment-recovery:${attempt.id}` },
+    },
+  ]);
+  expect(result.analytics.map(({ kind }) => kind)).toEqual([
+    "failed",
+    "completed",
+  ]);
+  expect(result.analytics[0]).toMatchObject({
+    failureReason: "nexi_hpp_create_unconfirmed",
+    timestamp: timestamp.toString(),
+  });
+  expect<readonly string[]>([...invalidated]).toEqual([
+    workspaceCacheTags.reservationRecords,
+  ]);
+});
+
+test("maps an unavailable spot and other checkout errors to typed outcomes", async () => {
+  submitOutcome = () =>
+    Effect.fail(
+      new CheckoutError({
+        code: "checkout_failed",
+        message: "Spot taken.",
+        cause: new WorkspaceTableUnavailableError({
+          date: "2099-07-01",
+          reservation: { kind: "office" },
+        }),
+      })
+    );
+  expect((await submit()).result.checkout).toEqual({
+    status: "spot_unavailable",
+    date: "2099-07-01",
+    reservation: { kind: "office" },
+  });
+  submitOutcome = () =>
+    Effect.fail(
+      new CheckoutError({
+        code: "legal_consent_required",
+        message: "Consent missing.",
+      })
+    );
+  expect((await submit()).result.checkout).toEqual({
+    status: "rejected",
+    reason: "legal_consent_required",
+  });
+});
+
+test("tells the caller to forget a referral the checkout consumed", async () => {
+  expect((await submit()).result.forgetReferral).toBe(false);
+  forgetsReferral = true;
+  expect((await submit()).result.forgetReferral).toBe(true);
+});
+
+test("encodes a changed price for the wire", async () => {
+  submitOutcome = () =>
+    Effect.succeed({
+      status: "pricing_changed" as const,
+      freshPayUrl: "/cs-CZ/checkout/pay?payState=fresh",
+      freshSummary: Schema.decodeUnknownSync(checkoutSummarySchema)(
+        wireSummary
+      ),
+      changedKeys: Schema.decodeUnknownSync(checkoutSummaryChangedKeysSchema)({
+        sectionKeys: [],
+        itemKeys: [],
+      }),
+    });
+  const response = await submit();
+  const { result } = response;
+  expect(result.checkout).toMatchObject({
+    status: "pricing_changed",
+    changedKeys: { sectionKeys: [], itemKeys: [] },
+    freshSummary: wireSummary,
+  });
+});
+
+test("returns a Fio poll wake from a resumed QR payment", async () => {
+  const input: typeof ContinueReservationPaymentRequest.Type = {
+    orderId,
+    method: "qr",
+    provider: "nexi",
+    release,
+    documents: submitInput.documents,
+  };
+  const { result } = await Effect.runPromise(
+    continueReservationPaymentRpc(input).pipe(
+      Effect.provide(Layer.merge(caller, database))
+    )
+  );
+  expect(result).toEqual({
+    checkout: { status: "qr_pending" },
+    analytics: [],
+    publications: [
+      {
+        topic: "workspace-fio-account-poll",
+        message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
+        options: { idempotencyKey: "delivery-1" },
+      },
+    ],
+  });
+});

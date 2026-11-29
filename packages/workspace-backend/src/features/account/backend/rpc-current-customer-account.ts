@@ -6,7 +6,7 @@ import { CustomerAccountLinkRepository } from "./customer-account-link.repositor
 import { CustomerAccountSections } from "./customer-account-sections";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 
-/** The RPC caller's customer account, read through the caller's session. */
+/** The RPC caller's account standing, read from the forwarded session. */
 export const rpcCurrentCustomerAccount = CurrentCustomerAccount.Default.pipe(
   Layer.provide(CustomerAccountSections.Default),
   Layer.provide(CustomerAccountLinkRepository.Default),

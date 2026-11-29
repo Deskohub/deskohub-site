@@ -9,5 +9,4 @@ export {
   customerAccountIdSchema,
   customerAccountUnavailable,
   isCustomerAccountAccessDenial,
-  mapCustomerAccountFailure,
 } from "@deskohub/workspace-domain/features/account/customer-account";

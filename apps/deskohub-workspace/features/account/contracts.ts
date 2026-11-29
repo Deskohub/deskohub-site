@@ -26,7 +26,6 @@ export {
   type CustomerProfileCompletionSave,
   type CustomerProfileInput,
   type CustomerProfileSave,
-  customerProfileBusinessBillingFields,
   type ProfileCompletionReferralOutcome,
 } from "@deskohub/workspace-customer-api";
 

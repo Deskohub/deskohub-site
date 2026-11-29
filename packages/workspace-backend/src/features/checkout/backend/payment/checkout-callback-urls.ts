@@ -1,0 +1,67 @@
+import {
+  type PaymentReturnTarget,
+  passPaymentReturnTargetParam,
+} from "@deskohub/workspace-domain/features/checkout/payment-return-target";
+import type { PaymentProvider } from "./payment-provider";
+
+/**
+ * The URLs a hosted payment calls back and the reservation status page.
+ * `bypassSecret` is set only where the deployment sits behind Vercel
+ * preview protection; Nexi callbacks and status links then carry it.
+ */
+export const makeCheckoutCallbackUrls = ({
+  origin,
+  bypassSecret,
+}: {
+  readonly origin: string | URL;
+  readonly bypassSecret?: string | undefined;
+}) => {
+  const appendBypass = (url: URL, setBypassCookie = false) => {
+    if (!bypassSecret) return;
+    url.searchParams.set("x-vercel-protection-bypass", bypassSecret);
+    if (setBypassCookie)
+      url.searchParams.set("x-vercel-set-bypass-cookie", "true");
+  };
+  return {
+    notificationUrl: (provider: PaymentProvider) => {
+      const url = new URL(
+        provider === "nexi"
+          ? "/api/webhooks/nexi"
+          : "/api/webhooks/mock-payment",
+        origin
+      );
+      if (provider === "nexi") appendBypass(url);
+      return url.toString();
+    },
+    payReturnUrl: (
+      locale: string,
+      orderId: string,
+      provider: PaymentProvider,
+      outcome?: "cancelled",
+      passReturnTarget?: PaymentReturnTarget
+    ) => {
+      const url = new URL(`/${locale}/checkout/pay/return/${orderId}`, origin);
+      if (outcome) url.searchParams.set("outcome", outcome);
+      if (passReturnTarget)
+        url.searchParams.set(passPaymentReturnTargetParam, passReturnTarget);
+      if (provider === "nexi") appendBypass(url);
+      return url.toString();
+    },
+    /** A path, so it resolves against whichever host serves the response. */
+    reservationStatusPath: (input: {
+      readonly locale: string;
+      readonly orderId: string;
+      readonly outcome?: string | undefined;
+      readonly setBypassCookie?: boolean | undefined;
+    }) => {
+      const url = new URL(
+        `/${input.locale}/reservation/status/${input.orderId}`,
+        origin
+      );
+      if (input.outcome && input.outcome !== "unknown")
+        url.searchParams.set("outcome", input.outcome);
+      appendBypass(url, input.setBypassCookie);
+      return `${url.pathname}${url.search}`;
+    },
+  };
+};

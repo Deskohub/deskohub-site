@@ -33,15 +33,11 @@ import {
   type SafeActionFailure,
 } from "@/shared/utils/safe-action-client";
 
-export const preparePayStateRemotely = Effect.fnUntraced(function* (
-  submission: typeof payStateSubmissionSchema.Type,
-  preview: Effect.Success<typeof checkoutBackend>["preview"]
+export const checkoutRelease = Effect.fnUntraced(function* (
+  operation: Parameters<typeof checkoutDiscountRelease>[0]
 ) {
-  const { locale } = submission;
-  const headers = yield* currentRequestHeaders;
-  const caller = RequestCaller.protectedReservation(headers, locale);
-  const release = {
-    ...(yield* checkoutDiscountRelease("affirm_advertisement")),
+  return {
+    ...(yield* checkoutDiscountRelease(operation)),
     ...(yield* Effect.all({
       coworkPasses: CoworkPassesReleaseGate.isOpen,
       office: OfficeReleaseGate.isOpen,
@@ -49,6 +45,16 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       overnight: OvernightStayReleaseGate.isOpen,
     })),
   };
+});
+
+export const preparePayStateRemotely = Effect.fnUntraced(function* (
+  submission: typeof payStateSubmissionSchema.Type,
+  preview: Effect.Success<typeof checkoutBackend>["preview"]
+) {
+  const { locale } = submission;
+  const headers = yield* currentRequestHeaders;
+  const caller = RequestCaller.protectedReservation(headers, locale);
+  const release = yield* checkoutRelease("affirm_advertisement");
   const referralCode = yield* RememberedReferral.browserCode;
   const fallback = (cause: SafeActionFailure) =>
     new PublicSafeActionError({
@@ -201,7 +207,7 @@ const captureBookingAnalytics = Effect.fnUntraced(
     )
 );
 
-const publishCleanupSchedules = Effect.fnUntraced(
+export const publishCleanupSchedules = Effect.fnUntraced(
   function* (wireSchedules: typeof Schema.Json.Type) {
     const schedules = yield* Schema.decodeUnknownEffect(
       Schema.Array(reservationHoldCleanupScheduleSchema)

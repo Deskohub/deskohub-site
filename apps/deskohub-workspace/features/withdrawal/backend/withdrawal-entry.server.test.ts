@@ -1,4 +1,5 @@
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerAuthentication as CustomerAuthenticationCapability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -47,7 +48,7 @@ let currentUser: TestUser | null = null;
 const Authentication = Context.Service<
   Authentication,
   { readonly currentUser: Effect.Effect<TestUser | null> }
->()("@test/WithdrawalEntryAuthentication");
+>()(CustomerAuthenticationCapability.key);
 Object.assign(Authentication, {
   Default: Layer.effect(
     Authentication,
