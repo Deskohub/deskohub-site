@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer } from "effect";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestEquals,
@@ -33,10 +33,12 @@ export const loadAdvertisedPrices = Effect.fn(
         Effect.flatMap(
           Exit.match({
             onFailure: (cause) =>
-              Effect.logError("Advertised price load failed", {
-                cause,
-                reservationKind: request.reservation.kind,
-              }).pipe(Effect.as([])),
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.failCause(cause)
+                : Effect.logError("Advertised price load failed", {
+                    cause,
+                    reservationKind: request.reservation.kind,
+                  }).pipe(Effect.as([])),
             onSuccess: (advertisedPrice) =>
               Effect.succeed<Array<PreloadedAdvertisedPrice>>([
                 { request, advertisedPrice },
