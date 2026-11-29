@@ -81,6 +81,7 @@ export {
 export {
   CheckoutQueuePublication,
   CheckoutRpcs,
+  CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,
   NexiWebhookRefused,
   NexiWebhookRequest,
@@ -90,6 +91,7 @@ export {
   PayStateRejected,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  RefreshReservationStatusRequest,
   SubmitReservationRequest,
   WebhookPaymentAnalytics,
 } from "./checkout";

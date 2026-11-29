@@ -42,6 +42,7 @@ import type {
   OpenPayStateRequest,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  RefreshReservationStatusRequest,
   SubmitReservationRequest,
 } from "./checkout";
 import type { CustomerInvoiceRequest } from "./customer-invoices";
@@ -449,6 +450,12 @@ export const makeWorkspaceRpcClient = () =>
       ) =>
         withBackendFailures(
           client("AdminAccess.createStandaloneAccessCode", payload)
+        ),
+      refreshReservationStatus: (
+        payload: typeof RefreshReservationStatusRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Checkout.refreshReservationStatus", payload)
         ),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),

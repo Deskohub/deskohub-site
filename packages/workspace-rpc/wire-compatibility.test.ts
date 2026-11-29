@@ -19,6 +19,10 @@ import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-basel
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json" with {
   type: "json",
 };
+import { readCheckoutStatusBaseline } from "./fixtures/checkout-status-baseline";
+import checkoutStatusRecorded from "./fixtures/checkout-status-baseline.json" with {
+  type: "json",
+};
 import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baseline";
 import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
   type: "json",
@@ -82,6 +86,7 @@ import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
+  CheckoutStatusUnavailable,
   CliApprovalUnavailable,
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
@@ -126,6 +131,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...reservationPaymentRecorded,
   ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
+  ...checkoutStatusRecorded,
   ...protectedReservationReadsRecorded,
   ...customerInvoicesRecorded,
   ...passesReadsRecorded,
@@ -395,8 +401,198 @@ const accessCodeResult = {
   endsAt: "2026-09-10T12:00",
   issuedAt: "2026-09-10T09:00:00.000Z",
 } as const;
+const statusTimes = {
+  reservedFrom: "2026-06-10T08:00:00Z",
+  reservedUntil: "2026-06-10T16:00:00Z",
+};
+const statusPrice = { value: 45000, exponent: 2, currency: "CZK" };
+const statusPeople = {
+  contactAttends: true,
+  resendable: true,
+  invitees: [
+    {
+      id: "synthetic-invitee",
+      email: "invitee-placeholder",
+      invitationSentAt: "2026-06-09T10:00:00Z",
+      resendAvailableAt: "2026-06-09T10:01:00Z",
+    },
+  ],
+};
 
 const successValues = {
+  "Checkout.refreshReservationStatus": [
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "success",
+          table: { mode: "assigned", name: "Desk 4" },
+          tableMap: {
+            assignedTableId: "4",
+            roomName: "Open Space",
+            tables: [
+              {
+                id: "4",
+                _cloudId: "1",
+                name: "Desk 4",
+                locationName: "Open Space",
+                positionX: "10",
+                positionY: "20",
+                type: "SQUARE",
+                tags: ["cowork"],
+              },
+            ],
+          },
+          status: "paid_waiting_fulfillment",
+          paymentStatus: "paid",
+          fulfillmentStatus: "processing",
+          supportContactPrefill: { name: "Synthetic Customer" },
+          bookedSelectionSource: {
+            details: {
+              kind: "cowork",
+              entryTier: "reserved-desk",
+              coffee: true,
+              monitorOption: "2x27-qhd",
+            },
+            seats: 1,
+            ...statusTimes,
+          },
+          kind: "cowork",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "cowork",
+            entryTier: "reserved-desk",
+            coffee: true,
+            monitorOption: "2x27-qhd",
+          },
+        },
+        analytics: [
+          {
+            kind: "completed",
+            attempt: {
+              id: preparedPayState.orderId,
+              workspaceReservationId: preparedPayState.orderId,
+              provider: "nexi",
+              amount: statusPrice,
+            },
+            timestamp: preparedPayState.expiresAt,
+          },
+        ],
+        publications: [
+          {
+            topic: "workspace-paid-fulfillment",
+            message: { orderId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `paid-fulfillment:${preparedPayState.orderId}`,
+              retentionSeconds: 86400,
+            },
+          },
+        ],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "unknown",
+          status: "payment_failed",
+          paymentStatus: "failed",
+          fulfillmentStatus: "not_started",
+          retrySelectionSource: {
+            details: { kind: "table", seats: 2, durationMinutes: 60 },
+            seats: 2,
+            ...statusTimes,
+          },
+          kind: "table",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "table",
+            seats: 2,
+            durationMinutes: 60,
+          },
+          people: statusPeople,
+          inviteeAdditionEndsAt: statusTimes.reservedUntil,
+        },
+        analytics: [],
+        publications: [
+          {
+            topic: "workspace-late-payment-recovery",
+            message: { paymentAttemptId: preparedPayState.orderId },
+            options: {
+              idempotencyKey: `late-payment-recovery:${preparedPayState.orderId}`,
+            },
+          },
+        ],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "cancelled",
+          status: "pending",
+          paymentStatus: "pending",
+          fulfillmentStatus: "not_started",
+          paymentPageReopenable: true,
+          kind: "office",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "office",
+            seats: 4,
+            dayCount: 1,
+          },
+          people: { ...statusPeople, resendable: false },
+        },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        authorized: true,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "success",
+          status: "fulfilled",
+          paymentStatus: "paid",
+          fulfillmentStatus: "fulfilled",
+          kind: "meeting-room",
+          summary: {
+            ...statusTimes,
+            price: statusPrice,
+            kind: "meeting-room",
+            earlySetup: true,
+            setupFrom: "2026-06-10T07:45:00Z",
+          },
+        },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        authorized: false,
+        status: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "unknown",
+          status: "not_found",
+        },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -1393,6 +1589,17 @@ const getCallSample = (tag: string) => {
           ],
         }),
       };
+    case "Checkout.refreshReservationStatus":
+      return {
+        request: {
+          orderId: preparedPayState.orderId,
+          returnOutcome: "success",
+          includeSupportContact: true,
+          provider: "mock",
+          release: { seatingMap: true },
+        },
+        rejected: new CheckoutStatusUnavailable(),
+      };
     case "Checkout.reopenPaymentPage":
       return {
         request: { orderId: preparedPayState.orderId, mockPayments: true },
@@ -1774,6 +1981,7 @@ const getSamples = Effect.gen(function* () {
       tag === "Checkout.continueReservationPayment" ||
       isProtectedRead(tag) ||
       tag === "Checkout.reopenPaymentPage" ||
+      tag === "Checkout.refreshReservationStatus" ||
       tag === "Checkout.preparePaymentRetry";
     const expectedHeaders = protectedRead
       ? { ...baselineHeaders, cookie: protectedCookie }
@@ -1992,6 +2200,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readCheckoutWebhookBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;
+      } else if (sample.tag === "Checkout.refreshReservationStatus") {
+        reader = readCheckoutStatusBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }
