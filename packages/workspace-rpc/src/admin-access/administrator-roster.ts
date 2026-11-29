@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "../cache-tags";
-import { RequireAdministrator } from "../caller";
+import { CallerContext, RequireAdministrator } from "../caller";
 
 /** The Better Auth account identifier, branded as the domain brands it. */
 const AccountId = Schema.Trim.check(
@@ -81,4 +81,6 @@ export class AdministratorRosterRpcs extends RpcGroup.make(
       AdministratorRosterUnavailable,
     ]),
   })
-).middleware(RequireAdministrator) {}
+)
+  .middleware(RequireAdministrator)
+  .middleware(CallerContext) {}

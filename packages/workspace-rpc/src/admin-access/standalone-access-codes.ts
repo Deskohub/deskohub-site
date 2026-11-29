@@ -6,7 +6,7 @@ import {
 } from "@deskohub/workspace-admin-api/workspace-admin-api";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
-import { RequireAdministrator } from "../caller";
+import { CallerContext, RequireAdministrator } from "../caller";
 
 /**
  * The standalone access-code service couldn't answer: its attempt log or
@@ -69,4 +69,6 @@ export class StandaloneAccessCodeRpcs extends RpcGroup.make(
     success: CreateStandaloneAccessCodeResponse,
     error: StandaloneAccessCodeUnavailable,
   })
-).middleware(RequireAdministrator) {}
+)
+  .middleware(RequireAdministrator)
+  .middleware(CallerContext) {}

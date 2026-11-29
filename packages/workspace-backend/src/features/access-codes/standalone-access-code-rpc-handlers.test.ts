@@ -12,7 +12,9 @@ import {
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   Caller,
+  CallerContext,
   CallerForbidden,
+  layerCallerContextClient,
   RequireAdministrator,
   StandaloneAccessCodeRpcs,
 } from "@deskohub/workspace-rpc";
@@ -68,6 +70,13 @@ const asCustomer = Layer.succeed(RequireAdministrator, () =>
   Effect.fail(new CallerForbidden())
 );
 
+const caller = {
+  correlationId: crypto.randomUUID(),
+  locale: "cs-CZ",
+  clientAddress: Option.none(),
+  userAgent: Option.none(),
+} as const;
+
 const run = <A, E>(
   gate: Layer.Layer<RequireAdministrator>,
   create: StandaloneAccessCodeAdministration["Service"]["create"],
@@ -91,13 +100,13 @@ const run = <A, E>(
         standaloneAccessCodeRpcHandlers.pipe(
           Layer.provideMerge(gate),
           Layer.provideMerge(
-            // The administration group's own CallerContext supplies it live.
-            Layer.succeed(Caller, {
-              correlationId: crypto.randomUUID(),
-              locale: "cs-CZ",
-              clientAddress: Option.none(),
-              userAgent: Option.none(),
-            })
+            // The group's CallerContext resolves the caller; here it is fixed.
+            Layer.merge(
+              Layer.succeed(CallerContext, (effect) =>
+                Effect.provideService(effect, Caller, caller)
+              ),
+              layerCallerContextClient(caller)
+            )
           ),
           Layer.provide(
             Layer.succeed(StandaloneAccessCodeAdministration, { create })

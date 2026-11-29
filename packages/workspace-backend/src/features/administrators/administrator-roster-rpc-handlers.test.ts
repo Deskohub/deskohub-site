@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
-  AdminAccessRpcs,
+  AdministratorRosterRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -108,14 +108,12 @@ const runRoster = (
   });
   const layer = Layer.mergeAll(
     AdministratorRosterRpcHandlersOver.pipe(Layer.provide(roster)),
-    AdminCliSessionRpcHandlers,
-    StandaloneAccessCodeRpcHandlers,
     RequireAdministratorLive.pipe(Layer.provide(grants)),
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
     caller
   );
   return Effect.runPromise(
-    RpcTest.makeClient(AdminAccessRpcs, { flatten: true }).pipe(
+    RpcTest.makeClient(AdministratorRosterRpcs, { flatten: true }).pipe(
       Effect.flatMap(
         (client): Effect.Effect<Result.Result<unknown, unknown>> => {
           switch (rpc) {

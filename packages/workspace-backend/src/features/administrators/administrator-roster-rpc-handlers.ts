@@ -6,7 +6,6 @@ import {
   AdministratorRosterRpcs,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
-  CallerContext,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import {
@@ -37,60 +36,55 @@ const toRosterEntry = (grant: AccountRoleGrant) => ({
   grantedAt: grant.grantedAt.toString(),
 });
 
-/**
- * The roster group as `AdminAccessRpcs` serves it, behind the caller context
- * that resolves the session the administrator gate reads.
- */
-const ServedRosterRpcs = AdministratorRosterRpcs.middleware(CallerContext);
-
 /** The roster handlers over whichever roster the caller provides. */
-export const AdministratorRosterRpcHandlersOver = ServedRosterRpcs.toLayer(
-  ServedRosterRpcs.of({
-    "AdminAccess.listAdministrators": () =>
-      Effect.flatMap(AdministratorRoster, (roster) => roster.list).pipe(
-        Effect.map((grants) => grants.map(toRosterEntry)),
-        Effect.mapError(() => new AdministratorRosterUnavailable()),
+export const AdministratorRosterRpcHandlersOver =
+  AdministratorRosterRpcs.toLayer(
+    AdministratorRosterRpcs.of({
+      "AdminAccess.listAdministrators": () =>
+        Effect.flatMap(AdministratorRoster, (roster) => roster.list).pipe(
+          Effect.map((grants) => grants.map(toRosterEntry)),
+          Effect.mapError(() => new AdministratorRosterUnavailable()),
+          orUnavailable
+        ),
+      "AdminAccess.grantAdministrator": Effect.fn(
+        "AdminAccess.grantAdministrator"
+      )(
+        function* ({ email }) {
+          const actor = yield* actingAdministrator;
+          const roster = yield* AdministratorRoster;
+          const result = yield* roster.grant({ email, actor });
+          return { result, invalidated: [] };
+        },
+        Effect.mapError((error) => {
+          switch (error._tag) {
+            case "AdministratorAccountNotFoundError":
+              return new AdministratorAccountNotFound();
+            case "AdministratorReviewAccountError":
+              return new AdministratorReviewAccount();
+            default:
+              return new AdministratorRosterUnavailable();
+          }
+        }),
         orUnavailable
       ),
-    "AdminAccess.grantAdministrator": Effect.fn(
-      "AdminAccess.grantAdministrator"
-    )(
-      function* ({ email }) {
-        const actor = yield* actingAdministrator;
-        const roster = yield* AdministratorRoster;
-        const result = yield* roster.grant({ email, actor });
-        return { result, invalidated: [] };
-      },
-      Effect.mapError((error) => {
-        switch (error._tag) {
-          case "AdministratorAccountNotFoundError":
-            return new AdministratorAccountNotFound();
-          case "AdministratorReviewAccountError":
-            return new AdministratorReviewAccount();
-          default:
-            return new AdministratorRosterUnavailable();
-        }
-      }),
-      orUnavailable
-    ),
-    "AdminAccess.revokeAdministrator": Effect.fn(
-      "AdminAccess.revokeAdministrator"
-    )(
-      function* ({ accountId }) {
-        const actor = yield* actingAdministrator;
-        const roster = yield* AdministratorRoster;
-        const { changed } = yield* roster.revoke({ accountId, actor });
-        return { result: { changed }, invalidated: [] };
-      },
-      Effect.mapError((error) =>
-        error._tag === "AdministratorSelfRevocationError"
-          ? new AdministratorSelfRevocation()
-          : new AdministratorRosterUnavailable()
+      "AdminAccess.revokeAdministrator": Effect.fn(
+        "AdminAccess.revokeAdministrator"
+      )(
+        function* ({ accountId }) {
+          const actor = yield* actingAdministrator;
+          const roster = yield* AdministratorRoster;
+          const { changed } = yield* roster.revoke({ accountId, actor });
+          return { result: { changed }, invalidated: [] };
+        },
+        Effect.mapError((error) =>
+          error._tag === "AdministratorSelfRevocationError"
+            ? new AdministratorSelfRevocation()
+            : new AdministratorRosterUnavailable()
+        ),
+        orUnavailable
       ),
-      orUnavailable
-    ),
-  })
-);
+    })
+  );
 
 export const AdministratorRosterRpcHandlers =
   AdministratorRosterRpcHandlersOver.pipe(

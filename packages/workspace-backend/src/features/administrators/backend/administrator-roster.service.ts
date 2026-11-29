@@ -5,13 +5,13 @@ import { Context, Data, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { revokeAdministrationAgentAccess } from "../../account/backend/auth/administration-agent-access";
+import { revokeAdministrationCliAccess } from "../../admin-cli/administration-cli-access";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import {
   type AccountRoleGrant,
   AccountRoleGrants,
 } from "./account-role-grants.service";
 import { findActiveCustomerAccountByEmail } from "./active-account-by-email";
-import { revokeAdministrationCliAccess } from "./administration-cli-revocation";
 
 /** No active account signs in with the email, so it can't get the role. */
 export class AdministratorAccountNotFoundError extends Data.TaggedError(
