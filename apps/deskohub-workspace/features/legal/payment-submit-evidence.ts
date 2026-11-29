@@ -1,9 +1,4 @@
-import { Schema } from "effect";
-import {
-  type LegalEvidenceMap,
-  legalEvidenceMapSchema,
-  paymentSubmitLegalEvidenceSource,
-} from "@/features/checkout/legal-evidence";
+import { makePaymentSubmitLegalEvidence } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-evidence";
 import type { Locale } from "@/features/i18n";
 import {
   getLegalDocumentVersion,
@@ -11,11 +6,6 @@ import {
 } from "./document-version";
 import { getLegalDocumentPath } from "./legal-document-path";
 import type { LegalDocumentKey } from "./legal-document-summaries";
-
-const decodeLegalEvidenceMap = Schema.decodeUnknownSync(
-  legalEvidenceMapSchema,
-  { onExcessProperty: "error" }
-);
 
 /** The documents a customer accepts when they submit a payment. */
 const paymentSubmitLegalDocumentKeys = [
@@ -85,54 +75,17 @@ export const isCurrentPaymentSubmitLegalAcceptance = (
  * `document_key` value already stored in `legal_evidence_events`, which is
  * camelCase while the documents' own keys are kebab-case.
  */
-export const getPaymentSubmitLegalEvidence = (input: {
-  readonly locale: Locale;
-  readonly acceptedAt: string;
-  /**
-   * Whether checkout required, and so received, the customer's
-   * early-performance consent. Checkout makes that decision; the terms record
-   * only carries it.
-   */
-  readonly earlyPerformanceConsent: boolean;
-  /** The Entry pack checkout also asked the buyer to request immediate use. */
-  readonly entryPackEarlyStartRequested?: true;
-  readonly unlimitedPassEarlyStartRequested?: true;
-}): LegalEvidenceMap => {
-  const termsAndConditions = getAcceptedDocument(
-    input.locale,
-    "terms-and-conditions"
-  );
-  const operatingRules = getAcceptedDocument(input.locale, "operating-rules");
-
-  return decodeLegalEvidenceMap({
-    [termsAndConditions.hash]: {
-      documentKey: "termsAndConditions",
-      documentHash: termsAndConditions.hash,
-      accepted: true,
-      acceptedAt: input.acceptedAt,
-      locale: input.locale,
-      source: paymentSubmitLegalEvidenceSource,
-      document: termsAndConditions,
-      acknowledgements: input.earlyPerformanceConsent
-        ? {
-            earlyPerformanceConsent: true,
-            ...(input.entryPackEarlyStartRequested && {
-              entryPackEarlyStartRequested: true,
-            }),
-            ...(input.unlimitedPassEarlyStartRequested && {
-              unlimitedPassEarlyStartRequested: true,
-            }),
-          }
-        : undefined,
-    },
-    [operatingRules.hash]: {
-      documentKey: "operatingRules",
-      documentHash: operatingRules.hash,
-      accepted: true,
-      acceptedAt: input.acceptedAt,
-      locale: input.locale,
-      source: paymentSubmitLegalEvidenceSource,
-      document: operatingRules,
-    },
+export const getPaymentSubmitLegalEvidence = (
+  input: Omit<
+    Parameters<typeof makePaymentSubmitLegalEvidence>[0],
+    "termsAndConditions" | "operatingRules"
+  >
+) =>
+  makePaymentSubmitLegalEvidence({
+    ...input,
+    termsAndConditions: getAcceptedDocument(
+      input.locale,
+      "terms-and-conditions"
+    ),
+    operatingRules: getAcceptedDocument(input.locale, "operating-rules"),
   });
-};

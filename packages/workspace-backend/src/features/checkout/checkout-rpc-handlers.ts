@@ -9,10 +9,9 @@ import {
   CheckoutRpcs,
   PayStateRejected,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
 import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
@@ -23,22 +22,21 @@ import {
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
+import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
 import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
+import { preparePaymentRetryRpc } from "./prepare-payment-retry-rpc";
 import { reopenPaymentPageRpc } from "./reopen-payment-page-rpc";
 
-const checkoutKeys = Layer.unwrap(
-  Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(
-    Effect.map((keyRing) =>
-      SealedStateKeys.fromConfiguration(Redacted.value(keyRing))
-    )
-  )
-);
+import {
+  continueReservationPaymentRpc,
+  submitReservationRpc,
+} from "./reservation-payment-rpc";
 
 const payableCheckout = PayableCheckout.Default.pipe(
   Layer.provide(
     Layer.mergeAll(PaymentAttemptRepository.Default, ContainerDotypos)
   ),
-  Layer.provideMerge(checkoutKeys)
+  Layer.provideMerge(checkoutPayStateKeys)
 );
 
 const discountMutation = <A extends object, E, R>(
@@ -73,6 +71,9 @@ const customerAccountRejection = (
 
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({
+    "Checkout.submitReservation": submitReservationRpc,
+    "Checkout.continueReservationPayment": continueReservationPaymentRpc,
+    "Checkout.preparePaymentRetry": preparePaymentRetryRpc,
     "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
     "Checkout.preparePayState": Effect.fnUntraced(function* (input) {
       const { locale } = yield* Caller;
@@ -169,7 +170,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
         locale,
         reservationKind,
       }).pipe(
-        Effect.provide(checkoutKeys),
+        Effect.provide(checkoutPayStateKeys),
         Effect.mapError(() => new PayStateRejected())
       );
       return yield* Schema.encodeEffect(signedPayStateSchema)(state).pipe(

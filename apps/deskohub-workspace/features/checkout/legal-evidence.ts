@@ -1,7 +1,6 @@
 export {
   type LegalEvidenceAcknowledgements,
   type LegalEvidenceEventId,
-  type LegalEvidenceMap,
   legalEvidenceEventIdSchema,
   legalEvidenceMapSchema,
   paymentSubmitLegalEvidenceSource,

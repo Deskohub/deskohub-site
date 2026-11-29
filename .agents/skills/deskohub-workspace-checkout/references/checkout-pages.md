@@ -12,7 +12,7 @@
 - Mark a failed snapshot load uncacheable with `cacheLife({ expire: 0 })` before it rejects.
 - Reference a `"use cache"` function only inside a callback, never as a value during module evaluation. The compiler turns it into a binding assigned later, so an eager reference is `undefined` and fails the build during page-data collection.
 - Cowork selection queries request only the selected date; only the calendar range query spans the booking horizon.
-- Gate Submit on pending availability for the current selection, not on a background refetch. `ensureAvailable` re-checks on submit.
+- Submit awaits pending availability for the current selection rather than disabling the button or showing loading copy while the check runs; a background refetch of settled availability does not hold up submit. `ensureAvailable` re-checks on submit.
 
 ### Edit from Pay
 

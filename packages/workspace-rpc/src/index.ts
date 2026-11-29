@@ -40,10 +40,15 @@ export {
   CapabilityExchangeRejected,
 } from "./capabilities";
 export {
+  CheckoutQueuePublication,
   CheckoutRpcs,
+  ContinueReservationPaymentRequest,
   OpenPayStateRequest,
+  PaymentAnalytics,
   PayStateRejected,
+  PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  SubmitReservationRequest,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";

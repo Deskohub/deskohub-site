@@ -1096,9 +1096,9 @@ describe("ReservationCheckoutForm", () => {
       emailVerificationState = {};
 
       for (const props of [
-        { availability: { isPending: true } },
         { advertisedPrice: { ...signedPrice, isFetching: true } },
         { advertisedPrice: { isError: true, token: "stale-price" } },
+        { availability: { isPending: false, unavailableMessage: "Taken" } },
       ]) {
         view.rerender(
           <Harness
@@ -1109,6 +1109,247 @@ describe("ReservationCheckoutForm", () => {
         );
         expect(getSubmitButton(view).disabled).toBe(true);
       }
+
+      view.rerender(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+          checkoutCustomer={linked()}
+        />
+      );
+      expect(getSubmitButton(view).disabled).toBe(false);
+      expect(getSubmitButton(view).dataset.reservationAvailabilityLoading).toBe(
+        "true"
+      );
+      expect(
+        view.queryByText(m.reservationAvailabilityLoading({}, en))
+      ).toBeNull();
+    });
+
+    test("awaits a background availability check when continuing from the selection step", async () => {
+      initialStep = "selection";
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+        />
+      );
+
+      expect(getContinueButton(view).disabled).toBe(false);
+      expect(
+        view.queryByText(m.reservationAvailabilityLoading({}, en))
+      ).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(getContinueButton(view));
+      });
+
+      expect(querySubmitButton(view)).toBeNull();
+      expect(getContinueButton(view).disabled).toBe(true);
+      expect(getContinueButton(view).getAttribute("aria-busy")).toBe("true");
+
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={{ isPending: false }}
+          />
+        );
+      });
+
+      await waitFor(() => expect(querySubmitButton(view)).not.toBeNull());
+    });
+
+    test("stays on the selection step when an awaited availability check reports unavailable", async () => {
+      initialStep = "selection";
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+        />
+      );
+
+      await act(async () => {
+        fireEvent.click(getContinueButton(view));
+      });
+
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={{ isPending: false, unavailableMessage: "Taken" }}
+          />
+        );
+      });
+
+      await waitFor(() =>
+        expect(capturePrePaymentOutcome.mock.calls).toEqual([
+          ["availability_changed"],
+        ])
+      );
+      expect(querySubmitButton(view)).toBeNull();
+      expect(view.getByText("Taken")).toBeDefined();
+      expect(setSubmissionError).not.toHaveBeenCalled();
+
+      // Changing to an available selection clears the error without needing a
+      // retry submit to wipe a stale submission error.
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={{ isPending: false }}
+          />
+        );
+      });
+      expect(view.queryByText("Taken")).toBeNull();
+      expect(getContinueButton(view).disabled).toBe(false);
+    });
+
+    test("awaits a background availability check on submit and starts checkout once settled", async () => {
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+          checkoutCustomer={linked()}
+        />
+      );
+
+      await act(async () => {
+        fireEvent.click(getSubmitButton(view));
+      });
+
+      expect(startCheckout).not.toHaveBeenCalled();
+      expect(getSubmitButton(view).disabled).toBe(true);
+      expect(getSubmitButton(view).getAttribute("aria-busy")).toBe("true");
+
+      // Also wait if availability settlement triggers a price refresh before
+      // starting checkout with the fresh token.
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={{ ...signedPrice, isFetching: true }}
+            availability={{ isPending: false }}
+            checkoutCustomer={linked()}
+          />
+        );
+      });
+      expect(startCheckout).not.toHaveBeenCalled();
+
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={{ isError: false, token: "refreshed-price" }}
+            availability={{ isPending: false }}
+            checkoutCustomer={linked()}
+          />
+        );
+      });
+
+      await waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(1));
+      expect(startCheckout.mock.calls[0]?.[0]).toMatchObject({
+        advertisedPriceToken: "refreshed-price",
+      });
+    });
+
+    test("rejects submission after awaiting an availability check that turns out unavailable", async () => {
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+          checkoutCustomer={linked()}
+        />
+      );
+
+      await act(async () => {
+        fireEvent.click(getSubmitButton(view));
+      });
+      expect(startCheckout).not.toHaveBeenCalled();
+
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={{ isPending: false, unavailableMessage: "Taken" }}
+            checkoutCustomer={linked()}
+          />
+        );
+      });
+
+      await waitFor(() =>
+        expect(setSubmissionError.mock.calls).toEqual([["Taken"]])
+      );
+      expect(capturePrePaymentOutcome.mock.calls).toEqual([
+        ["availability_changed"],
+      ]);
+      expect(startCheckout).not.toHaveBeenCalled();
+    });
+
+    test("rejects invalid fields immediately instead of waiting on background availability", async () => {
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+          requiresName
+        />
+      );
+
+      await act(async () => {
+        fireEvent.click(getSubmitButton(view));
+      });
+
+      expect(capturePrePaymentOutcome.mock.calls).toEqual([["validation"]]);
+      expect(getSubmitButton(view).getAttribute("aria-busy")).toBeNull();
+      expect(verifyEmail).not.toHaveBeenCalled();
+    });
+
+    test("ignores a synchronous duplicate submit while awaiting availability", async () => {
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+          checkoutCustomer={linked()}
+        />
+      );
+      const formElement = elementOf(
+        view.container.querySelector("form"),
+        HTMLFormElement
+      );
+
+      await act(async () => {
+        fireEvent.submit(formElement);
+        fireEvent.submit(formElement);
+      });
+
+      await act(async () => {
+        view.rerender(
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={{ isPending: false }}
+            checkoutCustomer={linked()}
+          />
+        );
+      });
+
+      await waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(1));
+    });
+
+    test("cancels a pending availability wait cleanly on unmount", async () => {
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          availability={{ isPending: true }}
+          checkoutCustomer={linked()}
+        />
+      );
+
+      await act(async () => {
+        fireEvent.click(getSubmitButton(view));
+      });
+      await act(async () => {
+        view.unmount();
+      });
+
+      expect(startCheckout).not.toHaveBeenCalled();
     });
 
     test("shows a checkout or email verification error", () => {

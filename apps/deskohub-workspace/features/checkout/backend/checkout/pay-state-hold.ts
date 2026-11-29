@@ -4,7 +4,6 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 
 export {
   getPayStateHoldExpiresAt,
-  toPayStateHoldExpiresAt,
   withPayStateHoldExpiry,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-hold-deadline";
 

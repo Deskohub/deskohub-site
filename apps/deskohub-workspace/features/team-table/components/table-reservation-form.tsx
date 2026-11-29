@@ -416,9 +416,7 @@ export function TableReservationForm({
         />
       </div>
       <p className="text-sm text-navy-blue/72 empty:sr-only" role="status">
-        {isPending
-          ? m.reservationAvailabilityLoading({}, { locale })
-          : availability.unavailableMessage}
+        {!isPending && availability.unavailableMessage}
       </p>
       {hasSize && (
         <FormField
