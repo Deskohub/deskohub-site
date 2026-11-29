@@ -15,7 +15,6 @@ export {
   isInvoiceCurrencyPayable,
   type ManualInvoicePayment,
   ManualInvoiceValidationError,
-  type NormalizedManualInvoiceInput,
   normalizeManualInvoiceInput,
   normalizeManualInvoiceLines,
 } from "@deskohub/workspace-backend/features/accounting/manual-invoice";
