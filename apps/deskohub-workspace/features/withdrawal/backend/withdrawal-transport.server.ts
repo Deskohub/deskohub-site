@@ -68,8 +68,7 @@ const withSignedInCustomer = <A, E>(
  * failure, like any transport failure, as an unavailable withdrawal.
  */
 const remoteFailure = (error: { readonly _tag: string }) =>
-  error instanceof WithdrawalUnavailable ||
-  error._tag === "BackendUnavailable"
+  error instanceof WithdrawalUnavailable || error._tag === "BackendUnavailable"
     ? new WithdrawalUnavailableError({
         message: "The Workspace backend could not serve the withdrawal.",
         cause: error,
@@ -179,6 +178,9 @@ export const withdrawWithTransport = Effect.fnUntraced(function* (
   }
   return {
     status: "withdrawn",
-    receipt: { ...receipt, withdrawalId: withdrawalIdSchema.make(receipt.withdrawalId) },
+    receipt: {
+      ...receipt,
+      withdrawalId: withdrawalIdSchema.make(receipt.withdrawalId),
+    },
   } satisfies WithdrawalResult;
 });

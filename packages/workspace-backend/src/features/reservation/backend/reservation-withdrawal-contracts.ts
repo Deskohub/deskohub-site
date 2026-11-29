@@ -110,16 +110,18 @@ export class ReservationWithdrawalContracts extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(
+  /** The reader over the host's database and Dotypos client. */
+  static ForProvidedDotypos = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
         ReservationBookingDetails.Default,
         LegalEvidenceEventRepository.Default,
         PaymentAttemptRepository.Default
       ).pipe(Layer.provideMerge(WorkspaceReservationRepository.Default))
-    ),
-    Layer.provide(ContainerDotypos)
+    )
   );
+
+  static Live = this.ForProvidedDotypos.pipe(Layer.provide(ContainerDotypos));
 }
 
 /** Legal evidence a reservation's checkout records: well under this many events. */

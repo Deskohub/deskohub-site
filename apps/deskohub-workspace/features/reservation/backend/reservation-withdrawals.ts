@@ -111,7 +111,7 @@ export class ReservationWithdrawals extends Context.Service<
           Layer.provide(WorkspaceReservationService.Default),
           Layer.provideMerge(WorkspaceReservationRepository.Default)
         ),
-        ReservationWithdrawalContracts.Live
+        ReservationWithdrawalContracts.ForProvidedDotypos
       )
     ),
     Layer.provide(

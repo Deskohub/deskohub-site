@@ -3,6 +3,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, spyOn, test } from "bun:test";
+import { WithdrawableContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-readers";
 import { Effect, Layer, Option } from "effect";
 import {
   CustomerAccountContactService,
@@ -33,6 +34,7 @@ import {
 } from "./withdrawal.repository";
 import { WithdrawalService } from "./withdrawal.service";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
+import { WithdrawalRecording } from "./withdrawal-recording";
 import { getWithdrawalSettlementStatus } from "./withdrawal-settlement-status";
 
 const accountId = customerAccountIdSchema.make("account-1");
@@ -287,12 +289,19 @@ const makeHarness = (options: {
   const layer = WithdrawalService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        repository,
         emails,
         Layer.succeed(WithdrawableContractFamilies, { get: () => family }),
-        sections,
-        contacts
-      )
+        WithdrawalRecording.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(WithdrawableContractReaders, {
+                get: () => family,
+              }),
+              contacts
+            )
+          )
+        )
+      ).pipe(Layer.provideMerge(Layer.mergeAll(repository, sections)))
     )
   );
 

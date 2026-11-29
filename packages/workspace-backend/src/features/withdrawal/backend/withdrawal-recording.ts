@@ -23,7 +23,10 @@ import type {
   WithdrawableContractRef,
 } from "../withdrawable-contract";
 import { WithdrawableContractReaders } from "./withdrawable-contract-readers";
-import { type ContractWithdrawal, WithdrawalRepository } from "./withdrawal.repository";
+import {
+  type ContractWithdrawal,
+  WithdrawalRepository,
+} from "./withdrawal.repository";
 
 export class WithdrawalRefusedError extends Data.TaggedError(
   "WithdrawalRefusedError"
@@ -251,90 +254,90 @@ export class WithdrawalRecording extends Context.Service<
                   )
                 : undefined;
             return yield* sections.withActiveAccount(
-                input.accountId,
-                Effect.gen(function* () {
-                  const held = yield* HeldCustomerAccount;
-                  const submittedAt = Temporal.Now.instant();
-                  const assessed = yield* assessHeld(
-                    family,
-                    input,
-                    submittedAt
-                  ).pipe(
-                    Effect.catchIf(
-                      (error) =>
-                        error._tag === "WithdrawalRefusedError" &&
-                        error.reason === "already_withdrawn",
-                      () => Effect.succeed(undefined)
-                    )
-                  );
-                  if (!assessed) {
-                    const existing = yield* repository
-                      .findByContract(input.contract)
-                      .pipe(
-                        Effect.mapError(ledgerUnavailable),
-                        Effect.flatMap(
-                          Option.match({
-                            onNone: () =>
-                              Effect.fail(
-                                new WithdrawalRefusedError({
-                                  reason: "not_found",
-                                })
-                              ),
-                            onSome: Effect.succeed,
-                          })
-                        )
-                      );
-                    return {
-                      withdrawal: existing,
-                      recorded: false,
-                      receiptEmail: held.email,
-                    };
-                  }
-                  if (input.refundTermsKey === undefined) {
-                    return yield* new WithdrawalRefusedError({
-                      reason: "not_withdrawable",
-                    });
-                  }
-                  const { contract, assessment } = assessed;
-                  const quote = makeWithdrawalQuote(
-                    contract,
-                    assessment,
-                    profileName,
-                    held.email
-                  );
-                  if (input.refundTermsKey !== quote.refundTermsKey) {
-                    return yield* new WithdrawalRefundChangedError({ quote });
-                  }
-                  if (customerName === null) {
-                    return yield* new WithdrawalNameRequiredError();
-                  }
-                  const result = yield* repository
-                    .record({
-                      contract: contract.ref,
-                      accountId: input.accountId,
-                      locale: input.locale,
-                      contractLabel: contract.label,
-                      statementName: customerName,
-                      submittedAt,
-                      periodEndsAt: assessment.periodEndsAt,
-                      paidAmount: contract.paidAmount,
-                      refundAmount: assessment.refundAmount,
-                      refundBasis: assessment.refundBasis,
-                      bookingIntervals: contract.bookingIntervals,
-                    })
+              input.accountId,
+              Effect.gen(function* () {
+                const held = yield* HeldCustomerAccount;
+                const submittedAt = Temporal.Now.instant();
+                const assessed = yield* assessHeld(
+                  family,
+                  input,
+                  submittedAt
+                ).pipe(
+                  Effect.catchIf(
+                    (error) =>
+                      error._tag === "WithdrawalRefusedError" &&
+                      error.reason === "already_withdrawn",
+                    () => Effect.succeed(undefined)
+                  )
+                );
+                if (!assessed) {
+                  const existing = yield* repository
+                    .findByContract(input.contract)
                     .pipe(
-                      Effect.mapError((error) =>
-                        error._tag === "WithdrawalContractChangedError"
-                          ? new WithdrawalRefusedError({
-                              reason: "not_withdrawable",
-                            })
-                          : ledgerUnavailable(error)
+                      Effect.mapError(ledgerUnavailable),
+                      Effect.flatMap(
+                        Option.match({
+                          onNone: () =>
+                            Effect.fail(
+                              new WithdrawalRefusedError({
+                                reason: "not_found",
+                              })
+                            ),
+                          onSome: Effect.succeed,
+                        })
                       )
                     );
-                  return { ...result, receiptEmail: held.email };
-                }),
-                passPurchaseOrderId ? { passPurchaseOrderId } : undefined
-              );
+                  return {
+                    withdrawal: existing,
+                    recorded: false,
+                    receiptEmail: held.email,
+                  };
+                }
+                if (input.refundTermsKey === undefined) {
+                  return yield* new WithdrawalRefusedError({
+                    reason: "not_withdrawable",
+                  });
+                }
+                const { contract, assessment } = assessed;
+                const quote = makeWithdrawalQuote(
+                  contract,
+                  assessment,
+                  profileName,
+                  held.email
+                );
+                if (input.refundTermsKey !== quote.refundTermsKey) {
+                  return yield* new WithdrawalRefundChangedError({ quote });
+                }
+                if (customerName === null) {
+                  return yield* new WithdrawalNameRequiredError();
+                }
+                const result = yield* repository
+                  .record({
+                    contract: contract.ref,
+                    accountId: input.accountId,
+                    locale: input.locale,
+                    contractLabel: contract.label,
+                    statementName: customerName,
+                    submittedAt,
+                    periodEndsAt: assessment.periodEndsAt,
+                    paidAmount: contract.paidAmount,
+                    refundAmount: assessment.refundAmount,
+                    refundBasis: assessment.refundBasis,
+                    bookingIntervals: contract.bookingIntervals,
+                  })
+                  .pipe(
+                    Effect.mapError((error) =>
+                      error._tag === "WithdrawalContractChangedError"
+                        ? new WithdrawalRefusedError({
+                            reason: "not_withdrawable",
+                          })
+                        : ledgerUnavailable(error)
+                    )
+                  );
+                return { ...result, receiptEmail: held.email };
+              }),
+              passPurchaseOrderId ? { passPurchaseOrderId } : undefined
+            );
           },
           (effect, input) => effect.pipe(annotateWithdrawalInput(input))
         ),

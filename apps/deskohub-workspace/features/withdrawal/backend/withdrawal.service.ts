@@ -46,6 +46,10 @@ import {
   withdrawalSettlementSteps,
   withdrawalStepDoneAt,
 } from "./withdrawal.repository";
+import {
+  withdrawalContractReaderFamilies,
+  withdrawalContractReaders,
+} from "./withdrawal-contract-readers";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
 import {
   type WithdrawalFailure,
@@ -497,7 +501,6 @@ export class WithdrawalService extends Context.Service<
   static ForProvidedAuthentication = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        WithdrawalRepository.Default,
         WithdrawalEmails.Live,
         WithdrawableContractFamilies.Default.pipe(
           Layer.provide(
@@ -511,11 +514,20 @@ export class WithdrawalService extends Context.Service<
               UnlimitedPassWithdrawals.Default.pipe(
                 Layer.provide(AccountingStorage.Live)
               )
-            )
+            ).pipe(Layer.provide(withdrawalContractReaderFamilies))
           )
         ),
-        CustomerAccountSections.ForProvidedAuthentication,
-        CustomerAccountContactService.ForProvidedAuthentication
+        WithdrawalRecording.Default.pipe(
+          Layer.provide(withdrawalContractReaders),
+          Layer.provide(CustomerAccountContactService.ForProvidedAuthentication)
+        )
+      ).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            WithdrawalRepository.Default,
+            CustomerAccountSections.ForProvidedAuthentication
+          )
+        )
       )
     ),
     Layer.provide(WorkspaceDatabase.Default)

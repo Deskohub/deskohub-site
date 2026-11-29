@@ -2,8 +2,11 @@
 
 import { Effect, Schema } from "effect";
 import { accountActionError } from "@/features/account/account-action-guards";
-import { requireAccountFeature } from "@/features/account/backend/account-feature-withheld";
-import type { CustomerAccountAccessError } from "@/features/account/customer-account";
+import {
+  AccountFeatureWithheldError,
+  requireAccountFeature,
+} from "@/features/account/backend/account-feature-withheld";
+import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import type { Locale } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
@@ -54,10 +57,10 @@ const withdrawalStatementSchema = Schema.toStandardSchemaV1(
  * Refusals are result data the client acts on; account failures read as the
  * account's errors, and anything else as the runtime's unexpected failure.
  */
-const whileReleased = <A, E, R>(
+const whileReleased = <A, E>(
   locale: Locale,
   kind: WithdrawableContractRef["kind"],
-  operation: Effect.Effect<A, E | CustomerAccountAccessError, R>
+  operation: Effect.Effect<A, E>
 ) =>
   Effect.gen(function* () {
     yield* requireAccountFeature("withdrawal", WithdrawalReleaseGate.isOpen);
@@ -71,12 +74,12 @@ const whileReleased = <A, E, R>(
     }
     return yield* operation;
   }).pipe(
-    Effect.catchTags({
-      CustomerAccountAccessError: (error) =>
-        Effect.fail(accountActionError(locale)(error)),
-      AccountFeatureWithheldError: (error) =>
-        Effect.fail(accountActionError(locale)(error)),
-    }),
+    Effect.catchIf(
+      (error) =>
+        error instanceof CustomerAccountAccessError ||
+        error instanceof AccountFeatureWithheldError,
+      (error) => Effect.fail(accountActionError(locale)(error))
+    ),
     Effect.provide(WithdrawalReleaseGateRequest)
   );
 
