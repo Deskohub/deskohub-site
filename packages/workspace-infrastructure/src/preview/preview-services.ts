@@ -15,6 +15,8 @@ export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
 export const previewDatabaseSecret = "workspace-backend-preview-database";
 export const previewSigningSecret = "workspace-backend-preview-signing";
+const previewCacheBypassSecret = "workspace-backend-preview-vercel-bypass";
+const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
 export const previewPilotLabel = "workspace-preview-pilot";
 export const previewGenerationLabel = "workspace-preview-generation";
 export const previewCommitLabel = "workspace-preview-commit";
@@ -61,6 +63,18 @@ export const PreviewCandidate = Schema.Struct({
   image: PreviewImage,
   signingVersion: PreviewNumber,
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
+  cacheInvalidation: Schema.optionalKey(
+    Schema.Struct({
+      frontendOrigin: Schema.String.check(
+        Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/)
+      ),
+      bypassVersion: PreviewNumber,
+      invokerEmail: Schema.String.check(
+        Schema.isPattern(/^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/)
+      ),
+    })
+  ),
+  capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
 });
 export const PreviewTarget = Schema.Struct({
   ...PreviewCandidate.fields,
@@ -80,6 +94,10 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.databaseVersion,
       target.signingVersion,
       target.workerBaseOrigin,
+      ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
+      ...(target.capabilitySigningVersion
+        ? [target.capabilitySigningVersion]
+        : []),
     ])
   ).slice(0, 32);
 
@@ -129,6 +147,33 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
       previewWorkerTag(target)
     ),
   },
+  ...(role === "tasks-worker" && target.cacheInvalidation
+    ? [
+        {
+          name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+          value: target.cacheInvalidation.frontendOrigin,
+        },
+        { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
+        {
+          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+          value: target.cacheInvalidation.invokerEmail,
+        },
+        secretEnvironment(
+          "VERCEL_AUTOMATION_BYPASS_SECRET",
+          previewCacheBypassSecret,
+          target.cacheInvalidation.bypassVersion
+        ),
+      ]
+    : []),
+  ...(role === "api" && target.capabilitySigningVersion
+    ? [
+        secretEnvironment(
+          "RESERVATION_ACCESS_TOKEN_SECRET",
+          previewCapabilitySecret,
+          target.capabilitySigningVersion
+        ),
+      ]
+    : []),
   ...(role === "api"
     ? [
         secretEnvironment(
