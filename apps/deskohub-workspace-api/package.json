@@ -10,6 +10,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@deskohub/google-oidc": "workspace:*",
     "@deskohub/workspace-backend": "workspace:*",
     "@deskohub/workspace-cloud-run": "workspace:*",
     "@deskohub/workspace-rpc": "workspace:*",

@@ -4,7 +4,9 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Effect } from "effect";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import type { managePostOrderInvoiceSchema } from "@/features/accounting/post-order-invoice";
+import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
+import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 
 type PostOrderInvoiceRequest = StandardSchemaV1.InferOutput<
@@ -17,7 +19,7 @@ export const processPostOrderInvoiceRequest = Effect.fn(
 )(function* (input: PostOrderInvoiceRequest) {
   const botProtection = yield* BotProtectionService;
   // Invoice: part of the customer's own purchase, so verified customer
-  // agents may request it; the reservation access token still applies.
+  // agents may request it; the reservation access cookie still applies.
   yield* botProtection.verifyHuman({
     verificationFailurePolicy: "deny",
     verifiedBots: { allow: customerAgentNames },
@@ -27,7 +29,10 @@ export const processPostOrderInvoiceRequest = Effect.fn(
   const access = {
     orderId: input.orderId,
     locale: input.locale,
-    accessToken: input.accessToken,
+    accessCookie: readReservationAccessCookie(
+      yield* getRequestCookies,
+      input.orderId
+    ),
   };
   if (input.operation === "resend") {
     yield* service.resendPostOrderInvoice(access);

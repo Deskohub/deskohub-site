@@ -1,6 +1,7 @@
 import "server-only";
 
 import { GoogleCalendarService } from "@deskohub/google-calendar";
+import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -16,7 +17,7 @@ import { toDiscountDefinitionProviderError } from "./discount-definition-provide
 import { DiscountProviderError } from "./errors";
 import { logDiscountResolutionFailure } from "./resolution-logging";
 
-export const calendarDiscountSourceTag = "workspace-calendar-discounts";
+export const calendarDiscountSourceTag = workspaceCacheTags.calendarDiscounts;
 
 export interface CalendarSalesSourceInput {
   readonly calendarId: SalesCalendarId;

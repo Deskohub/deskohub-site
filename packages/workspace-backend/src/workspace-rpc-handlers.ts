@@ -2,12 +2,15 @@ import {
   Caller,
   CallerContext,
   CampaignUnsubscribeRejected,
+  CapabilitiesRpcs,
+  CapabilityExchangeRejected,
   decodeCallerHeaders,
   EmailPreferencesRpcs,
   MarketingManagementAccessToken,
 } from "@deskohub/workspace-rpc";
 import { Cause, Clock, Effect, Exit, Layer, Match, References } from "effect";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
+import { exchangeCapability } from "./features/reservation/backend/exchange-capability";
 
 export const CallerContextLive = Layer.succeed(
   CallerContext,
@@ -35,8 +38,16 @@ const campaignRpc = <A, E extends { readonly _tag: string }, R>(
     )
   );
 
+type ObservedRpcError =
+  | CampaignUnsubscribeRejected
+  | CapabilityExchangeRejected;
+type ObservedRpcMethod =
+  | keyof ReturnType<typeof EmailPreferencesRpcs.of>
+  | keyof ReturnType<typeof CapabilitiesRpcs.of>;
+
 const rpcCompletion = (
-  exit: Exit.Exit<unknown, CampaignUnsubscribeRejected>
+  exit: Exit.Exit<unknown, ObservedRpcError>,
+  rpcMethod: ObservedRpcMethod
 ) => {
   if (Exit.isSuccess(exit)) {
     return {
@@ -49,7 +60,10 @@ const rpcCompletion = (
     return {
       level: "Warn",
       rpcOutcome: "typed_failure",
-      rpcErrorTag: "CampaignUnsubscribeRejected",
+      rpcErrorTag:
+        rpcMethod === "Capabilities.exchange"
+          ? "CapabilityExchangeRejected"
+          : "CampaignUnsubscribeRejected",
     } as const;
   }
   return {
@@ -59,10 +73,11 @@ const rpcCompletion = (
   } as const;
 };
 
-const observeRpc = Effect.fnUntraced(function* <A, R>(
-  rpcMethod: keyof ReturnType<typeof EmailPreferencesRpcs.of>,
-  effect: Effect.Effect<A, CampaignUnsubscribeRejected, R>
-) {
+const observeRpc = Effect.fnUntraced(function* <
+  A,
+  E extends ObservedRpcError,
+  R,
+>(rpcMethod: ObservedRpcMethod, effect: Effect.Effect<A, E, R>) {
   const startedAt = yield* Clock.currentTimeMillis;
   return yield* Effect.onExit(
     effect,
@@ -80,7 +95,7 @@ const observeRpc = Effect.fnUntraced(function* <A, R>(
         );
         return;
       }
-      const { level, rpcOutcome, rpcErrorTag } = rpcCompletion(exit);
+      const { level, rpcOutcome, rpcErrorTag } = rpcCompletion(exit, rpcMethod);
       yield* Effect.logWithLevel(level)("rpc_outcome").pipe(
         Effect.annotateLogs({ rpcMethod, rpcOutcome, rpcErrorTag, durationMs }),
         Effect.provideService(References.CurrentLogAnnotations, {})
@@ -108,5 +123,19 @@ export const WorkspaceRpcHandlers = EmailPreferencesRpcs.toLayer(
           campaignRpc(Effect.uninterruptible(preferences.unsubscribe(token)))
         ),
     });
+  })
+);
+
+export const CapabilityRpcHandlers = CapabilitiesRpcs.toLayer(
+  CapabilitiesRpcs.of({
+    "Capabilities.exchange": (input) =>
+      observeRpc(
+        "Capabilities.exchange",
+        Effect.flatMap(Caller, ({ locale }) =>
+          locale === input.locale
+            ? exchangeCapability(input)
+            : Effect.fail(new CapabilityExchangeRejected())
+        )
+      ),
   })
 );

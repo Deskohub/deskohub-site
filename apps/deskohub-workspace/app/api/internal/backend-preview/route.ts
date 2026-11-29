@@ -8,6 +8,7 @@ import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import {
+  capabilitiesTransport,
   emailPreferencesTransport,
   PreviewBackendUnavailable,
   previewBackendTarget,
@@ -113,7 +114,10 @@ export const GET = defineWorkspaceRoute(
     const transport = yield* emailPreferencesTransport.pipe(
       Effect.orElseSucceed(() => "local")
     );
-    if (transport !== "preview-rpc") {
+    const capabilityMode = yield* capabilitiesTransport.pipe(
+      Effect.orElseSucceed(() => "local")
+    );
+    if (transport !== "preview-rpc" && capabilityMode !== "preview-rpc") {
       return notFound();
     }
     return yield* withPreviewBackendDeadline(readPreviewBackend).pipe(

@@ -1,12 +1,13 @@
 import "./temporal";
 import {
   CallerContextLive,
+  CapabilityRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
 import {
-  EmailPreferencesRpcs,
   WorkspaceRpcSerialization,
+  WorkspaceRpcs,
 } from "@deskohub/workspace-rpc";
 import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Layer } from "effect";
@@ -24,11 +25,12 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
   RpcServer.layerHttp({
     ...workspaceRpcOptions,
     path,
-    group: EmailPreferencesRpcs,
+    group: WorkspaceRpcs,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
         WorkspaceRpcHandlers,
+        CapabilityRpcHandlers,
         CallerContextLive,
         WorkspaceRpcSerialization
       )

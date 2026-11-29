@@ -257,6 +257,28 @@ export const alertPolicyDeclarations = (
         ]
       : []),
     {
+      id: "CacheInvalidationExhaustedAlert",
+      props: {
+        ...common,
+        displayName: `Workspace ${config.stage}: cache invalidation exhausted`,
+        severity: "ERROR",
+        combiner: "OR",
+        conditions: [
+          {
+            displayName: "Cache invalidation delivery exhausted",
+            conditionMatchedLog: {
+              filter:
+                'resource.type = "cloud_run_revision" AND severity >= ERROR AND jsonPayload.event = "cache_invalidation_exhausted"',
+            },
+          },
+        ],
+        alertStrategy: {
+          notificationRateLimit: { period: "300s" },
+          autoClose: "1800s",
+        },
+      },
+    },
+    {
       id: "QueueBacklogAlert",
       props: {
         ...common,

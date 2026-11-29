@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./cache-tags": "./src/cache-tags.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
@@ -13,6 +14,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@deskohub/cache-tag-hash": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "effect": "4.1.4"
   },

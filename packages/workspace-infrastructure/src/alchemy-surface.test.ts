@@ -177,6 +177,29 @@ describe("Alchemy beta.87 surface", () => {
     );
   });
 
+  test("grants publishers enqueue access on the cache invalidation queue when enabled", async () => {
+    const enabled = await evaluate(
+      declareWorkspaceFoundation({
+        ...sandboxConfig,
+        cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
+      })
+    );
+    expect(enabled.exit._tag).toBe("Success");
+    for (const [workload, account] of [
+      ["Api", sandboxConfig.serviceAccounts.apiRuntime],
+      ["TasksWorker", sandboxConfig.serviceAccounts.tasksWorkerRuntime],
+      ["SchedulerWorker", sandboxConfig.serviceAccounts.schedulerWorkerRuntime],
+    ]) {
+      const grant = enabled.resources[`CacheInvalidationEnqueuer${workload}`];
+      expect(grant?.Props).toMatchObject({
+        kind: "cloudtasks.queue",
+        role: "roles/cloudtasks.enqueuer",
+        member: `serviceAccount:${account}`,
+      });
+      expect(isOutput(grant?.Props.name)).toBe(true);
+    }
+  });
+
   test("registers every foundation resource under a distinct logical ID", async () => {
     const enabled = await evaluate(
       declareWorkspaceFoundation({ ...sandboxConfig, schedulesEnabled: true })
@@ -187,9 +210,9 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       "GCP.IAM.Member": 3,
-      "GCP.CloudTasks.Queue": 6,
+      "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
-      "GCP.Monitoring.AlertPolicy": 3,
+      "GCP.Monitoring.AlertPolicy": 4,
     });
     // The publisher and API reader grants name the declared bucket's output.
     for (const id of [
@@ -944,6 +967,7 @@ describe("Alchemy beta.87 surface", () => {
       ],
     ]);
     expect(alertPolicyDeclarations(sandboxConfig).map(({ id }) => id)).toEqual([
+      "CacheInvalidationExhaustedAlert",
       "QueueBacklogAlert",
       "ServerErrorRateAlert",
       "SchedulerFailureAlert",

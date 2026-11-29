@@ -2,7 +2,7 @@
  * The Workspace queue topics and the worker route that consumes each one.
  * A Cloud Tasks queue carries its topic's name as its queue ID.
  */
-export const workspaceQueueTopics = {
+export const vercelQueueTopics = {
   "workspace-email-campaign-send": "/api/queues/workspace/email-campaign-send",
   "workspace-email-automation-unit":
     "/api/queues/workspace/email-automation-unit",
@@ -13,6 +13,11 @@ export const workspaceQueueTopics = {
   "workspace-reservation-hold-cleanup":
     "/api/queues/workspace/reservation-hold-cleanup",
 } as const satisfies Record<string, `/api/queues/workspace/${string}`>;
+
+export const workspaceQueueTopics = {
+  ...vercelQueueTopics,
+  "workspace-cache-invalidation": "/api/queues/workspace/cache-invalidation",
+} as const;
 
 export type WorkspaceQueueTopic = keyof typeof workspaceQueueTopics;
 

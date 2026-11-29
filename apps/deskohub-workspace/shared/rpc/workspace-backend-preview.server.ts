@@ -16,10 +16,10 @@ export class PreviewBackendUnavailable extends Data.TaggedError(
   "PreviewBackendUnavailable"
 ) {}
 
-const emailPreferencesTransportSetting = Config.schema(
-  Schema.Literals(["local", "rpc"]),
-  "WORKSPACE_EMAIL_PREFERENCES_TRANSPORT"
-).pipe(Config.withDefault("local"));
+const transportSetting = (name: string) =>
+  Config.schema(Schema.Literals(["local", "rpc"]), name).pipe(
+    Config.withDefault("local")
+  );
 
 const runtimeSettings = Config.all({
   VERCEL_ENV: Config.String("VERCEL_ENV").pipe(Config.withDefault("")),
@@ -31,8 +31,8 @@ const runtimeSettings = Config.all({
   ),
 });
 
-export const emailPreferencesTransport = Effect.gen(function* () {
-  const transport = yield* emailPreferencesTransportSetting;
+const resolveTransport = Effect.fnUntraced(function* (name: string) {
+  const transport = yield* transportSetting(name);
   if (transport === "local") {
     return transport;
   }
@@ -51,6 +51,10 @@ export const emailPreferencesTransport = Effect.gen(function* () {
   }
   return "unclassified-rpc";
 });
+
+export const emailPreferencesTransport = resolveTransport(
+  "WORKSPACE_EMAIL_PREFERENCES_TRANSPORT"
+);
 
 const previewBindingConfig = Config.all({
   commitSha: Config.String("VERCEL_GIT_COMMIT_SHA"),
@@ -86,8 +90,10 @@ export type WorkspacePreviewBinding = Effect.Success<
   typeof workspacePreviewBinding
 >;
 
-export const emailPreferencesBackend = Effect.gen(function* () {
-  const transport = yield* emailPreferencesTransport;
+const resolveBackend = Effect.fnUntraced(function* (
+  setting: ReturnType<typeof resolveTransport>
+) {
+  const transport = yield* setting;
   if (transport === "unclassified-rpc") {
     return yield* new PreviewBackendUnavailable();
   }
@@ -95,6 +101,14 @@ export const emailPreferencesBackend = Effect.gen(function* () {
     transport === "preview-rpc" ? yield* workspacePreviewBinding : undefined;
   return { transport, preview };
 });
+
+export const emailPreferencesBackend = resolveBackend(
+  emailPreferencesTransport
+);
+export const capabilitiesTransport = resolveTransport(
+  "WORKSPACE_CAPABILITIES_TRANSPORT"
+);
+export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
 
 export const previewBackendTarget = (
   audience: string,

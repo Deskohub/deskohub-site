@@ -1,16 +1,31 @@
 import { expect, test } from "bun:test";
 import { CampaignUnsubscribeTokenInvalid } from "@deskohub/workspace-domain/features/email-campaigns/campaign-token-errors";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   CampaignUnsubscribeRejected,
   CampaignUnsubscribeToken,
+  CapabilitiesRpcs,
+  CapabilityExchange,
+  CapabilityExchangeRejected,
   EmailPreferencesRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Logger, Option, References } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  References,
+  Schema,
+} from "effect";
 import { RpcTest } from "effect/rpc";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
+import { openReservationAccessCookie } from "./features/reservation/backend/reservation-access-cookie";
+import { createReservationAccessToken } from "./features/reservation/backend/reservation-access-token";
 import {
   CallerContextLive,
+  CapabilityRpcHandlers,
   WorkspaceRpcHandlers,
 } from "./workspace-rpc-handlers";
 
@@ -152,4 +167,71 @@ test("serves the first email preferences slice through RpcTest", async () => {
   for (const value of [token, rejected, accessToken, email, customerId]) {
     expect(JSON.stringify(events)).not.toContain(value);
   }
+});
+
+test("exchanges a link through RPC for a cookie bound to its reservation and locale", async () => {
+  const orderId = workspaceReservationIdSchema.make("synthetic-order");
+  const caller = {
+    correlationId: crypto.randomUUID(),
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  } as const;
+
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(CapabilitiesRpcs);
+      const token = yield* createReservationAccessToken({
+        orderId,
+        locale: caller.locale,
+      });
+      const input = Schema.decodeUnknownSync(CapabilityExchange)({
+        kind: "reservation-access",
+        locale: caller.locale,
+        token,
+        orderId,
+      });
+      const cookie = yield* client["Capabilities.exchange"](input);
+      const claims = yield* openReservationAccessCookie({
+        orderId,
+        value: cookie.value,
+      });
+      const wrongOrder = yield* Effect.flip(
+        client["Capabilities.exchange"]({
+          ...input,
+          orderId: "different-order",
+        })
+      );
+      const wrongKind = yield* Effect.flip(
+        client["Capabilities.exchange"]({ ...input, kind: "invitation" })
+      );
+      return { cookie, claims, wrongOrder, wrongKind };
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          CapabilityRpcHandlers,
+          CallerContextLive,
+          layerCallerContextClient(caller)
+        )
+      ),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({
+          RESERVATION_ACCESS_TOKEN_SECRET:
+            "synthetic reservation capability test key",
+        })
+      )
+    )
+  );
+
+  expect(result.cookie).toMatchObject({
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    path: "/",
+  });
+  expect(result.claims).toMatchObject({ orderId, locale: caller.locale });
+  expect(result.wrongOrder).toBeInstanceOf(CapabilityExchangeRejected);
+  expect(result.wrongKind).toBeInstanceOf(CapabilityExchangeRejected);
 });

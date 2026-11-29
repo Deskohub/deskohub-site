@@ -46,10 +46,12 @@ const hours = (contractTopic: string) => {
 };
 
 describe("queue contracts", () => {
-  test("cover exactly the six Vercel queue topics and their handlers", () => {
+  test("cover the legacy Vercel queues and the Cloud Tasks invalidation queue", () => {
+    expect(workspaceQueueContracts).toHaveLength(7);
     expect(vercelQueues).toHaveLength(6);
     expect(
       workspaceQueueContracts
+        .filter(({ topic }) => topic !== "workspace-cache-invalidation")
         .map(({ topic, handlerPath }) => ({ topic, handlerPath }))
         .toSorted((a, b) => a.topic.localeCompare(b.topic))
     ).toEqual(vercelQueues.toSorted((a, b) => a.topic.localeCompare(b.topic)));
@@ -183,6 +185,13 @@ describe("queue contracts", () => {
       },
       {
         maxAttempts: -1,
+        maxRetryDuration: "3600s",
+        minBackoff: "60s",
+        maxBackoff: "900s",
+        maxDoublings: 4,
+      },
+      {
+        maxAttempts: 5,
         maxRetryDuration: "3600s",
         minBackoff: "60s",
         maxBackoff: "900s",

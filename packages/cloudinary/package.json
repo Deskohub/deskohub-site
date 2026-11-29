@@ -19,6 +19,7 @@
     "./telemetry": "./src/telemetry.ts"
   },
   "dependencies": {
+    "@deskohub/cache-tag-hash": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "@deskohub/provider-request": "workspace:*",
     "@opentelemetry/api": "^1.9.0",

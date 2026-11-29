@@ -10,6 +10,7 @@ import {
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import { Config, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { cacheInvalidationRoute } from "./cache-invalidation-route";
 import {
   previewRpcPath,
   type WorkspaceRpcPath,
@@ -128,6 +129,9 @@ export const workspaceRoutes = <E, R>(
       );
       const health = HttpServerResponse.text("ok");
       const healthRoutes = Layer.mergeAll(
+        role === "tasks-worker"
+          ? cacheInvalidationRoute(stage === "preview")
+          : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),
         HttpRouter.add("GET", "/health", health)
       );

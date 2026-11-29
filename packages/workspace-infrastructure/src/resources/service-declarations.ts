@@ -133,6 +133,32 @@ const containers = (
           ]
         : []),
       ...invokerEnvironment(config, workload),
+      ...(config.cacheInvalidationFrontendOrigin
+        ? [
+            { name: "WORKSPACE_TASKS_PROJECT_ID", value: config.projectId },
+            { name: "WORKSPACE_TASKS_LOCATION", value: config.region },
+            ...(workload === "tasks-worker"
+              ? []
+              : [
+                  {
+                    name: "WORKSPACE_TASKS_AUDIENCE",
+                    value: workloadAudience(config, "tasks-worker"),
+                  },
+                  {
+                    name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+                    value: config.serviceAccounts.tasksInvoker,
+                  },
+                ]),
+          ]
+        : []),
+      ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin
+        ? [
+            {
+              name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+              value: config.cacheInvalidationFrontendOrigin,
+            },
+          ]
+        : []),
       ...secretEnvironment(config, workload),
     ],
     // Cloud Run routes traffic to an instance only once it reports healthy.

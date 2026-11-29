@@ -37,6 +37,9 @@ jobs:
       GCP_PRODUCTION_STATE_BUCKET: ${{ vars.GCP_PRODUCTION_STATE_BUCKET }}
       GCP_PRODUCTION_DATABASE_URL_VERSION: ${{ vars.GCP_PRODUCTION_DATABASE_URL_VERSION }}
       GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION: ${{ vars.GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION }}
+      WORKSPACE_CACHE_INVALIDATION_ENABLED: ${{ vars.WORKSPACE_CACHE_INVALIDATION_ENABLED }}
+      WORKSPACE_CAPABILITIES_TRANSPORT: ${{ vars.WORKSPACE_CAPABILITIES_TRANSPORT }}
+      GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION: ${{ vars.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION }}
       GCP_PRODUCTION_ALERT_CHANNELS: ${{ vars.GCP_PRODUCTION_ALERT_CHANNELS }}
       POSTHOG_INGEST_HOST: ${{ vars.POSTHOG_INGEST_HOST }}
       NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${{ vars.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN }}
@@ -71,6 +74,27 @@ jobs:
           token_format: access_token
           access_token_lifetime: 3600s
           create_credentials_file: false
+
+      - name: Verify authenticated cache invalidation readiness
+        if: vars.WORKSPACE_CACHE_INVALIDATION_ENABLED == 'true'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          origin=https://workspace.deskohub.cz
+          signer="workspace-tasks-worker@${GOOGLE_PROJECT_ID}.iam.gserviceaccount.com"
+          id_token="$(curl --silent --show-error --fail --max-time 15 \
+            --header "Authorization: Bearer $GOOGLE_ACCESS_TOKEN" \
+            --header 'Content-Type: application/json' \
+            --data "{\"audience\":\"$origin\",\"includeEmail\":true}" \
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$signer:generateIdToken" |
+            jq -er '.token')"
+          status="$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $id_token" \
+            --header 'Content-Type: application/json' \
+            --data '{"tags":["workspace-cdn:img:cache-invalidation-readiness"]}' \
+            "$origin/api/internal/cache-invalidations")"
+          [[ "$status" == 204 ]]
 
       - name: Apply the foundation
         working-directory: packages/workspace-infrastructure

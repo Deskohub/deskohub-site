@@ -95,6 +95,29 @@ export const declareWorkspaceFoundation = Effect.fn(
       queueProps(config, contract)
     )
   );
+  if (config.cacheInvalidationFrontendOrigin) {
+    const queue =
+      queues[
+        workspaceQueueContracts.findIndex(
+          ({ topic }) => topic === "workspace-cache-invalidation"
+        )
+      ];
+    if (queue === undefined) {
+      return yield* Effect.die("Cache invalidation queue declaration missing");
+    }
+    for (const [workload, account] of [
+      ["Api", config.serviceAccounts.apiRuntime],
+      ["TasksWorker", config.serviceAccounts.tasksWorkerRuntime],
+      ["SchedulerWorker", config.serviceAccounts.schedulerWorkerRuntime],
+    ]) {
+      yield* IAM.Member(`CacheInvalidationEnqueuer${workload}`, {
+        kind: "cloudtasks.queue",
+        name: queue.name,
+        role: "roles/cloudtasks.enqueuer",
+        member: `serviceAccount:${account}`,
+      });
+    }
+  }
   const jobs = config.schedulesEnabled
     ? yield* Effect.forEach(workspaceScheduleContracts, (contract) =>
         CloudScheduler.Job(

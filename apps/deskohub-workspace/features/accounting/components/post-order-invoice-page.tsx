@@ -15,7 +15,6 @@ import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingAddressFields } from "@/features/reservation/components/reservation-billing-fields";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { ReservationAccessToken } from "@/features/reservation/reservation-access-token";
 import { Button } from "@/shared/components/ui/button";
 import { Form } from "@/shared/components/ui/form";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -27,13 +26,11 @@ type PostOrderInvoiceOperation =
   | { readonly operation: "resend" };
 
 export function PostOrderInvoicePage({
-  accessToken,
   initialDeliveryFailed = false,
   initialState,
   locale,
   orderId,
 }: {
-  readonly accessToken?: ReservationAccessToken;
   readonly initialDeliveryFailed?: boolean;
   readonly initialState: DisplayState;
   readonly locale: Locale;
@@ -46,9 +43,8 @@ export function PostOrderInvoicePage({
   });
 
   const request = (operation: PostOrderInvoiceOperation) => {
-    if (!accessToken) return;
     invoice.setNotice(null);
-    invoice.execute({ locale, orderId, accessToken, ...operation });
+    invoice.execute({ locale, orderId, ...operation });
   };
 
   return (

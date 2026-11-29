@@ -18,7 +18,7 @@ trusted_subject='repo:Deskohub@361691508/deskohub-site@1015951989:environment:wo
 vercel_subject='owner:filip-kalny-projects:project:deskohub-workspace-site:environment:production'
 runtime_accounts=(workspace-api workspace-tasks-worker workspace-scheduler-worker)
 invoker_accounts=(workspace-tasks-invoker workspace-scheduler-invoker)
-managed_secrets=(workspace-database-url workspace-better-auth-secrets)
+managed_secrets=(workspace-database-url workspace-better-auth-secrets workspace-reservation-access-token-secret)
 
 fail() {
   echo "bootstrap-production-wif: $*" >&2
@@ -127,6 +127,16 @@ run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-tas
 run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-scheduler-invoker)" \
   --project "$project_id" --role roles/iam.serviceAccountTokenCreator --format=none \
   --member "serviceAccount:service-${project_number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
+
+for account in "${runtime_accounts[@]}"; do
+  run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-tasks-invoker)" \
+    --project "$project_id" --role roles/iam.serviceAccountUser --format=none \
+    --member "serviceAccount:$(sa_email "$account")"
+done
+
+run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-tasks-worker)" \
+  --project "$project_id" --role roles/iam.serviceAccountOpenIdTokenCreator --format=none \
+  --member "serviceAccount:$deployer"
 
 # Creates the pool and its OIDC provider, then converges the provider's
 # issuer, audiences, mapping and condition (the remaining arguments) on

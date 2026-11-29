@@ -386,6 +386,29 @@ const deploy = async (pilot: Pilot) => {
     );
   }
   await checkPrivateServices();
+  const frontendOrigin = process.env.PREVIEW_CACHE_INVALIDATION_FRONTEND_ORIGIN;
+  const bypassVersion = process.env.PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION;
+  const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
+  const capabilitySigningVersion =
+    process.env.PREVIEW_CAPABILITY_SIGNING_VERSION;
+  const optionalSettings: {
+    cacheInvalidation?: {
+      frontendOrigin: string | undefined;
+      bypassVersion: string | undefined;
+      invokerEmail: string | undefined;
+    };
+    capabilitySigningVersion?: string;
+  } = {};
+  if (frontendOrigin || bypassVersion || invokerEmail) {
+    optionalSettings.cacheInvalidation = {
+      frontendOrigin,
+      bypassVersion,
+      invokerEmail,
+    };
+  }
+  if (capabilitySigningVersion) {
+    optionalSettings.capabilitySigningVersion = capabilitySigningVersion;
+  }
   const candidate = parse(
     PreviewCandidate,
     "The preview candidate is missing an approved image, deployment or database binding"
@@ -401,6 +424,7 @@ const deploy = async (pilot: Pilot) => {
     image: process.env.IMAGE_REF,
     signingVersion: process.env.PREVIEW_SIGNING_SECRET_VERSION,
     workerBaseOrigin,
+    ...optionalSettings,
   });
   await checkTagCapacity();
   await checkPilotHead(pilot, "open");

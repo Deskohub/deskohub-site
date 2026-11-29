@@ -2,14 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
-import { readBaseline } from "./fixtures/baseline-reader";
+import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
 import recorded from "./fixtures/wire-baseline.json";
 import {
   CallerHeaders,
   CampaignUnsubscribeRejected,
+  CapabilityExchangeRejected,
   InvalidCallerHeaders,
+  Mutation,
+  WorkspaceCacheTag,
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
+  workspaceCacheTags,
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
 
@@ -28,24 +32,36 @@ const caller = {
   clientAddress: Option.some("192.0.2.20"),
   userAgent: Option.some("Deskohub Wire Fixture/1.0"),
 } as const;
-const request = { token: "synthetic-campaign-token" };
+const campaignRequest = { token: "synthetic-campaign-token" };
+const capabilityRequest = {
+  kind: "reservation-access",
+  token: "c3ludGhldGlj.Zml4dHVyZQ",
+  locale: "cs-CZ",
+  orderId: "synthetic-reservation",
+};
+const capabilityCookie = {
+  name: `__Host-deskohub-reservation-access-${"a".repeat(43)}`,
+  value: "Y29va2ll.Zml4dHVyZQ",
+  httpOnly: true,
+  maxAge: 86400,
+  path: "/",
+  sameSite: "lax",
+  secure: true,
+  expiresAt: 1800000000000,
+};
 
 const successValues = {
+  "Capabilities.exchange": [capabilityCookie],
   "EmailPreferences.openPreferences": [
     { accessToken: "synthetic-management-access-token" },
   ],
   "EmailPreferences.unsubscribeOneClick": ["withdrawn", "unchanged"],
 };
 
-const failures = {
-  rejected: new CampaignUnsubscribeRejected(),
-  "invalid-caller": new InvalidCallerHeaders(),
-};
-
 type ExpectedExit =
   | {
       readonly _tag: "Success";
-      readonly value: string | { readonly accessToken: string };
+      readonly value: unknown;
     }
   | { readonly _tag: "Failure"; readonly error: string };
 
@@ -139,6 +155,14 @@ const getSamples = Effect.gen(function* () {
         readCandidate,
       });
     };
+    const isCapability = tag === "Capabilities.exchange";
+    const request = isCapability ? capabilityRequest : campaignRequest;
+    const failures = {
+      rejected: isCapability
+        ? new CapabilityExchangeRejected()
+        : new CampaignUnsubscribeRejected(),
+      "invalid-caller": new InvalidCallerHeaders(),
+    };
     const payloadBytes = binary(encode(rpc.payloadSchema)(request));
     add("payload", "request-payload", payloadBytes, request, (bytes) =>
       decode(rpc.payloadSchema)(bytes)
@@ -208,13 +232,37 @@ const getSamples = Effect.gen(function* () {
 
 const samples = Effect.runSync(getSamples);
 
+const cacheSamples = Effect.runSync(
+  Effect.gen(function* () {
+    const { codecFor } = yield* RpcSerialization.RpcSerialization;
+    const tag = codecFor(WorkspaceCacheTag);
+    const mutation = codecFor(Mutation(Schema.Boolean));
+    const expected = workspaceCacheTags.reservations;
+    const result = { result: true, invalidated: [expected] };
+    return [
+      {
+        name: "WorkspaceCacheTag",
+        expected,
+        encoded: binary(Schema.encodeUnknownSync(tag)(expected)),
+        readCandidate: Schema.decodeUnknownSync(tag),
+      },
+      {
+        name: "Mutation",
+        expected: result,
+        encoded: binary(Schema.encodeUnknownSync(mutation)(result)),
+        readCandidate: Schema.decodeUnknownSync(mutation),
+      },
+    ] as const;
+  }).pipe(Effect.provide(WorkspaceRpcSerialization))
+);
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(
       Object.keys(successValues).sort()
     );
     expect(Object.keys(baseline).sort()).toEqual(
-      samples.map(({ name }) => name).sort()
+      [...samples, ...cacheSamples].map(({ name }) => name).sort()
     );
   });
 
@@ -226,6 +274,18 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.expected
       );
       expect(readBaseline(sample.tag, sample.kind, sample.encoded)).toEqual(
+        sample.expected
+      );
+    });
+  }
+  for (const sample of cacheSamples) {
+    test(sample.name, () => {
+      const hex = baseline[sample.name];
+      if (!hex) throw new Error(`Missing baseline: ${sample.name}`);
+      expect<unknown>(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
+        sample.expected
+      );
+      expect(readCacheBaseline(sample.name, sample.encoded)).toEqual(
         sample.expected
       );
     });
