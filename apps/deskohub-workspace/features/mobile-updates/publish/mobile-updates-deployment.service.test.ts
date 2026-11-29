@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { MobileUpdatePublication } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
-import type { MobileUpdatePublication } from "../mobile-update-publication";
 import { MobileUpdatePublishConfig } from "./mobile-update-publish-config";
 import { MobileUpdatesDeployment } from "./mobile-updates-deployment.service";
 

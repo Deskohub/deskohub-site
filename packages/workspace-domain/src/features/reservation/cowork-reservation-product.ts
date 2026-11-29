@@ -116,7 +116,7 @@ export const storedCoworkReservationDetailsSchema = Schema.Union([
   description: "App-owned cowork product intent persisted with a reservation.",
 });
 
-type StoredCoworkReservationDetails =
+export type StoredCoworkReservationDetails =
   typeof storedCoworkReservationDetailsSchema.Type;
 
 type CoworkProductFields = {
@@ -187,3 +187,61 @@ export const withCoworkProductFields = <
     }))
   ),
 });
+
+type WorkspaceCoworkProductIdentity =
+  typeof workspaceCoworkProductIdentitySchema.Type;
+
+export const workspaceCoworkProductKeySchema = Schema.TemplateLiteral([
+  workspaceCoworkProductIdentitySchema.fields.kind,
+  ":",
+  workspaceCoworkProductIdentitySchema.fields.tier,
+]);
+
+export type WorkspaceCoworkProductKey =
+  typeof workspaceCoworkProductKeySchema.Type;
+
+export const getWorkspaceCoworkProductKey = ({
+  kind,
+  tier,
+}: WorkspaceCoworkProductIdentity): WorkspaceCoworkProductKey =>
+  `${kind}:${tier}`;
+
+export const getStoredCoworkReservationDetails = (
+  product: typeof normalizedCoworkReservationProductSchema.Type
+): StoredCoworkReservationDetails =>
+  Match.value(product).pipe(
+    Match.discriminatorsExhaustive("entryTier")({
+      "open-space": (openSpaceProduct) =>
+        storedOpenSpaceCoworkReservationDetailsSchema.make({
+          kind: coworkReservationKind,
+          entryTier: openSpaceProduct.entryTier,
+          coffee: openSpaceProduct.coffee,
+        }),
+      "reserved-desk": (reservedDeskProduct) =>
+        storedReservedDeskCoworkReservationDetailsSchema.make({
+          kind: coworkReservationKind,
+          entryTier: reservedDeskProduct.entryTier,
+          coffee: true,
+          monitorOption: reservedDeskProduct.monitorOption,
+        }),
+      basic: (basicProduct) =>
+        storedBasicCoworkReservationDetailsSchema.make({
+          kind: coworkReservationKind,
+          entryTier: basicProduct.entryTier,
+          coffee: basicProduct.coffee,
+        }),
+      plus: (plusProduct) =>
+        storedPlusCoworkReservationDetailsSchema.make({
+          kind: coworkReservationKind,
+          entryTier: plusProduct.entryTier,
+          coffee: plusProduct.coffee,
+        }),
+      profi: (profiProduct) =>
+        storedProfiCoworkReservationDetailsSchema.make({
+          kind: coworkReservationKind,
+          entryTier: profiProduct.entryTier,
+          coffee: profiProduct.coffee,
+          monitorOption: profiProduct.monitorOption,
+        }),
+    })
+  );

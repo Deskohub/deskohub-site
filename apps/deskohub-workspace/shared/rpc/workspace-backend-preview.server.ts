@@ -9,7 +9,7 @@ import {
   previewRuntimeGeneration,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import { Config, Data, Effect, Redacted, Schema } from "effect";
+import { Config, Data, type Duration, Effect, Redacted, Schema } from "effect";
 import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting";
 
 export class PreviewBackendUnavailable extends Data.TaggedError(
@@ -109,6 +109,15 @@ export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
 export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+export const checkoutBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
+);
+export const mobileBackend = resolveBackend(
+  resolveTransport("WORKSPACE_MOBILE_TRANSPORT")
+);
+export const galleryBackend = resolveBackend(
+  resolveTransport("WORKSPACE_GALLERY_TRANSPORT")
+);
 export const reservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
 );
@@ -158,7 +167,7 @@ export const previewBackendTarget = (
 
 export const withPreviewBackendDeadline = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
-  duration: "5 seconds" | "25 seconds" = "5 seconds"
+  duration: Duration.Input = "5 seconds"
 ) =>
   effect.pipe(
     Effect.timeoutOrElse({

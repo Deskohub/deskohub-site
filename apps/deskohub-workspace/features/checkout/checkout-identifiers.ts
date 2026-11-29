@@ -42,6 +42,4 @@ export const createCheckoutSessionId = (): CheckoutSessionId =>
 export const createCheckoutAttemptId = (): CheckoutAttemptId =>
   decodeCheckoutAttemptId(createCheckoutIdentifier());
 
-export const promoteCheckoutAttemptToSessionId = (
-  attemptId: CheckoutAttemptId
-): CheckoutSessionId => checkoutSessionIdSchema.make(attemptId);
+export { promoteCheckoutAttemptToSessionId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";

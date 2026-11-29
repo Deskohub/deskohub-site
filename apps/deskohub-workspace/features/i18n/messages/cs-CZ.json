@@ -515,11 +515,9 @@
   "reservationHeroPointThreeText": "Poptávka dorazí workspace týmu pro finální potvrzení.",
   "reservationFormTitle": "Poskládej den v jednom formuláři.",
   "reservationTierLabel": "Nabídka",
-  "reservationOpenSpaceTitle": "Sdílené místo",
   "reservationOpenSpaceDescription": "Sdílené místo v otevřeném prostoru, k dispozici od půlnoci do {until} ve dne tvé rezervace. Kávu můžeš přidat podle potřeby. Nech ostatním dost místa.",
   "reservationOpenSpaceBulletDesk": "Vyber si volné místo do {until}. Pokud má stůl rezervovaný skupina, můžeme tě požádat, ať si přesedneš.",
   "reservationOpenSpacePerkWifi": "Vysokorychlostní Wi-Fi",
-  "reservationReservedDeskTitle": "Vyhrazené místo",
   "reservationReservedDeskDescription": "Tvé vlastní vyhrazené místo na celý kalendářní den s 24/7 přístupem na kód a kávou v ceně. Podle potřeby přidej pracovní stanici s monitory.",
   "reservationReservedDeskBulletDesk": "Tvůj vlastní stůl pro nepřetržitý flow.",
   "reservationReservedDeskPerkAccess": "24/7 přístup po celou dobu tvé rezervace",
@@ -530,30 +528,14 @@
   "reservationWorkstationRequiredTooltipContent": "Všechna místa bez pracovní stanice jsou pro toto datum plně obsazená. Pracovní stanice je povinná.",
   "reservationWorkstationRequiredTooltipTrigger": "Proč je pracovní stanice povinná?",
   "reservationValidationOpenSpaceDayEnded": "Rezervace sdíleného místa na dnešek už nelze zahájit, protože den končí v {until}. Vyber prosím jiné datum.",
-  "reservationTierBasicTitle": "Basic Day Pass",
   "reservationTierBasicDescription": "Open-space místo a vysokorychlostní Wi-Fi. Kávu můžeš přidat podle potřeby.",
   "reservationTierPerksLabel": "Výhody:",
   "reservationTierBasicBulletDesk": "Open-space místo",
   "reservationTierBasicPerkWifi": "Vysokorychlostní Wi-Fi",
-  "reservationTierCoworkTitle": "Cowork Plus",
   "reservationTierCoworkDescription": "Místo a neomezená batch brew káva pro nerušené flow.",
   "reservationTierCoworkBulletDesk": "Vlastní místo",
-  "reservationTierProfiTitle": "Profi Workstation",
   "reservationTierProfiDescription": "Vyhrazená pracovní stanice s monitorovým setupem a kávou v ceně.",
-  "reservationTierMeetingRoomTitle": "Zasedací místnost",
   "reservationTierMeetingRoomDescription": "Soukromá místnost pro hovory, workshopy nebo soustředěné skupinové setkání.",
-  "reservationMeetingRoomDurationHours": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{count} hodina",
-        "countPlural=few": "{count} hodiny",
-        "countPlural=other": "{count} hodin"
-      }
-    }
-  ],
-  "reservationMeetingRoomDurationWholeDay": "celý den",
   "reservationTierProfiBulletDesk": "Vlastní pracovní stanice s monitorovým setupem",
   "reservationTierPerkAllBasic": "všechny výhody tarifu Basic",
   "reservationTierPerkAllCowork": "všechny výhody tarifu Cowork Plus",
@@ -590,7 +572,6 @@
   "reservationMeetingRoomEarlySetupLabel": "Chci přijít o 15 minut dřív a připravit se",
   "reservationMeetingRoomEarlySetupUnavailable": "Zasedací místnost je těsně před tímto časem obsazená.",
   "reservationMeetingRoomEarlySetupError": "Nepodařilo se ověřit, jestli je zasedací místnost před tímto časem volná. Zkus to prosím později.",
-  "reservationOfficeProductTitle": "Soukromá kancelář",
   "reservationOfficeBasePriceLabel": [
     {
       "declarations": [
@@ -627,7 +608,6 @@
   "reservationOfficeUnavailable": "Kancelář není dostupná po všechny vybrané dny. Zkus jiné datum začátku nebo kratší pobyt.",
   "reservationCoffeeLabel": "Káva",
   "reservationMonitorLabel": "Monitorový setup",
-  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
   "reservationMonitor2x27QhdDescription": "Dva 27palcové QHD monitory pro běžné soustředění.",
   "reservationMonitor2x32QhdDescription": "Dva 32palcové QHD monitory pro širší pracovní plochu.",
   "reservationMonitor2x27FourKDescription": "Dva 27palcové 4K monitory pro ostřejší vizuální práci.",
@@ -671,7 +651,6 @@
   "reservationPrivacyNote": "Tvé údaje použijeme k vyřízení rezervace, zaslání potvrzení a ochraně před zneužitím. Více najdeš v <privacyPolicy>zásadách ochrany osobních údajů</privacyPolicy>.",
   "reservationMarketingConsent": "Posílejte mi e-mailem novinky, akce a nabídky Deskohub Workspace. Odhlásit se můžu kdykoli. Podrobnosti najdeš v dokumentu <marketingConsent>Souhlas s marketingovou komunikací</marketingConsent>.",
   "reservationSuccessMessage": "Rezervační poptávka je odeslaná. Brzy potvrdíme další krok.",
-  "reservationErrorMessage": "Platbu se nepodařilo spustit. Zkontroluj prosím údaje a zkus to znovu.",
   "reservationAdvertisedPriceLoading": "Aktualizujeme cenu pro tvůj výběr...",
   "reservationAdvertisedPriceError": "Aktuální cenu se nepodařilo načíst. Před pokračováním to zkus znovu.",
   "reservationAdvertisedPriceRetry": "Zkusit znovu",
@@ -701,7 +680,6 @@
   "invoiceCoffeeLineLabel": "Káva",
   "invoiceWorkstationLineLabel": "Pracovní stanice s monitory",
   "invoiceMeetingRoomLineLabel": "Zasedací místnost",
-  "reservationTableProductTitle": "Týmový stůl",
   "reservationValidationTableEnded": "Vyber čas, který ještě neskončil.",
   "reservationTableUnavailable": "Týmový stůl v tomto čase není k dispozici.",
   "invoiceTableBaseLineLabel": "Základní poplatek za týmový stůl",
@@ -793,7 +771,6 @@
   "checkoutDiscountCodeApplying": "Aplikuje se...",
   "checkoutDiscountCodeRemove": "Odebrat kód",
   "checkoutDiscountCodeUnavailable": "Tento slevový, doporučovací kód nebo poukaz není dostupný. Zkontroluj ho a zkus to znovu, nebo pokračuj s aktuální cenou.",
-  "checkoutVoucherLabel": "Poukaz",
   "checkoutDiscountCodeApplied": "Kód uplatněn: sleva {discount} 🎉",
   "checkoutReferralDiscountApplied": "Doporučovací sleva na první rezervaci uplatněna: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Tento účet už doporučení má a nejde ho změnit. Můžeš pokračovat s aktuální cenou.",
@@ -803,8 +780,6 @@
   "checkoutSummaryItemCoffee": "Káva",
   "checkoutSummaryItemWorkstation": "Pracovní stanice s monitory",
   "checkoutSummaryItemMeetingRoom": "Zasedací místnost - {duration}",
-  "checkoutSummaryItemReferralDiscount": "Doporučovací sleva · způsobilí pozvaní zákazníci: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Doporučovací sleva na první rezervaci",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -820,7 +795,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Sleva na kancelář",
-  "checkoutSummaryItemCustomerDiscount": "Zákaznická sleva",
   "checkoutSummaryItemTotal": "Celkem k platbě",
   "checkoutPayConsent": "Souhlasím s dokumenty <terms>Všeobecné obchodní podmínky</terms>, <operatingRules>Provozní řád</operatingRules>.<earlyPerformance> Žádám o poskytnutí služby v rezervovaném termínu, během lhůty pro odstoupení od smlouvy, a beru na vědomí, že po jejím úplném poskytnutí mé právo odstoupit od smlouvy zaniká.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Objednat a zaplatit",

@@ -15,6 +15,8 @@ import { captureAnalyticsEvent } from "@/features/cookie-consent/analytics-event
 import { type Locale, m } from "@/features/i18n";
 import type { OfficePeople } from "@/features/office/office-people";
 import type { OrderId } from "@/features/order";
+import { parseReferralCode } from "@/features/referrals/client";
+import { forgetSettledReferralCode } from "@/features/referrals/referral-code-cookie";
 import { preparePayState } from "@/features/reservation/actions/prepare-pay-state";
 import {
   getReservationAnalyticsProperties,
@@ -90,6 +92,10 @@ export function useReservationCheckout({
     result,
   } = useWorkspaceAction(preparePayState, {
     onSuccess: ({ data, input }) => {
+      if (data && "settledReferralCode" in data) {
+        const settledCode = parseReferralCode(data.settledReferralCode);
+        if (settledCode !== undefined) forgetSettledReferralCode(settledCode);
+      }
       if (data?.status === "error") {
         if (
           onEntryPackUnavailable &&

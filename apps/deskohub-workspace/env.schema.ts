@@ -4,6 +4,7 @@ import { igloohomeApiTimeoutMaximumMilliseconds } from "@deskohub/igloohome/conf
 import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 import { reviewAccountCredentialsSchema } from "@deskohub/workspace-backend/features/account/auth/review-account-credentials";
 import { signingCertificateFingerprintSchema } from "@deskohub/workspace-domain/features/account/native-app";
+import { MobileUpdatePublishToken } from "@deskohub/workspace-domain/features/mobile/mobile-update-publish-token";
 import { Effect, Schema } from "effect";
 import {
   optionalStringSchema,
@@ -277,7 +278,7 @@ export const workspaceServerEnvSchema = Schema.Struct({
   ),
   // Bearer token the release pipeline presents to publish mobile app updates.
   MOBILE_UPDATES_PUBLISH_TOKEN: toEnvSchema(
-    Schema.optional(Schema.String.check(Schema.isMinLength(32)))
+    Schema.optional(MobileUpdatePublishToken)
   ),
   // PEM RSA key that signs mobile update manifests; the app embeds its
   // certificate, features/mobile-updates/code-signing-certificate.pem.

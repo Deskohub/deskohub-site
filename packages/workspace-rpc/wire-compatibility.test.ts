@@ -3,6 +3,17 @@ import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readBaseline, readCacheBaseline } from "./fixtures/baseline-reader";
+import { readCheckoutBaseline } from "./fixtures/checkout-baseline";
+import checkoutRecorded from "./fixtures/checkout-baseline.json";
+import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-baseline";
+import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json";
+import { readGalleryBaseline } from "./fixtures/gallery-baseline";
+import galleryRecorded from "./fixtures/gallery-baseline.json";
+import { readMobileBaseline } from "./fixtures/mobile-baseline";
+import mobileRecorded from "./fixtures/mobile-baseline.json";
+import openPayStateSample from "./fixtures/open-pay-state-sample.json";
+import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
+import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json";
 import { readProtectedReservationBaseline } from "./fixtures/protected-reservation-reads-baseline";
 import protectedReservationReadsRecorded from "./fixtures/protected-reservation-reads-baseline.json";
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json";
@@ -14,6 +25,7 @@ import {
   GatewaySurfaceRejected,
   InvalidCallerHeaders,
   Mutation,
+  PayStateRejected,
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
   ReservationPricingUnavailable,
@@ -23,10 +35,17 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { encodeCallerHeaders } from "./src/caller";
+import { GalleryUnavailable } from "./src/gallery";
+import { MobileUnavailable, MobileUpdateRejected } from "./src/mobile";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
+  ...galleryRecorded,
+  ...mobileRecorded,
+  ...checkoutRecorded,
+  ...preparePayStateRecorded,
+  ...checkoutDiscountRecorded,
   ...reservationReadsRecorded,
   ...protectedReservationReadsRecorded,
 };
@@ -154,7 +173,155 @@ const promotionPreviewRequest = {
   submittedCode: "SYNTHETIC",
 };
 
+const discountRelease = {
+  calendarSales: true,
+  customerDiscounts: true,
+  discountCodes: true,
+  referrals: true,
+};
+const checkoutDiscountRequest = {
+  payStateToken: "synthetic.iv.ciphertext.tag",
+  release: discountRelease,
+};
+const freshDiscountPayState = {
+  freshPayUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
+  freshPayStateToken: "fresh.iv.ciphertext.tag",
+  expiresAt: "2099-01-01T00:00:00Z",
+};
+
+const preparePayStateRequest = {
+  submission: {
+    locale: "cs-CZ",
+    checkoutSessionId: "prepare-session",
+    checkoutAttemptId: "prepare-attempt",
+    advertisedPriceToken: "synthetic.iv.ciphertext.tag",
+    reservation: {
+      kind: "cowork",
+      entryTier: "open-space",
+      name: "Fixture Visitor",
+      email: ["visitor", "example.test"].join(String.fromCharCode(64)),
+      phone: "+420777555222",
+      date: "2026-06-10",
+      coffee: false,
+      billing: { purpose: "personal", invoice: "none" },
+    },
+  },
+  release: {
+    calendarSales: false,
+    customerDiscounts: false,
+    discountCodes: false,
+    referrals: true,
+    coworkPasses: false,
+    office: false,
+    teamTable: false,
+    overnight: false,
+  },
+  analyticsConsent: {
+    decision: "withdraw",
+    locale: "cs-CZ",
+    decidedAt: "2026-06-09T12:00:00Z",
+    documentHash: "a".repeat(64),
+  },
+};
+
+const preparedPayState = {
+  orderId: "72823c14-d2de-4a19-94ec-8b70ad590242",
+  redirectUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
+  payStateToken: "fresh.iv.ciphertext.tag",
+  expiresAt: "2026-06-10T09:30:00Z",
+};
+
 const successValues = {
+  "Checkout.preparePayState": [
+    {
+      result: { status: "ready", ...preparedPayState },
+      invalidated: [
+        workspaceCacheTags.reservations,
+        workspaceCacheTags.reservationRecords,
+      ],
+    },
+    {
+      result: {
+        status: "pricing_changed",
+        ...preparedPayState,
+        affectedProductKeys: ["product:open-space"],
+        referralApplied: true,
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "rejected", reason: "entry_pack_unavailable" },
+      invalidated: [],
+    },
+  ],
+  "Checkout.applyDiscountCode": [
+    {
+      result: { status: "applied", ...freshDiscountPayState },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
+  ],
+  "Checkout.clearDiscountCode": [
+    {
+      result: { status: "cleared", ...freshDiscountPayState },
+      invalidated: [],
+    },
+    { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
+  ],
+  "Mobile.latestAndroidRelease": [
+    null,
+    {
+      versionName: "1.2.3",
+      versionCode: 123,
+      apkUrl: "https://downloads.example.test/mobile.apk",
+      apkSizeBytes: 1234,
+      apkSha256: "a".repeat(64),
+      certificateSha256: "b".repeat(64),
+      publishedAt: "2026-01-01T00:00:00Z",
+      releaseUrl: "https://downloads.example.test/1.2.3",
+    },
+  ],
+  "Mobile.androidReleaseVersions": [["1.2.3"]],
+  "Mobile.androidRelease": [null],
+  "Mobile.manifest": [
+    {
+      body: "--sample\r\n",
+      headers: [
+        ["content-type", "multipart/mixed; boundary=sample"],
+        ["expo-protocol-version", "1"],
+      ],
+    },
+  ],
+  "Mobile.publish": [
+    { result: "published", invalidated: [] },
+    { result: "already-published", invalidated: [] },
+  ],
+  "Gallery.images": [
+    [],
+    [
+      {
+        public_id: "workspace/synthetic-gallery",
+        secure_url: "https://images.example.test/gallery.jpg",
+        url: "https://images.example.test/gallery.jpg",
+        width: 1200,
+        height: 800,
+        format: "jpg",
+        resource_type: "image",
+        version: 1234,
+        created_at: "2026-06-10T00:00:00Z",
+        context: { custom: { "caption-cs-CZ": "Galerie" } },
+      },
+    ],
+  ],
+  "Checkout.reissuePayState": [
+    {
+      result: {
+        payUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
+      },
+      invalidated: [],
+    },
+  ],
+  "Checkout.openPayState": [openPayStateSample],
   "ReservationAccess.state": [
     { state: "invalid_link" },
     { state: "pass-purchase" },
@@ -365,6 +532,30 @@ const successValues = {
 
 const getCallSample = (tag: string) => {
   switch (tag) {
+    case "Checkout.preparePayState":
+      return {
+        request: preparePayStateRequest,
+        rejected: new PayStateRejected(),
+      };
+    case "Checkout.applyDiscountCode":
+      return {
+        request: { ...checkoutDiscountRequest, submittedCode: "SYNTHETIC" },
+        rejected: new PayStateRejected(),
+      };
+    case "Checkout.clearDiscountCode":
+      return {
+        request: checkoutDiscountRequest,
+        rejected: new PayStateRejected(),
+      };
+    case "Checkout.reissuePayState":
+    case "Checkout.openPayState":
+      return {
+        request: {
+          payState: "synthetic.iv.ciphertext.tag",
+          reservationKind: "cowork",
+        },
+        rejected: new PayStateRejected(),
+      };
     case "ReservationAccess.state":
       return {
         request: { orderId: "reservation-1" },
@@ -412,6 +603,49 @@ const getCallSample = (tag: string) => {
       return {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
+      };
+    case "Mobile.latestAndroidRelease":
+    case "Mobile.androidReleaseVersions":
+      return { request: undefined, rejected: new MobileUnavailable() };
+    case "Mobile.androidRelease":
+      return {
+        request: { versionName: "1.2.3" },
+        rejected: new MobileUnavailable(),
+      };
+    case "Mobile.manifest":
+      return {
+        request: {
+          headers: {
+            "expo-protocol-version": "1",
+            "expo-expect-signature": "",
+          },
+          platform: "android",
+          runtimeVersion: "runtime-sample",
+        },
+        rejected: new MobileUpdateRejected({
+          statusCode: 406,
+          publicMessage: "Unsupported protocol",
+        }),
+      };
+    case "Mobile.publish":
+      return {
+        request: { authorization: "Bearer synthetic-wire-only", body: "{}" },
+        rejected: new MobileUpdateRejected({
+          statusCode: 409,
+          publicMessage: "Conflicting publication",
+        }),
+      };
+    case "Gallery.images":
+      return {
+        request: {
+          expression: [["gallery", "!landing-carousel"], ["Workspace gallery"]],
+          options: {
+            maxResults: 80,
+            sortBy: "created_at",
+            sortDirection: "desc",
+          },
+        },
+        rejected: new GalleryUnavailable(),
       };
     case "ReservationAvailability.tables":
       return {
@@ -658,7 +892,22 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
       const read = isProtectedRead(sample.tag)
         ? readProtectedReservationBaseline
         : readBaseline;
-      expect(read(sample.tag, sample.kind, sample.encoded)).toEqual(
+      let reader = read;
+      if (
+        sample.tag === "Checkout.applyDiscountCode" ||
+        sample.tag === "Checkout.clearDiscountCode"
+      ) {
+        reader = readCheckoutDiscountBaseline;
+      } else if (sample.tag.startsWith("Mobile.")) {
+        reader = readMobileBaseline;
+      } else if (sample.tag === "Gallery.images") {
+        reader = readGalleryBaseline;
+      } else if (sample.tag === "Checkout.preparePayState") {
+        reader = readPreparePayStateBaseline;
+      } else if (sample.tag.startsWith("Checkout.")) {
+        reader = readCheckoutBaseline;
+      }
+      expect(reader(sample.tag, sample.kind, sample.encoded)).toEqual(
         sample.expected
       );
     });

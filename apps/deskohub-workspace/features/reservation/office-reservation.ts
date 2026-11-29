@@ -1,12 +1,28 @@
+import {
+  getOfficeReservationDayCount,
+  isOfficeReservationWithinBookingHorizon,
+  isOfficeReservationWithinMaximumDuration,
+  type OfficeReservationDetails,
+  officeReservationMaximumDurationHours,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
+
+export {
+  getOfficeAdvertisedPriceReservation,
+  getOfficeReservationDayCount,
+  getOfficeReservationDetails,
+  isOfficeReservationWithinMaximumDuration,
+  type OfficeReservationDetails,
+  officeAdvertisedPriceReservationSchema,
+  officeReservationMaximumDurationHours,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
+
 import type { StoredOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
-  getOfficeReservationIntervalInput,
-  getOfficeReservationMaximumEndsOn,
+  getWorkspaceOfficeProductIdentity,
   makeOfficeReservationDetailsSchema,
   makeOfficeReservationRangeCheck,
   makeOfficeSeatsSchema,
   officeReservationDayCountSchema,
-  workspaceOfficeProductIdentitySchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 export {
@@ -22,7 +38,6 @@ import {
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
 import {
-  droppingRetiredReservationCustomerMessage,
   normalizedReservationCustomerSchema,
   reservationCustomerSchema,
 } from "@/features/reservation/reservation-contact";
@@ -41,37 +56,6 @@ export const officeSeatsSchema = makeOfficeSeatsSchema(
 
 const _decodeInstant = Schema.decodeUnknownSync(instantStringSchema);
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
-
-export const officeReservationMaximumDurationHours = 672;
-const millisecondsPerHour = 60 * 60 * 1000;
-
-export type WorkspaceOfficeProductIdentity =
-  typeof workspaceOfficeProductIdentitySchema.Type;
-
-export const workspaceOfficeProductKeySchema = Schema.TemplateLiteral([
-  workspaceOfficeProductIdentitySchema.fields.kind,
-  ":",
-  workspaceOfficeProductIdentitySchema.fields.seats,
-  ":",
-  workspaceOfficeProductIdentitySchema.fields.dayCount,
-]);
-
-export type WorkspaceOfficeProductKey =
-  typeof workspaceOfficeProductKeySchema.Type;
-
-export const getWorkspaceOfficeProductKey = (
-  product: WorkspaceOfficeProductIdentity
-): WorkspaceOfficeProductKey =>
-  `${product.kind}:${product.seats}:${product.dayCount}`;
-
-export const getWorkspaceOfficeProductIdentity = (
-  product: Pick<WorkspaceOfficeProductIdentity, "seats" | "dayCount">
-): WorkspaceOfficeProductIdentity =>
-  workspaceOfficeProductIdentitySchema.make({
-    kind: officeReservationKind,
-    seats: product.seats,
-    dayCount: product.dayCount,
-  });
 
 const officeDateSchema = Schema.String.check(
   isPlainDateString({ message: m.reservationValidationDateRequired() })
@@ -222,17 +206,9 @@ export type OfficeReservationFormInput = ReturnType<
   typeof officeReservationFormInputSchema
 >["Type"];
 
-export const normalizedOfficeReservationOrderSchema =
-  droppingRetiredReservationCustomerMessage(
-    Schema.Struct({
-      kind: Schema.Literal(officeReservationKind),
-      ...normalizedReservationCustomerSchema.fields,
-      billing: normalizedReservationBillingSelectionSchema,
-      startsOn: plainDateStringSchema,
-      endsOn: plainDateStringSchema,
-      seats: officeSeatsSchema,
-    })
-  );
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+
+export { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 const normalizedOfficeReservationFormSchema = Schema.Struct({
   ...normalizedReservationCustomerSchema.fields,
@@ -254,62 +230,6 @@ export const officeReservationDetailsSchema =
     endBeforeStart: m.reservationValidationOfficeEndBeforeStart(),
   });
 
-export type OfficeReservationDetails =
-  typeof officeReservationDetailsSchema.Type;
-
-export type OfficeReservationPricingInput = OfficeReservationDetails;
-
-export const officeAdvertisedPriceReservationSchema = Schema.Struct({
-  kind: Schema.Literal(officeReservationKind),
-  details: officeReservationDetailsSchema,
-})
-  .check(
-    Schema.makeFilter(({ details }) =>
-      isOfficeReservationWithinBookingHorizon(details)
-    ),
-    Schema.makeFilter(({ details }) =>
-      isOfficeReservationWithinMaximumDuration(details)
-    )
-  )
-  .annotate({
-    identifier: "OfficeAdvertisedPriceReservation",
-    description:
-      "PII-free normalized office reservation inputs whose price is advertised.",
-  });
-
-export type OfficeAdvertisedPriceReservation =
-  typeof officeAdvertisedPriceReservationSchema.Type;
-
-export const officeAdvertisedPriceReservationEquals = Schema.toEquivalence(
-  officeAdvertisedPriceReservationSchema
-);
-
-export const getOfficeReservationDetails = (
-  reservation: Pick<
-    NormalizedOfficeReservationOrder,
-    "kind" | "startsOn" | "endsOn" | "seats"
-  >
-): OfficeReservationDetails =>
-  officeReservationDetailsSchema.make({
-    kind: officeReservationKind,
-    startsOn: reservation.startsOn,
-    endsOn: reservation.endsOn,
-    seats: reservation.seats,
-  });
-
-export const getOfficeAdvertisedPriceReservation = (
-  reservation: Pick<
-    NormalizedOfficeReservationOrder,
-    "startsOn" | "endsOn" | "seats"
-  >
-): OfficeAdvertisedPriceReservation => ({
-  kind: officeReservationKind,
-  details: getOfficeReservationDetails({
-    kind: officeReservationKind,
-    ...reservation,
-  }),
-});
-
 export {
   type StoredOfficeReservationDetails,
   storedOfficeReservationDetailsSchema,
@@ -330,15 +250,6 @@ export const getOfficeSeatOptions = (seatCapacity: number) =>
   Array.from({ length: seatCapacity }, (_, index) =>
     officeSeatsSchema.make(index + 1)
   );
-
-export const getOfficeReservationDayCount = (reservation: {
-  readonly startsOn: string;
-  readonly endsOn: string;
-}) =>
-  Temporal.PlainDate.from(reservation.startsOn).until(
-    Temporal.PlainDate.from(reservation.endsOn),
-    { largestUnit: "day" }
-  ).days + 1;
 
 /**
  * The day count and seats that repeat a booked office interval, or null when
@@ -392,27 +303,6 @@ const isOfficeReservationStartOnOrAfterToday = (
   today = getCurrentWorkspaceDate()
 ) => reservation.startsOn >= today.toString();
 
-const isOfficeReservationWithinBookingHorizon = (
-  reservation: Pick<OfficeReservationRangeInput, "endsOn">,
-  today = getCurrentWorkspaceDate()
-) =>
-  Temporal.PlainDate.compare(
-    Temporal.PlainDate.from(reservation.endsOn),
-    getOfficeReservationMaximumEndsOn(today)
-  ) <= 0;
-
-export const isOfficeReservationWithinMaximumDuration = (
-  reservation: Pick<OfficeReservationRangeInput, "startsOn" | "endsOn">
-) => {
-  const interval = getOfficeReservationIntervalInput(reservation);
-  const elapsedHours =
-    (Temporal.Instant.from(interval.endsAt).epochMilliseconds -
-      Temporal.Instant.from(interval.startsAt).epochMilliseconds) /
-    millisecondsPerHour;
-
-  return elapsedHours <= officeReservationMaximumDurationHours;
-};
-
 export const getOfficeReservationMaximumDayCount = (input: {
   readonly startsOn: string;
   readonly maximumEndsOn: Temporal.PlainDate;
@@ -449,14 +339,6 @@ export const getOfficeReservationMaximumDayCount = (input: {
 
   return maximumDayCount;
 };
-
-export const getOfficeReservationProductIdentity = (
-  reservation: Pick<OfficeReservationDetails, "startsOn" | "endsOn" | "seats">
-): WorkspaceOfficeProductIdentity =>
-  getWorkspaceOfficeProductIdentity({
-    seats: reservation.seats,
-    dayCount: getOfficeReservationDayCount(reservation),
-  });
 
 export { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 

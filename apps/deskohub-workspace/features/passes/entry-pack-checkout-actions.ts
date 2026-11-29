@@ -110,7 +110,9 @@ const payLayer = Layer.mergeAll(
   ),
   OrderPaymentHandlers.Live,
   LatePaymentVerificationService.Live,
-  LegalEvidenceEventRepository.Live,
+  LegalEvidenceEventRepository.Default.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
+  ),
   CheckoutAnalytics.Live,
   PaymentProvidersLive,
   WorkspaceDotyposLayer

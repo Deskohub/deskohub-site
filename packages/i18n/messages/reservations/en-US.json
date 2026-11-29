@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Voucher",
+  "checkoutSummaryItemCustomerDiscount": "Customer discount",
+  "checkoutSummaryItemReferralInvitationDiscount": "First booking referral discount",
+  "checkoutSummaryItemReferralDiscount": "Referral discount · eligible invitees: {count}",
   "reservationShowPinCode": "Show PIN code",
   "reservationView": "View reservation",
   "reservationStatusConfirmed": "Confirmed",
@@ -25,5 +29,26 @@
   "withdrawalReceivedTitle": "We've received your withdrawal",
   "withdrawalSubmittedAt": "Submitted",
   "withdrawalReceivedEmailed": "We've emailed the confirmation to {email}. The money goes back to your original payment method within 14 days.",
-  "withdrawalClose": "Close"
+  "withdrawalClose": "Close",
+  "reservationOpenSpaceTitle": "Open Space",
+  "reservationReservedDeskTitle": "Reserved Desk",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "Meeting Room",
+  "reservationOfficeProductTitle": "Private office",
+  "reservationTableProductTitle": "Team Table",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "whole day",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hour",
+        "countPlural=other": "{count} hours"
+      }
+    }
+  ],
+  "reservationErrorMessage": "Checkout could not be started. Please check your details and try again."
 }

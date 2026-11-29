@@ -4,10 +4,8 @@ import { Effect, Layer, Predicate } from "effect";
 import { RedirectType, redirect } from "next/navigation";
 import { env } from "@/env";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import {
-  CheckoutReferralService,
-  PayableCheckout,
-} from "@/features/checkout/backend/checkout";
+import { CheckoutReferralService } from "@/features/checkout/backend/checkout";
+import { applyRemoteDiscountCode } from "@/features/checkout/backend/checkout/checkout-discount-transport.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
   type ApplyDiscountCodeResult,
@@ -18,6 +16,7 @@ import {
   type ApplyDiscountCodeInput,
   applyDiscountCodeSchema,
 } from "@/features/checkout/backend/checkout/pay-state-discount-code-input";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { addCheckoutReferralAppliedMarker } from "@/features/checkout/checkout-referral-notice";
 import type { DiscountCodeRejection } from "@/features/checkout/discount-code-rejection";
 import type { Locale } from "@/features/i18n";
@@ -29,6 +28,7 @@ import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protec
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getDiscountCodeRejectedPayPath } from "./discount-code-pay-path";
 
 /** What the site's discount-code entry can answer. */
@@ -53,6 +53,20 @@ const applyDiscountCodeOnSite = Effect.fn("checkout.applyDiscountCodeOnSite")(
       callSite: "checkout.apply-discount-code",
     });
 
+    const { transport, preview } = yield* checkoutBackend;
+    if (transport !== "local") {
+      return yield* applyRemoteDiscountCode(input, preview).pipe(
+        Effect.provide(
+          RememberedReferral.Cookies.pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(CurrentCustomerAccount.Live, ReferralService.Live)
+            ),
+            Layer.provideMerge(ReferralReleaseGateRequest)
+          )
+        )
+      );
+    }
+
     const result: ApplyDiscountCodeActionResult =
       yield* applyDiscountCodeToPayState(input).pipe(
         Effect.provide(
@@ -60,7 +74,7 @@ const applyDiscountCodeOnSite = Effect.fn("checkout.applyDiscountCodeOnSite")(
             Layer.provideMerge(
               Layer.mergeAll(
                 CheckoutPricingService.Live,
-                PayableCheckout.Live,
+                localPayableCheckout,
                 WorkspaceReservationRepository.Live,
                 ReferralService.Live,
                 CheckoutReferralService.Live,

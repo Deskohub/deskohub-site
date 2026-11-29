@@ -1,3 +1,4 @@
+import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
@@ -117,7 +118,7 @@ const runPayableCheckout = <A, E>(
       Effect.as(input.dotyposStatus ?? "NEW")
     )
   );
-  const layer = PayableCheckout.Default.pipe(
+  const layer = payableCheckoutFromReservations.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(WorkspaceReservationRepository, {

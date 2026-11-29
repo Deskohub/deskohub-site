@@ -79,8 +79,8 @@ const noticeLocaleOf = (choice: ConsentCookieChoice, fallback: Locale) =>
   );
 
 /** The analytics choice the request's consent cookie holds, dated at its last save. */
-const cookieAnalyticsChoiceOf = (
-  device: DeviceAnalyticsConsent
+export const cookieAnalyticsChoiceOf = (
+  device: Pick<DeviceAnalyticsConsent, "cookieHeader" | "locale">
 ): Option.Option<DeviceAnalyticsChoice> =>
   Option.map(deviceChoiceOf(device.cookieHeader), (choice) => ({
     decision: decisionOf(choice),

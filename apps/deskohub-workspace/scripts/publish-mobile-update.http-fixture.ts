@@ -32,12 +32,12 @@ import { createHash, createSign, randomUUID } from "node:crypto";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MobileUpdatePublication } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { encodeMultipartMixed } from "@deskohub/workspace-domain/shared/utils/multipart-mixed";
 import { Schema } from "effect";
 import { serializeDictionary } from "structured-headers";
-import { MobileUpdatePublication } from "@/features/mobile-updates/mobile-update-publication";
 import { fakeCloudStorage } from "@/features/mobile-updates/publish/cloud-storage.test-utils";
 import { cloudStorageApiOrigin } from "@/features/mobile-updates/publish/cloud-storage-update-asset-storage";
-import { encodeMultipartMixed } from "@/shared/utils/multipart-mixed";
 
 const targetOrigin = "https://workspace.test";
 const blobStoreOrigin = "https://fixture-store.public.blob.vercel-storage.com";

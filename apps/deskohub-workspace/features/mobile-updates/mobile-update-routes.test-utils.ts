@@ -1,10 +1,10 @@
 import { mock } from "bun:test";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
-import * as workspaceEnv from "@/env";
 import type {
   MobileUpdatePlatform,
   MobileUpdatePublication,
-} from "./mobile-update-publication";
+} from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import * as workspaceEnv from "@/env";
 
 const publishToken = "synthetic-mobile-updates-publish-token";
 

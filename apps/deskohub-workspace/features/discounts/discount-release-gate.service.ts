@@ -1,5 +1,13 @@
+import {
+  DiscountReleaseGateService as BackendDiscountReleaseGateService,
+  type DiscountReleaseGates,
+  gatesFromDecision,
+} from "@deskohub/workspace-backend/features/discounts/discount-release-gate.service";
+
+export type { DiscountReleaseGates } from "@deskohub/workspace-backend/features/discounts/discount-release-gate.service";
+
 import { cached } from "@deskohub/next-effect/cached";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import {
   closeUnavailableRelease,
   releaseFromValue,
@@ -7,31 +15,6 @@ import {
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { shareWithinRequest } from "@/shared/backend/share-within-request";
-
-type DiscountReleaseGateOperation =
-  | "quote"
-  | "discover_active_sales"
-  | "discover_advertised_discounts"
-  | "affirm_advertisement"
-  | "apply_customer_discount"
-  | "affirm_displayed_discounts"
-  | "apply_discount_code";
-
-export type DiscountReleaseGates = {
-  readonly calendarSales: boolean;
-  readonly customerDiscounts: boolean;
-  readonly discountCodes: boolean;
-};
-
-export interface IDiscountReleaseGateService {
-  /**
-   * The discount gates' one decision. Every operation reads the same
-   * decision; the first one to ask annotates the decision's logs.
-   */
-  readonly evaluate: (input: {
-    readonly operation: DiscountReleaseGateOperation;
-  }) => Effect.Effect<DiscountReleaseGates>;
-}
 
 const discountFlags = [
   "calendar_sales",
@@ -73,23 +56,7 @@ const requestDiscountReleaseGates = shareWithinRequest(
   decideDiscountReleaseGates
 );
 
-const gatesFromDecision = (
-  decision: Effect.Effect<DiscountReleaseGates>
-): IDiscountReleaseGateService => ({
-  evaluate: Effect.fn("DiscountReleaseGateService.evaluate")((input) =>
-    decision.pipe(
-      Effect.annotateLogs({
-        discountBoundary: "release_gate",
-        discountOperation: input.operation,
-      })
-    )
-  ),
-});
-
-export class DiscountReleaseGateService extends Context.Service<
-  DiscountReleaseGateService,
-  IDiscountReleaseGateService
->()("@deskohub-workspace/discounts/DiscountReleaseGateService") {
+export class DiscountReleaseGateService extends BackendDiscountReleaseGateService {
   /**
    * Decides the gates at most once per build of the layer, so one run sees
    * one decision, and shares it with every run and layer of the same server
@@ -114,11 +81,4 @@ export class DiscountReleaseGateService extends Context.Service<
   static Live = this.Default.pipe(
     Layer.provide(WorkspaceFeatureFlagService.Default)
   );
-
-  /**
-   * Gates the caller already decided for this request, for work that must
-   * not read the request itself, such as a cached render.
-   */
-  static fromDecisions = (gates: DiscountReleaseGates) =>
-    Layer.succeed(this, gatesFromDecision(Effect.succeed(gates)));
 }

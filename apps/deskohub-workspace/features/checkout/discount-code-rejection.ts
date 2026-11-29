@@ -1,15 +1,12 @@
+import {
+  type DiscountCodeRejection,
+  discountCodeRejectionSchema,
+} from "@deskohub/workspace-domain/features/checkout/discount-code-rejection";
+
+export type { DiscountCodeRejection } from "@deskohub/workspace-domain/features/checkout/discount-code-rejection";
+
 import { Match, Schema } from "effect";
 import { type Locale, m } from "@/features/i18n";
-
-const discountCodeRejectionSchema = Schema.Literals([
-  "unavailable",
-  "referral-already-attributed",
-  "referral-ineligible",
-  "automated-request",
-]);
-
-/** Why the Pay page's code box refused a submitted code. */
-export type DiscountCodeRejection = typeof discountCodeRejectionSchema.Type;
 
 /** Reads the Pay-page search value; anything unknown shows no error. */
 export const parseDiscountCodeRejection = (

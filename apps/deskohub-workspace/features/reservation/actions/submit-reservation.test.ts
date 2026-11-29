@@ -60,6 +60,9 @@ const runSubmitReservation = async (options?: {
   const { submitWorkspaceReservation } = await import(
     "./submit-workspace-reservation"
   );
+  const { withReservationSubmitVerification } = await import(
+    "./submit-reservation-composition"
+  );
   const { FioAccounts } = await import(
     "@/features/checkout/backend/fio/fio-accounts.service"
   );
@@ -109,12 +112,16 @@ const runSubmitReservation = async (options?: {
     options?.legacyActivePayment || options?.pinnedAccountKey
       ? "pending"
       : "not_started";
-  const effect = submitWorkspaceReservation({
-    ...input,
-    payStateToken,
-    locale: options?.locale ?? input.locale,
-    ...(options?.method && { method: options.method }),
-  }).pipe(
+  const locale = options?.locale ?? input.locale;
+  const effect = withReservationSubmitVerification(
+    locale,
+    submitWorkspaceReservation({
+      ...input,
+      payStateToken,
+      locale,
+      ...(options?.method && { method: options.method }),
+    })
+  ).pipe(
     Effect.provide(
       Layer.mergeAll(
         BotProtectionServiceMock({ verifyHuman }),
@@ -590,6 +597,12 @@ describe("submitWorkspaceReservation", () => {
       const { BotDetectedError } = await import(
         "@/shared/backend/bot-protection/bot-protection.service"
       );
+      const { BotProtectionServiceMock } = await import(
+        "@/shared/backend/bot-protection/bot-protection.service.mock"
+      );
+      const { submitReservationEffect } = await import(
+        "./submit-reservation-composition"
+      );
       const { m } = await import("@/features/i18n");
       const verifyHuman = mock(() =>
         Effect.fail(
@@ -608,6 +621,19 @@ describe("submitWorkspaceReservation", () => {
         message: m.automatedRequestRejected({}, { locale }),
       });
       expect(scenario.createHostedPaymentCheckout).not.toHaveBeenCalled();
+
+      verifyHuman.mockClear();
+      const productionError = await Effect.runPromise(
+        submitReservationEffect({ ...input, locale }).pipe(
+          Effect.provide(BotProtectionServiceMock({ verifyHuman })),
+          Effect.flip
+        )
+      );
+      expect(verifyHuman).toHaveBeenCalledTimes(1);
+      expect(productionError).toMatchObject({
+        _tag: "PublicSafeActionError",
+        message: m.automatedRequestRejected({}, { locale }),
+      });
     }
   );
 

@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Poukážka",
+  "checkoutSummaryItemCustomerDiscount": "Zákaznícka zľava",
+  "checkoutSummaryItemReferralInvitationDiscount": "Odporúčacia zľava na prvú rezerváciu",
+  "checkoutSummaryItemReferralDiscount": "Odporúčacia zľava · oprávnení pozvaní zákazníci: {count}",
   "reservationShowPinCode": "Zobraziť PIN kód",
   "reservationView": "Zobraziť rezerváciu",
   "reservationStatusConfirmed": "Potvrdené",
@@ -25,5 +29,28 @@
   "withdrawalReceivedTitle": "Odstúpenie od zmluvy sme prijali",
   "withdrawalSubmittedAt": "Odoslané",
   "withdrawalReceivedEmailed": "Potvrdenie sme poslali na {email}. Peniaze vrátime na pôvodnú platobnú metódu do 14 dní.",
-  "withdrawalClose": "Zavrieť"
+  "withdrawalClose": "Zavrieť",
+  "reservationOpenSpaceTitle": "Zdieľané miesto",
+  "reservationReservedDeskTitle": "Vyhradené miesto",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "Zasadacia miestnosť",
+  "reservationOfficeProductTitle": "Súkromná kancelária",
+  "reservationTableProductTitle": "Tímový stôl",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "celý deň",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hodina",
+        "countPlural=few": "{count} hodiny",
+        "countPlural=many": "{count} hodiny",
+        "countPlural=other": "{count} hodín"
+      }
+    }
+  ],
+  "reservationErrorMessage": "Platbu sa nepodarilo spustiť. Skontroluj, prosím, údaje a skús to znova."
 }

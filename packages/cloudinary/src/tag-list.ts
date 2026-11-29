@@ -1,5 +1,3 @@
-import "server-only";
-
 import { v2 as cloudinary, type UrlOptions } from "cloudinary";
 import { Duration, Effect, Order, pipe, type Types } from "effect";
 import {

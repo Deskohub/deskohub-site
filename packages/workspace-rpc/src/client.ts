@@ -17,6 +17,12 @@ import {
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
+import type {
+  ApplyCheckoutDiscountCodeRequest,
+  ClearCheckoutDiscountCodeRequest,
+  OpenPayStateRequest,
+  PreparePayStateRequest,
+} from "./checkout";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -24,6 +30,8 @@ import {
   unsubscribeOneClick,
 } from "./email-preferences";
 import { BackendUnavailable } from "./errors";
+import type { GalleryImagesRequest } from "./gallery";
+import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -294,6 +302,18 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
+        withBackendFailures(client("Checkout.preparePayState", payload)),
+      openPayState: (payload: typeof OpenPayStateRequest.Type) =>
+        withBackendFailures(client("Checkout.openPayState", payload)),
+      reissuePayState: (payload: typeof OpenPayStateRequest.Type) =>
+        withBackendFailures(client("Checkout.reissuePayState", payload)),
+      applyDiscountCode: (
+        payload: typeof ApplyCheckoutDiscountCodeRequest.Type
+      ) => withBackendFailures(client("Checkout.applyDiscountCode", payload)),
+      clearDiscountCode: (
+        payload: typeof ClearCheckoutDiscountCodeRequest.Type
+      ) => withBackendFailures(client("Checkout.clearDiscountCode", payload)),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>
@@ -321,6 +341,18 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("ReservationAvailability.meetingDates", payload)
         ),
+      latestAndroidRelease: () =>
+        withBackendFailures(client("Mobile.latestAndroidRelease", undefined)),
+      androidReleaseVersions: () =>
+        withBackendFailures(client("Mobile.androidReleaseVersions", undefined)),
+      androidRelease: (versionName: string) =>
+        withBackendFailures(client("Mobile.androidRelease", { versionName })),
+      mobileManifest: (payload: typeof MobileManifestRequest.Type) =>
+        withBackendFailures(client("Mobile.manifest", payload)),
+      publishMobileUpdate: (payload: typeof MobilePublishRequest.Type) =>
+        withBackendFailures(client("Mobile.publish", payload)),
+      galleryImages: (payload: typeof GalleryImagesRequest.Type) =>
+        withBackendFailures(client("Gallery.images", payload)),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)

@@ -11,10 +11,15 @@ import {
   payStateTokenQueryParam,
 } from "@/features/checkout/backend/checkout";
 import {
+  openRemotePayState,
+  reissueReviewedPayState,
+} from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
+import {
   checkoutOfficeSelectionForVisitorServices,
   findCheckoutOfficeSelectionForVisitor,
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
@@ -55,6 +60,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/components/ui/card";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
 
 type SignedPayState = Effect.Success<ReturnType<typeof PayState.open>>;
@@ -119,8 +125,19 @@ type PayableCheckoutPage = Extract<
 const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
   Effect.Do.pipe(
     Effect.bind("payableCheckout", () => PayableCheckout),
-    Effect.bind("checkout", ({ payableCheckout }) =>
-      payableCheckout.open({ payStateToken, page: { locale } })
+    Effect.bind(
+      "checkout",
+      Effect.fnUntraced(function* ({ payableCheckout }) {
+        const { transport, preview } = yield* checkoutBackend;
+        if (transport === "local") {
+          return yield* payableCheckout.open({
+            payStateToken,
+            page: { locale },
+          });
+        }
+        const state = yield* openRemotePayState(payStateToken, locale, preview);
+        return yield* payableCheckout.reconfirm(state);
+      })
     ),
     Effect.bind("officePeople", ({ checkout }) =>
       checkout.state.reservation.kind === "office"
@@ -139,8 +156,7 @@ const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
     ),
     Effect.bind("discountCodeEntryEnabled", () => getDiscountCodeEntryEnabled),
     Effect.bind("freshPayUrl", ({ checkout }) =>
-      PayState.reissue(checkout.state, { kind: "reviewed" }).pipe(
-        Effect.map(({ payUrl }) => payUrl),
+      reissueReviewedPayState(payStateToken, checkout.state, locale).pipe(
         Effect.when(Effect.succeed(checkout.state.changedKeys !== undefined)),
         Effect.map(Option.getOrUndefined)
       )
@@ -156,7 +172,7 @@ const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
     ),
     // A key ring or provider configuration that can't be read leaves the
     // checkout unpayable, like any other failure to open it.
-    Effect.provide(Layer.merge(PayableCheckout.Live, SealedStateKeys.Default)),
+    Effect.provide(Layer.merge(localPayableCheckout, SealedStateKeys.Default)),
     Effect.catch((cause) =>
       Effect.logWarning("Checkout pay state could not be loaded", {
         cause,

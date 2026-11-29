@@ -2,89 +2,40 @@ import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/featur
 
 export { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import {
-  type WorkspaceTableProductIdentity,
-  workspaceTableProductIdentitySchema,
-} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+  getTableReservationProductIdentity,
+  type TableReservationDetails,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema, SchemaGetter } from "effect";
 import {
   defaultReservationBillingSelection,
-  normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
-import {
-  normalizedReservationCustomerSchema,
-  reservationCustomerSchema,
-} from "@/features/reservation/reservation-contact";
-import { tableReservationKind } from "./reservation-kind";
-import {
-  getTableReservationDurationMinutes,
-  isTableReservationInterval,
-} from "./table-reservation-time";
+import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
+import { isTableReservationInterval } from "./table-reservation-time";
 
-export type TableReservationDetails = typeof tableReservationDetailsSchema.Type;
-
-export const tableAdvertisedPriceReservationSchema = Schema.Struct({
-  kind: tableReservationDetailsSchema.fields.kind,
-  details: tableReservationDetailsSchema.check(
-    Schema.makeFilter((reservation) => isTableReservationInterval(reservation))
-  ),
-});
-
-export type TableAdvertisedPriceReservation =
-  typeof tableAdvertisedPriceReservationSchema.Type;
-
-export const tableAdvertisedPriceReservationEquals = Schema.toEquivalence(
-  tableAdvertisedPriceReservationSchema
-);
-
-export const getTableReservationDetails = ({
-  kind,
-  seats,
-  startsAt,
-  endsAt,
-}: TableReservationDetails): TableReservationDetails => ({
-  kind,
-  seats,
-  startsAt,
-  endsAt,
-});
-
-export const getTableAdvertisedPriceReservation = (
-  reservation: TableReservationDetails
-): TableAdvertisedPriceReservation => ({
-  kind: reservation.kind,
-  details: getTableReservationDetails(reservation),
-});
-
-export const getTableReservationProductIdentity = (
-  reservation: TableReservationDetails
-): WorkspaceTableProductIdentity =>
-  workspaceTableProductIdentitySchema.make({
-    kind: tableReservationKind,
-    seats: reservation.seats,
-    durationMinutes: getTableReservationDurationMinutes(reservation),
-  });
+export {
+  getTableAdvertisedPriceReservation,
+  getTableReservationDetails,
+  getTableReservationProductIdentity,
+  type TableReservationDetails,
+  tableAdvertisedPriceReservationSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
 
 export {
   type StoredTableReservationDetails,
   storedTableReservationDetailsSchema,
 } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
-export const getStoredTableReservationDetails = (
+const _getStoredTableReservationDetails = (
   reservation: TableReservationDetails
 ): StoredTableReservationDetails =>
   getTableReservationProductIdentity(reservation);
 
-export const normalizedTableReservationOrderSchema = Schema.Struct({
-  ...tableReservationDetailsSchema.fields,
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-});
+import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
-export type NormalizedTableReservationOrder =
-  typeof normalizedTableReservationOrderSchema.Type;
+export { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 export const tableReservationOrderSchema = (defaultPhoneRegion: string) => {
   const inputSchema = Schema.Struct({

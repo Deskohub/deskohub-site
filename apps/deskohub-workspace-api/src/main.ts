@@ -2,7 +2,10 @@ import "./temporal";
 import {
   CallerContextLive,
   CapabilityRpcHandlers,
+  CheckoutRpcHandlers,
   EdgeGatewayRpcHandlers,
+  GalleryRpcHandlers,
+  MobileRpcHandlers,
   ReservationAccessRpcHandlers,
   ReservationAvailabilityRpcHandlers,
   ReservationInvoiceRpcHandlers,
@@ -41,7 +44,10 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       Layer.mergeAll(
         WorkspaceRpcHandlers,
         CapabilityRpcHandlers,
+        CheckoutRpcHandlers,
         EdgeGatewayRpcHandlers,
+        GalleryRpcHandlers,
+        MobileRpcHandlers,
         ReservationAccessRpcHandlers,
         ReservationAvailabilityRpcHandlers,
         ReservationInvoiceRpcHandlers,

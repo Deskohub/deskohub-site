@@ -513,11 +513,9 @@
   "reservationHeroPointThreeText": "Yêu cầu sẽ được chuyển đến đội ngũ Workspace để xác nhận lần cuối.",
   "reservationFormTitle": "Sắp xếp cả ngày trong một biểu mẫu.",
   "reservationTierLabel": "Lựa chọn",
-  "reservationOpenSpaceTitle": "Chỗ ngồi chung",
   "reservationOpenSpaceDescription": "Chỗ ngồi chung trong không gian mở, sử dụng từ nửa đêm đến {until} vào ngày đặt chỗ của bạn. Có thể thêm cà phê nếu muốn. Hãy chừa đủ chỗ cho người khác.",
   "reservationOpenSpaceBulletDesk": "Bạn có thể ngồi ở chỗ còn trống đến {until}. Chúng tôi có thể đề nghị bạn đổi chỗ nếu một nhóm đã đặt bàn.",
   "reservationOpenSpacePerkWifi": "Wi-Fi tốc độ cao",
-  "reservationReservedDeskTitle": "Chỗ ngồi giữ riêng",
   "reservationReservedDeskDescription": "Chỗ ngồi giữ riêng cho bạn trong trọn một ngày, ra vào 24/7 bằng mã và đã bao gồm cà phê. Thêm trạm làm việc có màn hình nếu cần.",
   "reservationReservedDeskBulletDesk": "Bàn riêng của bạn để làm việc liền mạch.",
   "reservationReservedDeskPerkAccess": "Ra vào 24/7 trong suốt thời gian đặt chỗ",
@@ -528,28 +526,14 @@
   "reservationWorkstationRequiredTooltipContent": "Tất cả chỗ ngồi không có trạm làm việc đều đã hết chỗ vào ngày này. Bắt buộc phải chọn trạm làm việc.",
   "reservationWorkstationRequiredTooltipTrigger": "Vì sao bắt buộc phải chọn trạm làm việc?",
   "reservationValidationOpenSpaceDayEnded": "Không thể bắt đầu đặt chỗ ngồi chung cho hôm nay vì ngày kết thúc lúc {until}. Hãy chọn ngày khác.",
-  "reservationTierBasicTitle": "Basic Day Pass",
   "reservationTierBasicDescription": "Chỗ ngồi trong không gian mở và Wi-Fi tốc độ cao. Có thể thêm cà phê nếu muốn.",
   "reservationTierPerksLabel": "Quyền lợi:",
   "reservationTierBasicBulletDesk": "Chỗ ngồi trong không gian mở",
   "reservationTierBasicPerkWifi": "Wi-Fi tốc độ cao",
-  "reservationTierCoworkTitle": "Cowork Plus",
   "reservationTierCoworkDescription": "Chỗ ngồi và cà phê batch brew không giới hạn để bạn làm việc liền mạch.",
   "reservationTierCoworkBulletDesk": "Chỗ ngồi riêng",
-  "reservationTierProfiTitle": "Profi Workstation",
   "reservationTierProfiDescription": "Trạm làm việc giữ riêng với cấu hình màn hình, đã bao gồm cà phê.",
-  "reservationTierMeetingRoomTitle": "Phòng họp",
   "reservationTierMeetingRoomDescription": "Phòng riêng cho cuộc gọi, workshop hoặc buổi họp nhóm cần tập trung.",
-  "reservationMeetingRoomDurationHours": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=other": "{count} giờ"
-      }
-    }
-  ],
-  "reservationMeetingRoomDurationWholeDay": "cả ngày",
   "reservationTierProfiBulletDesk": "Trạm làm việc riêng với cấu hình màn hình",
   "reservationTierPerkAllBasic": "mọi quyền lợi của gói Basic",
   "reservationTierPerkAllCowork": "mọi quyền lợi của gói Cowork Plus",
@@ -586,7 +570,6 @@
   "reservationMeetingRoomEarlySetupLabel": "Tôi muốn đến sớm 15 phút để chuẩn bị",
   "reservationMeetingRoomEarlySetupUnavailable": "Phòng họp đã kín chỗ ngay trước giờ này.",
   "reservationMeetingRoomEarlySetupError": "Không thể kiểm tra phòng họp có còn trống trước giờ này không. Hãy thử lại sau.",
-  "reservationOfficeProductTitle": "Văn phòng riêng",
   "reservationOfficeBasePriceLabel": [
     {
       "declarations": [
@@ -619,7 +602,6 @@
   "reservationOfficeUnavailable": "Văn phòng không còn trống cho tất cả các ngày đã chọn. Hãy thử ngày bắt đầu khác hoặc thời gian ngắn hơn.",
   "reservationCoffeeLabel": "Cà phê",
   "reservationMonitorLabel": "Cấu hình màn hình",
-  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
   "reservationMonitor2x27QhdDescription": "Hai màn hình QHD 27 inch cho công việc tập trung hằng ngày.",
   "reservationMonitor2x32QhdDescription": "Hai màn hình QHD 32 inch cho không gian hiển thị rộng hơn.",
   "reservationMonitor2x27FourKDescription": "Hai màn hình 4K 27 inch cho công việc hình ảnh sắc nét hơn.",
@@ -663,7 +645,6 @@
   "reservationPrivacyNote": "Chúng tôi dùng thông tin của bạn để xử lý đặt chỗ, gửi xác nhận và phòng chống lạm dụng. Xem thêm trong <privacyPolicy>Chính sách bảo vệ dữ liệu cá nhân</privacyPolicy>.",
   "reservationMarketingConsent": "Gửi cho tôi email về tin tức, sự kiện và ưu đãi của Deskohub Workspace. Có thể hủy đăng ký bất cứ lúc nào. Xem chi tiết trong tài liệu <marketingConsent>Đồng ý nhận thông tin tiếp thị</marketingConsent>.",
   "reservationSuccessMessage": "Yêu cầu đặt chỗ đã được gửi. Chúng tôi sẽ sớm xác nhận bước tiếp theo.",
-  "reservationErrorMessage": "Không thể bắt đầu thanh toán. Hãy kiểm tra lại thông tin và thử lại.",
   "reservationAdvertisedPriceLoading": "Đang cập nhật giá cho lựa chọn của bạn...",
   "reservationAdvertisedPriceError": "Không thể tải giá hiện tại. Hãy thử lại trước khi tiếp tục.",
   "reservationAdvertisedPriceRetry": "Thử lại",
@@ -693,7 +674,6 @@
   "invoiceCoffeeLineLabel": "Cà phê",
   "invoiceWorkstationLineLabel": "Trạm làm việc có màn hình",
   "invoiceMeetingRoomLineLabel": "Phòng họp",
-  "reservationTableProductTitle": "Bàn nhóm",
   "reservationValidationTableEnded": "Hãy chọn khung giờ đặt bàn chưa kết thúc.",
   "reservationTableUnavailable": "Bàn nhóm không còn trống vào khung giờ này.",
   "invoiceTableBaseLineLabel": "Phí đặt bàn nhóm",
@@ -785,7 +765,6 @@
   "checkoutDiscountCodeApplying": "Đang áp dụng...",
   "checkoutDiscountCodeRemove": "Xóa mã",
   "checkoutDiscountCodeUnavailable": "Mã giảm giá, mã giới thiệu hoặc voucher này không khả dụng. Hãy kiểm tra lại và thử lại, hoặc tiếp tục với giá hiện tại.",
-  "checkoutVoucherLabel": "Voucher",
   "checkoutDiscountCodeApplied": "Đã áp dụng mã: giảm {discount} 🎉",
   "checkoutReferralDiscountApplied": "Đã áp dụng giảm giá giới thiệu cho lần đặt chỗ đầu tiên: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Tài khoản này đã có lượt giới thiệu và không thể thay đổi. Bạn có thể tiếp tục với giá hiện tại.",
@@ -795,8 +774,6 @@
   "checkoutSummaryItemCoffee": "Cà phê",
   "checkoutSummaryItemWorkstation": "Trạm làm việc có màn hình",
   "checkoutSummaryItemMeetingRoom": "Phòng họp - {duration}",
-  "checkoutSummaryItemReferralDiscount": "Giảm giá giới thiệu · khách được mời đủ điều kiện: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Giảm giá giới thiệu cho lần đặt chỗ đầu tiên",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -810,7 +787,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Giảm giá văn phòng",
-  "checkoutSummaryItemCustomerDiscount": "Giảm giá khách hàng",
   "checkoutSummaryItemTotal": "Tổng cần thanh toán",
   "checkoutPayConsent": "Tôi đồng ý với <terms>Điều kiện Giao dịch Chung</terms> và <operatingRules>Nội quy</operatingRules>.<earlyPerformance> Tôi yêu cầu được cung cấp dịch vụ vào ngày đã đặt, trong thời hạn rút khỏi hợp đồng, và xác nhận rằng quyền rút khỏi hợp đồng của tôi chấm dứt khi dịch vụ đã được cung cấp đầy đủ.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Đặt và thanh toán",

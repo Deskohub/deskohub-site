@@ -1,4 +1,8 @@
 {
+  "checkoutVoucherLabel": "Voucher",
+  "checkoutSummaryItemCustomerDiscount": "Giảm giá khách hàng",
+  "checkoutSummaryItemReferralInvitationDiscount": "Giảm giá giới thiệu cho lần đặt chỗ đầu tiên",
+  "checkoutSummaryItemReferralDiscount": "Giảm giá giới thiệu · khách được mời đủ điều kiện: {count}",
   "reservationShowPinCode": "Hiện mã PIN",
   "reservationView": "Xem đặt chỗ",
   "reservationStatusConfirmed": "Đã xác nhận",
@@ -25,5 +29,25 @@
   "withdrawalReceivedTitle": "Chúng tôi đã nhận yêu cầu rút khỏi hợp đồng của bạn",
   "withdrawalSubmittedAt": "Đã gửi",
   "withdrawalReceivedEmailed": "Chúng tôi đã gửi xác nhận đến {email}. Tiền sẽ được hoàn về phương thức thanh toán ban đầu trong vòng 14 ngày.",
-  "withdrawalClose": "Đóng"
+  "withdrawalClose": "Đóng",
+  "reservationOpenSpaceTitle": "Chỗ ngồi chung",
+  "reservationReservedDeskTitle": "Chỗ ngồi giữ riêng",
+  "reservationTierBasicTitle": "Basic Day Pass",
+  "reservationTierCoworkTitle": "Cowork Plus",
+  "reservationTierProfiTitle": "Profi Workstation",
+  "reservationTierMeetingRoomTitle": "Phòng họp",
+  "reservationOfficeProductTitle": "Văn phòng riêng",
+  "reservationTableProductTitle": "Bàn nhóm",
+  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
+  "reservationMeetingRoomDurationWholeDay": "cả ngày",
+  "reservationMeetingRoomDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{count} giờ"
+      }
+    }
+  ],
+  "reservationErrorMessage": "Không thể bắt đầu thanh toán. Hãy kiểm tra lại thông tin và thử lại."
 }

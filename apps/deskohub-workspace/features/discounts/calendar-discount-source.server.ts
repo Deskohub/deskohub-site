@@ -9,10 +9,8 @@ import {
 } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
 
 export {
-  type CalendarSalesSourceInput,
   type CalendarSalesSourceResult,
   loadCalendarSalesSource,
-  type ResolvedCalendarSale,
 } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
 
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";

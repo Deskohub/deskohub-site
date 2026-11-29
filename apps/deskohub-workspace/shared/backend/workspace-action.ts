@@ -1,5 +1,15 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { Cause, Data, Duration, Effect, Predicate, Ref, Result } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Predicate,
+  Ref,
+  Result,
+} from "effect";
 import type {
   FlattenedValidationErrors,
   SafeActionResult,
@@ -124,15 +134,29 @@ class WorkspaceActionTimeout extends Data.TaggedError(
   "WorkspaceActionTimeout"
 ) {}
 
+/** The outer action deadline, including setup before the handler. */
+export const WorkspaceActionDeadlineAt = Context.Reference<number>(
+  "@deskohub-workspace/WorkspaceActionDeadlineAt",
+  { defaultValue: () => Number.POSITIVE_INFINITY }
+);
+
 /** Fails an action that outlives `deadline` with a `WorkspaceActionTimeout`. */
 export const withActionDeadline =
   (deadline: Duration.Input) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.timeoutOrElse({
-        duration: deadline,
-        orElse: () => Effect.fail(new WorkspaceActionTimeout()),
-      })
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        effect.pipe(
+          Effect.provideService(
+            WorkspaceActionDeadlineAt,
+            now + Duration.toMillis(Duration.fromInputUnsafe(deadline))
+          ),
+          Effect.timeoutOrElse({
+            duration: deadline,
+            orElse: () => Effect.fail(new WorkspaceActionTimeout()),
+          })
+        )
+      )
     );
 
 const getFailureCopy = ({

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createSign, generateKeyPairSync } from "node:crypto";
+import { MobileUpdatePublication } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { encodeMultipartMixed } from "@deskohub/workspace-domain/shared/utils/multipart-mixed";
 import { Effect, Schema } from "effect";
 import { serializeDictionary } from "structured-headers";
-import { encodeMultipartMixed } from "@/shared/utils/multipart-mixed";
-import { MobileUpdatePublication } from "../mobile-update-publication";
 import { verifyManifestReply } from "./manifest-verification";
 
 const appKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });

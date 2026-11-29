@@ -3,7 +3,7 @@
 import { Effect, Layer } from "effect";
 import { RedirectType, redirect } from "next/navigation";
 import { env } from "@/env";
-import { PayableCheckout } from "@/features/checkout/backend/checkout";
+import { clearRemoteDiscountCode } from "@/features/checkout/backend/checkout/checkout-discount-transport.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
   type ClearDiscountCodeResult,
@@ -14,6 +14,7 @@ import {
   type ClearDiscountCodeInput,
   clearDiscountCodeSchema,
 } from "@/features/checkout/backend/checkout/pay-state-discount-code-input";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import type { Locale } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
@@ -21,6 +22,7 @@ import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protec
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getDiscountCodeRejectedPayPath } from "./discount-code-pay-path";
 
 /** What removing the entered code on the site can answer. */
@@ -46,12 +48,19 @@ const clearDiscountCodeOnSite = Effect.fn("checkout.clearDiscountCodeOnSite")(
       callSite: "checkout.clear-discount-code",
     });
 
+    const { transport, preview } = yield* checkoutBackend;
+    if (transport !== "local") {
+      return yield* clearRemoteDiscountCode(input, preview).pipe(
+        Effect.provide(ReferralReleaseGateRequest)
+      );
+    }
+
     const result: ClearDiscountCodeActionResult =
       yield* clearDiscountCodeFromPayState(input).pipe(
         Effect.provide(
           Layer.mergeAll(
             CheckoutPricingService.Live,
-            PayableCheckout.Live,
+            localPayableCheckout,
             WorkspaceReservationRepository.Live,
             SealedStateKeys.Default
           ).pipe(Layer.provideMerge(ReferralReleaseGateRequest))

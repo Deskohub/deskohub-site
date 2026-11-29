@@ -20,8 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { MobileUpdatePlatform } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
 import { Console, Data, Effect, Layer, Option, Schema } from "effect";
-import { MobileUpdatePlatform } from "@/features/mobile-updates/mobile-update-publication";
 import { MobileUpdatePublishConfig } from "@/features/mobile-updates/publish/mobile-update-publish-config";
 import { MobileUpdatesDeployment } from "@/features/mobile-updates/publish/mobile-updates-deployment.service";
 import {

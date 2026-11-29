@@ -6,21 +6,13 @@ import {
   SchemaGetter,
   SchemaIssue,
 } from "effect";
-import {
-  isWorkspaceCoworkCurrentProductTier,
-  type WorkspaceProductMonitorOption,
-} from "@/features/checkout/product-catalog";
+import { isWorkspaceCoworkCurrentProductTier } from "@/features/checkout/product-catalog";
 import { m } from "@/features/i18n";
 import {
   coworkReservationProductInputSchema,
   getAllowedMonitorOptionsForCoworkTier,
   getCoworkReservationProductIssues,
   normalizeCoworkReservationProduct,
-  normalizedBasicCoworkReservationProductSchema,
-  normalizedOpenSpaceCoworkReservationProductSchema,
-  normalizedPlusCoworkReservationProductSchema,
-  normalizedProfiCoworkReservationProductSchema,
-  normalizedReservedDeskCoworkReservationProductSchema,
   type WorkspaceCoworkProductTier,
 } from "@/features/reservation/cowork-reservation-product";
 import {
@@ -31,14 +23,9 @@ import {
 import { isOpenSpaceDayCutoffReached } from "@/features/reservation/open-space-hours";
 import {
   defaultReservationBillingSelection,
-  normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
-import {
-  droppingRetiredReservationCustomerMessage,
-  normalizedReservationCustomerSchema,
-  reservationCustomerSchema,
-} from "@/features/reservation/reservation-contact";
+import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { isTodayOrFutureWorkspaceDate } from "@/features/reservation/reservation-date";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import {
@@ -126,60 +113,21 @@ export type CoworkReservationFormInput = ReturnType<
   typeof coworkReservationFormInputSchema
 >["Type"];
 
-export const normalizedOpenSpaceCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedOpenSpaceCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
+import {
+  normalizedBasicCoworkReservationOrderSchema,
+  normalizedCoworkReservationOrderSchema,
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedPlusCoworkReservationOrderSchema,
+  normalizedProfiCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
-export const normalizedReservedDeskCoworkReservationOrderSchema = Schema.Struct(
-  {
-    kind: Schema.Literal(coworkReservationKind),
-    ...normalizedReservationCustomerSchema.fields,
-    billing: normalizedReservationBillingSelectionSchema,
-    ...normalizedReservedDeskCoworkReservationProductSchema.fields,
-    date: plainDateStringSchema,
-    /** Present only for an overnight stay; absence is a day stay. */
-    stay: Schema.optionalKey(Schema.Literal("overnight")),
-  }
-);
-
-export const normalizedBasicCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedBasicCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
-
-const normalizedPlusCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedPlusCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
-
-const normalizedProfiCoworkReservationOrderSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-  ...normalizedProfiCoworkReservationProductSchema.fields,
-  date: plainDateStringSchema,
-});
-
-export const normalizedCoworkReservationOrderSchema =
-  droppingRetiredReservationCustomerMessage(
-    Schema.Union([
-      normalizedOpenSpaceCoworkReservationOrderSchema,
-      normalizedReservedDeskCoworkReservationOrderSchema,
-      normalizedBasicCoworkReservationOrderSchema,
-      normalizedPlusCoworkReservationOrderSchema,
-      normalizedProfiCoworkReservationOrderSchema,
-    ])
-  );
+export {
+  normalizedBasicCoworkReservationOrderSchema,
+  normalizedCoworkReservationOrderSchema,
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 const normalizedCoworkReservationFormSchema = Schema.Union([
   Schema.Struct({
@@ -224,245 +172,14 @@ export type NormalizedCoworkReservationForm =
 export type NormalizedCurrentCoworkReservationForm =
   typeof normalizedCurrentCoworkReservationFormSchema.Type;
 
-const coworkReservationDetailsDateSchema = Schema.toEncoded(
-  plainDateStringSchema
-);
-
-const openSpaceCoworkReservationDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedOpenSpaceCoworkReservationProductSchema.fields,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const reservedDeskCoworkReservationDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedReservedDeskCoworkReservationProductSchema.fields,
-  date: coworkReservationDetailsDateSchema,
-  /**
-   * Present only for an overnight stay. Checkout details carry it into hold
-   * creation; stored details never do.
-   */
-  stay: Schema.optionalKey(Schema.Literal("overnight")),
-});
-
-const basicCoworkReservationDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedBasicCoworkReservationProductSchema.fields,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const plusCoworkReservationDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedPlusCoworkReservationProductSchema.fields,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const profiCoworkReservationDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  ...normalizedProfiCoworkReservationProductSchema.fields,
-  date: coworkReservationDetailsDateSchema,
-});
-
-export const coworkReservationDetailsSchema = Schema.Union([
-  openSpaceCoworkReservationDetailsSchema,
-  reservedDeskCoworkReservationDetailsSchema,
-  basicCoworkReservationDetailsSchema,
-  plusCoworkReservationDetailsSchema,
-  profiCoworkReservationDetailsSchema,
-]).annotate({
-  identifier: "CoworkReservationDetails",
-  description: "PII-free cowork reservation projection for external consumers.",
-});
-
-export type CoworkReservationDetails =
-  typeof coworkReservationDetailsSchema.Type;
-
-const openSpaceCoworkAdvertisedPriceDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  entryTier: Schema.Literal("open-space"),
-  coffee: normalizedOpenSpaceCoworkReservationProductSchema.fields.coffee,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const reservedDeskCoworkAdvertisedPriceDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  entryTier: Schema.Literal("reserved-desk"),
-  workstation: Schema.Boolean,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const basicCoworkAdvertisedPriceDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  entryTier: normalizedBasicCoworkReservationProductSchema.fields.entryTier,
-  coffee: normalizedBasicCoworkReservationProductSchema.fields.coffee,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const plusCoworkAdvertisedPriceDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  entryTier: normalizedPlusCoworkReservationProductSchema.fields.entryTier,
-  coffee: normalizedPlusCoworkReservationProductSchema.fields.coffee,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const profiCoworkAdvertisedPriceDetailsSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  entryTier: normalizedProfiCoworkReservationProductSchema.fields.entryTier,
-  coffee: normalizedProfiCoworkReservationProductSchema.fields.coffee,
-  date: coworkReservationDetailsDateSchema,
-});
-
-const coworkAdvertisedPriceDetailsSchema = Schema.Union([
-  openSpaceCoworkAdvertisedPriceDetailsSchema,
-  reservedDeskCoworkAdvertisedPriceDetailsSchema,
-  basicCoworkAdvertisedPriceDetailsSchema,
-  plusCoworkAdvertisedPriceDetailsSchema,
-  profiCoworkAdvertisedPriceDetailsSchema,
-]).annotate({
-  identifier: "CoworkAdvertisedPriceDetails",
-  description: "Cowork reservation inputs that determine the advertised price.",
-});
-
-export type CoworkAdvertisedPriceDetails =
-  typeof coworkAdvertisedPriceDetailsSchema.Type;
-
-export const coworkAdvertisedPriceReservationSchema = Schema.Struct({
-  kind: Schema.Literal(coworkReservationKind),
-  details: coworkAdvertisedPriceDetailsSchema,
-}).annotate({
-  identifier: "CoworkAdvertisedPriceReservation",
-  description:
-    "Normalized cowork reservation inputs whose price is advertised.",
-});
-
-export type CoworkAdvertisedPriceReservation =
-  typeof coworkAdvertisedPriceReservationSchema.Type;
-
-export const coworkAdvertisedPriceReservationEquals = Schema.toEquivalence(
-  coworkAdvertisedPriceReservationSchema
-);
-
-export const getCoworkAdvertisedPriceReservation = <
-  const Reservation extends {
-    readonly entryTier: WorkspaceCoworkProductTier;
-    readonly coffee: boolean;
-    readonly date: string;
-    readonly monitorOption?: WorkspaceProductMonitorOption;
-  },
->(
-  reservation: Reservation
-): CoworkAdvertisedPriceReservation => ({
-  kind: coworkReservationKind,
-  details: Match.value(reservation.entryTier).pipe(
-    Match.when("open-space", () =>
-      openSpaceCoworkAdvertisedPriceDetailsSchema.make({
-        kind: coworkReservationKind,
-        entryTier: "open-space",
-        coffee: reservation.coffee,
-        date: reservation.date,
-      })
-    ),
-    Match.when("reserved-desk", () =>
-      reservedDeskCoworkAdvertisedPriceDetailsSchema.make({
-        kind: coworkReservationKind,
-        entryTier: "reserved-desk",
-        workstation: reservation.monitorOption !== undefined,
-        date: reservation.date,
-      })
-    ),
-    Match.when("basic", () =>
-      basicCoworkAdvertisedPriceDetailsSchema.make({
-        kind: coworkReservationKind,
-        entryTier: "basic",
-        coffee: reservation.coffee,
-        date: reservation.date,
-      })
-    ),
-    Match.when("plus", () =>
-      plusCoworkAdvertisedPriceDetailsSchema.make({
-        kind: coworkReservationKind,
-        entryTier: "plus",
-        coffee: true,
-        date: reservation.date,
-      })
-    ),
-    Match.when("profi", () =>
-      profiCoworkAdvertisedPriceDetailsSchema.make({
-        kind: coworkReservationKind,
-        entryTier: "profi",
-        coffee: true,
-        date: reservation.date,
-      })
-    ),
-    Match.exhaustive
-  ),
-});
-
-export const getCoworkReservationDetails = (
-  reservation: NormalizedCoworkReservationOrder
-): CoworkReservationDetails =>
-  Match.value(reservation).pipe(
-    Match.discriminatorsExhaustive("entryTier")({
-      "open-space": (openSpaceReservation) =>
-        openSpaceCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: openSpaceReservation.entryTier,
-          date: openSpaceReservation.date,
-          coffee: openSpaceReservation.coffee,
-        }),
-      "reserved-desk": (reservedDeskReservation) =>
-        reservedDeskCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: reservedDeskReservation.entryTier,
-          date: reservedDeskReservation.date,
-          coffee: true,
-          monitorOption: reservedDeskReservation.monitorOption,
-          ...(reservedDeskReservation.stay && {
-            stay: reservedDeskReservation.stay,
-          }),
-        }),
-      basic: (basicReservation) =>
-        basicCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: basicReservation.entryTier,
-          date: basicReservation.date,
-          coffee: basicReservation.coffee,
-        }),
-      plus: (plusReservation) =>
-        plusCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: plusReservation.entryTier,
-          date: plusReservation.date,
-          coffee: true,
-        }),
-      profi: (profiReservation) =>
-        profiCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: profiReservation.entryTier,
-          date: profiReservation.date,
-          coffee: true,
-          monitorOption: profiReservation.monitorOption,
-        }),
-    })
-  );
-
-export type CoworkCheckoutAttemptDetails = {
-  readonly kind: NormalizedCoworkReservationOrder["kind"];
-  readonly date: NormalizedCoworkReservationOrder["date"];
-  readonly entryTier: NormalizedCoworkReservationOrder["entryTier"];
-  readonly coffee: boolean;
-  readonly monitorOption: WorkspaceProductMonitorOption | null;
-};
-
-export const getCoworkCheckoutAttemptDetails = (
-  reservation: NormalizedCoworkReservationOrder
-): CoworkCheckoutAttemptDetails => ({
-  kind: reservation.kind,
-  date: reservation.date,
-  entryTier: reservation.entryTier,
-  coffee: reservation.coffee,
-  monitorOption: reservation.monitorOption ?? null,
-});
+export { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-checkout-attempt-details";
+export {
+  type CoworkReservationDetails,
+  coworkAdvertisedPriceReservationSchema,
+  coworkReservationDetailsSchema,
+  getCoworkAdvertisedPriceReservation,
+  getCoworkReservationDetails,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation-pricing";
 
 const getCoworkReservationStayIssues = (data: {
   readonly entryTier: WorkspaceCoworkProductTier;

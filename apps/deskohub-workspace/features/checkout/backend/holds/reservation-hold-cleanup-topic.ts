@@ -1,9 +1,10 @@
+import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
+
+export type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
+
 import { Duration, Schema } from "effect";
 import { toStoredInstant } from "@/db/instant";
-import {
-  type WorkspaceReservationId,
-  workspaceReservationIdSchema,
-} from "@/features/reservation/persistence-contracts";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { defineQueueTopic } from "@/shared/backend/queue/queue-topic";
 import { clamp } from "@/shared/utils/number";
 import { instantStringSchema } from "@/shared/utils/temporal";
@@ -26,11 +27,6 @@ const ReservationHoldCleanupSchedulePayloadSchema = Schema.Struct({
 
 export type ReservationHoldCleanupSchedulePayload =
   typeof ReservationHoldCleanupSchedulePayloadSchema.Type;
-
-export type ReservationHoldCleanupSchedule = {
-  readonly orderId: WorkspaceReservationId;
-  readonly reservationHoldExpiresAt: Temporal.Instant;
-};
 
 /**
  * Delivers the cleanup when the hold expires and keeps it for an hour of

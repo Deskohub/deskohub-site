@@ -6,13 +6,27 @@ import {
   makeResendEmailProvider,
   resendRequestTimeouts,
 } from "@deskohub/email-resend";
-import csCZ from "@deskohub/i18n/messages/workspace-auth/cs-CZ.json";
-import deDE from "@deskohub/i18n/messages/workspace-auth/de-DE.json";
-import enUS from "@deskohub/i18n/messages/workspace-auth/en-US.json";
-import hiIN from "@deskohub/i18n/messages/workspace-auth/hi-IN.json";
-import skSK from "@deskohub/i18n/messages/workspace-auth/sk-SK.json";
-import ukUA from "@deskohub/i18n/messages/workspace-auth/uk-UA.json";
-import viVN from "@deskohub/i18n/messages/workspace-auth/vi-VN.json";
+import csCZ from "@deskohub/i18n/messages/workspace-auth/cs-CZ.json" with {
+  type: "json",
+};
+import deDE from "@deskohub/i18n/messages/workspace-auth/de-DE.json" with {
+  type: "json",
+};
+import enUS from "@deskohub/i18n/messages/workspace-auth/en-US.json" with {
+  type: "json",
+};
+import hiIN from "@deskohub/i18n/messages/workspace-auth/hi-IN.json" with {
+  type: "json",
+};
+import skSK from "@deskohub/i18n/messages/workspace-auth/sk-SK.json" with {
+  type: "json",
+};
+import ukUA from "@deskohub/i18n/messages/workspace-auth/uk-UA.json" with {
+  type: "json",
+};
+import viVN from "@deskohub/i18n/messages/workspace-auth/vi-VN.json" with {
+  type: "json",
+};
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Config, Effect, Layer, Match, Option } from "effect";
 import { FetchHttpClient } from "effect/http";

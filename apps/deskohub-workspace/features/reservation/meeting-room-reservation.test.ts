@@ -4,16 +4,18 @@ import { Effect, Result, Schema } from "effect";
 import "@/shared/polyfills/temporal";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
+  getWorkspaceMeetingRoomProductKey,
+  workspaceMeetingRoomProductKeySchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
+import {
   getMeetingRoomReservationDefaultValues,
   getMeetingRoomReservationIssues,
   getMeetingRoomReservationOrder,
   getStoredMeetingRoomReservationDetails,
-  getWorkspaceMeetingRoomProductKey,
   meetingRoomReservationOrderInputSchema,
   meetingRoomReservationSchema,
   normalizedMeetingRoomReservationOrderSchema,
   storedMeetingRoomReservationDetailsSchema,
-  workspaceMeetingRoomProductKeySchema,
 } from "./meeting-room-reservation";
 
 const testEmailAddressForAda = testEmailAddress("ada");

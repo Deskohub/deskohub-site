@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { MobileUpdatePublications } from "@deskohub/workspace-backend/features/mobile/mobile-update-publications.service";
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -8,7 +9,6 @@ import {
   uniqueRuntimeVersion,
 } from "@/features/mobile-updates/mobile-update-routes.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { MobileUpdatePublications } from "./mobile-update-publications.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

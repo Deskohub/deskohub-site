@@ -2,7 +2,10 @@ import "./temporal";
 import {
   CallerContextLive,
   CapabilityRpcHandlers,
+  CheckoutRpcHandlers,
   EdgeGatewayRpcHandlers,
+  GalleryRpcHandlers,
+  MobileRpcHandlers,
   ReservationAccessRpcHandlers,
   ReservationAvailabilityRpcHandlers,
   ReservationInvoiceRpcHandlers,
@@ -63,7 +66,10 @@ const rpcRoutes = RpcServer.layerHttp({
     Layer.mergeAll(
       WorkspaceRpcHandlers,
       CapabilityRpcHandlers,
+      CheckoutRpcHandlers,
       EdgeGatewayRpcHandlers,
+      GalleryRpcHandlers,
+      MobileRpcHandlers,
       ReservationAccessRpcHandlers,
       ReservationAvailabilityRpcHandlers,
       ReservationInvoiceRpcHandlers,

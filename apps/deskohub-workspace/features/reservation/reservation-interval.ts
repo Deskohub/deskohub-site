@@ -1,7 +1,5 @@
 export {
   coworkReservationIntervalSchema,
-  getReservationDate,
-  getReservationDateBounds,
   getReservationIntervalNormalization,
   hasReservationIntervalEnded,
   isSingleDayReservationInterval,

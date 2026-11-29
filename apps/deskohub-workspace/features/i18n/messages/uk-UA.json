@@ -516,11 +516,9 @@
   "reservationHeroPointThreeText": "Запит потрапить до команди коворкінгу для остаточного підтвердження.",
   "reservationFormTitle": "Сплануйте день в одній формі.",
   "reservationTierLabel": "Пропозиція",
-  "reservationOpenSpaceTitle": "Місце у спільному просторі",
   "reservationOpenSpaceDescription": "Місце у відкритому просторі, доступне від опівночі до {until} в день вашого бронювання. Каву можна додати за бажанням. Залишайте достатньо місця для інших.",
   "reservationOpenSpaceBulletDesk": "Займайте вільне місце до {until}. Якщо стіл забронювала група, ми можемо попросити вас пересісти.",
   "reservationOpenSpacePerkWifi": "Швидкісний Wi-Fi",
-  "reservationReservedDeskTitle": "Закріплене місце на день",
   "reservationReservedDeskDescription": "Ваше власне закріплене місце на весь календарний день із цілодобовим доступом за кодом і кавою в ціні. За потреби додайте робочу станцію з моніторами.",
   "reservationReservedDeskBulletDesk": "Ваш власний стіл для безперервної роботи.",
   "reservationReservedDeskPerkAccess": "Цілодобовий доступ протягом усього бронювання",
@@ -531,31 +529,14 @@
   "reservationWorkstationRequiredTooltipContent": "На цю дату всі місця без робочої станції повністю зайняті. Робоча станція обовʼязкова.",
   "reservationWorkstationRequiredTooltipTrigger": "Чому робоча станція обовʼязкова?",
   "reservationValidationOpenSpaceDayEnded": "Бронювання місця у спільному просторі на сьогодні вже не можна почати, бо день закінчується о {until}. Оберіть іншу дату.",
-  "reservationTierBasicTitle": "Basic Day Pass",
   "reservationTierBasicDescription": "Місце у відкритому просторі й швидкісний Wi-Fi. Каву можна додати за бажанням.",
   "reservationTierPerksLabel": "Переваги:",
   "reservationTierBasicBulletDesk": "Місце у відкритому просторі",
   "reservationTierBasicPerkWifi": "Швидкісний Wi-Fi",
-  "reservationTierCoworkTitle": "Cowork Plus",
   "reservationTierCoworkDescription": "Місце й необмежена фільтр-кава batch brew для безперервної роботи.",
   "reservationTierCoworkBulletDesk": "Власне місце",
-  "reservationTierProfiTitle": "Profi Workstation",
   "reservationTierProfiDescription": "Закріплена робоча станція з конфігурацією моніторів і кавою в ціні.",
-  "reservationTierMeetingRoomTitle": "Переговорна кімната",
   "reservationTierMeetingRoomDescription": "Приватна кімната для дзвінків, воркшопів або зосереджених групових зустрічей.",
-  "reservationMeetingRoomDurationHours": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{count} година",
-        "countPlural=few": "{count} години",
-        "countPlural=many": "{count} годин",
-        "countPlural=other": "{count} години"
-      }
-    }
-  ],
-  "reservationMeetingRoomDurationWholeDay": "весь день",
   "reservationTierProfiBulletDesk": "Власна робоча станція з конфігурацією моніторів",
   "reservationTierPerkAllBasic": "усі переваги тарифу Basic",
   "reservationTierPerkAllCowork": "усі переваги тарифу Cowork Plus",
@@ -592,7 +573,6 @@
   "reservationMeetingRoomEarlySetupLabel": "Хочу прийти на 15 хвилин раніше, щоб підготуватися",
   "reservationMeetingRoomEarlySetupUnavailable": "Переговорна кімната зайнята безпосередньо перед цим часом.",
   "reservationMeetingRoomEarlySetupError": "Не вдалося перевірити, чи вільна переговорна кімната перед цим часом. Спробуйте пізніше.",
-  "reservationOfficeProductTitle": "Приватний офіс",
   "reservationOfficeBasePriceLabel": [
     {
       "declarations": [
@@ -631,7 +611,6 @@
   "reservationOfficeUnavailable": "Офіс недоступний на всі вибрані дні. Спробуйте іншу дату початку або коротше перебування.",
   "reservationCoffeeLabel": "Кава",
   "reservationMonitorLabel": "Конфігурація моніторів",
-  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
   "reservationMonitor2x27QhdDescription": "Два 27-дюймові монітори QHD для повсякденної зосередженої роботи.",
   "reservationMonitor2x32QhdDescription": "Два 32-дюймові монітори QHD для ширшої робочої поверхні.",
   "reservationMonitor2x27FourKDescription": "Два 27-дюймові монітори 4K для чіткішої візуальної роботи.",
@@ -675,7 +654,6 @@
   "reservationPrivacyNote": "Ваші дані ми використаємо, щоб обробити бронювання, надіслати підтвердження й захистити від зловживань. Докладніше — у <privacyPolicy>Політиці конфіденційності</privacyPolicy>.",
   "reservationMarketingConsent": "Надсилайте мені електронною поштою новини, події та пропозиції Deskohub Workspace. Відписатися можна будь-коли. Докладніше — у документі <marketingConsent>Згода на маркетингові повідомлення</marketingConsent>.",
   "reservationSuccessMessage": "Запит на бронювання надіслано. Невдовзі ми підтвердимо наступний крок.",
-  "reservationErrorMessage": "Не вдалося розпочати оплату. Перевірте дані й спробуйте ще раз.",
   "reservationAdvertisedPriceLoading": "Оновлюємо ціну для вашого вибору…",
   "reservationAdvertisedPriceError": "Не вдалося завантажити актуальну ціну. Спробуйте ще раз, перш ніж продовжити.",
   "reservationAdvertisedPriceRetry": "Спробувати ще раз",
@@ -705,7 +683,6 @@
   "invoiceCoffeeLineLabel": "Кава",
   "invoiceWorkstationLineLabel": "Робоча станція з моніторами",
   "invoiceMeetingRoomLineLabel": "Переговорна кімната",
-  "reservationTableProductTitle": "Командний стіл",
   "reservationValidationTableEnded": "Виберіть час бронювання, який ще не закінчився.",
   "reservationTableUnavailable": "Командний стіл у цей час недоступний.",
   "invoiceTableBaseLineLabel": "Базова плата за командний стіл",
@@ -797,7 +774,6 @@
   "checkoutDiscountCodeApplying": "Застосовуємо…",
   "checkoutDiscountCodeRemove": "Видалити код",
   "checkoutDiscountCodeUnavailable": "Цей код знижки, код запрошення або ваучер недоступний. Перевірте його й спробуйте ще раз або продовжте з поточною ціною.",
-  "checkoutVoucherLabel": "Ваучер",
   "checkoutDiscountCodeApplied": "Код застосовано: знижка {discount} 🎉",
   "checkoutReferralDiscountApplied": "Знижку за запрошенням на перше бронювання застосовано: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Цей обліковий запис уже повʼязаний із запрошенням, і змінити його не можна. Можете продовжити з поточною ціною.",
@@ -807,8 +783,6 @@
   "checkoutSummaryItemCoffee": "Кава",
   "checkoutSummaryItemWorkstation": "Робоча станція з моніторами",
   "checkoutSummaryItemMeetingRoom": "Переговорна кімната — {duration}",
-  "checkoutSummaryItemReferralDiscount": "Знижка за запрошення · зараховані запрошення: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "Знижка за запрошенням на перше бронювання",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -825,7 +799,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Знижка на офіс",
-  "checkoutSummaryItemCustomerDiscount": "Клієнтська знижка",
   "checkoutSummaryItemTotal": "Разом до оплати",
   "checkoutPayConsent": "Я погоджуюся з документами <terms>Загальні умови надання послуг</terms>, <operatingRules>Правила внутрішнього розпорядку</operatingRules>.<earlyPerformance> Я прошу надати послугу в заброньовану дату, протягом строку для відмови від договору, і беру до відома, що моє право на відмову від договору припиняється після її повного надання.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Замовити й оплатити",

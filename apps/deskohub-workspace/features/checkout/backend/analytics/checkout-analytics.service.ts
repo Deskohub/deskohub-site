@@ -1,86 +1,38 @@
-import { Cache, Context, Duration, Effect, Exit, Layer, Option } from "effect";
+import { CheckoutAnalytics as CheckoutAnalyticsCapability } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
+
+export type { ICheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
+
+import { Cache, Duration, Effect, Exit, Layer, Option } from "effect";
 import type { WorkspaceReservationRow } from "@/db/schema";
 import type { PaymentAttempt } from "@/features/checkout/backend/repositories/payment-attempt.repository";
 import type { CheckoutAttemptId } from "@/features/checkout/checkout-identifiers";
 import type { ReservationLifecycleEvent } from "@/features/checkout/reservation-lifecycle-events";
-import type {
-  ReservationAvailabilityResult,
-  ReservationPrePaymentOutcome,
-} from "@/features/reservation/reservation-analytics";
 import {
   ServerAnalytics,
   type ServerEventProperties,
 } from "@/shared/backend/analytics/server-analytics.service";
 import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { moneyMajorAmount } from "@/shared/money/money";
-import type { ProviderPaymentFailureCode } from "../payment/payment-provider";
 import { ReservationAnalyticsPerson } from "./reservation-analytics-person";
 
 type CheckoutEventTimestamp = WorkspaceReservationRow["createdAt"];
-
-type LifecycleReservation = Pick<WorkspaceReservationRow, "id">;
 
 type PaymentLifecycleAttempt = Pick<
   PaymentAttempt,
   "amount" | "id" | "provider" | "workspaceReservationId"
 >;
 
-interface ReservationEventInput {
+type LifecycleReservation = Pick<WorkspaceReservationRow, "id">;
+type ReservationEventInput = {
   readonly reservation: LifecycleReservation;
   readonly timestamp: CheckoutEventTimestamp;
-}
-
-interface PaymentEventInput {
+};
+type PaymentEventInput = {
   readonly attempt: PaymentLifecycleAttempt;
   readonly timestamp: CheckoutEventTimestamp;
-}
+};
 
-/**
- * The checkout's analytics. Reservation and payment lifecycle events go out
- * regardless of consent: under the author's account person while the
- * author's current analytics consent decision is a grant, otherwise under
- * the reservation's ID with no person. The inputs take only the reservation
- * ID and the payment attempt fields they send. Request events go out only for
- * the request's consented visitor. Every operation is best effort and never
- * fails.
- */
-export interface ICheckoutAnalytics {
-  readonly reservationStarted: (
-    input: ReservationEventInput
-  ) => Effect.Effect<void>;
-  readonly reservationAbandoned: (
-    input: ReservationEventInput
-  ) => Effect.Effect<void>;
-  readonly reservationCompleted: (
-    input: ReservationEventInput
-  ) => Effect.Effect<void>;
-  readonly reservationFulfilled: (
-    input: ReservationEventInput
-  ) => Effect.Effect<void>;
-  readonly paymentStarted: (input: PaymentEventInput) => Effect.Effect<void>;
-  readonly paymentCompleted: (input: PaymentEventInput) => Effect.Effect<void>;
-  readonly paymentAbandoned: (input: PaymentEventInput) => Effect.Effect<void>;
-  readonly paymentFailed: (
-    input: PaymentEventInput & {
-      readonly failureReason: ProviderPaymentFailureCode;
-    }
-  ) => Effect.Effect<void>;
-  readonly availabilityResult: (input: {
-    readonly checkoutAttemptId: CheckoutAttemptId;
-    readonly result: ReservationAvailabilityResult;
-    readonly timestamp: CheckoutEventTimestamp;
-  }) => Effect.Effect<void>;
-  readonly prePaymentOutcome: (input: {
-    readonly checkoutAttemptId: CheckoutAttemptId;
-    readonly outcome: ReservationPrePaymentOutcome;
-    readonly timestamp: CheckoutEventTimestamp;
-  }) => Effect.Effect<void>;
-}
-
-export class CheckoutAnalytics extends Context.Service<
-  CheckoutAnalytics,
-  ICheckoutAnalytics
->()("@deskohub-workspace/checkout/CheckoutAnalytics") {
+export class CheckoutAnalytics extends CheckoutAnalyticsCapability {
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {

@@ -5,16 +5,8 @@ import {
   normalizedPlusCoworkReservationProductSchema,
   normalizedProfiCoworkReservationProductSchema,
   normalizedReservedDeskCoworkReservationProductSchema,
-  storedBasicCoworkReservationDetailsSchema,
   type storedCoworkReservationDetailsSchema,
-  storedOpenSpaceCoworkReservationDetailsSchema,
-  storedPlusCoworkReservationDetailsSchema,
-  storedProfiCoworkReservationDetailsSchema,
-  storedReservedDeskCoworkReservationDetailsSchema,
-  workspaceCoworkProductIdentitySchema,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
-
-export { workspaceCoworkProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 
 import { Match, Schema, SchemaGetter } from "effect";
 import {
@@ -26,7 +18,6 @@ import {
   workspaceProductMonitorOptions,
 } from "@/features/checkout/product-catalog";
 import { m } from "@/features/i18n";
-import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 
 const coworkReservationMonitorOptionInputSchema = Schema.optional(
   Schema.Union([
@@ -41,34 +32,12 @@ export const coworkReservationProductInputSchema = Schema.Struct({
   monitorOption: coworkReservationMonitorOptionInputSchema,
 });
 
-export type WorkspaceCoworkProductIdentity =
-  typeof workspaceCoworkProductIdentitySchema.Type;
-
 export type { WorkspaceCoworkAvailabilityTarget } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
-
-export const workspaceCoworkProductKeySchema = Schema.TemplateLiteral([
-  workspaceCoworkProductIdentitySchema.fields.kind,
-  ":",
-  workspaceCoworkProductIdentitySchema.fields.tier,
-]);
-
-export type WorkspaceCoworkProductKey =
-  typeof workspaceCoworkProductKeySchema.Type;
-
-export const getWorkspaceCoworkProductKey = ({
-  kind,
-  tier,
-}: WorkspaceCoworkProductIdentity): WorkspaceCoworkProductKey =>
-  `${kind}:${tier}`;
-
 export {
-  normalizedBasicCoworkReservationProductSchema,
+  getWorkspaceCoworkProductKey,
   normalizedCoworkReservationProductSchema,
-  normalizedOpenSpaceCoworkReservationProductSchema,
-  normalizedPlusCoworkReservationProductSchema,
-  normalizedProfiCoworkReservationProductSchema,
-  normalizedReservedDeskCoworkReservationProductSchema,
   storedCoworkReservationDetailsSchema,
+  workspaceCoworkProductKeySchema,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 
 // A profi selection must name a monitor; decoding rejects one that does not,
@@ -174,47 +143,10 @@ export const normalizeCoworkReservationProduct = (
     Match.exhaustive
   );
 
-export const getStoredCoworkReservationDetails = (
-  product: NormalizedCoworkReservationProduct
-): StoredCoworkReservationDetails =>
-  Match.value(product).pipe(
-    Match.discriminatorsExhaustive("entryTier")({
-      "open-space": (openSpaceProduct) =>
-        storedOpenSpaceCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: openSpaceProduct.entryTier,
-          coffee: openSpaceProduct.coffee,
-        }),
-      "reserved-desk": (reservedDeskProduct) =>
-        storedReservedDeskCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: reservedDeskProduct.entryTier,
-          coffee: true,
-          monitorOption: reservedDeskProduct.monitorOption,
-        }),
-      basic: (basicProduct) =>
-        storedBasicCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: basicProduct.entryTier,
-          coffee: basicProduct.coffee,
-        }),
-      plus: (plusProduct) =>
-        storedPlusCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: plusProduct.entryTier,
-          coffee: plusProduct.coffee,
-        }),
-      profi: (profiProduct) =>
-        storedProfiCoworkReservationDetailsSchema.make({
-          kind: coworkReservationKind,
-          entryTier: profiProduct.entryTier,
-          coffee: profiProduct.coffee,
-          monitorOption: profiProduct.monitorOption,
-        }),
-    })
-  );
-
-export { withCoworkProductFields } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
+export {
+  getStoredCoworkReservationDetails,
+  withCoworkProductFields,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 
 const decodeCoworkReservationProductInput = Schema.decodeUnknownSync(
   coworkReservationProductInputSchema

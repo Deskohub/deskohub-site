@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import {
   moneyCodec,
+  moneyWithValue,
   nonNegativeMoneyCodec,
   positiveMoneyCodec,
 } from "../../shared/money/money";
@@ -134,3 +135,17 @@ export const tableReservationQuoteSchema = makeReservationQuoteSchema(
 );
 
 export type TableReservationQuote = typeof tableReservationQuoteSchema.Type;
+
+/** Every booked seat's price for the days booked: one seat's price per seat. */
+export const getOfficeSeatsAmount = ({
+  seatAmount,
+  seats,
+}: Pick<OfficeReservationQuote["items"][0], "seatAmount" | "seats">) =>
+  moneyWithValue(seatAmount.value * seats, seatAmount);
+
+/** The discount included in the expected price; zero without one. */
+export const getReservationQuoteDiscount = ({
+  expectedPrice,
+  undiscountedPrice,
+}: Pick<ReservationQuotePayment, "expectedPrice" | "undiscountedPrice">) =>
+  moneyWithValue(undiscountedPrice.value - expectedPrice.value, expectedPrice);

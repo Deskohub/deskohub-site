@@ -1,20 +1,11 @@
 import type { ReservationQuotePayment } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
 export {
-  makeReservationQuoteSchema,
+  getReservationQuoteDiscount,
   type ReservationQuotePayment,
-  reservationQuotePaymentSchema,
 } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import { moneyWithValue } from "@/shared/money/money";
-
-/** The discount included in the expected price; zero without one. */
-export const getReservationQuoteDiscount = ({
-  expectedPrice,
-  undiscountedPrice,
-}: Pick<ReservationQuotePayment, "expectedPrice" | "undiscountedPrice">) =>
-  moneyWithValue(undiscountedPrice.value - expectedPrice.value, expectedPrice);
 
 /**
  * The last Prague day the quote's discounts can be booked: the day the

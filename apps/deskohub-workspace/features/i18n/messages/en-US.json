@@ -514,11 +514,9 @@
   "reservationHeroPointThreeText": "The request lands with the workspace team for final confirmation.",
   "reservationFormTitle": "Shape the day in one form.",
   "reservationTierLabel": "Offer",
-  "reservationOpenSpaceTitle": "Open Space",
   "reservationOpenSpaceDescription": "Shared desk in the open space, available from midnight until {until} on your reserved day. Coffee can be added if you want it. Leave room for others.",
   "reservationOpenSpaceBulletDesk": "Take a free seat until {until}. We may ask you to move if a group has booked the table.",
   "reservationOpenSpacePerkWifi": "High-speed Wi-Fi",
-  "reservationReservedDeskTitle": "Reserved Desk",
   "reservationReservedDeskDescription": "Your own reserved desk for a full calendar day with 24/7 code access and coffee included. Add a monitor workstation if you need one.",
   "reservationReservedDeskBulletDesk": "Your own desk for uninterrupted flow.",
   "reservationReservedDeskPerkAccess": "24/7 access throughout your reservation",
@@ -529,29 +527,14 @@
   "reservationWorkstationRequiredTooltipContent": "All desks without a workstation are fully booked for this date. A workstation is required.",
   "reservationWorkstationRequiredTooltipTrigger": "Why is a workstation required?",
   "reservationValidationOpenSpaceDayEnded": "Open Space reservations for today can no longer be started because the day ends at {until}. Please choose another date.",
-  "reservationTierBasicTitle": "Basic Day Pass",
   "reservationTierBasicDescription": "Open-space desk and high-speed Wi-Fi. Coffee can be added if you want it.",
   "reservationTierPerksLabel": "Perks:",
   "reservationTierBasicBulletDesk": "Open-space desk",
   "reservationTierBasicPerkWifi": "High-speed Wi-Fi",
-  "reservationTierCoworkTitle": "Cowork Plus",
   "reservationTierCoworkDescription": "Desk plus unlimited batch brew coffee for uninterrupted flow.",
   "reservationTierCoworkBulletDesk": "Own desk",
-  "reservationTierProfiTitle": "Profi Workstation",
   "reservationTierProfiDescription": "Reserved workstation with monitor setup and courtesy coffee included.",
-  "reservationTierMeetingRoomTitle": "Meeting Room",
   "reservationTierMeetingRoomDescription": "Private room for calls, workshops, or focused group sessions.",
-  "reservationMeetingRoomDurationHours": [
-    {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
-      "match": {
-        "countPlural=one": "{count} hour",
-        "countPlural=other": "{count} hours"
-      }
-    }
-  ],
-  "reservationMeetingRoomDurationWholeDay": "whole day",
   "reservationTierProfiBulletDesk": "Own workstation with monitor setup",
   "reservationTierPerkAllBasic": "all perks from Basic",
   "reservationTierPerkAllCowork": "all perks from Cowork Plus",
@@ -588,7 +571,6 @@
   "reservationMeetingRoomEarlySetupLabel": "I'd like to come 15 minutes early to set up",
   "reservationMeetingRoomEarlySetupUnavailable": "The meeting room is booked just before this time.",
   "reservationMeetingRoomEarlySetupError": "We couldn't check whether the meeting room is free before this time. Try again later.",
-  "reservationOfficeProductTitle": "Private office",
   "reservationOfficeBasePriceLabel": [
     {
       "declarations": [
@@ -623,7 +605,6 @@
   "reservationOfficeUnavailable": "The office is not available for all the selected days. Try another start date or a shorter stay.",
   "reservationCoffeeLabel": "Coffee",
   "reservationMonitorLabel": "Monitor setup",
-  "reservationMonitorSetupTitle": "{count}x {size} {resolution}",
   "reservationMonitor2x27QhdDescription": "Dual 27-inch QHD monitors for everyday focus.",
   "reservationMonitor2x32QhdDescription": "Dual 32-inch QHD monitors for extra canvas.",
   "reservationMonitor2x27FourKDescription": "Dual 27-inch 4K monitors for sharper visual work.",
@@ -667,7 +648,6 @@
   "reservationPrivacyNote": "We use your details to process your reservation, send confirmation, and prevent abuse. Learn more in our <privacyPolicy>Privacy Policy</privacyPolicy>.",
   "reservationMarketingConsent": "Email me news, events and offers from Deskohub Workspace. Unsubscribe anytime. Read the <marketingConsent>Marketing Communications Consent</marketingConsent>.",
   "reservationSuccessMessage": "Your reservation request has been sent. We will confirm the next step soon.",
-  "reservationErrorMessage": "Checkout could not be started. Please check your details and try again.",
   "reservationAdvertisedPriceLoading": "Updating the price for your selection...",
   "reservationAdvertisedPriceError": "The current price could not be loaded. Try again before continuing.",
   "reservationAdvertisedPriceRetry": "Try again",
@@ -697,7 +677,6 @@
   "invoiceCoffeeLineLabel": "Coffee",
   "invoiceWorkstationLineLabel": "Monitor workstation",
   "invoiceMeetingRoomLineLabel": "Meeting room",
-  "reservationTableProductTitle": "Team Table",
   "reservationValidationTableEnded": "Choose a Team Table slot that has not ended.",
   "reservationTableUnavailable": "This Team Table slot is unavailable.",
   "invoiceTableBaseLineLabel": "Team Table base charge",
@@ -789,7 +768,6 @@
   "checkoutDiscountCodeApplying": "Applying...",
   "checkoutDiscountCodeRemove": "Remove code",
   "checkoutDiscountCodeUnavailable": "That discount, voucher, or referral code isn’t available. Check it and try again, or continue with the current price.",
-  "checkoutVoucherLabel": "Voucher",
   "checkoutDiscountCodeApplied": "Promotion applied: {discount} off 🎉",
   "checkoutReferralDiscountApplied": "Referral invitation discount applied: {discount} off 🎉",
   "checkoutReferralCodeAlreadyAttributed": "This account already has a referral, and it can’t be changed. You can continue with the current price.",
@@ -799,8 +777,6 @@
   "checkoutSummaryItemCoffee": "Coffee",
   "checkoutSummaryItemWorkstation": "Monitor workstation",
   "checkoutSummaryItemMeetingRoom": "Meeting room - {duration}",
-  "checkoutSummaryItemReferralDiscount": "Referral discount · eligible invitees: {count}",
-  "checkoutSummaryItemReferralInvitationDiscount": "First booking referral discount",
   "checkoutSummaryItemOfficeDayCount": [
     {
       "declarations": [
@@ -815,7 +791,6 @@
     }
   ],
   "checkoutSummaryItemOfficeDiscount": "Office discount",
-  "checkoutSummaryItemCustomerDiscount": "Customer discount",
   "checkoutSummaryItemTotal": "Total to pay",
   "checkoutPayConsent": "I agree to the <terms>General Terms and Conditions</terms>, <operatingRules>Operating Rules</operatingRules>.<earlyPerformance> I request the service on the reserved date, within the withdrawal period, and acknowledge my right to withdraw ends once it is fully provided.</earlyPerformance>",
   "checkoutPayOrderAndPayButton": "Order and pay",
