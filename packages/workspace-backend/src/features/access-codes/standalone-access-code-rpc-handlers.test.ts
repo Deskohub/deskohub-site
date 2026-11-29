@@ -21,6 +21,10 @@ import {
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../db/database.service";
+import {
+  databaseClient,
+  databasePostgresLayer,
+} from "../../db/database-client";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -303,8 +307,21 @@ test("creates through the real gate only for a granted administrator", async () 
 
 test("answers unavailable when the lock's target device is not configured", async () => {
   const handlers = StandaloneAccessCodeRpcHandlers.pipe(
-    // The refusal comes before any attempt is logged, so no database is reached.
-    Layer.provide(Layer.succeed(WorkspaceDatabase, {} as never)),
+    // A pool that never connects: the refusal comes before any attempt is logged.
+    Layer.provide(
+      Layer.effect(
+        WorkspaceDatabase,
+        Effect.map(databaseClient, WorkspaceDatabase.make)
+      ).pipe(
+        Layer.provide(
+          databasePostgresLayer({
+            connectionString: "postgres://127.0.0.1:1/synthetic",
+            maxConnections: 1,
+            applicationName: "standalone-access-code-rpc-handlers-test",
+          })
+        )
+      )
+    ),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({ WORKSPACE_DEPLOYMENT_STAGE: "sandbox" })
