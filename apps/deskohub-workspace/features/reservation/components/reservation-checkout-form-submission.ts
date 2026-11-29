@@ -101,13 +101,21 @@ export type ReservationCheckoutFormFields<Input extends FieldValues> = {
 };
 
 /** What the checkout form's submission reads and drives in one render. */
-type ReservationFormSubmissionContext<
+export type ReservationFormSubmissionContext<
   Input extends FieldValues,
   Data extends ReservationFormData,
 > = {
   readonly advertisedPrice: AdvertisedPriceState;
   readonly asksMarketingConsent: boolean;
   readonly availability: AvailabilityState;
+  /**
+   * Waits for an in-flight background availability check (and any advertised
+   * price refresh it triggers) to finish, resolving with the latest render's
+   * context or `undefined` if the form unmounts.
+   */
+  readonly awaitAvailability: () => Promise<
+    ReservationFormSubmissionContext<Input, Data> | undefined
+  >;
   readonly booksForSomeoneElse: boolean;
   readonly checkout: ReservationCheckout;
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
@@ -136,12 +144,11 @@ const contactStepFieldNames: ReadonlySet<string> = new Set([
   "phone",
 ]);
 
-/** Why valid details can't go to checkout, short of the price. */
-const rejectCheckout = <
+/** Whether the repeated email for someone else's contact fails to match. */
+const rejectEmailConfirmationMismatch = <
   Input extends FieldValues,
   Data extends ReservationFormData,
 >({
-  availability,
   booksForSomeoneElse,
   checkout,
   fields,
@@ -165,13 +172,38 @@ const rejectCheckout = <
       ],
     };
   }
-  if (availability.unavailableMessage) {
-    checkout.capturePrePaymentOutcome("availability_changed");
-    checkout.setSubmissionError(availability.unavailableMessage);
-    return { status: "error", message: availability.unavailableMessage };
-  }
   return undefined;
 };
+
+/** Reports an availability check that ruled the selection out. */
+const rejectUnavailableSelection = <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>({
+  availability,
+  checkout,
+}: ReservationFormSubmissionContext<Input, Data>):
+  | ReservationFormSubmission
+  | undefined => {
+  if (!availability.unavailableMessage) return undefined;
+  checkout.capturePrePaymentOutcome("availability_changed");
+  checkout.setSubmissionError(availability.unavailableMessage);
+  return { status: "error", message: availability.unavailableMessage };
+};
+
+/** Marketing consent fields to send; omitted when the account already consented. */
+const getMarketingConsentPayload = (
+  asksMarketingConsent: boolean,
+  marketingConsent: boolean,
+  marketingConsentSource: "site_tool" | undefined
+) =>
+  asksMarketingConsent
+    ? {
+        marketingConsent,
+        ...(marketingConsent &&
+          marketingConsentSource && { marketingConsentSource }),
+      }
+    : undefined;
 
 /** The checkout request for valid details under a signed price. */
 const getCheckoutDetails = <
@@ -204,18 +236,58 @@ const getCheckoutDetails = <
   ...(displayedOfficePrice && { displayedOfficePrice }),
   ...(entryPackId && { entryPackId }),
   ...(!booksForSomeoneElse && { customer: "account" }),
-  // Without the checkbox the account already consented: send no consent.
-  ...(asksMarketingConsent && {
-    marketingConsent: data.marketingConsent,
-    ...(data.marketingConsent &&
-      marketingConsentSource && { marketingConsentSource }),
-  }),
+  ...getMarketingConsentPayload(
+    asksMarketingConsent,
+    data.marketingConsent,
+    marketingConsentSource
+  ),
   reservation: getReservation(data),
   ...(officeSelection?.kind === "people" && { people: officeSelection.people }),
 });
 
-/** Takes valid details to checkout, or a signed-out customer to sign-in. */
-const checkoutReservation = <
+const isEntryPackQuoteUnavailable = <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  context: ReservationFormSubmissionContext<Input, Data>,
+  entryPackQuote: SiteToolEntryPackQuote | undefined
+) =>
+  Boolean(
+    entryPackQuote &&
+      (context.booksForSomeoneElse ||
+        context.entryPackId !== entryPackQuote.passId ||
+        context.checkoutCustomer.status === "signed-out")
+  );
+
+/** Pre-checkout checks that short-circuit before touching errors or waiting. */
+const guardCheckoutSubmission = <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  context: ReservationFormSubmissionContext<Input, Data>,
+  siteTool: SiteToolReservationIntent | undefined
+): ReservationFormSubmission | undefined => {
+  const { checkout } = context;
+  if (siteTool && (checkout.preparedCheckout || !siteTool.isCurrent())) {
+    return {
+      status: "error",
+      message: m.reservationErrorMessage({}, { locale: context.locale }),
+    };
+  }
+  if (isEntryPackQuoteUnavailable(context, siteTool?.entryPackQuote)) {
+    return {
+      status: "error",
+      message: m.coworkEntryPackUnavailableDescription(
+        {},
+        { locale: context.locale }
+      ),
+    };
+  }
+  return checkout.preparedCheckout;
+};
+
+/** Takes settled, available details to checkout or a signed-out customer to sign-in. */
+const proceedToCheckout = <
   Input extends FieldValues,
   Data extends ReservationFormData,
 >(
@@ -226,34 +298,7 @@ const checkoutReservation = <
 ): ReservationFormSubmission | Promise<CheckoutSubmission> => {
   const { advertisedPrice, checkout, checkoutCustomer, emailVerification } =
     context;
-  if (siteTool && (checkout.preparedCheckout || !siteTool.isCurrent())) {
-    return {
-      status: "error",
-      message: m.reservationErrorMessage({}, { locale: context.locale }),
-    };
-  }
-  const entryPackQuote = siteTool?.entryPackQuote;
-  if (
-    entryPackQuote &&
-    (context.booksForSomeoneElse ||
-      context.entryPackId !== entryPackQuote.passId ||
-      checkoutCustomer.status === "signed-out")
-  ) {
-    return {
-      status: "error",
-      message: m.coworkEntryPackUnavailableDescription(
-        {},
-        { locale: context.locale }
-      ),
-    };
-  }
-  if (checkout.preparedCheckout) return checkout.preparedCheckout;
-
-  checkout.clearSubmissionError();
-  emailVerification.clearError();
-  const rejection = rejectCheckout(context);
-  if (rejection) return rejection;
-  if (!advertisedPrice.token) {
+  if (advertisedPrice.isError || !advertisedPrice.token) {
     checkout.capturePrePaymentOutcome("transport_error");
     const message = m.reservationErrorMessage({}, { locale: context.locale });
     checkout.setSubmissionError(message);
@@ -279,7 +324,7 @@ const checkoutReservation = <
       data,
       officeSelection,
       marketingConsentSource,
-      entryPackQuote,
+      entryPackQuote: siteTool?.entryPackQuote,
     })
   );
 };
@@ -314,9 +359,58 @@ const rejectInvalidForm = <
   return submission;
 };
 
+/** Validates and decodes the form once, returning its values or invalid fields. */
+const validateReservationSubmission = async <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  context: ReservationFormSubmissionContext<Input, Data>,
+  event?: FormEvent<HTMLFormElement>
+): Promise<
+  | { readonly status: "valid"; readonly data: Data }
+  | {
+      readonly status: "invalid";
+      readonly submission: ReservationFormSubmission;
+    }
+> => {
+  let result:
+    | { readonly status: "valid"; readonly data: Data }
+    | {
+        readonly status: "invalid";
+        readonly submission: ReservationFormSubmission;
+      } = {
+    status: "invalid",
+    submission: { status: "invalid", fields: [] },
+  };
+  await context.form.handleSubmit(
+    (data) => {
+      result = { status: "valid", data };
+    },
+    (errors) => {
+      result = {
+        status: "invalid",
+        submission: rejectInvalidForm(context, errors),
+      };
+    }
+  )(event);
+  return result;
+};
+
+/** Waits for a pending background availability check only when not yet settled. */
+const settleAvailabilityForSubmission = <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  context: ReservationFormSubmissionContext<Input, Data>
+): Promise<ReservationFormSubmissionContext<Input, Data> | undefined> =>
+  context.availability.isPending && !context.availability.unavailableMessage
+    ? context.awaitAvailability()
+    : Promise.resolve(context);
+
 /**
  * Submits the checkout form. The submit button and the site tool share this
- * path: validation, the availability and price checks, then checkout.
+ * path: validation, awaiting any background availability check still in flight,
+ * then the availability and price checks and checkout.
  */
 export const submitReservationForm = async <
   Input extends FieldValues,
@@ -325,52 +419,110 @@ export const submitReservationForm = async <
   context: ReservationFormSubmissionContext<Input, Data>,
   { event, marketingConsentSource, siteTool }: ReservationSubmitOptions = {}
 ): Promise<ReservationFormSubmission> => {
-  let submission: ReservationFormSubmission | Promise<CheckoutSubmission> = {
-    status: "invalid",
-    fields: [],
-  };
-  await context.form.handleSubmit(
-    (data) => {
-      submission = checkoutReservation(
-        context,
-        data,
-        marketingConsentSource,
-        siteTool
-      );
-    },
-    (errors) => {
-      submission = rejectInvalidForm(context, errors);
-    }
-  )(event);
-  return submission;
+  const validated = await validateReservationSubmission(context, event);
+  if (validated.status !== "valid") return validated.submission;
+
+  const guarded = guardCheckoutSubmission(context, siteTool);
+  if (guarded) return guarded;
+
+  context.checkout.clearSubmissionError();
+  context.emailVerification.clearError();
+
+  const emailMismatch = rejectEmailConfirmationMismatch(context);
+  if (emailMismatch) return emailMismatch;
+
+  const unavailable = rejectUnavailableSelection(context);
+  if (unavailable) return unavailable;
+
+  const settled = await settleAvailabilityForSubmission(context);
+  if (!settled) {
+    return {
+      status: "error",
+      message: m.reservationErrorMessage({}, { locale: context.locale }),
+    };
+  }
+  if (settled === context) {
+    return proceedToCheckout(
+      context,
+      validated.data,
+      marketingConsentSource,
+      siteTool
+    );
+  }
+
+  return finishSettledSubmission(settled, marketingConsentSource, siteTool);
+};
+
+/** Completes a submission after a background availability check settled. */
+const finishSettledSubmission = async <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  settled: ReservationFormSubmissionContext<Input, Data>,
+  marketingConsentSource: "site_tool" | undefined,
+  siteTool: SiteToolReservationIntent | undefined
+): Promise<ReservationFormSubmission> => {
+  const guarded = guardCheckoutSubmission(settled, siteTool);
+  if (guarded) return guarded;
+
+  const unavailable = rejectUnavailableSelection(settled);
+  if (unavailable) return unavailable;
+
+  // Availability settled on a later render, so re-decode the form for any
+  // availability-driven adjustment (such as a required workstation) before
+  // starting checkout.
+  const revalidated = await validateReservationSubmission(settled);
+  if (revalidated.status !== "valid") return revalidated.submission;
+
+  return proceedToCheckout(
+    settled,
+    revalidated.data,
+    marketingConsentSource,
+    siteTool
+  );
+};
+
+/** Validates the selection-step fields and focuses the first invalid one. */
+const validateSelectionStep = async <
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>({
+  checkout,
+  fields,
+  form,
+}: ReservationFormSubmissionContext<Input, Data>) => {
+  const values = form.getValues();
+  const selectionFieldNames = fields.selection.filter(
+    (name) => Object.hasOwn(values, name) && !contactStepFieldNames.has(name)
+  );
+  if (await form.trigger(selectionFieldNames, { shouldFocus: true })) {
+    return true;
+  }
+  checkout.capturePrePaymentOutcome("validation");
+  return false;
 };
 
 /** Validates the space picked at the first step before the contact step. */
 export const continueReservationToContact = async <
   Input extends FieldValues,
   Data extends ReservationFormData,
->({
-  availability,
-  checkout,
-  checkoutStep,
-  fields,
-  form,
-}: ReservationFormSubmissionContext<Input, Data>) => {
-  checkout.clearSubmissionError();
-  const values = form.getValues();
-  const selectionFieldNames = fields.selection.filter(
-    (name) => Object.hasOwn(values, name) && !contactStepFieldNames.has(name)
-  );
-  if (!(await form.trigger(selectionFieldNames, { shouldFocus: true }))) {
-    checkout.capturePrePaymentOutcome("validation");
+>(
+  context: ReservationFormSubmissionContext<Input, Data>
+) => {
+  context.checkout.clearSubmissionError();
+  if (!(await validateSelectionStep(context))) return;
+
+  const settled = await settleAvailabilityForSubmission(context);
+  if (!settled) return;
+  if (settled !== context && !(await validateSelectionStep(settled))) return;
+  if (settled.availability.unavailableMessage) {
+    settled.checkout.capturePrePaymentOutcome("availability_changed");
     return;
   }
-  if (availability.unavailableMessage) {
-    checkout.capturePrePaymentOutcome("availability_changed");
-    checkout.setSubmissionError(availability.unavailableMessage);
+  if (settled.advertisedPrice.isError || !settled.advertisedPrice.token) {
     return;
   }
-  checkoutStep.goTo("contact");
+  settled.checkoutStep.goTo("contact");
 };
 
 /** Whether the form can't submit in its current state. */
@@ -408,7 +560,6 @@ const isSelectionUnconfirmed = (
   availability: AvailabilityState
 ) =>
   Boolean(availability.unavailableMessage) ||
-  availability.isPending ||
   advertisedPrice.isFetching ||
   // A failed refresh keeps the previous, possibly expired, token.
   advertisedPrice.isError ||

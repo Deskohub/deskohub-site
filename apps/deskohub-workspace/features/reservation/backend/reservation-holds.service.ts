@@ -14,10 +14,7 @@ import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 
-export {
-  enqueueReservationHoldCleanup,
-  type ReservationHold,
-} from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
+export type { ReservationHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
 
 export class ReservationHolds extends HoldService {
   static Live = this.Default.pipe(

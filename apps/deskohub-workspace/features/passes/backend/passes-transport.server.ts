@@ -4,6 +4,7 @@ import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import {
   type AccountEntryPackHoldings,
   type AccountUnlimitedPassHolding,
+  type AccountUnlimitedPassHoldings,
   readAccountEntryPackHoldings,
   readAccountUnlimitedPassHoldings,
 } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
@@ -115,20 +116,29 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
     }
 
     const caller = yield* customerCaller(locale);
-    const noPasses = () =>
-      Effect.succeed<readonly AccountUnlimitedPassHolding[]>([]);
+    const noPasses = () => Effect.succeed<AccountUnlimitedPassHoldings>([]);
     return yield* withWorkspaceRpcClient(caller, preview, (client) =>
       client.accountUnlimitedPasses()
     ).pipe(
-      Effect.map((response) =>
-        expireAfterResponse(response).map(
-          (pass): AccountUnlimitedPassHolding => ({
-            ...pass,
-            orderId: orderId(pass.orderId),
-            firstDay: plainDate(pass.firstDay),
-            lastDay: plainDate(pass.lastDay),
-          })
-        )
+      Effect.map(
+        (response): AccountUnlimitedPassHoldings =>
+          expireAfterResponse(response).map(
+            ({ autoRenewal, ...pass }): AccountUnlimitedPassHolding => ({
+              ...pass,
+              orderId: orderId(pass.orderId),
+              firstDay: plainDate(pass.firstDay),
+              lastDay: plainDate(pass.lastDay),
+              ...(autoRenewal && {
+                autoRenewal:
+                  autoRenewal.status === "pending"
+                    ? {
+                        ...autoRenewal,
+                        nextRenewalOn: plainDate(autoRenewal.nextRenewalOn),
+                      }
+                    : autoRenewal,
+              }),
+            })
+          )
       ),
       // Any refused session holds no passes it can see here.
       Effect.catchTags({

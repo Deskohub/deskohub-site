@@ -67,6 +67,20 @@ const unlimitedSummary = {
   ]),
   canViewOrderStatus: Schema.Boolean,
   renewable: Schema.Boolean,
+  autoRenewal: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({
+        status: Schema.Literal("pending"),
+        nextRenewalOn: plainDate,
+        amount: Schema.Struct({
+          value: Schema.Int,
+          exponent: Schema.Int,
+          currency: Schema.String,
+        }),
+      }),
+      Schema.Struct({ status: Schema.Literals(["cancelled", "unavailable"]) }),
+    ])
+  ),
 };
 
 export const AccountUnlimitedPasses = Schema.Array(

@@ -76,6 +76,11 @@ export const PassesRpcHandlers = PassesRpcs.toLayer(
       passesUnavailable(
         collectCacheInvalidation(
           readAccountUnlimitedPassHoldings().pipe(
+            // An unreadable account standing has no array to send.
+            Effect.filterOrFail(
+              (passes) => passes !== "unavailable",
+              () => new PassesUnavailable()
+            ),
             Effect.provide(Layer.merge(currentAccount, inventory))
           )
         )

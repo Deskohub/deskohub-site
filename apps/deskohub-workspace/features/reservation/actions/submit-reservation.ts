@@ -2,10 +2,15 @@
 
 import { Effect } from "effect";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout";
+import { submitReservationRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
-import { submitReservationEffect } from "@/features/reservation/actions/submit-reservation-composition";
+import {
+  submitReservationLocally,
+  withReservationSubmitVerification,
+} from "@/features/reservation/actions/submit-reservation-composition";
 import { submitReservationSchema } from "@/features/reservation/actions/submit-reservation-input";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 
 const submitReservationAction = defineWorkspaceAction(
   {
@@ -14,9 +19,15 @@ const submitReservationAction = defineWorkspaceAction(
     schema: submitReservationSchema,
   },
   (input) =>
-    submitReservationEffect(input).pipe(
-      Effect.provide(ReferralReleaseGateRequest)
-    )
+    withReservationSubmitVerification(
+      input.locale,
+      Effect.gen(function* () {
+        const { transport, preview } = yield* checkoutBackend;
+        return transport === "local"
+          ? yield* submitReservationLocally(input)
+          : yield* submitReservationRemotely(input, preview);
+      })
+    ).pipe(Effect.provide(ReferralReleaseGateRequest))
 );
 
 export const submitReservation: typeof submitReservationAction = async (

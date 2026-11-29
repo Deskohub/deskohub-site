@@ -8,6 +8,7 @@ import type {
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   currentInstant,
@@ -28,6 +29,10 @@ import { getHeldEntryPackStatus, listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
 import { readBoughtPassGifts, readHeldPassGiftBuyers } from "./pass-gift-reads";
 import { canHolderViewPassOrderStatus } from "./pass-order-status-access";
+import {
+  listUnlimitedAutoRenewals,
+  type UnlimitedAutoRenewal,
+} from "./unlimited-auto-renewals";
 
 /** An Entry Pack the signed-in customer holds, before locale formatting. */
 export type AccountEntryPackHolding = {
@@ -58,6 +63,20 @@ export type AccountEntryPackHoldings =
     }
   | "unavailable";
 
+/** The holder's planned renewal of a self-bought Unlimited Pass. */
+export type AccountUnlimitedAutoRenewalHolding =
+  | {
+      readonly status: "pending";
+      readonly nextRenewalOn: PlainDate;
+      readonly amount: Money;
+    }
+  | { readonly status: "cancelled" }
+  | { readonly status: "unavailable" };
+
+export type AccountUnlimitedPassHoldings =
+  | readonly AccountUnlimitedPassHolding[]
+  | "unavailable";
+
 /** An Unlimited Pass the signed-in customer holds, before locale formatting. */
 export type AccountUnlimitedPassHolding = {
   readonly orderId: OrderId;
@@ -72,6 +91,7 @@ export type AccountUnlimitedPassHolding = {
     | { readonly kind: "assigned"; readonly name?: string };
   readonly canViewOrderStatus: boolean;
   readonly renewable: boolean;
+  readonly autoRenewal?: AccountUnlimitedAutoRenewalHolding;
 } & (
   | { readonly status: "upcoming" }
   | {
@@ -172,32 +192,83 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
 )(function* () {
   const account = yield* CurrentCustomerAccount;
   const standing = yield* account.peek;
-  if (
-    (standing.kind !== "linked" && standing.kind !== "unlinked") ||
-    standing.reviewMarker !== "absent"
-  ) {
-    return [];
-  }
+  if (standing.kind === "unavailable") return "unavailable" as const;
+  if (standing.kind !== "linked" && standing.kind !== "unlinked") return [];
+  if (standing.reviewMarker === "unreadable") return "unavailable" as const;
 
   const { accountId, verifiedSignInAt } = standing.session;
   yield* recoverEntryPackGiftClaims(accountId, verifiedSignInAt);
-  const [passes, now] = yield* Effect.all(
-    [listHeldUnlimitedPasses(accountId), currentInstant],
+  const { passes, now, autoRenewals } = yield* Effect.all(
+    {
+      passes: listHeldUnlimitedPasses(accountId),
+      now: currentInstant,
+      autoRenewals: listUnlimitedAutoRenewals(accountId).pipe(
+        catchRecoverableCause(() =>
+          Effect.logWarning("account.unlimited-auto-renewals.unavailable").pipe(
+            Effect.as("unavailable" as const)
+          )
+        )
+      ),
+    },
     { concurrency: "unbounded" }
   );
   const today = getCurrentWorkspaceDate(now);
   const deskNames = yield* readDeskNames(passes.map(({ deskId }) => deskId));
-  return passes.flatMap((pass) =>
-    toUnlimitedPassHolding(pass, accountId, now, today, deskNames)
+  return passes.flatMap((pass): AccountUnlimitedPassHolding[] =>
+    toUnlimitedPassHolding(pass, {
+      accountId,
+      now,
+      today,
+      deskNames,
+      autoRenewals,
+    })
   );
 });
 
-function toUnlimitedPassHolding(
+function autoRenewalOf(
   pass: Effect.Success<ReturnType<typeof listHeldUnlimitedPasses>>[number],
   accountId: CustomerAccountId,
-  now: Temporal.Instant,
-  today: Temporal.PlainDate,
-  deskNames: ReadonlyMap<string, string | undefined>
+  autoRenewals: ReadonlyMap<OrderId, UnlimitedAutoRenewal> | "unavailable"
+): { readonly autoRenewal?: AccountUnlimitedAutoRenewalHolding } {
+  if (autoRenewals === "unavailable") {
+    const renewalUnavailable =
+      pass.autoRenew &&
+      pass.paymentState === "paid" &&
+      pass.buyerAccountId === accountId &&
+      (pass.status === "active" || pass.status === "expired");
+    return renewalUnavailable ? { autoRenewal: { status: "unavailable" } } : {};
+  }
+  const autoRenewal = autoRenewals.get(pass.orderId);
+  if (!autoRenewal) return {};
+  return {
+    autoRenewal:
+      autoRenewal.status === "pending"
+        ? {
+            status: "pending",
+            nextRenewalOn: autoRenewal.nextRenewalOn,
+            amount: autoRenewal.amount,
+          }
+        : { status: "cancelled" },
+  };
+}
+
+function toUnlimitedPassHolding(
+  pass: Effect.Success<ReturnType<typeof listHeldUnlimitedPasses>>[number],
+  {
+    accountId,
+    now,
+    today,
+    deskNames,
+    autoRenewals,
+  }: {
+    readonly accountId: CustomerAccountId;
+    readonly now: Temporal.Instant;
+    readonly today: Temporal.PlainDate;
+    readonly deskNames: ReadonlyMap<string, string | undefined>;
+    readonly autoRenewals:
+      | ReadonlyMap<OrderId, UnlimitedAutoRenewal>
+      | "unavailable";
+  }
 ): AccountUnlimitedPassHolding[] {
   const acquiredAt =
     pass.paymentState === "complimentary" ? pass.grantedAt : pass.paidAt;
@@ -225,6 +296,7 @@ function toUnlimitedPassHolding(
       pass.paymentState === "paid" &&
       !pass.renewalOverlaps &&
       isUnlimitedPassRenewalEligible(pass, now),
+    ...autoRenewalOf(pass, accountId, autoRenewals),
   };
   const accessDay = getUnlimitedPassAccessDay({ ...pass, date: today });
   const issued =

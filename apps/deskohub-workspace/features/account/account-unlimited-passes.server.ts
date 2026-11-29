@@ -16,12 +16,22 @@ import {
   getUnlimitedRenewalPath,
 } from "@/features/passes/routes";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
+import { formatMoney } from "@/shared/money/money";
 import {
   formatInstantDate,
   formatPlainDate,
   formatPlainDateRange,
 } from "@/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+
+export type AccountUnlimitedAutoRenewal =
+  | {
+      readonly status: "pending";
+      readonly nextRenewalOn: string;
+      readonly amount: string;
+    }
+  | { readonly status: "cancelled" }
+  | { readonly status: "unavailable" };
 
 export type AccountUnlimitedPass = {
   readonly orderId: OrderId;
@@ -31,6 +41,7 @@ export type AccountUnlimitedPass = {
   readonly period: string;
   readonly statusPath?: string;
   readonly renewalPath?: string;
+  readonly autoRenewal?: AccountUnlimitedAutoRenewal;
   readonly seating:
     | { readonly kind: "shared" }
     | { readonly kind: "assigned"; readonly name?: string };
@@ -81,6 +92,19 @@ const formatAccountUnlimitedPass = (
     ...(pass.renewable && {
       renewalPath: getUnlimitedRenewalPath(locale, pass.orderId),
     }),
+    ...(pass.autoRenewal && {
+      autoRenewal:
+        pass.autoRenewal.status === "pending"
+          ? {
+              status: pass.autoRenewal.status,
+              nextRenewalOn: formatPlainDate({
+                date: Temporal.PlainDate.from(pass.autoRenewal.nextRenewalOn),
+                locale,
+              }),
+              amount: formatMoney(pass.autoRenewal.amount, locale),
+            }
+          : { status: pass.autoRenewal.status },
+    }),
   };
   switch (pass.status) {
     case "active":
@@ -105,8 +129,11 @@ const formatAccountUnlimitedPass = (
 
 export const loadAccountUnlimitedPasses = (locale: Locale) =>
   readAccountUnlimitedPassHoldings().pipe(
-    Effect.map((passes) =>
-      passes.map((pass) => formatAccountUnlimitedPass(pass, locale))
+    Effect.map(
+      (passes): AccountUnlimitedPasses =>
+        passes === "unavailable"
+          ? passes
+          : passes.map((pass) => formatAccountUnlimitedPass(pass, locale))
     )
   );
 
@@ -114,7 +141,9 @@ export const loadCustomerAccountUnlimitedPasses = cache((locale: Locale) =>
   accountUnlimitedPassHoldingsWithTransport(locale).pipe(
     Effect.map(
       (passes): AccountUnlimitedPasses =>
-        passes.map((pass) => formatAccountUnlimitedPass(pass, locale))
+        passes === "unavailable"
+          ? passes
+          : passes.map((pass) => formatAccountUnlimitedPass(pass, locale))
     ),
     runWorkspaceEffectOrElse("account.unlimited-passes", {
       boundary: "page",
