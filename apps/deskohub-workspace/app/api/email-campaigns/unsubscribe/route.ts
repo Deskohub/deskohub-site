@@ -84,13 +84,20 @@ const preferencesUrl = Effect.fn("emailPreferences.preferencesUrl")(function* (
 
   const validated = yield* rpcToken(token);
   const caller = workspaceRpcCaller(request);
-  const { accessToken } = yield* withWorkspaceRpcClient(
-    caller,
-    preview,
-    (client) => client.openPreferences({ token: validated })
+  const grant = yield* withWorkspaceRpcClient(caller, preview, (client) =>
+    client.openPreferences({ token: validated })
+  ).pipe(
+    Effect.mapError((error) =>
+      error instanceof CampaignUnsubscribeRejected && preview === undefined
+        ? new WorkspaceRouteFailure({
+            ...invalidLink(),
+            code: "email_preferences_rpc_rejected",
+          })
+        : error
+    )
   );
   const url = yield* getRuntimeMarketingPreferencesAccessUrl(
-    accessToken,
+    grant.accessToken,
     caller.locale
   );
   return { url, backendRevision: preview?.commitSha };
@@ -165,6 +172,7 @@ export const GET = defineWorkspaceRoute(
             "CampaignUnsubscribeRejected",
             invalidLink
           ),
+          Match.tag("WorkspaceRouteFailure", (failure) => failure),
           Match.tag("PreviewBackendUnavailable", previewUnavailable),
           Match.orElse(
             WorkspaceRouteFailure.internal(

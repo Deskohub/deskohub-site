@@ -57,6 +57,30 @@ const stepByName = (name: string): WorkflowStep => {
 const stepIndexOfName = (name: string): number => stepNames.indexOf(name);
 
 describe("deploy-workspace-production workflow", () => {
+  test("requires the protected backend release only after activation", () => {
+    const backend = doc.jobs["deploy-backend"];
+    expect(deployJob.needs).toBe("deploy-backend");
+    expect(backend?.if).toContain("github.ref_protected");
+    expect(backend?.if).toContain(
+      "vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true'"
+    );
+    expect(backend?.permissions).toEqual({
+      contents: "read",
+      "id-token": "write",
+    });
+    expect(deployJob.if).toContain("needs.deploy-backend.result == 'success'");
+    expect(deployJob.if).toContain("needs.deploy-backend.result == 'skipped'");
+    expect(deployJob.if).toContain(
+      "vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY != 'true'"
+    );
+    expect(stepByName("Deliver the immutable backend release").run).toContain(
+      'release deliver --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST"'
+    );
+    expect(
+      stepByName("Verify anonymous denial and authenticated health").run
+    ).toContain('[[ "$anonymous_status" == 403 ]]');
+  });
+
   test("gates the release on the production baseline before building and promoting", () => {
     const gateIndex = stepIndexOfName(
       "Verify the production baseline before building"
@@ -106,6 +130,19 @@ describe("deploy-workspace-production workflow", () => {
     expect(probeIndex).toBeLessThan(promoteIndex);
     expect(cronsIndex).toBeGreaterThan(probeIndex);
     expect(cronsIndex).toBeLessThan(promoteIndex);
+  });
+
+  test("blocks promotion when the staged RPC probe fails", () => {
+    const probe = stepByName("Probe staged deployment auth readiness");
+    const promote = stepByName("Promote production deployment");
+    expect(probe.env?.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT).toBe(
+      `\${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}`
+    );
+    expect(probe["continue-on-error"]).toBeUndefined();
+    expect(promote.if).toBeUndefined();
+    expect(stepIndexOfName(probe.name ?? "")).toBeLessThan(
+      stepIndexOfName(promote.name ?? "")
+    );
   });
 
   test("exposes the protection secret only to the staged probe", () => {
@@ -195,11 +232,7 @@ describe("deploy-workspace-production workflow", () => {
   });
 
   test("budgets the job timeout for setup, the promotion poll, and both recovery attempts", () => {
-    const jobTimeoutMinutes = Number(
-      rawWorkflow.match(/timeout-minutes: (\d+)/)?.[1]
-    );
-    // The in-script poll deadline is a `minutes * 60_000` initializer in the
-    // parsed module; evaluate its numeric operands instead of pinning prose.
+    const jobTimeoutMinutes = Number(deployJob["timeout-minutes"]);
     const pollDeadlineInitializer = topLevelConstInitializer(
       releaseScript.ast,
       "defaultPollDeadlineMilliseconds"

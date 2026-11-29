@@ -173,7 +173,22 @@ test("answers 400 before dispatch for a malformed token", async () => {
   const response = await GET(unsubscribeRequest("malformed"));
 
   expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    error: "This unsubscribe link is invalid.",
+  });
   expect(requests).toHaveLength(0);
+});
+
+test("marks a rejection returned by the backend RPC", async () => {
+  requests = [];
+  const marker = signedToken.replace(/\.[^.]+$/, `.${"A".repeat(43)}`);
+  const response = await GET(unsubscribeRequest(marker));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    error: "This unsubscribe link is invalid.",
+    code: "email_preferences_rpc_rejected",
+  });
+  expect(requests).toHaveLength(1);
 });
 
 test("finishes the one-click withdrawal after the client aborts", async () => {

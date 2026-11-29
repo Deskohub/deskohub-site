@@ -205,6 +205,14 @@ export const PreviewStackConfig = Schema.Struct({
 export const ProductionStackConfig = Schema.Struct({
   ...BaseStackConfig.fields,
   stage: Schema.Literal("production"),
+  posthogOtlp: Schema.optionalKey(
+    Schema.Struct({
+      ingestHost: Schema.String.check(
+        Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/)
+      ),
+      projectToken: Schema.String.check(Schema.isPattern(/^phc_[a-zA-Z0-9]+$/)),
+    })
+  ),
 }).annotate({ identifier: "ProductionStackConfig" });
 
 export const WorkspaceStackConfig = Schema.Union([

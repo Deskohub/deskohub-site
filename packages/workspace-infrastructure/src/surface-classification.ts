@@ -59,6 +59,10 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
     owner: alchemy("GCP.Storage.Bucket"),
   },
   {
+    capability: "RPC typed failure log counter",
+    owner: alchemy("GCP.Logging.Metric"),
+  },
+  {
     capability: "Cloud Monitoring alert policies",
     owner: alchemy("GCP.Monitoring.AlertPolicy"),
   },
