@@ -2,11 +2,12 @@ import type { StoredOfficeReservationDetails } from "@deskohub/workspace-domain/
 import {
   getOfficeReservationIntervalInput,
   getOfficeReservationMaximumEndsOn,
+  getWorkspaceOfficeProductIdentity,
   makeOfficeReservationDetailsSchema,
   makeOfficeReservationRangeCheck,
   makeOfficeSeatsSchema,
   officeReservationDayCountSchema,
-  workspaceOfficeProductIdentitySchema,
+  type workspaceOfficeProductIdentitySchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
 export {
@@ -22,7 +23,6 @@ import {
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
 import {
-  droppingRetiredReservationCustomerMessage,
   normalizedReservationCustomerSchema,
   reservationCustomerSchema,
 } from "@/features/reservation/reservation-contact";
@@ -47,31 +47,6 @@ const millisecondsPerHour = 60 * 60 * 1000;
 
 export type WorkspaceOfficeProductIdentity =
   typeof workspaceOfficeProductIdentitySchema.Type;
-
-export const workspaceOfficeProductKeySchema = Schema.TemplateLiteral([
-  workspaceOfficeProductIdentitySchema.fields.kind,
-  ":",
-  workspaceOfficeProductIdentitySchema.fields.seats,
-  ":",
-  workspaceOfficeProductIdentitySchema.fields.dayCount,
-]);
-
-export type WorkspaceOfficeProductKey =
-  typeof workspaceOfficeProductKeySchema.Type;
-
-export const getWorkspaceOfficeProductKey = (
-  product: WorkspaceOfficeProductIdentity
-): WorkspaceOfficeProductKey =>
-  `${product.kind}:${product.seats}:${product.dayCount}`;
-
-export const getWorkspaceOfficeProductIdentity = (
-  product: Pick<WorkspaceOfficeProductIdentity, "seats" | "dayCount">
-): WorkspaceOfficeProductIdentity =>
-  workspaceOfficeProductIdentitySchema.make({
-    kind: officeReservationKind,
-    seats: product.seats,
-    dayCount: product.dayCount,
-  });
 
 const officeDateSchema = Schema.String.check(
   isPlainDateString({ message: m.reservationValidationDateRequired() })
@@ -222,17 +197,9 @@ export type OfficeReservationFormInput = ReturnType<
   typeof officeReservationFormInputSchema
 >["Type"];
 
-export const normalizedOfficeReservationOrderSchema =
-  droppingRetiredReservationCustomerMessage(
-    Schema.Struct({
-      kind: Schema.Literal(officeReservationKind),
-      ...normalizedReservationCustomerSchema.fields,
-      billing: normalizedReservationBillingSelectionSchema,
-      startsOn: plainDateStringSchema,
-      endsOn: plainDateStringSchema,
-      seats: officeSeatsSchema,
-    })
-  );
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+
+export { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 const normalizedOfficeReservationFormSchema = Schema.Struct({
   ...normalizedReservationCustomerSchema.fields,

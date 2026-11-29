@@ -1,5 +1,9 @@
 import { Schema } from "effect";
-import { meetingRoomReservationDurationSchema } from "./meeting-room-reservation-duration";
+import {
+  getMeetingRoomReservationDurationKey,
+  meetingRoomReservationDurationKeySchema,
+  meetingRoomReservationDurationSchema,
+} from "./meeting-room-reservation-duration";
 import { meetingRoomReservationKind } from "./reservation-kind";
 
 export const workspaceMeetingRoomProductIdentitySchema = Schema.Struct({
@@ -32,3 +36,21 @@ export const storedMeetingRoomReservationDetailsSchema = Schema.Struct({
 
 export type StoredMeetingRoomReservationDetails =
   typeof storedMeetingRoomReservationDetailsSchema.Type;
+
+type WorkspaceMeetingRoomProductIdentity =
+  typeof workspaceMeetingRoomProductIdentitySchema.Type;
+
+export const workspaceMeetingRoomProductKeySchema = Schema.TemplateLiteral([
+  workspaceMeetingRoomProductIdentitySchema.fields.kind,
+  ":",
+  meetingRoomReservationDurationKeySchema,
+]);
+
+export type WorkspaceMeetingRoomProductKey =
+  typeof workspaceMeetingRoomProductKeySchema.Type;
+
+export const getWorkspaceMeetingRoomProductKey = ({
+  duration,
+  kind,
+}: WorkspaceMeetingRoomProductIdentity): WorkspaceMeetingRoomProductKey =>
+  `${kind}:${getMeetingRoomReservationDurationKey(duration)}`;

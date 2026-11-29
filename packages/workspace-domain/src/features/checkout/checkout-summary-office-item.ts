@@ -1,21 +1,20 @@
 import { Schema } from "effect";
+import { positiveMoneyCodec } from "../../shared/money/money";
+import {
+  officeReservationDayCountSchema,
+  workspaceOfficeProductIdentitySchema,
+} from "../reservation/office-reservation";
 import {
   checkoutSummaryDiscountSchema,
   checkoutSummaryProductItemBaseSchema,
   checkoutSummaryProductKeyFilter,
-} from "@/features/checkout/checkout-summary-product-item";
-import {
-  officeReservationDayCountSchema,
-  officeSeatsSchema,
-  workspaceOfficeProductIdentitySchema,
-} from "@/features/reservation/office-reservation";
-import { positiveMoneyCodec } from "@/shared/money/money";
+} from "./checkout-summary-product-item";
 
 const officeCheckoutSummaryProductItemBaseSchema = Schema.Struct({
   ...checkoutSummaryProductItemBaseSchema.fields,
   product: workspaceOfficeProductIdentitySchema,
   dayCount: officeReservationDayCountSchema,
-  seats: officeSeatsSchema,
+  seats: workspaceOfficeProductIdentitySchema.fields.seats,
   accessAmount: positiveMoneyCodec,
   seatAmount: positiveMoneyCodec,
   seatsAmount: positiveMoneyCodec,

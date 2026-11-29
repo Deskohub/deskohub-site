@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Match } from "effect";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   type CheckoutSummary,
   getCheckoutSummaryChangedKeys,
@@ -322,7 +323,7 @@ export class CheckoutReferralService extends Context.Service<
       Layer.mergeAll(
         ReferralService.Live,
         CheckoutPricingService.Live,
-        PayableCheckout.Live,
+        localPayableCheckout,
         WorkspaceDotyposLayer,
         SealedStateKeys.Default
       )

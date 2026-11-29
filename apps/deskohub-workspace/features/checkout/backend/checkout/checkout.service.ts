@@ -9,6 +9,7 @@ import {
 } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
+import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   type CheckoutSummary,
   type CheckoutSummaryChangedKeys,
@@ -263,7 +264,7 @@ export class CheckoutService extends Context.Service<
   static Live = this.Default.pipe(
     Layer.provide(CoworkPassesReleaseGateForRun),
     Layer.provide(CustomerAccountSections.Live),
-    Layer.provide(PayableCheckout.Default),
+    Layer.provide(payableCheckoutFromReservations),
     Layer.provide(LegalEvidenceEventRepository.Default),
     Layer.provide(CheckoutAnalytics.Live),
     Layer.provide(OrderPaymentHandlers.Live),

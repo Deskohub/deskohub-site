@@ -29,6 +29,11 @@ export {
   CapabilityExchange,
   CapabilityExchangeRejected,
 } from "./capabilities";
+export {
+  CheckoutRpcs,
+  OpenPayStateRequest,
+  PayStateRejected,
+} from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
 export { CorrelationId, correlationIdHeader } from "./correlation";
 export {

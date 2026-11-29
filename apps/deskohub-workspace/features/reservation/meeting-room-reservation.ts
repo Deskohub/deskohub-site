@@ -1,7 +1,4 @@
 import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
-import { workspaceMeetingRoomProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
-
-export { workspaceMeetingRoomProductIdentitySchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
 
 import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
@@ -22,14 +19,9 @@ import {
 } from "@/features/reservation/meeting-room-reservation-time";
 import {
   defaultReservationBillingSelection,
-  normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
-import {
-  droppingRetiredReservationCustomerMessage,
-  normalizedReservationCustomerSchema,
-  reservationCustomerSchema,
-} from "@/features/reservation/reservation-contact";
+import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import {
   getReservationIntervalNormalization,
   hasReservationIntervalEnded,
@@ -47,24 +39,6 @@ import {
 
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
 
-export type WorkspaceMeetingRoomProductIdentity =
-  typeof workspaceMeetingRoomProductIdentitySchema.Type;
-
-export const workspaceMeetingRoomProductKeySchema = Schema.TemplateLiteral([
-  workspaceMeetingRoomProductIdentitySchema.fields.kind,
-  ":",
-  meetingRoomReservationDurationKeySchema,
-]);
-
-export type WorkspaceMeetingRoomProductKey =
-  typeof workspaceMeetingRoomProductKeySchema.Type;
-
-export const getWorkspaceMeetingRoomProductKey = ({
-  duration,
-  kind,
-}: WorkspaceMeetingRoomProductIdentity): WorkspaceMeetingRoomProductKey =>
-  `${kind}:${getMeetingRoomReservationDurationKey(duration)}`;
-
 /** A meeting-room order a customer submits, phone read in `defaultPhoneRegion`. */
 export const meetingRoomReservationOrderInputSchema = (
   defaultPhoneRegion: string
@@ -80,19 +54,9 @@ export const meetingRoomReservationOrderInputSchema = (
     earlySetup: Schema.optionalKey(Schema.Boolean),
   });
 
-export const normalizedMeetingRoomReservationOrderSchema =
-  droppingRetiredReservationCustomerMessage(
-    Schema.Struct({
-      kind: Schema.Literal(meetingRoomReservationKind),
-      ...normalizedReservationCustomerSchema.fields,
-      billing: normalizedReservationBillingSelectionSchema,
-      duration: meetingRoomReservationDurationSchema,
-      reservationDate: plainDateStringSchema,
-      startsAt: instantStringSchema,
-      endsAt: instantStringSchema,
-      earlySetup: Schema.optionalKey(Schema.Boolean),
-    })
-  );
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+
+export { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 export type MeetingRoomReservationOrderInput = ReturnType<
   typeof meetingRoomReservationOrderInputSchema

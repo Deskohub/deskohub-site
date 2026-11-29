@@ -107,3 +107,31 @@ export const makeOfficeReservationDetailsSchema = (messages?: {
       description:
         "PII-free office reservation projection for external consumers.",
     });
+
+type WorkspaceOfficeProductIdentity =
+  typeof workspaceOfficeProductIdentitySchema.Type;
+
+export const workspaceOfficeProductKeySchema = Schema.TemplateLiteral([
+  workspaceOfficeProductIdentitySchema.fields.kind,
+  ":",
+  workspaceOfficeProductIdentitySchema.fields.seats,
+  ":",
+  workspaceOfficeProductIdentitySchema.fields.dayCount,
+]);
+
+export type WorkspaceOfficeProductKey =
+  typeof workspaceOfficeProductKeySchema.Type;
+
+export const getWorkspaceOfficeProductKey = (
+  product: WorkspaceOfficeProductIdentity
+): WorkspaceOfficeProductKey =>
+  `${product.kind}:${product.seats}:${product.dayCount}`;
+
+export const getWorkspaceOfficeProductIdentity = (
+  product: Pick<WorkspaceOfficeProductIdentity, "seats" | "dayCount">
+): WorkspaceOfficeProductIdentity =>
+  workspaceOfficeProductIdentitySchema.make({
+    kind: officeReservationKind,
+    seats: product.seats,
+    dayCount: product.dayCount,
+  });

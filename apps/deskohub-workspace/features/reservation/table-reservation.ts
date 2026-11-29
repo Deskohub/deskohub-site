@@ -10,13 +10,9 @@ import {
 import { Schema, SchemaGetter } from "effect";
 import {
   defaultReservationBillingSelection,
-  normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
 } from "@/features/reservation/reservation-billing";
-import {
-  normalizedReservationCustomerSchema,
-  reservationCustomerSchema,
-} from "@/features/reservation/reservation-contact";
+import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { tableReservationKind } from "./reservation-kind";
 import {
   getTableReservationDurationMinutes,
@@ -77,11 +73,9 @@ export const getStoredTableReservationDetails = (
 ): StoredTableReservationDetails =>
   getTableReservationProductIdentity(reservation);
 
-export const normalizedTableReservationOrderSchema = Schema.Struct({
-  ...tableReservationDetailsSchema.fields,
-  ...normalizedReservationCustomerSchema.fields,
-  billing: normalizedReservationBillingSelectionSchema,
-});
+import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+
+export { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 export type NormalizedTableReservationOrder =
   typeof normalizedTableReservationOrderSchema.Type;

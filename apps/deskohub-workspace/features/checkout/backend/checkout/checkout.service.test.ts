@@ -1,3 +1,4 @@
+import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import "@/shared/polyfills/temporal";
@@ -655,7 +656,6 @@ type CheckoutHarnessOptions = {
 const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
   const locale = options.locale ?? "en-US";
   const { CheckoutService } = await import("./checkout.service");
-  const { PayableCheckout } = await import("./payable-checkout.service");
   const { PayableCheckoutMock } = await import(
     "./payable-checkout.service.mock"
   );
@@ -1006,7 +1006,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
             TestSealedStateKeys
           ).pipe(withReservationPaymentHandlers, (services) =>
             (options.useRealPayableCheckout
-              ? PayableCheckout.Default
+              ? payableCheckoutFromReservations
               : PayableCheckoutMock(confirm)
             ).pipe(Layer.provideMerge(services))
           )

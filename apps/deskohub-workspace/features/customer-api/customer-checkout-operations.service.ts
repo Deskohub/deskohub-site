@@ -10,7 +10,6 @@ import {
   acceptPayStatePriceChange,
   CheckoutReferralService,
   openPayStateWithHoldExpiry,
-  PayableCheckout,
   requirePayStateAuthor,
 } from "@/features/checkout/backend/checkout";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -19,6 +18,7 @@ import {
   applyDiscountCodeToPayState,
   clearDiscountCodeFromPayState,
 } from "@/features/checkout/backend/checkout/pay-state-discount-code";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
@@ -178,7 +178,7 @@ export class CustomerCheckoutOperations extends Context.Service<
         Layer.provideMerge(
           Layer.mergeAll(
             CheckoutPricingService.Live,
-            PayableCheckout.Live,
+            localPayableCheckout,
             WorkspaceReservationRepository.Live,
             ReferralService.Live,
             CheckoutReferralService.Live,
@@ -192,7 +192,7 @@ export class CustomerCheckoutOperations extends Context.Service<
       /** What removing an entered code reprices and signs with. */
       const discountCodeRemoval = Layer.mergeAll(
         CheckoutPricingService.Live,
-        PayableCheckout.Live,
+        localPayableCheckout,
         WorkspaceReservationRepository.Live,
         SealedStateKeys.Default
       ).pipe(Layer.provideMerge(releases.referral));

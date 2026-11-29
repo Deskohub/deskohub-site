@@ -1,11 +1,11 @@
 import { Schema } from "effect";
+import { positiveMoneyCodec } from "../../shared/money/money";
+import { workspaceCoworkProductIdentitySchema } from "../reservation/cowork-reservation-product";
 import {
   checkoutSummaryDiscountSchema,
   checkoutSummaryProductItemBaseSchema,
   checkoutSummaryProductKeyFilter,
-} from "@/features/checkout/checkout-summary-product-item";
-import { workspaceCoworkProductIdentitySchema } from "@/features/reservation/cowork-reservation-product";
-import { positiveMoneyCodec } from "@/shared/money/money";
+} from "./checkout-summary-product-item";
 
 const coworkCheckoutSummaryProductItemBaseSchema = Schema.Struct({
   ...checkoutSummaryProductItemBaseSchema.fields,

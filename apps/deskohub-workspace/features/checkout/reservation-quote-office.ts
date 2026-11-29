@@ -10,22 +10,13 @@ import {
   getOfficeReservationDayCount,
   type OfficeReservationPricingInput,
 } from "@/features/reservation/office-reservation";
-import { moneyWithValue } from "@/shared/money/money";
 
 export {
+  getOfficeSeatsAmount,
   type OfficeReservationQuote,
   officeReservationQuoteItemSchema,
   officeReservationQuoteSchema,
 } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
-
-import type { OfficeReservationQuote } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
-
-/** Every booked seat's price for the days booked: one seat's price per seat. */
-export const getOfficeSeatsAmount = ({
-  seatAmount,
-  seats,
-}: Pick<OfficeReservationQuote["items"][0], "seatAmount" | "seats">) =>
-  moneyWithValue(seatAmount.value * seats, seatAmount);
 
 export type CanonicalOfficeReservation = {
   readonly kind: "office";

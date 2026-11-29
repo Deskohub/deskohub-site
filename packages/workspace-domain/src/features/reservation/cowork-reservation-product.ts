@@ -187,3 +187,21 @@ export const withCoworkProductFields = <
     }))
   ),
 });
+
+type WorkspaceCoworkProductIdentity =
+  typeof workspaceCoworkProductIdentitySchema.Type;
+
+export const workspaceCoworkProductKeySchema = Schema.TemplateLiteral([
+  workspaceCoworkProductIdentitySchema.fields.kind,
+  ":",
+  workspaceCoworkProductIdentitySchema.fields.tier,
+]);
+
+export type WorkspaceCoworkProductKey =
+  typeof workspaceCoworkProductKeySchema.Type;
+
+export const getWorkspaceCoworkProductKey = ({
+  kind,
+  tier,
+}: WorkspaceCoworkProductIdentity): WorkspaceCoworkProductKey =>
+  `${kind}:${tier}`;
