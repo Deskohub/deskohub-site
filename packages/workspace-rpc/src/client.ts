@@ -6,6 +6,7 @@ import {
   Option,
   Redacted,
   Schema,
+  Stream,
 } from "effect";
 import {
   FetchHttpClient,
@@ -501,6 +502,12 @@ export const makeWorkspaceRpcClient = () =>
         ),
       forward: (payload: typeof HttpExchangeRequest.Type) =>
         withBackendFailures(client("EdgeGateway.forward", payload)),
+      forwardStream: (payload: typeof HttpExchangeRequest.Type) =>
+        client("EdgeGateway.forwardStream", payload).pipe(
+          Stream.catchCause((cause) =>
+            Stream.fromEffect(withBackendFailures(Effect.failCause(cause)))
+          )
+        ),
       exchange: (payload: typeof CapabilityExchange.Type) =>
         withBackendFailures(client("Capabilities.exchange", payload)),
       openPreferences: (payload: {
