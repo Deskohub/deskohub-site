@@ -2,6 +2,7 @@ import "server-only";
 
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Effect, Schema } from "effect";
+import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import {
   configuredPaymentProvider,
   isMockPaymentEnabled,
@@ -18,7 +19,6 @@ import {
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { withReviewSandboxStatus } from "./checkout-status.service";
 import type { CheckoutStatusPageInput } from "./checkout-status-page.server";
-import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 
 type Preview = Effect.Success<typeof checkoutBackend>["preview"];
 

@@ -15,12 +15,12 @@ import { readCheckoutDiscountBaseline } from "./fixtures/checkout-discount-basel
 import checkoutDiscountRecorded from "./fixtures/checkout-discount-baseline.json" with {
   type: "json",
 };
-import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baseline";
-import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
-  type: "json",
-};
 import { readCheckoutStatusBaseline } from "./fixtures/checkout-status-baseline";
 import checkoutStatusRecorded from "./fixtures/checkout-status-baseline.json" with {
+  type: "json",
+};
+import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baseline";
+import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
   type: "json",
 };
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
