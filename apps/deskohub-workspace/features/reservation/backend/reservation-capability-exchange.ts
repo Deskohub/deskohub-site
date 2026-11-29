@@ -64,10 +64,11 @@ export const exchangeReservationCapability = (
       kind,
       token,
       orderId,
+      locale,
     }).pipe(Effect.mapError(() => new CapabilityExchangeRejected()));
     const { transport, preview } = yield* capabilitiesBackend;
     const { expiresAt, ...cookie } = yield* transport === "local"
-      ? exchangeCapability(input, locale)
+      ? exchangeCapability(input)
       : withWorkspaceRpcClient(
           { ...workspaceRpcCaller(request), locale },
           preview,

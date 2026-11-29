@@ -1,3 +1,4 @@
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext } from "./caller";
@@ -7,6 +8,7 @@ export const CapabilityExchange = Schema.Struct({
   token: Schema.NonEmptyString.check(Schema.isMaxLength(4096)).pipe(
     Schema.brand("CapabilityExchangeToken")
   ),
+  locale: Schema.Literals(supportedLocales),
   orderId: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
 });
 

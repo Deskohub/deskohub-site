@@ -187,6 +187,7 @@ test("exchanges a link through RPC for a cookie bound to its reservation and loc
       });
       const input = Schema.decodeUnknownSync(CapabilityExchange)({
         kind: "reservation-access",
+        locale: caller.locale,
         token,
         orderId,
       });

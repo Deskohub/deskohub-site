@@ -1,4 +1,3 @@
-import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -21,10 +20,10 @@ import {
 } from "./reservation-invitation-capability";
 
 export const exchangeCapability = (
-  input: typeof CapabilityExchange.Type,
-  locale: SupportedLocale
+  input: typeof CapabilityExchange.Type
 ): Effect.Effect<typeof CapabilityCookie.Type, CapabilityExchangeRejected> =>
   Effect.gen(function* () {
+    const { locale } = input;
     if (input.kind === "unlimited-pass") {
       const orderId = yield* Schema.decodeEffect(orderIdSchema)(input.orderId);
       return yield* exchangeUnlimitedAccessToken({ ...input, orderId, locale });

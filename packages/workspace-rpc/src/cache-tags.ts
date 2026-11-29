@@ -11,22 +11,24 @@ export const workspaceCacheTags = {
 
 const utf8 = new TextEncoder();
 
-const cloudinaryTag = Schema.String.check(
+const staticTags = new Set<string>(Object.values(workspaceCacheTags));
+const cloudinaryTag =
+  /^workspace-cdn:(?:img:[^\p{Cc}\p{Cs}]+|search(?::tags:[0-9a-z]{1,7})?(?::limit:[1-9][0-9]*)?)$/u;
+
+export const WorkspaceCacheTag = Schema.String.check(
   Schema.isMaxLength(256),
+  Schema.makeFilter(
+    (tag: string) =>
+      staticTags.has(tag) ||
+      cloudinaryTag.test(tag) ||
+      "Unknown Workspace cache tag"
+  ),
   Schema.makeFilter(
     (tag: string) =>
       utf8.encode(JSON.stringify(tag)).byteLength <= 512 ||
       "Cache tag exceeds its JSON byte budget"
-  ),
-  Schema.isPattern(
-    /^workspace-cdn:(?:img:[^\p{Cc}\p{Cs}]+|search(?::tags:[0-9a-z]{1,7})?(?::limit:[1-9][0-9]*)?)$/u
   )
-);
-
-export const WorkspaceCacheTag = Schema.Union([
-  Schema.Literals(Object.values(workspaceCacheTags)),
-  cloudinaryTag,
-]).pipe(Schema.brand("WorkspaceCacheTag"));
+).pipe(Schema.brand("WorkspaceCacheTag"));
 export type WorkspaceCacheTag = typeof WorkspaceCacheTag.Type;
 
 export const WorkspaceCacheTagBatch = Schema.NonEmptyArray(

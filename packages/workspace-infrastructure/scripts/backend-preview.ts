@@ -391,7 +391,14 @@ const deploy = async (pilot: Pilot) => {
   const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
   const capabilitySigningVersion =
     process.env.PREVIEW_CAPABILITY_SIGNING_VERSION;
-  const optionalSettings: Record<string, unknown> = {};
+  const optionalSettings: {
+    cacheInvalidation?: {
+      frontendOrigin: string | undefined;
+      bypassVersion: string | undefined;
+      invokerEmail: string | undefined;
+    };
+    capabilitySigningVersion?: string;
+  } = {};
   if (frontendOrigin || bypassVersion || invokerEmail) {
     optionalSettings.cacheInvalidation = {
       frontendOrigin,

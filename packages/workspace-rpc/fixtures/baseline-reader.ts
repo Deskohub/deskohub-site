@@ -7,6 +7,15 @@ const Request = Schema.Struct({ token: Schema.String });
 const CapabilityRequest = Schema.Struct({
   kind: Schema.Literals(["reservation-access", "invitation", "unlimited-pass"]),
   token: Schema.String,
+  locale: Schema.Literals([
+    "en-US",
+    "cs-CZ",
+    "de-DE",
+    "uk-UA",
+    "sk-SK",
+    "vi-VN",
+    "hi-IN",
+  ]),
   orderId: Schema.String,
 });
 const CapabilitySuccess = Schema.Struct({
@@ -103,5 +112,21 @@ export const readBaseline = Effect.runSync(
         }
       }
     };
+  }).pipe(Effect.provide(RpcSerialization.layerSchemaBinary()))
+);
+
+const CacheTag = Schema.String;
+const CacheMutation = Schema.Struct({
+  result: Schema.Boolean,
+  invalidated: Schema.Array(CacheTag),
+});
+
+export const readCacheBaseline = Effect.runSync(
+  Effect.gen(function* () {
+    const { codecFor } = yield* RpcSerialization.RpcSerialization;
+    return (kind: "WorkspaceCacheTag" | "Mutation", bytes: Uint8Array) =>
+      kind === "WorkspaceCacheTag"
+        ? Schema.decodeSync(codecFor(CacheTag))(bytes)
+        : Schema.decodeSync(codecFor(CacheMutation))(bytes);
   }).pipe(Effect.provide(RpcSerialization.layerSchemaBinary()))
 );
