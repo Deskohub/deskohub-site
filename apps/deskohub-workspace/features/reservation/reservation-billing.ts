@@ -1,8 +1,7 @@
 import { makeReservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection-schema";
-import { Effect, Match, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   businessInvoiceBuyerSchema,
-  type InvoiceBuyer,
   invoiceBuyerAddressSchema,
 } from "@/features/accounting/billing-identity";
 
@@ -60,20 +59,4 @@ export const emptyBusinessBillingSelection = {
   },
 } as const satisfies ReservationBillingSelectionInput;
 
-export const getReservationInvoiceBuyer = (input: {
-  readonly billing: ReservationBillingSelection;
-  readonly customerName: string;
-}): InvoiceBuyer | undefined =>
-  Match.value(input.billing).pipe(
-    Match.when({ purpose: "personal", invoice: "none" }, () => undefined),
-    Match.when(
-      { purpose: "personal", invoice: "requested" },
-      ({ address }) => ({
-        kind: "person" as const,
-        legalName: input.customerName,
-        address,
-      })
-    ),
-    Match.when({ purpose: "business" }, ({ buyer }) => buyer),
-    Match.exhaustive
-  );
+export { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";

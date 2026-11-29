@@ -61,6 +61,163 @@ export const PreparePayStateRequest = Schema.Struct({
   ),
 });
 
+export const PreparePaymentRetryRequest = Schema.Struct({
+  orderId: Schema.NonEmptyString,
+  mockPayments: Schema.optionalKey(Schema.Literal(true)),
+  release: PreparePayStateRequest.fields.release,
+});
+
+const PaymentRetryStart = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("ready"),
+    payUrl: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    state: Schema.Literals(["spot_unavailable", "payment_settling", "refused"]),
+  }),
+]);
+
+const paymentMethod = Schema.Literals(["card", "qr"]);
+const paymentProvider = Schema.Literals(["nexi", "mock", "fallback"]);
+const paymentRelease = PreparePayStateRequest.fields.release;
+const paymentDocument = Schema.Struct({
+  path: Schema.NonEmptyString,
+  hash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+});
+
+const paymentDocuments = Schema.Struct({
+  termsAndConditions: paymentDocument,
+  operatingRules: paymentDocument,
+});
+
+export const SubmitReservationRequest = Schema.Struct({
+  payStateToken: Schema.NonEmptyString,
+  legalConsent: Schema.optionalKey(Schema.Boolean),
+  earlyPerformanceConsent: Schema.optionalKey(Schema.Boolean),
+  method: Schema.optionalKey(paymentMethod),
+  provider: paymentProvider,
+  release: paymentRelease,
+  referralCode: Schema.optionalKey(Schema.String),
+  documents: paymentDocuments,
+});
+
+export const ContinueReservationPaymentRequest = Schema.Struct({
+  orderId: Schema.NonEmptyString,
+  documents: paymentDocuments,
+  method: paymentMethod,
+  provider: paymentProvider,
+  release: paymentRelease,
+});
+
+const paymentAnalyticsAttempt = Schema.Struct({
+  id: Schema.NonEmptyString,
+  workspaceReservationId: Schema.NullOr(Schema.NonEmptyString),
+  provider: Schema.Literals(["nexi", "mock", "internal", "fio"]),
+  amount: Schema.Struct({
+    value: Schema.Int,
+    exponent: Schema.Int,
+    currency: Schema.NonEmptyString,
+  }),
+});
+
+export const PaymentAnalytics = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literals(["started", "completed"]),
+    attempt: paymentAnalyticsAttempt,
+    timestamp: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("failed"),
+    attempt: paymentAnalyticsAttempt,
+    timestamp: Schema.NonEmptyString,
+    failureReason: Schema.TemplateLiteral([
+      Schema.Literals(["nexi", "mock"]),
+      "_",
+      Schema.String,
+    ]),
+  }),
+]);
+
+/**
+ * A queue message the backend produced during the call. The caller
+ * publishes it to the live queue topic with the same idempotency key.
+ */
+export const CheckoutQueuePublication = Schema.Struct({
+  topic: Schema.Literals([
+    "workspace-paid-fulfillment",
+    "workspace-fio-account-poll",
+    "workspace-late-payment-recovery",
+  ]),
+  message: Schema.JsonObject,
+  options: Schema.Struct({
+    idempotencyKey: Schema.NonEmptyString,
+    delaySeconds: Schema.optionalKey(Schema.Number),
+    retentionSeconds: Schema.optionalKey(Schema.Number),
+  }),
+});
+
+const ContinueReservationPaymentResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("redirect"),
+    redirectUrl: Schema.NonEmptyString,
+  }),
+  Schema.Struct({ status: Schema.Literal("qr_pending") }),
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+]);
+
+const SubmitReservationResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("redirect"),
+    redirectUrl: Schema.NonEmptyString,
+    statusUrl: Schema.optionalKey(Schema.NonEmptyString),
+    paid: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("qr_pending"),
+    statusUrl: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("pricing_changed"),
+    changedKeys: Schema.JsonObject,
+    freshSummary: Schema.JsonObject,
+    freshPayUrl: Schema.NonEmptyString,
+  }),
+  Schema.Struct({ status: Schema.Literal("in_progress") }),
+  Schema.Struct({
+    status: Schema.Literal("spot_unavailable"),
+    date: Schema.NonEmptyString,
+    reservation: Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal("cowork"),
+        entryTier: Schema.Literals([
+          "basic",
+          "plus",
+          "profi",
+          "open-space",
+          "reserved-desk",
+        ]),
+      }),
+      Schema.Struct({ kind: Schema.Literal("meeting-room") }),
+      Schema.Struct({ kind: Schema.Literal("office") }),
+      Schema.Struct({ kind: Schema.Literal("table") }),
+    ]),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("rejected"),
+    reason: Schema.Literals([
+      "checkout_failed",
+      "entry_pack_unavailable",
+      "cowork_offer_replaced",
+      "cowork_reservation_ended",
+      "office_reservation_ended",
+      "meeting_room_reservation_ended",
+      "table_reservation_ended",
+      "legal_consent_required",
+      "early_performance_consent_required",
+    ]),
+  }),
+]);
+
 const PaymentPageReopening = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("opened"),
@@ -80,6 +237,44 @@ const PaymentPageReopening = Schema.Union([
 ]);
 
 export class CheckoutRpcs extends RpcGroup.make(
+  Rpc.make("Checkout.submitReservation", {
+    payload: SubmitReservationRequest,
+    success: Mutation(
+      Schema.Struct({
+        checkout: SubmitReservationResult,
+        analytics: Schema.Array(PaymentAnalytics),
+        forgetReferral: Schema.Boolean,
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.continueReservationPayment", {
+    payload: ContinueReservationPaymentRequest,
+    success: Mutation(
+      Schema.Struct({
+        checkout: ContinueReservationPaymentResult,
+        analytics: Schema.Array(PaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.preparePaymentRetry", {
+    payload: PreparePaymentRetryRequest,
+    success: Mutation(
+      Schema.Struct({
+        retry: PaymentRetryStart,
+        cleanup: Schema.Array(
+          Schema.Struct({
+            orderId: Schema.NonEmptyString,
+            reservationHoldExpiresAt: Schema.NonEmptyString,
+          })
+        ),
+      })
+    ),
+    error: PayStateRejected,
+  }),
   Rpc.make("Checkout.reopenPaymentPage", {
     payload: Schema.Struct({
       orderId: Schema.NonEmptyString,

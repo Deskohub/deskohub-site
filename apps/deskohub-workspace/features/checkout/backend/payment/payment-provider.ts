@@ -1,5 +1,4 @@
 export {
-  type PaymentCustomer,
   type PaymentProvider,
   type PaymentProviderAdapter,
   PaymentProviderError,

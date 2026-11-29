@@ -59,8 +59,5 @@ export const withReservationSubmitVerification = Effect.fnUntraced(function* <
   return yield* submit;
 });
 
-export const submitReservationEffect = (input: SubmitReservationInput) =>
-  withReservationSubmitVerification(
-    input.locale,
-    submitWorkspaceReservation(input).pipe(Effect.provide(liveLayers))
-  );
+export const submitReservationLocally = (input: SubmitReservationInput) =>
+  submitWorkspaceReservation(input).pipe(Effect.provide(liveLayers));

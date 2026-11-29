@@ -20,8 +20,11 @@ import type { CapabilityExchange } from "./capabilities";
 import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
+  ContinueReservationPaymentRequest,
   OpenPayStateRequest,
+  PreparePaymentRetryRequest,
   PreparePayStateRequest,
+  SubmitReservationRequest,
 } from "./checkout";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -321,6 +324,16 @@ export const makeWorkspaceRpcClient = () =>
       clearDiscountCode: (
         payload: typeof ClearCheckoutDiscountCodeRequest.Type
       ) => withBackendFailures(client("Checkout.clearDiscountCode", payload)),
+      submitReservation: (payload: typeof SubmitReservationRequest.Type) =>
+        withBackendFailures(client("Checkout.submitReservation", payload)),
+      continueReservationPayment: (
+        payload: typeof ContinueReservationPaymentRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Checkout.continueReservationPayment", payload)
+        ),
+      preparePaymentRetry: (payload: typeof PreparePaymentRetryRequest.Type) =>
+        withBackendFailures(client("Checkout.preparePaymentRetry", payload)),
       reopenPaymentPage: (payload: {
         readonly orderId: string;
         readonly mockPayments?: true;

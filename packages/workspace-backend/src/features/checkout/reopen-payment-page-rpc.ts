@@ -32,7 +32,7 @@ import {
 } from "./backend/payment/payment-provider";
 import { checkoutAccountAuthentication } from "./checkout-discount-runtime";
 
-const authorization = Effect.gen(function* () {
+export const reservationPaymentAuthorization = Effect.gen(function* () {
   const accounts = yield* CurrentCustomerAccount;
   const links = yield* CustomerAccountLinkRepository;
   const reservations = yield* WorkspaceReservationRepository;
@@ -71,72 +71,87 @@ const authorization = Effect.gen(function* () {
     );
 });
 
-const account = CurrentCustomerAccount.resolvingThrough(
-  CustomerDotyposAdapter.Default.pipe(Layer.provide(ContainerDotypos))
-).pipe(
-  Layer.provide(
-    Layer.mergeAll(CustomerAccountSections.Default, ReviewAccounts.Default)
-  ),
-  Layer.provideMerge(CustomerAccountLinkRepository.Default),
-  Layer.provide(checkoutAccountAuthentication)
-);
+export const reservationPaymentAccount =
+  CurrentCustomerAccount.resolvingThrough(
+    CustomerDotyposAdapter.Default.pipe(Layer.provide(ContainerDotypos))
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(CustomerAccountSections.Default, ReviewAccounts.Default)
+    ),
+    Layer.provideMerge(CustomerAccountLinkRepository.Default),
+    Layer.provide(checkoutAccountAuthentication)
+  );
+
+export const checkoutNexiService = (timeout: number) =>
+  NexiService.Live.pipe(
+    Layer.provide(
+      Layer.effect(
+        NexiRuntimeConfig,
+        Effect.gen(function* () {
+          const baseUrl = yield* Config.String("NEXI_API_ORIGIN");
+          const apiKey = yield* Config.Redacted("NEXI_API_KEY");
+          return {
+            baseUrl,
+            apiKey: Redacted.value(apiKey),
+            apiTimeout: timeout,
+          };
+        })
+      )
+    )
+  );
+
+export const checkoutProviderLookup = Effect.fnUntraced(function* (
+  mockPayments: boolean
+) {
+  const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault("")
+  );
+  const timeout = getNexiRequestTimeoutMilliseconds(stage);
+  const mockEnabled = stage === "preview" && mockPayments;
+  const nexi = checkoutNexiService(timeout);
+  // Only a Nexi attempt needs Nexi's runtime settings. Mock and already
+  // closed orders do not consult that provider.
+  const lookupNexi = (reference: PaymentReference) =>
+    makeNexiPaymentProvider(undefined).pipe(
+      Effect.flatMap((provider) => provider.lookup(reference)),
+      Effect.provide(nexi),
+      Effect.mapError(
+        (cause) =>
+          new PaymentProviderError({
+            message: "Nexi order lookup unavailable.",
+            cause,
+          })
+      )
+    );
+  const mock = mockEnabled
+    ? yield* makeMockPaymentProvider(() => true)
+    : undefined;
+  return {
+    timeout: Duration.millis(timeout),
+    lookup: (provider: PaymentProvider) =>
+      provider === "mock" ? mock?.lookup : lookupNexi,
+  };
+});
 
 const providerStatus = (mockPayments: boolean) =>
   Layer.unwrap(
-    Effect.gen(function* () {
-      const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-        Config.withDefault("")
-      );
-      const timeout = getNexiRequestTimeoutMilliseconds(stage);
-      const mockEnabled = stage === "preview" && mockPayments;
-      const nexi = NexiService.Live.pipe(
-        Layer.provide(
-          Layer.effect(
-            NexiRuntimeConfig,
-            Effect.gen(function* () {
-              const baseUrl = yield* Config.String("NEXI_API_ORIGIN");
-              const apiKey = yield* Config.Redacted("NEXI_API_KEY");
-              return {
-                baseUrl,
-                apiKey: Redacted.value(apiKey),
-                apiTimeout: timeout,
-              };
-            })
-          )
+    checkoutProviderLookup(mockPayments).pipe(
+      Effect.map(({ timeout, lookup }) =>
+        PaymentPageProviderStatus.withProviderLookup(
+          timeout,
+          Effect.succeed(lookup)
         )
-      );
-      // Only a Nexi attempt needs Nexi's runtime settings. Mock and already
-      // closed orders do not consult that provider.
-      const lookupNexi = (reference: PaymentReference) =>
-        makeNexiPaymentProvider(undefined).pipe(
-          Effect.flatMap((provider) => provider.lookup(reference)),
-          Effect.provide(nexi),
-          Effect.mapError(
-            (cause) =>
-              new PaymentProviderError({
-                message: "Nexi order lookup unavailable.",
-                cause,
-              })
-          )
-        );
-      return PaymentPageProviderStatus.withProviderLookup(
-        Duration.millis(timeout),
-        Effect.gen(function* () {
-          const mock = mockEnabled
-            ? yield* makeMockPaymentProvider(() => true)
-            : undefined;
-          return (provider: PaymentProvider) =>
-            provider === "mock" ? mock?.lookup : lookupNexi;
-        })
-      );
-    })
+      )
+    )
   );
 
 const services = (mockPayments: boolean) =>
-  CheckoutPaymentPageService.withAuthorization(authorization).pipe(
+  CheckoutPaymentPageService.withAuthorization(
+    reservationPaymentAuthorization
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
-        account,
+        reservationPaymentAccount,
         providerStatus(mockPayments),
         CheckoutPaymentPageService.repositories
       )

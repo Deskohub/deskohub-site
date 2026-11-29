@@ -14,7 +14,6 @@ export {
   type RequestedCancellationCause,
   type RequestedCancellationRefund,
   reservationLogFields,
-  retryReacquirableCancellationCauses,
   type WorkspaceReservation,
   WorkspaceReservationSessionTakenError,
   WorkspaceReservationStateError,
