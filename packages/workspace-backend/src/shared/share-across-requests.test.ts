@@ -6,24 +6,36 @@ import {
   Exit,
   Layer,
   Logger,
+  ManagedRuntime,
   Scheduler,
 } from "effect";
-import { NextEffect } from "..";
-import { shareAcrossRequests, shareUntilShutdown } from "./shared-layer";
+import {
+  shareAcrossRequests,
+  shareUntilShutdown,
+} from "./share-across-requests";
+
+/** A process runtime whose own layer is built once and reused by every run. */
+const makeRuntime = <A, E>(layer: Layer.Layer<A, E>) => {
+  const runtime = ManagedRuntime.make(layer);
+  return {
+    run: runtime.runPromise,
+    runExit: runtime.runPromiseExit,
+  };
+};
 
 class Provider extends Context.Service<Provider, { readonly build: number }>()(
-  "@deskohub/next-effect/test/Provider"
+  "@deskohub/workspace-backend/test/Provider"
 ) {}
 
 class Directory extends Context.Service<
   Directory,
   { readonly build: number }
->()("@deskohub/next-effect/test/Directory") {}
+>()("@deskohub/workspace-backend/test/Directory") {}
 
 class Connection extends Context.Service<
   Connection,
   { readonly build: number }
->()("@deskohub/next-effect/test/Connection") {}
+>()("@deskohub/workspace-backend/test/Connection") {}
 
 const counted = <I, S>(tag: Context.Key<I, S>, make: (build: number) => S) => {
   let builds = 0;
@@ -67,7 +79,7 @@ describe("shareAcrossRequests", () => {
   test("builds once and gives every later run the same instance", async () => {
     const provider = counted(Provider, (build) => ({ build }));
     const shared = shareAcrossRequests(provider.layer);
-    const runtime = NextEffect.make();
+    const runtime = makeRuntime(Layer.empty);
 
     const first = await provideTo(shared)(Effect.service(Provider));
     const second = await provideTo(shared)(Effect.service(Provider));
@@ -167,7 +179,7 @@ describe("shareAcrossRequests", () => {
         })
       )
     );
-    const runtime = NextEffect.make();
+    const runtime = makeRuntime(Layer.empty);
     const controller = new AbortController();
 
     const interrupted = runtime.runExit(
@@ -208,7 +220,7 @@ describe("shareAcrossRequests", () => {
     const provider = counted(Provider, (build) => ({ build }));
     const connection = counted(Connection, (build) => ({ build }));
     const shared = shareAcrossRequests(provider.layer);
-    const runtime = NextEffect.make({ layer: shared });
+    const runtime = makeRuntime(shared);
     const release = Deferred.makeUnsafe<void>();
     const handler = Effect.gen(function* () {
       const { build: providerBuild } = yield* Provider;
@@ -238,7 +250,7 @@ describe("shareAcrossRequests", () => {
         Effect.map(Effect.service(Connection), ({ build }) => ({ build }))
       ).pipe(Layer.provide(connection.layer))
     );
-    const runtime = NextEffect.make({ layer: shared });
+    const runtime = makeRuntime(shared);
 
     const fromShared = await runtime.run(Effect.service(Provider));
     const own = await runtime.run(
@@ -260,7 +272,7 @@ describe("shareAcrossRequests", () => {
         Effect.map(Effect.service(Connection), ({ build }) => ({ build }))
       ).pipe(Layer.provide(connection.layer))
     );
-    const runtime = NextEffect.make({ layer: connection.layer });
+    const runtime = makeRuntime(connection.layer);
 
     const own = await runtime.run(Effect.service(Connection));
     const fromShared = await runtime.run(

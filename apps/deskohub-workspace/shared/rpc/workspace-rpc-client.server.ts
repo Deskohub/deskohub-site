@@ -3,6 +3,7 @@ import "server-only";
 import { isIP } from "node:net";
 import { GoogleIdToken } from "@deskohub/google-oidc";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import {
   type AnonymousCaller,
   allowlistCallerCookies,
@@ -25,7 +26,6 @@ import { FetchHttpClient } from "effect/http";
 import { cookieStoreFromHeader } from "posthog-node";
 import { env } from "@/env";
 import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
-import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
 import {
   PreviewBackendUnavailable,
