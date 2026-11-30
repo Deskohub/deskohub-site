@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { baseLocale, supportedLocales } from "@deskohub/i18n/locale-registry";
-import inlangSettings from "./project.inlang/settings.json" with {
+import inlangSettings from "../../administration/project.inlang/settings.json" with {
   type: "json",
 };
+import { baseLocale, supportedLocales } from "../locale-registry";
 
 // Paraglide compiles the administration catalog from this project; it must
 // serve exactly the locale registry's locales.

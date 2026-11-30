@@ -6,7 +6,7 @@ Columns:
 
 - **Surface**: C = customer site, account, checkout and customer emails; A = administration; L = legal documents; M = mobile app.
 - **Czech**: the source wording; **English**: the `en-US` cross-check.
-- **Source key**: one message key that uses the term, to find it in context. `cust:` = customer catalog (`packages/i18n/messages/workspace/`); `mob:` = mobile catalog (`apps/deskohub-mobile/messages/`); an administration namespace (`administration:`, `discounts:`, `email-campaigns:`…) = `apps/deskohub-workspace/features/administration/i18n/messages/<namespace>/`; `legal` = the Czech legal documents (`apps/deskohub-workspace/features/legal/locales/cs-CZ/`).
+- **Source key**: one message key that uses the term, to find it in context. `cust:` = customer catalog (`packages/i18n/messages/workspace/`); `mob:` = mobile catalog (`apps/deskohub-mobile/messages/`); an administration namespace (`administration:`, `discounts:`, `email-campaigns:`…) = `packages/i18n/administration/messages/<namespace>/`; `legal` = the Czech legal documents (`apps/deskohub-workspace/features/legal/locales/cs-CZ/`).
 
 ## P: Products and spaces
 
