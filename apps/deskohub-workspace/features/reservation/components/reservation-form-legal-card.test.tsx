@@ -6,30 +6,30 @@ import {
   expect,
   test,
 } from "bun:test";
+import csCzCatalog from "@deskohub/i18n/messages/workspace/cs-CZ.json" with {
+  type: "json",
+};
+import deDeCatalog from "@deskohub/i18n/messages/workspace/de-DE.json" with {
+  type: "json",
+};
+import enUsCatalog from "@deskohub/i18n/messages/workspace/en-US.json" with {
+  type: "json",
+};
+import hiInCatalog from "@deskohub/i18n/messages/workspace/hi-IN.json" with {
+  type: "json",
+};
+import skSkCatalog from "@deskohub/i18n/messages/workspace/sk-SK.json" with {
+  type: "json",
+};
+import ukUaCatalog from "@deskohub/i18n/messages/workspace/uk-UA.json" with {
+  type: "json",
+};
+import viVnCatalog from "@deskohub/i18n/messages/workspace/vi-VN.json" with {
+  type: "json",
+};
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { useForm, useWatch } from "react-hook-form";
 import { type Locale, locales } from "@/features/i18n";
-import csCzCatalog from "@/features/i18n/messages/cs-CZ.json" with {
-  type: "json",
-};
-import deDeCatalog from "@/features/i18n/messages/de-DE.json" with {
-  type: "json",
-};
-import enUsCatalog from "@/features/i18n/messages/en-US.json" with {
-  type: "json",
-};
-import hiInCatalog from "@/features/i18n/messages/hi-IN.json" with {
-  type: "json",
-};
-import skSkCatalog from "@/features/i18n/messages/sk-SK.json" with {
-  type: "json",
-};
-import ukUaCatalog from "@/features/i18n/messages/uk-UA.json" with {
-  type: "json",
-};
-import viVnCatalog from "@/features/i18n/messages/vi-VN.json" with {
-  type: "json",
-};
 import { Form } from "@/shared/components/ui/form";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {

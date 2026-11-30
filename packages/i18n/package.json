@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "i18n:compile": "bun x @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --output-structure locale-modules",
     "lint": "biome check .",
     "test": "bun test",
     "typecheck": "tsc --project tsconfig.json"
@@ -23,7 +24,11 @@
     "./locale-routing": "./src/locale-routing.ts",
     "./messages/reservations/*": "./messages/reservations/*",
     "./messages/workspace-auth/*": "./messages/workspace-auth/*",
-    "./messages/passes/*": "./messages/passes/*"
+    "./messages/passes/*": "./messages/passes/*",
+    "./paraglide/messages": "./src/paraglide/messages/_index.js",
+    "./paraglide/runtime": "./src/paraglide/runtime.js",
+    "./inlang-settings": "./project.inlang/settings.json",
+    "./messages/workspace/*": "./messages/workspace/*"
   },
   "dependencies": {
     "effect": "4.1.4"
@@ -34,6 +39,7 @@
     "react": "^19.2.7"
   },
   "devDependencies": {
+    "@inlang/paraglide-js": "^2.26.0",
     "@types/react": "^19.3.0",
     "react": "19.3.0"
   }

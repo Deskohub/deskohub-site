@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { AutomationPlanner } from "@/features/email-campaigns/automation/backend/automation-planner.service";
+import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { defineWorkspaceCron } from "@/shared/backend/service-route";
 
@@ -15,6 +16,7 @@ export const GET = defineWorkspaceCron({
     Effect.flatMap(AutomationPlanner, (planner) => planner.plan).pipe(
       Effect.provide(
         AutomationPlanner.Live.pipe(
+          Layer.provide(deliveryCustomerValueSourceLive),
           Layer.provide(SharedAvailabilityInventoryLive)
         )
       )

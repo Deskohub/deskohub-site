@@ -1,6 +1,6 @@
+import { isLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import { notFound } from "next/navigation";
 import { locale as rootLocale } from "next/root-params";
-import { isLocale, type Locale } from "../paraglide/runtime.js";
 import { requestLocaleScope } from "./request-locale-scope";
 
 /**

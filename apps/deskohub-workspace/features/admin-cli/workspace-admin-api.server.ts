@@ -76,6 +76,7 @@ import {
   makeDiscountOperations,
 } from "@/features/discounts/admin/discount-operations.service";
 import { isReservationProductTarget } from "@/features/discounts/product-target";
+import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
@@ -1202,6 +1203,7 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(AdministrationRequestLedger.Live),
     Layer.provide(AdministrationActionLog.Live),
     Layer.provide(CampaignOperations.Live),
+    Layer.provide(calendarExpressionPhrasingLayer),
     Layer.provide(SharedAvailabilityInventoryLive),
     Layer.provide(CliAuthenticationAdmission.Default),
     Layer.provide(CliAuthentication.Live)

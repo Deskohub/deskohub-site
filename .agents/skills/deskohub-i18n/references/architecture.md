@@ -39,7 +39,7 @@ Operator-written content exists in fewer locales than the catalogs, and the regi
 
 | Artifact | Guard | Failure |
 | --- | --- | --- |
-| Customer and administration `project.inlang/settings.json` (`baseLocale`, `locales`) | `features/i18n/inlang-project.test.ts`, `features/administration/i18n/inlang-project.test.ts` | locale list or order differs from the registry |
+| Customer and administration `project.inlang/settings.json` (`baseLocale`, `locales`) | `packages/i18n/src/inlang-project.test.ts`, `features/administration/i18n/inlang-project.test.ts` | locale list or order differs from the registry |
 | Generated Paraglide `Locale` type | `features/i18n/locale-registry.typecheck.ts` (and its administration twin) | typecheck error when the type isn't exactly `SupportedLocale` |
 | `vercel.json` header route for locale pages | `vercel.test.ts` | the route's locale alternation differs from the registry order |
 | Mobile `apps/deskohub-mobile/project.inlang/settings.json` (`baseLocale`, `locales`) | `apps/deskohub-mobile/src/i18n/inlang-project.test.ts` | locale list or order differs from the registry |

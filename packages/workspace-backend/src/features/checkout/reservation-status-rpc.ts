@@ -16,8 +16,9 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
@@ -33,7 +34,6 @@ import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payme
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { PaymentLifecycleRepository } from "./backend/repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "./backend/repositories/qr-payment.repository";
-import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
 import { paymentFinalizationRuntime } from "./checkout-payment-runtime";
 import {
   reservationPaymentAccount,
@@ -123,7 +123,7 @@ const runtime = (
               PaymentLifecycleRepository.Default.pipe(
                 Layer.provide(
                   AccountingDocumentSnapshots.Default.pipe(
-                    Layer.provide(readAccountingSnapshotKeys)
+                    Layer.provide(AccountingSnapshotKeyService.Default)
                   )
                 )
               ),
@@ -132,7 +132,7 @@ const runtime = (
             )
           ),
           Layer.provideMerge(reservationPaymentAccount),
-          Layer.provideMerge(checkoutPayStateKeys),
+          Layer.provideMerge(SealedStateKeys.Default),
           Layer.provideMerge(ContainerDotypos)
         )
     )

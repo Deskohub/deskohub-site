@@ -173,6 +173,4 @@ export class EmailValueSamples extends Context.Service<
       } satisfies IEmailValueSamples;
     })
   );
-
-  static Live = this.Default.pipe(Layer.provide(CustomerValues.Live));
 }

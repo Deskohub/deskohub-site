@@ -5,8 +5,8 @@ import {
 } from "@deskohub/i18n/core";
 import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { localeConfig, localeCookieName } from "@deskohub/i18n/locale-routing";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { getLocaleFromPathname } from "@deskohub/i18n/pathname";
-import type { Locale } from "./paraglide/runtime.js";
 
 /**
  * The request facts the Workspace locale chain reads. `pathname` is the page

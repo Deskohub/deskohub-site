@@ -9,13 +9,17 @@ import { Effect, Layer } from "effect";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { CampaignOperations } from "../backend/campaign-operations.service";
 import { OperationRequestLedger } from "../backend/operation-request-ledger.service";
+import { calendarExpressionPhrasingLayer } from "./calendar-expression-phrasing";
 
 /**
  * What an admin page or action needs to run campaign operations as the
  * administrator it authorized.
  */
 export const campaignOperationCapabilities = Layer.mergeAll(
-  CampaignOperations.Live.pipe(Layer.provide(SharedAvailabilityInventoryLive)),
+  CampaignOperations.Live.pipe(
+    Layer.provide(calendarExpressionPhrasingLayer),
+    Layer.provide(SharedAvailabilityInventoryLive)
+  ),
   OperationRequestLedger.unscoped
 );
 

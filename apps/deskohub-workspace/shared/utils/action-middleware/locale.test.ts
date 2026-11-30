@@ -76,7 +76,7 @@ async function createLocaleReader(
     logUnexpectedFailure: async () => {},
     unexpectedFailure: m.actionFailedUnexpectedly,
   });
-  const { getLocale } = await import("@/features/i18n/paraglide/runtime.js");
+  const { getLocale } = await import("@deskohub/i18n/paraglide/runtime");
 
   return actionClient.action(async ({ ctx }) => {
     await beforeRead();

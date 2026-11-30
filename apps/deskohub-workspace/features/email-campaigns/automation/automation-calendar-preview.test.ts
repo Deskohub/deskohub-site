@@ -1,18 +1,54 @@
 import { describe, expect, test } from "bun:test";
 import type { CalendarPreviewInputType as CalendarPreviewInput } from "@deskohub/workspace-admin-api";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { previewCalendarExpression } from "./automation-calendar-preview";
+import { calendarExpressionPhrasingLayer } from "../admin/calendar-expression-phrasing";
+import {
+  CalendarExpressionPhrasing,
+  previewCalendarExpression,
+} from "./automation-calendar-preview";
 
-const preview = (input: CalendarPreviewInput, now: string) =>
+const previewWith = (
+  phrasing: Layer.Layer<CalendarExpressionPhrasing>,
+  input: CalendarPreviewInput,
+  now: string
+) =>
   Effect.runPromise(
     TestClock.setTime(Temporal.Instant.from(now).epochMilliseconds).pipe(
       Effect.andThen(previewCalendarExpression(input)),
-      Effect.provide(TestClock.layer())
+      Effect.provide(Layer.merge(TestClock.layer(), phrasing))
     )
   );
 
+const preview = (input: CalendarPreviewInput, now: string) =>
+  previewWith(calendarExpressionPhrasingLayer, input, now);
+
 describe("previewCalendarExpression", () => {
+  test("takes its sentence from the provided phrasing", async () => {
+    const input: CalendarPreviewInput = {
+      expression: { weekdays: ["monday"], hours: [10] },
+      usage: "wait",
+      locale: "cs-CZ",
+    };
+    const phrased: CalendarPreviewInput[] = [];
+    const phrasing = Layer.succeed(CalendarExpressionPhrasing, {
+      describe: (request) => {
+        phrased.push(request);
+        return "phrased";
+      },
+    });
+
+    const { description, nextStarts } = await previewWith(
+      phrasing,
+      input,
+      "2026-10-19T12:00:00Z"
+    );
+
+    expect(description).toBe("phrased");
+    expect(phrased).toEqual([input]);
+    expect(nextStarts).toHaveLength(5);
+  });
+
   test("describes a trigger as a schedule and lists its next five starts", async () => {
     expect(
       await preview(
@@ -86,7 +122,7 @@ describe("previewCalendarExpression", () => {
         expression: { daysOfMonth: [31], months: [2] },
         usage: "trigger",
         locale: "en-US",
-      }).pipe(Effect.flip)
+      }).pipe(Effect.flip, Effect.provide(calendarExpressionPhrasingLayer))
     );
 
     expect(error._tag).toBe("CalendarExpressionNeverOccurs");

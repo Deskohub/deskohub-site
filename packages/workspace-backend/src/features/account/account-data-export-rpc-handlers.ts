@@ -6,7 +6,7 @@ import {
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { listCustomerInvoiceDeliveries } from "../accounting/customer-invoice-deliveries";
 import { makeInvoiceReads } from "../accounting/invoice-reads";
 import { DiscountApplicationRepository } from "../checkout/backend/repositories/discount-application.repository";
@@ -78,7 +78,7 @@ const backendSources = Layer.effect(
       MarketingConsentLedger.Default,
       LegalEvidenceEventRepository.Default,
       ReservationAccessRepository.WithSecureRandom,
-      readAccountingSnapshotKeys
+      AccountingSnapshotKeyService.Default
     )
   ),
   Layer.provide(ContainerDotypos)

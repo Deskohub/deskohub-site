@@ -4,7 +4,8 @@ import {
   campaignImageFolder,
   campaignImageMaxWidth,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-image-storage";
-import { Config, Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 
 /**
  * What Cloudinary does to a body image before it stores it, keeping only the
@@ -39,24 +40,6 @@ interface ICampaignImageService {
   /** Authorizes the upload of one body image under a fresh public ID. */
   readonly authorizeUpload: Effect.Effect<CampaignImageUploadAuthorization>;
 }
-
-/**
- * The stage whose folder campaign images go to: `WORKSPACE_DEPLOYMENT_STAGE`
- * where the host sets it, such as a Cloud Run revision, else Vercel's
- * `VERCEL_ENV`. Any other stage, such as the sandbox, fails, so no image
- * lands in a folder no environment reads.
- */
-export const campaignImageStage = Effect.gen(function* () {
-  const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-    Config.withDefault("")
-  );
-  const vercelStage = yield* Config.String("VERCEL_ENV").pipe(
-    Config.withDefault("")
-  );
-  return yield* Schema.decodeUnknownEffect(
-    Schema.Literals(["production", "preview", "development"])
-  )(stage || vercelStage);
-});
 
 /** Campaign body images in the Deskohub Cloudinary account. */
 export class CampaignImageService extends Context.Service<
@@ -98,8 +81,11 @@ export class CampaignImageService extends Context.Service<
       })
     );
 
-  /** Uploads go to the folder of the deployment stage in configuration. */
+  /**
+   * Uploads go to the folder of the deployment stage in configuration. A stage
+   * no environment reads images from fails, so no image lands there.
+   */
   static FromConfig = Layer.unwrap(
-    Effect.map(campaignImageStage, (stage) => this.layerFor(stage))
+    Effect.map(deploymentStageConfig, (stage) => this.layerFor(stage))
   );
 }

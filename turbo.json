@@ -75,7 +75,7 @@
   ],
   "tasks": {
     "deskohub-workspace#i18n:compile": {
-      "outputs": ["features/i18n/paraglide/**"],
+      "outputs": [],
       "passThroughEnv": [
         "CLOUDINARY_API_KEY",
         "CLOUDINARY_API_SECRET",
@@ -83,7 +83,7 @@
       ]
     },
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "^i18n:compile"],
       "inputs": ["$TURBO_DEFAULT$", ".env.production*"],
       "outputs": [".next/**", "!.next/cache/**"]
     },
@@ -167,7 +167,7 @@
       "outputs": []
     },
     "test": {
-      "dependsOn": ["^test"],
+      "dependsOn": ["^test", "^i18n:compile"],
       "env": ["CI", "TZ"],
       "outputs": []
     },
@@ -180,7 +180,7 @@
       "persistent": true
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"],
+      "dependsOn": ["^typecheck", "^i18n:compile"],
       "outputs": []
     },
     "i18n:compile": {

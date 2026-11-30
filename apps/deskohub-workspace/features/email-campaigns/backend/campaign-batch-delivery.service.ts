@@ -2048,7 +2048,7 @@ export class CampaignBatchDelivery extends Context.Service<
       Layer.mergeAll(
         CampaignEmailConfig.Default,
         CampaignUnsubscribeService.Live,
-        campaignOfferPreparationLayers(CustomerValues.DeliveryLive),
+        campaignOfferPreparationLayers(CustomerValues.Delivery),
         CampaignRecipientAnalyticsIdentity.Default.pipe(
           Layer.provide(AnalyticsConsentLedger.Default)
         ),

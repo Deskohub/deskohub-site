@@ -1,4 +1,4 @@
-import inlangSettings from "./project.inlang/settings.json" with {
+import inlangSettings from "@deskohub/i18n/inlang-settings" with {
   type: "json",
 };
 import { join } from "node:path";

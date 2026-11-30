@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { AutomationUnitProcessor } from "@/features/email-campaigns/automation/backend/automation-unit-processor.service";
 import { automationUnitTopic } from "@/features/email-campaigns/automation/backend/automation-unit-queue.service";
 import { processAutomationUnitMessage } from "@/features/email-campaigns/automation/backend/automation-unit-queue-consumer";
+import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { defineQueueRoute } from "@/shared/backend/queue/queue-route";
 
@@ -14,6 +15,7 @@ export const POST = defineQueueRoute(
     processAutomationUnitMessage(message).pipe(
       Effect.provide(
         AutomationUnitProcessor.Live.pipe(
+          Layer.provide(deliveryCustomerValueSourceLive),
           Layer.provide(SharedAvailabilityInventoryLive)
         )
       )
