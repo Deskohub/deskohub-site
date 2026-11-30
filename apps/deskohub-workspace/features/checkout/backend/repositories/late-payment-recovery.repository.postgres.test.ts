@@ -563,7 +563,9 @@ describe.skipIf(!testDatabase)(
       const checkout = await insertLatePaidCheckout({
         reservationState: "held",
         holdExpiresAt: Temporal.Now.instant().add(
-          reusableHoldMinimumRemaining.subtract({ seconds: 5 })
+          Temporal.Duration.from(reusableHoldMinimumRemaining).subtract({
+            seconds: 5,
+          })
         ),
       });
       await startAndClaim({ ...checkout, webhookEventId: "webhook-margin" });

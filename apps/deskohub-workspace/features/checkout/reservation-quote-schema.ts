@@ -1,33 +1,5 @@
-import type { ReservationQuotePayment } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
-
 export {
   getReservationQuoteDiscount,
+  getReservationQuoteDiscountLastDay,
   type ReservationQuotePayment,
 } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
-
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-
-/**
- * The last Prague day the quote's discounts can be booked: the day the
- * earliest expiring one ends on. Absent when no included discount expires.
- */
-export const getReservationQuoteDiscountLastDay = ({
-  discounts,
-}: Pick<ReservationQuotePayment, "discounts">) => {
-  const expiries = discounts.flatMap(({ discount }) =>
-    discount.expiresAt ? [Temporal.Instant.from(discount.expiresAt)] : []
-  );
-  const earliest = expiries.reduce<Temporal.Instant | undefined>(
-    (current, expiry) =>
-      current && Temporal.Instant.compare(current, expiry) <= 0
-        ? current
-        : expiry,
-    undefined
-  );
-
-  // The expiry is exclusive, so the last bookable day is the one before it.
-  return (
-    earliest &&
-    getWorkspaceDate(earliest.subtract({ nanoseconds: 1 })).toString()
-  );
-};
