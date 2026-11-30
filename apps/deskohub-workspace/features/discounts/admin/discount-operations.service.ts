@@ -8,9 +8,9 @@ import {
   makeAdministrationOperationPort,
   type OperationHandlers,
   type OperationLedger,
-  type OperationSettlements,
   unscopedOperationLedger,
-} from "@/features/administration/administration-operation-port";
+} from "@/features/administration/operation-port";
+import type { OperationSettlements } from "@/features/administration/administration-operation-settlement";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { startCalendarDiscountSourceRefresh } from "./calendar-discount-source-maintenance.server";
 import {

@@ -6,7 +6,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import type { Effect } from "effect";
 import { Match } from "effect";
-import type { AdministratorGrantReadFailure } from "@/features/administration/administration-operation-port";
+import type { AdministratorGrantReadFailure } from "@/features/administration/operation-port";
 import type { DiscountAdminConflictReason } from "./discount-administration.service";
 import type { DiscountAdminMissingResource } from "./discount-administration-errors";
 import type { executeDiscountAdminMutation } from "./execute-discount-admin-mutation";
