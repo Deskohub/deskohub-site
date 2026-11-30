@@ -310,7 +310,6 @@
         "react-error-boundary": "^6.1.2",
         "react-hook-form": "^7.89.0",
         "react-photo-album": "^3.6.0",
-        "resend": "^6.32.1",
         "semver": "^7.7.4",
         "server-only": "^0.0.1",
         "sharp": "0.35.5",
