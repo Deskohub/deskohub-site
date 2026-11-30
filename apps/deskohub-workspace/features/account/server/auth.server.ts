@@ -8,6 +8,7 @@ import {
 } from "@deskohub/workspace-backend/features/account/auth/auth-hosts";
 import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 import { Layer } from "effect";
+import { after } from "next/server";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { env } from "@/env";
 import {
@@ -17,7 +18,7 @@ import {
 import {
   makeWorkspaceAuth,
   makeWorkspaceAuthDatabase,
-  workspaceSendMagicLink,
+  makeWorkspaceSendMagicLink,
 } from "@/features/account/backend/auth/auth-server";
 import { LoginLifecycleRecords } from "@/features/account/backend/auth/login-lifecycle-records.service";
 import { CustomerAccountDeletionService } from "@/features/account/backend/customer-account-deletion";
@@ -90,7 +91,7 @@ export const auth = makeWorkspaceAuth({
   httpsOnly: env.VERCEL_ENV !== "development",
   clientAddressHeaders: trustedClientAddressHeaders(env),
   reviewAccountCredentials: env.REVIEW_ACCOUNT_CREDENTIALS ?? [],
-  sendMagicLink: workspaceSendMagicLink,
+  sendMagicLink: makeWorkspaceSendMagicLink(after),
   // Each hook run builds these once, against the run's request. A release
   // gate builds its flag provider only when the run reads it and decides its
   // flag at most once per run, so a provider that can't be built closes only

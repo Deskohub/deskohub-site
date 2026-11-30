@@ -18,9 +18,10 @@ afterAll(() => unreachableDatabase.pool.close());
 const databaseProvider = () => ({
   workspaceDatabaseLayer: unreachableDatabase.database,
   workspaceDatabaseAdvisoryLockLayer: unreachableDatabase.advisoryLock,
-  authDatabasePool: {},
 });
-mock.module("@/db/database-provider.server", databaseProvider);
+mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+  authDatabasePool: {},
+}));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",
   databaseProvider

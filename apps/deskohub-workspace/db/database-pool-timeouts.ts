@@ -1,4 +1,1 @@
-export {
-  databaseIdleTimeout,
-  databasePoolTimeouts,
-} from "@deskohub/workspace-backend/db/database-pool-timeouts";
+export { databasePoolTimeouts } from "@deskohub/workspace-backend/db/database-pool-timeouts";
