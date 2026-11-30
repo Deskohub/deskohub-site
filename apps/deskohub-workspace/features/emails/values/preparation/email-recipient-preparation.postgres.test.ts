@@ -8,6 +8,12 @@ import {
   emailCustomerFieldAtPath,
   emailCustomerFieldCatalogue,
 } from "@deskohub/workspace-admin-api";
+import {
+  CustomerValueMissing,
+  CustomerValueRejected,
+  CustomerValueSource,
+  CustomerValueUnavailable,
+} from "@deskohub/workspace-backend/features/emails/customer-value-source";
 import { Effect, Layer } from "effect";
 import { discountProductTargets, discounts } from "@/db/schema";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
@@ -16,12 +22,6 @@ import { EmailPersistence } from "@/features/emails/backend/email-persistence.se
 import { EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
 import { locales } from "@/features/i18n";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  CustomerValueMissing,
-  CustomerValueRejected,
-  CustomerValueSource,
-  CustomerValueUnavailable,
-} from "../customer/customer-value-source.service";
 import { CustomerValues } from "../customer/customer-values.service";
 import { emailDiscountSampleCode } from "../discount/email-discount-value";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";

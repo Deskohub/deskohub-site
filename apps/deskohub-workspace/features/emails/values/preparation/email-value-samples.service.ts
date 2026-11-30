@@ -12,6 +12,7 @@ import type {
 } from "@/db/schema/emails";
 import { sampleEmailTriggerValue } from "@/features/emails/body/pass-reminder-trigger-values";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
+import { administratorCustomerValueSourceLive } from "../customer/customer-value-source.service";
 import { CustomerValues } from "../customer/customer-values.service";
 import { sampleEmailDiscountValue } from "../discount/email-discount-value";
 import {
@@ -174,5 +175,11 @@ export class EmailValueSamples extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(Layer.provide(CustomerValues.Live));
+  static Live = this.Default.pipe(
+    Layer.provide(
+      CustomerValues.Default.pipe(
+        Layer.provide(administratorCustomerValueSourceLive)
+      )
+    )
+  );
 }

@@ -43,6 +43,7 @@ import {
   type RenderedEmailContent,
   renderEmailContent,
 } from "@/features/emails/body/email-content";
+import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
 import { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
 import { EmailDiscountValues } from "@/features/emails/values/discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "@/features/emails/values/preparation/email-recipient-preparation.service";
@@ -2048,7 +2049,11 @@ export class CampaignBatchDelivery extends Context.Service<
       Layer.mergeAll(
         CampaignEmailConfig.Default,
         CampaignUnsubscribeService.Live,
-        campaignOfferPreparationLayers(CustomerValues.DeliveryLive),
+        campaignOfferPreparationLayers(
+          CustomerValues.Delivery.pipe(
+            Layer.provide(deliveryCustomerValueSourceLive)
+          )
+        ),
         CampaignRecipientAnalyticsIdentity.Default.pipe(
           Layer.provide(AnalyticsConsentLedger.Default)
         ),

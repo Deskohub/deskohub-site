@@ -2,7 +2,15 @@ import {
   AdministrationCustomerActivity,
   AdministrationCustomerProfile,
 } from "@deskohub/workspace-admin-api";
-import { Context, Data, Effect, Layer, Match, Option, Schema } from "effect";
+import {
+  CustomerValueMissing,
+  CustomerValueRejected,
+  CustomerValueSource,
+  CustomerValueUnauthorized,
+  CustomerValueUnavailable,
+  type ICustomerValueSource,
+} from "@deskohub/workspace-backend/features/emails/customer-value-source";
+import { Effect, Layer, Match, Option, Schema } from "effect";
 import { AdministrationService } from "@/features/administration/administration.service";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
@@ -11,51 +19,6 @@ import {
   DiscountAdministration,
 } from "@/features/discounts/admin/discount-administration.service";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
-
-export class CustomerValueUnauthorized extends Data.TaggedError(
-  "CustomerValueUnauthorized"
-) {}
-
-export class CustomerValueMissing extends Data.TaggedError(
-  "CustomerValueMissing"
-)<{ readonly reason: "customer-not-found" | "field-absent" }> {}
-
-// Source failures can contain customer payloads. Keep only the outcome at this boundary.
-export class CustomerValueUnavailable extends Data.TaggedError(
-  "CustomerValueUnavailable"
-)<{ readonly source: "authorization" | "profile" | "activity" }> {}
-
-export class CustomerValueRejected extends Data.TaggedError(
-  "CustomerValueRejected"
-)<{
-  readonly reason:
-    | "source-rejected"
-    | "invalid-data"
-    | "incompatible-shape"
-    | "incompatible-sort";
-}> {}
-
-type CustomerValueSourceFailure =
-  | CustomerValueUnauthorized
-  | CustomerValueMissing
-  | CustomerValueUnavailable
-  | CustomerValueRejected;
-
-interface ICustomerValueSource {
-  readonly profile: (input: {
-    readonly customerId: DotyposCustomerId;
-  }) => Effect.Effect<
-    AdministrationCustomerProfile,
-    CustomerValueSourceFailure
-  >;
-  /** History is the administration's bounded window; its truncation flags remain in the result. */
-  readonly activity: (input: {
-    readonly customerId: DotyposCustomerId;
-  }) => Effect.Effect<
-    AdministrationCustomerActivity,
-    CustomerValueSourceFailure
-  >;
-}
 
 /** The profile and activity loaders, each run after `authorize` admits the read. */
 const customerValueLoaders = Effect.fn("CustomerValueSource.loaders")(
@@ -141,59 +104,61 @@ const customerValueLoaders = Effect.fn("CustomerValueSource.loaders")(
   }
 );
 
-export class CustomerValueSource extends Context.Service<
+/** Reads for an administrator; every read rechecks the current administrator's grant. */
+export const administratorCustomerValueSource = Layer.effect(
   CustomerValueSource,
-  ICustomerValueSource
->()("@deskohub-workspace/emails/CustomerValueSource") {
-  /** Reads for an administrator; every read rechecks the current administrator's grant. */
-  static Default = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const grants = yield* AccountRoleGrants;
-      return yield* customerValueLoaders(
-        Effect.serviceOption(CurrentAdministrator).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.fail(new CustomerValueUnauthorized()),
-              onSome: (actor) =>
-                grants
-                  .has({ accountId: actor.accountId, role: "administrator" })
-                  .pipe(
-                    Effect.mapError(
-                      () =>
-                        new CustomerValueUnavailable({
-                          source: "authorization",
-                        })
-                    ),
-                    Effect.filterOrFail(
-                      Boolean,
-                      () => new CustomerValueUnauthorized()
-                    )
+  Effect.gen(function* () {
+    const grants = yield* AccountRoleGrants;
+    return yield* customerValueLoaders(
+      Effect.serviceOption(CurrentAdministrator).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(new CustomerValueUnauthorized()),
+            onSome: (actor) =>
+              grants
+                .has({ accountId: actor.accountId, role: "administrator" })
+                .pipe(
+                  Effect.mapError(
+                    () =>
+                      new CustomerValueUnavailable({
+                        source: "authorization",
+                      })
                   ),
-            })
-          )
+                  Effect.filterOrFail(
+                    Boolean,
+                    () => new CustomerValueUnauthorized()
+                  )
+                ),
+          })
         )
-      );
-    })
-  );
-
-  /**
-   * Reads for server-side recipient preparation of a delivery an administrator
-   * already authorized. It has no request actor, so never provide it to a
-   * route, action, or other request handler.
-   */
-  static Delivery = Layer.effect(this, customerValueLoaders(Effect.void));
-
-  static Live = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        AccountRoleGrants.Live,
-        DiscountAdministration.Live,
-        AdministrationService.Live
       )
-    )
+    );
+  })
+);
+
+/**
+ * Reads for server-side recipient preparation of a delivery an administrator
+ * already authorized. It has no request actor, so never provide it to a
+ * route, action, or other request handler.
+ */
+export const deliveryCustomerValueSource = Layer.effect(
+  CustomerValueSource,
+  customerValueLoaders(Effect.void)
+);
+
+const administrationReads = Layer.mergeAll(
+  DiscountAdministration.Live,
+  AdministrationService.Live
+);
+
+export const administratorCustomerValueSourceLive =
+  administratorCustomerValueSource.pipe(
+    Layer.provide(Layer.mergeAll(AccountRoleGrants.Live, administrationReads))
   );
-}
+
+export const deliveryCustomerValueSourceLive = deliveryCustomerValueSource.pipe(
+  Layer.provide(administrationReads)
+);
 
 // Match the administration wire boundary, then let its schema discard internal-only fields.
 const customerProfileWireInput = (profile: AdminCustomerProfile) => ({

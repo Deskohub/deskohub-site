@@ -29,6 +29,7 @@ import {
   EmailRecipientPersistence,
 } from "@/features/emails/backend/email-recipient-persistence.service";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
+import { deliveryCustomerValueSourceLive } from "../customer/customer-value-source.service";
 import { CustomerValues } from "../customer/customer-values.service";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";
 import {
@@ -406,7 +407,9 @@ export class EmailRecipientPreparation extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         EmailDiscountValues.Default,
-        CustomerValues.DeliveryLive
+        CustomerValues.Delivery.pipe(
+          Layer.provide(deliveryCustomerValueSourceLive)
+        )
       ).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
