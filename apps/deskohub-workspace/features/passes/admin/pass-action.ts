@@ -12,7 +12,7 @@ import {
 } from "@/features/account/backend/customer-account-by-email";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
-import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
+import { PassReservationCancellerLive } from "@/features/administration/pass-reservation-canceller";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { orderIdSchema } from "@/features/order";
 import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
@@ -46,7 +46,7 @@ const action = defineAdministrationAction(
       WorkspaceDotyposLayer,
       GoogleCalendarWorkspaceLimitationsLive,
       WorkspaceReservationRepository.Live,
-      ReservationAdministrationService.Live
+      PassReservationCancellerLive
     ),
     revalidates: ({ requestId, change }) => [
       administrationHref("/[locale]/admin/passes"),
