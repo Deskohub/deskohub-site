@@ -31,9 +31,10 @@ export const customerEventReconcileBatchSize = 500;
  * late-payment queue retention and the gap between a migration and its
  * promotion, and stays under the 90-day event retention.
  */
-const customerEventReconcileWindow = Temporal.Duration.from({
-  hours: 35 * 24,
-});
+const customerEventReconcileWindow = () =>
+  Temporal.Duration.from({
+    hours: 35 * 24,
+  });
 
 /** How many missing events of each kind one reconciliation recorded. */
 export type CustomerEventReconciliation = {
@@ -192,7 +193,7 @@ export class CustomerEventReconciler extends Context.Service<
 
       const reconcile = Effect.gen(function* () {
         const since = (yield* currentInstant).subtract(
-          customerEventReconcileWindow
+          customerEventReconcileWindow()
         );
         const booked = yield* reconcileBooked(since);
         const cancelled = yield* reconcileCancelled(since);
