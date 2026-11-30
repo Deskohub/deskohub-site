@@ -17,15 +17,11 @@ import {
   fixtureDraft,
   fixtureImageCloudName,
 } from "./email-editor.fixtures.test-utils";
-// The harness composes the editor as a host page does: through its index.
-import {
-  type EmailDraftFormValues,
-  EmailEditor,
-  type EmailEditorDiscount,
-  type EmailEditorProps,
-  type EmailPreviewRenderer,
-  type EmailPreviewValues,
-} from "./index";
+// The harness composes the editor as a host page does: through its concrete modules.
+import { type EmailDraftFormValues } from "./email-draft-form";
+import { EmailEditor, type EmailEditorProps } from "./email-editor";
+import { type EmailEditorDiscount } from "./email-values-section";
+import { type EmailPreviewRenderer, type EmailPreviewValues } from "./email-preview-panel";
 
 const mountPoint = document.getElementById("editor-root");
 if (!mountPoint) throw new Error("The editor harness root is missing.");

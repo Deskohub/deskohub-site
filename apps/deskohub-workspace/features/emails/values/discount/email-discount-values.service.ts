@@ -33,19 +33,15 @@ import {
   insertGeneratedDiscountCode,
 } from "@/features/discounts/discount-code-issuance";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
-import {
-  EmailPersistence,
-  EmailPreparationConflict,
-  EmailRecipientPersistence,
-  type EmailVersionInvalid,
-} from "@/features/emails/backend";
+import { EmailPersistence, type EmailVersionInvalid } from "@/features/emails/backend/email-persistence.service";
+import { EmailPreparationConflict, EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
 import {
   type EmailDiscountValue,
   emailDiscountIssuanceParameters,
 } from "./email-discount-value";
 
 /** Why a discount value cannot be issued for this recipient delivery. */
-export class EmailDiscountValueUnavailable extends Data.TaggedError(
+class EmailDiscountValueUnavailable extends Data.TaggedError(
   "EmailDiscountValueUnavailable"
 )<{
   readonly preparationId: EmailPreparationId;
@@ -61,7 +57,7 @@ export class EmailDiscountValueUnavailable extends Data.TaggedError(
 }> {}
 
 /** Outcome of cleaning up a preparation's discount values. */
-export type EmailDiscountCleanup =
+type EmailDiscountCleanup =
   | {
       /** Delivery is not definitively unsent, so every code stays active. */
       readonly _tag: "Kept";

@@ -19,16 +19,11 @@ import {
   isDatabaseQueryError,
 } from "@/db/sql-constraint";
 import type { CampaignSendId } from "@/features/email-campaigns/campaign-identifiers";
-import {
-  EmailPersistence,
-  type EmailPreparationConflict,
-  type EmailPreparationOutcome,
-  EmailRecipientPersistence,
-  EmailVersionInvalid,
-} from "@/features/emails/backend";
+import { EmailPersistence, EmailVersionInvalid } from "@/features/emails/backend/email-persistence.service";
+import { type EmailPreparationConflict, type EmailPreparationOutcome, EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
-import { CustomerValues } from "../customer";
-import { EmailDiscountValues } from "../discount";
+import { CustomerValues } from "../customer/customer-values.service";
+import { EmailDiscountValues } from "../discount/email-discount-values.service";
 import {
   customerValueSnapshot,
   EmailValuesIncomplete,
@@ -39,7 +34,7 @@ import {
 } from "./email-value-generation";
 
 /** One logical recipient delivery; the caller selects the email version and language. */
-export type RecipientPreparationInput = {
+type RecipientPreparationInput = {
   readonly sendId: CampaignSendId;
   readonly dotyposCustomerId: DotyposCustomerId;
   readonly emailVersionId: EmailVersionId;
@@ -55,7 +50,7 @@ type Prepared = {
  * A sealed preparation, which every retry of the same delivery replays, or a
  * temporary interruption that leaves it open for a later retry.
  */
-export type PreparedRecipient = Data.TaggedEnum<{
+type PreparedRecipient = Data.TaggedEnum<{
   Ready: Prepared & {
     readonly values: ReadonlyMap<EmailValueName, EmailValueSnapshot>;
   };
@@ -73,7 +68,7 @@ export type PreparedRecipient = Data.TaggedEnum<{
     readonly valueName: EmailValueName;
   };
 }>;
-export const PreparedRecipient = Data.taggedEnum<PreparedRecipient>();
+const PreparedRecipient = Data.taggedEnum<PreparedRecipient>();
 
 type PreparationFailure =
   | DatabaseQueryError

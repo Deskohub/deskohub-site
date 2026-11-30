@@ -9,11 +9,9 @@ import { Clock, Effect, Layer, Schema, SchemaGetter } from "effect";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { isCampaignImageSource } from "@/features/email-campaigns/body/campaign-body-rules";
 import { campaignImageCloudName } from "@/features/email-campaigns/body/campaign-image-account";
-import {
-  previewEmailDocument,
-  renderEmailPreview,
-  sampleEmailValues,
-} from "@/features/emails/body";
+import { previewEmailDocument } from "@/features/emails/body/email-preview-document";
+import { renderEmailPreview } from "@/features/emails/body/email-preview";
+import { sampleEmailValues } from "@/features/emails/body/email-sample-values";
 import { locales } from "@/features/i18n";
 import { emailsEditorActionFailureCopy } from "./editor-action-failure-copy";
 

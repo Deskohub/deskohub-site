@@ -12,8 +12,8 @@ import type {
 } from "@/db/schema/emails";
 import { sampleEmailTriggerValue } from "@/features/emails/body/pass-reminder-trigger-values";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
-import { CustomerValues } from "../customer";
-import { sampleEmailDiscountValue } from "../discount";
+import { CustomerValues } from "../customer/customer-values.service";
+import { sampleEmailDiscountValue } from "../discount/email-discount-value";
 import {
   customerValueSnapshot,
   type EmailValuesUnavailable,
@@ -29,14 +29,14 @@ import {
  * Whose data a sample shows. A real customer's data needs a signed-in
  * administrator; everything else uses the synthetic customer.
  */
-export type EmailSampleRecipient = Data.TaggedEnum<{
+type EmailSampleRecipient = Data.TaggedEnum<{
   Synthetic: Record<never, never>;
   Customer: { readonly customerId: DotyposCustomerId };
 }>;
-export const EmailSampleRecipient = Data.taggedEnum<EmailSampleRecipient>();
+const EmailSampleRecipient = Data.taggedEnum<EmailSampleRecipient>();
 
 /** Values for a preview, test send, or dry run. Nothing is stored or issued. */
-export type EmailValueSample = Data.TaggedEnum<{
+type EmailValueSample = Data.TaggedEnum<{
   Ready: {
     readonly values: ReadonlyMap<EmailValueName, EmailValueSnapshot>;
   };
@@ -53,7 +53,7 @@ export type EmailValueSample = Data.TaggedEnum<{
     readonly valueName: EmailValueName;
   };
 }>;
-export const EmailValueSample = Data.taggedEnum<EmailValueSample>();
+const EmailValueSample = Data.taggedEnum<EmailValueSample>();
 
 interface IEmailValueSamples {
   /**

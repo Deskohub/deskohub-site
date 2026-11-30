@@ -1,5 +1,5 @@
 import type { EmailDiscountSelection } from "@deskohub/workspace-admin-api";
-import type { EmailIssuanceParameters } from "@/features/emails/backend";
+import type { EmailIssuanceParameters } from "@/features/emails/backend/email-recipient-persistence.service";
 
 /** A discount value as an email renders and snapshots it: its code and expiry. */
 export type EmailDiscountValue = {

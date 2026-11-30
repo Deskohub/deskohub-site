@@ -15,9 +15,9 @@ import {
   Schedule,
 } from "effect";
 import type { EmailPreparationUnavailableReason } from "@/db/schema/emails";
-import type { EmailPreparationOutcome } from "@/features/emails/backend";
+import type { EmailPreparationOutcome } from "@/features/emails/backend/email-recipient-persistence.service";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
-import { CustomerValues } from "../customer";
+import { CustomerValues } from "../customer/customer-values.service";
 
 /** How often preparation retries a temporary customer-source or issuance failure before recording it. */
 export const EmailPreparationRetry = Context.Reference<{
