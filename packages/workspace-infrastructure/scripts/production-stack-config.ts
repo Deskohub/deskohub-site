@@ -15,8 +15,8 @@ const account = (name: string) =>
 
 /**
  * The services that run backend work against the database: the API and both
- * workers, whose queue and schedule handlers read the same store and send
- * the same email.
+ * workers, whose queue and schedule handlers read the same store, send the
+ * same email and sign the same reservation access links.
  */
 const backendWorkloads = ["api", "tasks-worker", "scheduler-worker"] as const;
 
@@ -92,7 +92,7 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
                 environmentVariable: "RESERVATION_ACCESS_TOKEN_SECRET",
                 secretId: "workspace-reservation-access-token-secret",
                 version: inputs.reservationAccessVersion,
-                consumers: ["api"],
+                consumers: backendWorkloads,
               },
             ]
           : []),

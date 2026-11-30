@@ -53,6 +53,24 @@ test("binds the pinned email credential to the API and both workers", async () =
   });
 });
 
+test("binds the pinned reservation access signing secret to the API and both workers", async () => {
+  const config = await Effect.runPromise(
+    productionStackConfig({ ...inputs, reservationAccessVersion: "4" })
+  );
+  expect(JSON.parse(config)).toMatchObject({
+    secrets: [
+      {
+        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        environmentVariable: "RESERVATION_ACCESS_TOKEN_SECRET",
+        secretId: "workspace-reservation-access-token-secret",
+        version: "4",
+      },
+      { environmentVariable: "DATABASE_URL" },
+      { environmentVariable: "BETTER_AUTH_SECRETS" },
+    ],
+  });
+});
+
 test("binds a pinned review login secret only to the production API", async () => {
   const config = await Effect.runPromise(
     productionStackConfig({
