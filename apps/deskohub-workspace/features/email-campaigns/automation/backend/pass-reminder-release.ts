@@ -1,8 +1,8 @@
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Layer, Option } from "effect";
 import { ReleaseGateUnavailableError } from "@/features/feature-flags/backend/release-gate";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 
 /**
  * An unattended run has no consented visitor identity. Send a reminder only
