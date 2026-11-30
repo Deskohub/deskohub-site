@@ -31,6 +31,7 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { cliSessions } from "@/db/schema";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
+import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import {
   type CampaignId,
   campaignIdSchema,
@@ -778,7 +779,9 @@ const handleCliRequest = await (async () => {
           }),
           CliClientCompatibilityLive,
           UnrecordedAdministrationActions,
-          CampaignOperations.Live,
+          CampaignOperations.Live.pipe(
+            Layer.provide(calendarExpressionPhrasingLayer)
+          ),
           AdministrationRequestLedger.Default.pipe(
             Layer.provide(testDatabase.layer)
           )
@@ -1073,7 +1076,9 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
         Effect.provide(
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
-            CampaignOperations.Live
+            CampaignOperations.Live.pipe(
+              Layer.provide(calendarExpressionPhrasingLayer)
+            )
           )
         ),
         Effect.runPromise

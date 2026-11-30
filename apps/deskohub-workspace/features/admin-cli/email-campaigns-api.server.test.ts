@@ -30,6 +30,7 @@ import {
   type CampaignRow,
   cliSessions,
 } from "@/db/schema";
+import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { CampaignService } from "@/features/email-campaigns/backend/campaign.service";
 import { CampaignAudienceService } from "@/features/email-campaigns/backend/campaign-audience.service";
 import { CampaignConfirmationCodeService } from "@/features/email-campaigns/backend/campaign-confirmation-code.service";
@@ -157,6 +158,7 @@ const callCampaignsApi = <A, E>(
     Effect.provide(bearer),
     Effect.provide(
       CampaignOperations.Default.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(
           Layer.mergeAll(campaignServices(overrides), GrantedAdministrator)
         )
@@ -1023,7 +1025,11 @@ describe.skipIf(!testDatabase)(
         Effect.flatMap(call),
         Effect.provide(AdminCliCampaignsApiHandlers),
         Effect.provide(SeededSessionRequest),
-        Effect.provide(CampaignOperations.Default),
+        Effect.provide(
+          CampaignOperations.Default.pipe(
+            Layer.provide(calendarExpressionPhrasingLayer)
+          )
+        ),
         Effect.provide(
           Layer.mergeAll(
             GrantedAdministrator,

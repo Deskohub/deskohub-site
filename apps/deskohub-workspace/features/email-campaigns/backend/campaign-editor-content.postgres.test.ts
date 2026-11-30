@@ -8,8 +8,9 @@ import {
   type OperationInput,
   type OperationOutput,
 } from "@deskohub/workspace-admin-api";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
+import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -47,7 +48,11 @@ const invoke = async <Name extends CampaignOperationName>(
     Effect.flatMap((operations) => operations.invoke(name, input)),
     Effect.provideService(CurrentAdministrator, administrator),
     Effect.provide(OperationRequestLedger.unscoped),
-    Effect.provide(CampaignOperations.Live),
+    Effect.provide(
+      CampaignOperations.Live.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer)
+      )
+    ),
     Effect.runPromise
   );
 };

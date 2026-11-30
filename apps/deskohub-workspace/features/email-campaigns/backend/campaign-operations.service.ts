@@ -20,7 +20,6 @@ import {
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import type { Locale } from "@/features/i18n";
-import { calendarExpressionPhrasingLayer } from "../admin/calendar-expression-phrasing";
 import { type AudienceFilter, audienceFilterSchema } from "../audience-filter";
 import {
   CalendarExpressionPhrasing,
@@ -114,7 +113,7 @@ export class CampaignOperations extends Context.Service<
         toOperationError,
       });
     })
-  ).pipe(Layer.provide(calendarExpressionPhrasingLayer));
+  );
 
   static Live = this.Default.pipe(
     Layer.provide(

@@ -8,13 +8,14 @@ import type {
 import { Effect, Layer } from "effect";
 import { CampaignOperations } from "../backend/campaign-operations.service";
 import { OperationRequestLedger } from "../backend/operation-request-ledger.service";
+import { calendarExpressionPhrasingLayer } from "./calendar-expression-phrasing";
 
 /**
  * What an admin page or action needs to run campaign operations as the
  * administrator it authorized.
  */
 export const campaignOperationCapabilities = Layer.mergeAll(
-  CampaignOperations.Live,
+  CampaignOperations.Live.pipe(Layer.provide(calendarExpressionPhrasingLayer)),
   OperationRequestLedger.unscoped
 );
 
