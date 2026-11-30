@@ -49,7 +49,7 @@ import {
  * released and booked again instead, so the retry's payment doesn't start on
  * a hold that lapses under it.
  */
-const keptHoldMinimumRemaining = Temporal.Duration.from({ minutes: 1 });
+const keptHoldMinimumRemaining = { minutes: 1 } as const;
 
 /**
  * Why the order's hold can't be secured for its payment retry:
