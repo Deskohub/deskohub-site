@@ -180,6 +180,7 @@
         "@deskohub/workspace-cloud-run#test",
         "@deskohub/workspace-customer-api#test",
         "@deskohub/workspace-domain#test",
+        "@deskohub/workspace-email-body#test",
         "@deskohub/workspace-rpc#test",
         "@deskohub/workspace-telemetry#test",
         "osm#test"

@@ -1,0 +1,38 @@
+{
+  "name": "@deskohub/workspace-email-body",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./features/*": "./src/features/*.ts"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "test": "bun test",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@deskohub/workspace-admin-api": "workspace:*",
+    "@deskohub/workspace-domain": "workspace:*",
+    "@tiptap/core": "3.32.0",
+    "@tiptap/extension-bold": "3.32.0",
+    "@tiptap/extension-document": "3.32.0",
+    "@tiptap/extension-heading": "3.32.0",
+    "@tiptap/extension-horizontal-rule": "3.32.0",
+    "@tiptap/extension-image": "3.32.0",
+    "@tiptap/extension-italic": "3.32.0",
+    "@tiptap/extension-link": "3.32.0",
+    "@tiptap/extension-list": "3.32.0",
+    "@tiptap/extension-paragraph": "3.32.0",
+    "@tiptap/extension-text": "3.32.0",
+    "@tiptap/markdown": "3.32.0",
+    "@tiptap/pm": "3.32.0",
+    "effect": "4.1.4",
+    "marked": "17.0.6"
+  },
+  "devDependencies": {
+    "@deskohub/test-email": "workspace:*",
+    "@types/node": "^24.19.1",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}
