@@ -37,6 +37,10 @@ import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
+  StaffOperationListRequest,
+  StaffOperationRequest,
+  StaffOrderListRequest,
+  StaffOrderRequest,
 } from "./admin-payments";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
@@ -458,6 +462,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminEmails.authorizeImageUpload", undefined)
         ),
+      listStaffOrders: (payload: typeof StaffOrderListRequest.Type) =>
+        withBackendFailures(client("AdminPayments.listOrders", payload)),
+      loadStaffOrder: (payload: typeof StaffOrderRequest.Type) =>
+        withBackendFailures(client("AdminPayments.loadOrder", payload)),
+      listStaffOperations: (payload: typeof StaffOperationListRequest.Type) =>
+        withBackendFailures(client("AdminPayments.listOperations", payload)),
+      loadStaffOperation: (payload: typeof StaffOperationRequest.Type) =>
+        withBackendFailures(client("AdminPayments.loadOperation", payload)),
       listFioOrderMovements: (payload: typeof FioOrderMovementsRequest.Type) =>
         withBackendFailures(
           client("AdminPayments.listFioOrderMovements", payload)
