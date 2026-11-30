@@ -123,6 +123,7 @@ export {
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,
+  HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
 } from "./edge-gateway";
@@ -135,6 +136,15 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  forwardedExchangeRequestHeaders,
+  forwardedExchangeResponseHeaders,
+  type HttpExchangeMethod,
+  type HttpExchangeSurface,
+  type HttpExchangeSurfacePolicy,
+  httpExchangePolicies,
+  interruptsOnDisconnect,
+} from "./http-exchange-policy";
 export {
   DeviceAnalyticsChoice,
   LegalRpcs,

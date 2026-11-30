@@ -43,6 +43,13 @@ import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-basel
 import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
   type: "json",
 };
+import {
+  type EdgeGatewayStreamSampleKind,
+  readEdgeGatewayStreamBaseline,
+} from "./fixtures/edge-gateway-stream-baseline";
+import edgeGatewayStreamRecorded from "./fixtures/edge-gateway-stream-baseline.json" with {
+  type: "json",
+};
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
 import galleryRecorded from "./fixtures/gallery-baseline.json" with {
   type: "json",
@@ -105,7 +112,9 @@ import {
   CapabilityExchangeRejected,
   CheckoutStatusUnavailable,
   CliApprovalUnavailable,
+  EdgeGatewayRpcs,
   GatewaySurfaceRejected,
+  HttpExchangeChunk,
   InvalidCallerHeaders,
   Mutation,
   NexiWebhookRefused,
@@ -161,6 +170,7 @@ const baseline: Readonly<Record<string, string>> = {
 };
 
 const requestId = "17";
+const streamTag = "EdgeGateway.forwardStream";
 const webhookAttempt = {
   id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
   workspaceReservationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
@@ -1640,6 +1650,7 @@ const successValues = {
       },
     ],
   ],
+  [streamTag]: [],
   "EdgeGateway.forward": [
     {
       status: 200,
@@ -2130,7 +2141,7 @@ interface WireSample {
 
 type BinaryEnvelope = Extract<
   typeof RpcMessage.EncodedSchema.Type,
-  { readonly _tag: "Request" | "Exit" }
+  { readonly _tag: "Request" | "Chunk" | "Exit" }
 >;
 
 const binary = Schema.decodeUnknownSync(Schema.Uint8Array);
@@ -2154,6 +2165,7 @@ const getSamples = Effect.gen(function* () {
   const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
 
   for (const [tag, successes] of Object.entries(successValues)) {
+    if (tag === streamTag) continue;
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
     const protectedRead =
@@ -2321,6 +2333,223 @@ const cacheSamples = Effect.runSync(
     ] as const;
   }).pipe(Effect.provide(WorkspaceRpcSerialization))
 );
+
+const streamRequest = {
+  surface: "agent-tools",
+  method: "POST",
+  pathAndQuery: "/api/mcp?session=synthetic",
+  headers: [
+    ["accept", "application/json, text/event-stream"],
+    ["mcp-param-name", "synthetic"],
+  ],
+  body: new TextEncoder().encode("{}"),
+} as const;
+const streamHead = {
+  _tag: "Head",
+  status: 200,
+  headers: [
+    ["content-type", "text/event-stream"],
+    ["set-cookie", "a=1"],
+    ["set-cookie", "b=2"],
+  ],
+} as const;
+const streamBody = {
+  _tag: "Body",
+  bytes: new TextEncoder().encode("data: synthetic\n\n"),
+} as const;
+
+interface StreamSample {
+  readonly name: string;
+  readonly kind: EdgeGatewayStreamSampleKind;
+  readonly encoded: Uint8Array;
+  readonly expected: unknown;
+  readonly readCandidate: (bytes: Uint8Array) => unknown;
+}
+
+const streamSamples = Effect.runSync(
+  Effect.gen(function* () {
+    const { makeUnsafe, codecFor } = yield* RpcSerialization.RpcSerialization;
+    const rpc = EdgeGatewayRpcs.requests.get(streamTag);
+    if (!rpc) throw new Error(`Missing RPC: ${streamTag}`);
+    const chunks = Schema.NonEmptyArray(HttpExchangeChunk);
+    const exitSchema = Rpc.exitSchema(rpc);
+    const encode =
+      <S extends Schema.Top & { readonly EncodingServices: never }>(
+        schema: S
+      ) =>
+      (value: S["Type"]) =>
+        binary(Schema.encodeUnknownSync(codecFor(schema))(value));
+    const decode = <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(
+      schema: S
+    ) => Schema.decodeUnknownSync(codecFor(schema));
+    const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
+    const decodeFrame = (bytes: Uint8Array) => {
+      const parser = makeUnsafe();
+      const midpoint = Math.floor(bytes.length / 2);
+      const frames = [
+        ...parser.decode(bytes.subarray(0, midpoint)),
+        ...parser.decode(bytes.subarray(midpoint)),
+      ];
+      expect(frames).toHaveLength(1);
+      const message = Schema.decodeUnknownSync(RpcMessage.EncodedSchema)(
+        frames[0]
+      );
+      switch (message._tag) {
+        case "Request":
+          expect(
+            Schema.decodeUnknownSync(CallerHeaders)(
+              Headers.fromInput(message.headers)
+            )
+          ).toEqual({
+            ...baselineHeaders,
+            "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
+          });
+          return {
+            ...message,
+            payload: decode(rpc.payloadSchema)(message.payload),
+          };
+        case "Chunk":
+          return {
+            _tag: message._tag,
+            requestId: message.requestId,
+            values: decode(chunks)(message.values),
+          };
+        case "Exit": {
+          const exit = decode(exitSchema)(message.exit);
+          return {
+            _tag: message._tag,
+            requestId: message.requestId,
+            exit: Exit.isSuccess(exit)
+              ? { _tag: "Success" }
+              : {
+                  _tag: "Failure",
+                  error: Option.getOrThrow(Cause.findErrorOption(exit.cause))
+                    ._tag,
+                },
+          };
+        }
+        default:
+          throw new Error(`Unexpected frame: ${message._tag}`);
+      }
+    };
+    const headers = Object.entries(yield* encodeCallerHeaders(caller));
+    const payload = encode(rpc.payloadSchema)(streamRequest);
+    const exitEnvelope = { _tag: "Exit" as const, requestId };
+    const exitSample = (
+      name: string,
+      exit: Exit.Exit<void, GatewaySurfaceRejected | InvalidCallerHeaders>,
+      expected:
+        | { readonly _tag: "Success" }
+        | { readonly _tag: "Failure"; readonly error: string }
+    ): StreamSample => ({
+      name: `${streamTag}/exit/${name}`,
+      kind: "exit-frame",
+      // A stream RPC exit carries Void on success; the encoder takes the
+      // exit as unknown because its typed success is the stream itself.
+      encoded: frame({
+        ...exitEnvelope,
+        exit: binary(Schema.encodeUnknownSync(codecFor(exitSchema))(exit)),
+      }),
+      expected: { ...exitEnvelope, exit: expected },
+      readCandidate: decodeFrame,
+    });
+    const samples: StreamSample[] = [
+      {
+        name: `${streamTag}/payload`,
+        kind: "request-payload",
+        encoded: payload,
+        expected: streamRequest,
+        readCandidate: decode(rpc.payloadSchema),
+      },
+      {
+        name: `${streamTag}/request`,
+        kind: "request-frame",
+        encoded: frame({
+          _tag: "Request",
+          id: requestId,
+          tag: streamTag,
+          headers,
+          payload,
+        }),
+        expected: {
+          _tag: "Request",
+          id: requestId,
+          tag: streamTag,
+          headers: Object.entries(baselineHeaders),
+          payload: streamRequest,
+        },
+        readCandidate: decodeFrame,
+      },
+      ...[streamHead, streamBody].map(
+        (chunk): StreamSample => ({
+          name: `${streamTag}/chunk/${chunk._tag}`,
+          kind: "chunk",
+          encoded: encode(HttpExchangeChunk)(chunk),
+          expected: chunk,
+          readCandidate: decode(HttpExchangeChunk),
+        })
+      ),
+      {
+        name: `${streamTag}/chunk-frame`,
+        kind: "chunk-frame",
+        encoded: frame({
+          _tag: "Chunk",
+          requestId,
+          values: encode(chunks)([streamHead, streamBody]),
+        }),
+        expected: {
+          _tag: "Chunk",
+          requestId,
+          values: [streamHead, streamBody],
+        },
+        readCandidate: decodeFrame,
+      },
+      {
+        name: `${streamTag}/error/rejected`,
+        kind: "rejected",
+        encoded: encode(GatewaySurfaceRejected)(new GatewaySurfaceRejected()),
+        expected: { _tag: "GatewaySurfaceRejected" },
+        readCandidate: (bytes) =>
+          errorFields(decode(GatewaySurfaceRejected)(bytes)),
+      },
+      exitSample("success", Exit.void, { _tag: "Success" }),
+      exitSample("rejected", Exit.fail(new GatewaySurfaceRejected()), {
+        _tag: "Failure",
+        error: "GatewaySurfaceRejected",
+      }),
+      exitSample("invalid-caller", Exit.fail(new InvalidCallerHeaders()), {
+        _tag: "Failure",
+        error: "InvalidCallerHeaders",
+      }),
+    ];
+    return samples;
+  }).pipe(Effect.provide(WorkspaceRpcSerialization))
+);
+
+describe("EdgeGateway.forwardStream SchemaBinary contract", () => {
+  test("has a baseline for every sample", () => {
+    expect(Object.keys(edgeGatewayStreamRecorded).sort()).toEqual(
+      streamSamples.map(({ name }) => name).sort()
+    );
+  });
+
+  for (const sample of streamSamples) {
+    test(sample.name, () => {
+      const recorded: Readonly<Record<string, string>> =
+        edgeGatewayStreamRecorded;
+      const hex = recorded[sample.name];
+      if (!hex) throw new Error(`Missing baseline: ${sample.name}`);
+      expect(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
+        sample.expected
+      );
+      expect(
+        readEdgeGatewayStreamBaseline(sample.kind, sample.encoded)
+      ).toEqual(sample.expected);
+    });
+  }
+});
 
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
