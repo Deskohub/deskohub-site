@@ -15,11 +15,16 @@ import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachabl
 // signed-in tool below reads only the customer's authentication.
 const unreachableDatabase = await connectUnreachableWorkspaceDatabase();
 afterAll(() => unreachableDatabase.pool.close());
-mock.module("@/db/database-provider.server", () => ({
+const databaseProvider = () => ({
   workspaceDatabaseLayer: unreachableDatabase.database,
   workspaceDatabaseAdvisoryLockLayer: unreachableDatabase.advisoryLock,
   authDatabasePool: {},
-}));
+});
+mock.module("@/db/database-provider.server", databaseProvider);
+mock.module(
+  "@deskohub/workspace-backend/db/database-provider",
+  databaseProvider
+);
 
 const { CustomerAgentAuthorization } = await import("@/features/account");
 const { CustomerAuthentication } = await import(

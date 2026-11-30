@@ -22,9 +22,14 @@ const testDatabase = await createWorkspacePostgresSuiteDatabase(
 afterAll(() => testDatabase?.close());
 
 if (testDatabase) {
-  mock.module("@/db/database-provider.server", () => ({
+  const databaseProvider = () => ({
     workspaceDatabaseLayer: testDatabase.layer,
-  }));
+  });
+  mock.module("@/db/database-provider.server", databaseProvider);
+  mock.module(
+    "@deskohub/workspace-backend/db/database-provider",
+    databaseProvider
+  );
 }
 
 type Registry = CampaignOperationRegistry;

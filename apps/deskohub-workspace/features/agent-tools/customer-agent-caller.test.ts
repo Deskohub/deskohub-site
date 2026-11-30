@@ -32,10 +32,15 @@ mock.module("@/shared/backend/agent-traffic/agent-traffic-events", () => ({
 // read below reaches only the faked account stores.
 const unreachableDatabase = await connectUnreachableWorkspaceDatabase();
 afterAll(() => unreachableDatabase.pool.close());
-mock.module("@/db/database-provider.server", () => ({
+const databaseProvider = () => ({
   workspaceDatabaseLayer: unreachableDatabase.database,
   workspaceDatabasePool: { options: { max: 4 } },
-}));
+});
+mock.module("@/db/database-provider.server", databaseProvider);
+mock.module(
+  "@deskohub/workspace-backend/db/database-provider",
+  databaseProvider
+);
 
 const agentAccountId = customerAccountIdSchema.make("agent-account");
 const agentCustomerId = dotyposCustomerIdSchema.make("60111");

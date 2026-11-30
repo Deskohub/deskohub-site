@@ -61,9 +61,14 @@ afterAll(() => testDatabase?.close());
 const access = mockAdministratorAccess("campaign-operations-contract");
 let administrator: AdministratorAccountActor;
 if (testDatabase) {
-  mock.module("@/db/database-provider.server", () => ({
+  const databaseProvider = () => ({
     workspaceDatabaseLayer: testDatabase.layer,
-  }));
+  });
+  mock.module("@/db/database-provider.server", databaseProvider);
+  mock.module(
+    "@deskohub/workspace-backend/db/database-provider",
+    databaseProvider
+  );
 }
 // Pass reminder writes are released here, without reading the live flag.
 mock.module("../automation/backend/pass-reminder-release", () => ({
