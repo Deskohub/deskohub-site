@@ -3,13 +3,10 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer, Option } from "effect";
-import {
-  type CustomerAgentGrant,
-  type CustomerAgentScope,
-  type CustomerReservationHistory,
-  CustomerReservationHistoryService,
-  customerAgentClientIdSchema,
-} from "@/features/account";
+import { type CustomerAgentGrant, customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { type CustomerAgentScope } from "@/features/account/agent-scopes";
+import { type CustomerReservationHistory } from "@/features/account/contracts";
+import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";

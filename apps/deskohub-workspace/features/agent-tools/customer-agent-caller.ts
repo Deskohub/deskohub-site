@@ -1,9 +1,6 @@
 import { Context, Layer } from "effect";
-import {
-  type CustomerAgentCaller,
-  type CustomerAgentGrant,
-  customerAgentAccountServices,
-} from "@/features/account";
+import { type CustomerAgentCaller, type CustomerAgentGrant } from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { customerAgentAccountServices } from "@/features/account/backend/customer-agent-account-services";
 
 export type { CustomerAgentCaller };
 

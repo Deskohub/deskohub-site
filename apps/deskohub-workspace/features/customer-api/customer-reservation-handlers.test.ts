@@ -4,10 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
-import type {
-  CustomerReservationHistory,
-  CustomerReservationSummary,
-} from "@/features/account";
+import type { CustomerReservationHistory, CustomerReservationSummary } from "@/features/account/contracts";
 import {
   testCustomerSession,
   testLinkedAccount,

@@ -1,11 +1,6 @@
 import { Data, Effect, Match, Option, Schema } from "effect";
-import {
-  CustomerAgentAuthorization,
-  type CustomerAgentAuthorizationError,
-  type CustomerAgentChallengeReason,
-  customerAgentChallenge,
-  readAgentAccessToken,
-} from "@/features/account";
+import { CustomerAgentAuthorization, type CustomerAgentAuthorizationError, readAgentAccessToken } from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { type CustomerAgentChallengeReason, customerAgentChallenge } from "@/features/account/backend/auth/customer-agent-challenge";
 import { administrationAgentScope } from "@/features/account/agent-scopes";
 import {
   type AgentToolAuthorization,

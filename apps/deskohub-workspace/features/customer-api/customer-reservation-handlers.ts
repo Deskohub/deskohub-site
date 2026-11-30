@@ -30,11 +30,8 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import {
-  currentReservationHistoryAccount,
-  type CustomerReservationHistory as ReservationHistoryRecord,
-  type CustomerReservationSummary as ReservationSummaryRecord,
-} from "@/features/account";
+import { currentReservationHistoryAccount } from "@/features/account/backend/current-reservation-history-account";
+import { type CustomerReservationHistory as ReservationHistoryRecord, type CustomerReservationSummary as ReservationSummaryRecord } from "@/features/account/contracts";
 import { requireAccountFeature } from "@/features/account/backend/account-feature-withheld";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerReservationHistoryWithAccessService } from "@/features/account/backend/customer-reservation-history-with-access.service";

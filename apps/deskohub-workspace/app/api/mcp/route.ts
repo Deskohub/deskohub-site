@@ -1,19 +1,14 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { CustomerAgentAuthorization } from "@/features/account";
-import {
-  AdministrationAgentAccess,
-  AdministrationAgentToolsLive,
-} from "@/features/administration-agent-tools";
-import {
-  AgentToolAdmission,
-  answerAgentToolMcpRequest,
-  CustomerAgentToolsLive,
-  customerAgentCatalog,
-  identifyAgentToolClient,
-  needsAgentPassCatalog,
-  readMcpRequest,
-} from "@/features/agent-tools";
+import { CustomerAgentAuthorization } from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { AdministrationAgentAccess } from "@/features/administration-agent-tools/administration-agent-access";
+import { AdministrationAgentToolsLive } from "@/features/administration-agent-tools/administration-agent-tools-live";
+import { AgentToolAdmission } from "@/features/agent-tools/agent-tool-admission.service";
+import { answerAgentToolMcpRequest } from "@/features/agent-tools/agent-tool-mcp-handler";
+import { CustomerAgentToolsLive } from "@/features/agent-tools/customer-agent-tools";
+import { customerAgentCatalog, needsAgentPassCatalog } from "@/features/agent-tools/customer-agent-catalog";
+import { identifyAgentToolClient } from "@/features/agent-tools/agent-tool-client";
+import { readMcpRequest } from "@/features/agent-tools/agent-tool-mcp-messages";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import {
