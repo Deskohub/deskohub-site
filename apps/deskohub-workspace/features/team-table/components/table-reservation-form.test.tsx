@@ -158,10 +158,10 @@ test("offers live starts and only the ends for the selected start, and reprices 
   expect(within(end).getByRole("option", { name: "9:15 AM" })).toBeDefined();
   expect(within(end).queryByRole("option", { name: "9:45 AM" })).toBeNull();
   const usage = await screen.findByText(
-    m.invoiceTableUsageLineLabel({ minutes: 30 }, { locale })
+    m.reservationTableShortBookingLine({ minutes: 30 }, { locale })
   );
   expect(usage.nextElementSibling?.textContent).toBe(
-    formatMoney(currencyCZK(4_000), locale)
+    formatMoney(currencyCZK(28_000), locale)
   );
 
   fireEvent.change(start, { target: { value: "09:15" } });
@@ -169,10 +169,10 @@ test("offers live starts and only the ends for the selected start, and reprices 
   expect(within(end).getByRole("option", { name: "9:45 AM" })).toBeDefined();
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
-    m.invoiceTableUsageLineLabel({ minutes: 15 }, { locale })
+    m.reservationTableShortBookingLine({ minutes: 15 }, { locale })
   );
   expect(updatedUsage.nextElementSibling?.textContent).toBe(
-    formatMoney(currencyCZK(2_000), locale)
+    formatMoney(currencyCZK(26_000), locale)
   );
 
   fireEvent.click(screen.getByRole("radio", { name: /Table for 6/ }));

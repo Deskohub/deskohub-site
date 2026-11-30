@@ -1,6 +1,6 @@
 import type { PublicOfferingAdvertisedPrice } from "@/features/checkout/public-offerings";
 import { type Locale, m } from "@/features/i18n";
-import { formatMoney, type Money } from "@/shared/money/money";
+import { formatMoney, type Money, moneyWithValue } from "@/shared/money/money";
 import { getOfferingSale } from "./offering-sale";
 
 export type TeamTablePrice = {
@@ -10,20 +10,37 @@ export type TeamTablePrice = {
   readonly advertisedPrice?: PublicOfferingAdvertisedPrice;
 };
 
+/** What a one-hour booking of this table costs before any sale. */
+export const getTeamTableFirstHourAmount = (price: TeamTablePrice): Money =>
+  moneyWithValue(price.base.value + price.hourly.value, price.base);
+
 export const getTeamTablePriceCopy = (
   price: TeamTablePrice,
   locale: Locale
 ) => {
   const sale = getOfferingSale(price, locale);
   return {
-    rates: m.pricingTeamTableRates(
-      {
-        seats: price.seats,
-        base: formatMoney(price.base, locale),
-        hourly: formatMoney(price.hourly, locale),
-      },
+    title: m.reservationTableSizeOption({ seats: price.seats }, { locale }),
+    firstHour: m.reservationTableFirstHourPrice(
+      { price: formatMoney(getTeamTableFirstHourAmount(price), locale) },
+      { locale }
+    ),
+    followingHour: m.reservationTableFollowingHourPrice(
+      { price: formatMoney(price.hourly, locale) },
       { locale }
     ),
     sale: sale && m.pricingTeamTableSale(sale, { locale }),
   };
+};
+
+/** The tile copy as one sentence, for Markdown and structured data. */
+export const getTeamTablePriceSummary = (
+  price: TeamTablePrice,
+  locale: Locale
+) => {
+  const { title, firstHour, followingHour } = getTeamTablePriceCopy(
+    price,
+    locale
+  );
+  return `${title} · ${firstHour} ${followingHour}`;
 };
