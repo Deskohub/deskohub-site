@@ -39,7 +39,9 @@ mock.module("next/image", () => ({
 // Each test opens its own page: the bars on one page share its record.
 let pageCount = 0;
 let pathname = "/en-US/account";
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => pathname,
 }));
 mock.module("@/features/cookie-consent", () => ({

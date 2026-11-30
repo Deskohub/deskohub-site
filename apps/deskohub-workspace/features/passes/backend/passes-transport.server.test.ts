@@ -144,7 +144,9 @@ mock.module("next/cache", () => ({
   revalidateTag: revalidate,
   updateTag: mock(() => undefined),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: (callback: () => void) => afterResponse.push(callback),
 }));
 

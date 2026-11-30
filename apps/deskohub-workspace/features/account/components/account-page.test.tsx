@@ -76,7 +76,9 @@ mock.module("@/features/account/analytics-identity", () => ({
   subscribeAnalyticsAccountIdentity: () => () => undefined,
 }));
 let pathname = "/en-US/account";
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   unstable_rethrow: (cause: unknown) => {
     throw cause;
   },

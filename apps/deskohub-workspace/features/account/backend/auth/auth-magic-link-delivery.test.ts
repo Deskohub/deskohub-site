@@ -16,7 +16,9 @@ const resendSends: {
   readonly text: string;
 }[] = [];
 
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: (callback: () => unknown) => {
     afterCallbacks.push(callback);
   },

@@ -16,7 +16,8 @@ const isEnabled = mock(async () => {
   return false;
 });
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("@/features/feature-flags/backend/global-release.server", () => ({
   loadGlobalRelease,
 }));
