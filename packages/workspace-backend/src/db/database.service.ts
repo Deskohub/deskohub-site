@@ -1,4 +1,4 @@
-import { Context, Effect, Latch, Option, Stream } from "effect";
+import { Context, Effect, Latch, Layer, Option, Stream } from "effect";
 import type { SqlClient, SqlConnection } from "effect/sql";
 import type { DatabaseClient, RootDatabaseClient } from "./database-client";
 import type { DatabaseQueryError } from "./sql-constraint";
@@ -231,4 +231,15 @@ export class WorkspaceDatabase extends Context.Service<
       );
     return WorkspaceDatabase.of({ db, transaction });
   };
+
+  /**
+   * The Workspace host's process-shared pool on `DATABASE_URL`, loaded on
+   * first use so importing the tag opens nothing.
+   */
+  static Default = Layer.unwrap(
+    Effect.promise(async () => {
+      const { workspaceDatabaseLayer } = await import("./database-provider");
+      return workspaceDatabaseLayer;
+    })
+  );
 }

@@ -112,7 +112,7 @@ mock.module("@/features/account/server/auth.server", () => ({
 
 // The route provides the database on every request; these tests never
 // query it.
-mock.module("@/db/database-provider.server", () => ({
+const databaseProvider = () => ({
   workspaceDatabaseLayer: Layer.effect(
     WorkspaceDatabase,
     makeTestDatabaseClient(
@@ -121,7 +121,12 @@ mock.module("@/db/database-provider.server", () => ({
   ),
   workspaceDatabaseAdvisoryLockLayer: makeRecordingAdvisoryLock().layer,
   authDatabasePool: {},
-}));
+});
+mock.module("@/db/database-provider.server", databaseProvider);
+mock.module(
+  "@deskohub/workspace-backend/db/database-provider",
+  databaseProvider
+);
 
 const requestBudget = await import(
   "@/shared/backend/request-budget/request-budget.service"

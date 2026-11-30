@@ -49,6 +49,7 @@
     "@opentelemetry/core": "2.8.0",
     "@standard-schema/spec": "^1.1.0",
     "@t3-oss/env-core": "^0.13.8",
+    "@vercel/functions": "^3.9.11",
     "better-auth": "1.7.2",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.1.4",
