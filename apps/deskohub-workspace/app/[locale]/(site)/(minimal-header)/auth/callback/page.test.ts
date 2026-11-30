@@ -29,7 +29,9 @@ mock.module("@/features/i18n/server/request-locale", () => ({
   runWithRequestLocale: (callback: (locale: "en-US") => unknown) =>
     callback("en-US"),
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect:
     () =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>

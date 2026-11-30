@@ -10,7 +10,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { reservationRestorationPreviewProps } from "./_fixtures/preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createReservationRestorationPreviewProps } from "./_fixtures/preview-props";
 
 export type ReservationRestorationEmailProps = {
   readonly locale: Locale;
@@ -69,6 +70,9 @@ export function ReservationRestorationEmail(
   );
 }
 
-ReservationRestorationEmail.PreviewProps = reservationRestorationPreviewProps;
+setLazyPreviewProps(
+  ReservationRestorationEmail,
+  createReservationRestorationPreviewProps
+);
 
 export default ReservationRestorationEmail;

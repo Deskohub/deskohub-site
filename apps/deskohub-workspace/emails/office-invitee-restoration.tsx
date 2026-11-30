@@ -12,7 +12,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { officeInviteeRestorationPreviewProps } from "./_fixtures/office-invitee-preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createOfficeInviteeRestorationPreviewProps } from "./_fixtures/office-invitee-preview-props";
 
 export type OfficeInviteeRestorationEmailProps = {
   readonly locale: Locale;
@@ -85,7 +86,9 @@ export function OfficeInviteeRestorationEmail(
   );
 }
 
-OfficeInviteeRestorationEmail.PreviewProps =
-  officeInviteeRestorationPreviewProps;
+setLazyPreviewProps(
+  OfficeInviteeRestorationEmail,
+  createOfficeInviteeRestorationPreviewProps
+);
 
 export default OfficeInviteeRestorationEmail;

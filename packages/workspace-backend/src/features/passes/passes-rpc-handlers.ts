@@ -8,6 +8,7 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -22,6 +23,7 @@ import {
   readAccountEntryPackHoldings,
   readAccountUnlimitedPassHoldings,
 } from "./backend/account-pass-holdings";
+import { resolveEntryPackGiftInvitation } from "./backend/entry-pack-gift";
 import { readUnlimitedPassStartDates } from "./backend/unlimited-pass-start-dates";
 
 const accountDependencies = Layer.mergeAll(
@@ -62,60 +64,87 @@ const inventory = Layer.merge(
 const passesUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError(() => new PassesUnavailable()));
 
-export const PassesRpcHandlers = PassesRpcs.toLayer(
-  PassesRpcs.of({
-    "Passes.accountEntryPacks": () =>
-      passesUnavailable(
-        collectCacheInvalidation(
-          readAccountEntryPackHoldings(profiles).pipe(
-            Effect.provide(currentAccount)
+const resolveGiftInvitationFromLedger = (secret: string) =>
+  resolveEntryPackGiftInvitation(secret).pipe(
+    Effect.provide(SealedStateKeys.Default)
+  );
+
+/** Tests replace how a gift link's invitation resolves. */
+export const makePassesRpcHandlers = ({
+  resolveGiftInvitation = resolveGiftInvitationFromLedger,
+}: {
+  readonly resolveGiftInvitation?: typeof resolveGiftInvitationFromLedger;
+} = {}) =>
+  PassesRpcs.toLayer(
+    PassesRpcs.of({
+      "Passes.accountEntryPacks": () =>
+        passesUnavailable(
+          collectCacheInvalidation(
+            readAccountEntryPackHoldings(profiles).pipe(
+              Effect.provide(currentAccount)
+            )
           )
-        )
-      ),
-    "Passes.accountUnlimitedPasses": () =>
-      passesUnavailable(
-        collectCacheInvalidation(
-          readAccountUnlimitedPassHoldings().pipe(
-            // An unreadable account standing has no array to send.
-            Effect.filterOrFail(
-              (passes) => passes !== "unavailable",
-              () => new PassesUnavailable()
-            ),
-            Effect.provide(Layer.merge(currentAccount, inventory))
-          )
-        )
-      ),
-    "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({
-      startsOn,
-      predecessorOrderIds,
-    }) {
-      // Superseding a predecessor's holds needs its signed-in buyer; anyone
-      // else reads the anonymous availability.
-      const session = predecessorOrderIds?.length
-        ? yield* Effect.flatMap(
-            CurrentCustomerAccount,
-            ({ requireActive }) => requireActive
-          ).pipe(
-            Effect.provide(currentAccount),
-            Effect.catchTag(
-              "CustomerAccountAccessError",
-              () => Effect.undefined
-            ),
-            passesUnavailable
-          )
-        : undefined;
-      return yield* passesUnavailable(
-        readUnlimitedPassStartDates({
-          ...(startsOn && { startsOn: plainDateStringSchema.make(startsOn) }),
-          ...(session &&
-            predecessorOrderIds && {
-              buyerAccountId: session.accountId,
-              predecessorOrderIds: predecessorOrderIds.map((id) =>
-                orderIdSchema.make(id)
+        ),
+      "Passes.accountUnlimitedPasses": () =>
+        passesUnavailable(
+          collectCacheInvalidation(
+            readAccountUnlimitedPassHoldings().pipe(
+              // An unreadable account standing has no array to send.
+              Effect.filterOrFail(
+                (passes) => passes !== "unavailable",
+                () => new PassesUnavailable()
               ),
-            }),
-        }).pipe(Effect.provide(inventory))
-      );
-    }),
-  })
-);
+              Effect.provide(Layer.merge(currentAccount, inventory))
+            )
+          )
+        ),
+      "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({
+        startsOn,
+        predecessorOrderIds,
+      }) {
+        // Superseding a predecessor's holds needs its signed-in buyer; anyone
+        // else reads the anonymous availability.
+        const session = predecessorOrderIds?.length
+          ? yield* Effect.flatMap(
+              CurrentCustomerAccount,
+              ({ requireActive }) => requireActive
+            ).pipe(
+              Effect.provide(currentAccount),
+              Effect.catchTag(
+                "CustomerAccountAccessError",
+                () => Effect.undefined
+              ),
+              passesUnavailable
+            )
+          : undefined;
+        return yield* passesUnavailable(
+          readUnlimitedPassStartDates({
+            ...(startsOn && { startsOn: plainDateStringSchema.make(startsOn) }),
+            ...(session &&
+              predecessorOrderIds && {
+                buyerAccountId: session.accountId,
+                predecessorOrderIds: predecessorOrderIds.map((id) =>
+                  orderIdSchema.make(id)
+                ),
+              }),
+          }).pipe(Effect.provide(inventory))
+        );
+      }),
+      "Passes.resolveEntryPackGiftInvitation": ({ secret }) =>
+        passesUnavailable(
+          resolveGiftInvitation(secret).pipe(
+            Effect.map((invitation) =>
+              invitation
+                ? {
+                    orderId: invitation.orderId,
+                    email: invitation.email,
+                    holderAccountId: invitation.holderAccountId,
+                  }
+                : null
+            )
+          )
+        ),
+    })
+  );
+
+export const PassesRpcHandlers = makePassesRpcHandlers();

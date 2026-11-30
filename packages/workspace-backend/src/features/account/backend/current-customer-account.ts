@@ -10,9 +10,9 @@ import {
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { Cause, Context, Effect, Layer, Option } from "effect";
 import {
+  canRecoverFrom,
   catchRecoverableCause,
   failuresAsDefects,
-  isRecoverableCause,
 } from "../../../shared/recoverable-cause";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import type { LinkedCustomerAccount } from "../customer-account";
@@ -160,8 +160,7 @@ const signedOut = { kind: "signed-out" } as const;
 const unverified = { kind: "unverified" } as const;
 
 const makeCurrentCustomerAccount = (
-  reads: StandingReads,
-  canRecover = isRecoverableCause
+  reads: StandingReads
 ): ICurrentCustomerAccount => {
   /**
    * The marker read degrades: any failure, including a capability that
@@ -172,13 +171,11 @@ const makeCurrentCustomerAccount = (
       Effect.map((review): "present" | "absent" =>
         review ? "present" : "absent"
       ),
-      catchRecoverableCause(
-        () =>
-          Effect.logWarning("Account review marker unavailable").pipe(
-            Effect.annotateLogs({ code: "account.review.unavailable" }),
-            Effect.as("unreadable" as const)
-          ),
-        canRecover
+      catchRecoverableCause(() =>
+        Effect.logWarning("Account review marker unavailable").pipe(
+          Effect.annotateLogs({ code: "account.review.unavailable" }),
+          Effect.as("unreadable" as const)
+        )
       )
     );
 
@@ -269,24 +266,26 @@ const makeCurrentCustomerAccount = (
         ),
         // Interruption and Next.js control flow win over a failure beside
         // them; a step that died reads as the unavailable lock.
-        Effect.catchCause((cause) => {
-          if (!canRecover(cause)) {
-            return Effect.failCause(failuresAsDefects(cause));
-          }
-          return Option.match(Cause.findErrorOption(cause), {
-            onSome: (failure) =>
-              Effect.succeed(resolutionFailure(failure, facts)),
-            onNone: () =>
-              Effect.logError("Account resolution died", { cause }).pipe(
-                Effect.as(
-                  resolutionFailure(
-                    customerAccountUnavailable("account-link.lock"),
-                    facts
+        Effect.catchCause(
+          Effect.fnUntraced(function* (cause) {
+            if (!(yield* canRecoverFrom(cause))) {
+              return yield* Effect.failCause(failuresAsDefects(cause));
+            }
+            return yield* Option.match(Cause.findErrorOption(cause), {
+              onSome: (failure) =>
+                Effect.succeed(resolutionFailure(failure, facts)),
+              onNone: () =>
+                Effect.logError("Account resolution died", { cause }).pipe(
+                  Effect.as(
+                    resolutionFailure(
+                      customerAccountUnavailable("account-link.lock"),
+                      facts
+                    )
                   )
-                )
-              ),
-          });
-        })
+                ),
+            });
+          })
+        )
       );
     }),
     Effect.withSpan("CurrentCustomerAccount.resolve")
@@ -306,8 +305,7 @@ const makeCurrentCustomerAccount = (
  * first needs it, in the context and scope the standing was made in.
  */
 const standingOver = <E, R>(
-  dotypos: Effect.Effect<CustomerDotyposAdapter["Service"], E, R>,
-  canRecover = isRecoverableCause
+  dotypos: Effect.Effect<CustomerDotyposAdapter["Service"], E, R>
 ) =>
   Effect.gen(function* () {
     const authentication = yield* CustomerAuthentication;
@@ -317,36 +315,33 @@ const standingOver = <E, R>(
     const resolutionDotypos = yield* Effect.cached(
       Effect.provide(dotypos, yield* Effect.context<R>())
     );
-    return makeCurrentCustomerAccount(
-      {
-        currentUser: authentication.currentUser,
-        isReviewAccount: reviewAccounts.isReviewAccount,
-        findLink: (accountId) =>
-          links
-            .find(accountId)
-            .pipe(
-              Effect.mapError(mapCustomerAccountFailure("account-link.read"))
-            ),
-        resolveLink: (accountId) =>
-          resolutionDotypos.pipe(
-            Effect.mapError(mapCustomerAccountFailure("account-link.lock")),
-            Effect.flatMap((adapter) =>
-              sections.withActiveAccount(
-                accountId,
-                resolveHeldCustomerAccountLink({
-                  findLink: links.find,
-                  isReviewAccount: reviewAccounts.isReviewAccount,
-                  classify: adapter.classifyExactEmailCustomers,
-                  claimLink: links.claim,
-                  reactivate: adapter.reactivateCustomer,
-                }),
-                { recheck: "session" }
-              )
-            )
+    return makeCurrentCustomerAccount({
+      currentUser: authentication.currentUser,
+      isReviewAccount: reviewAccounts.isReviewAccount,
+      findLink: (accountId) =>
+        links
+          .find(accountId)
+          .pipe(
+            Effect.mapError(mapCustomerAccountFailure("account-link.read"))
           ),
-      },
-      canRecover
-    );
+      resolveLink: (accountId) =>
+        resolutionDotypos.pipe(
+          Effect.mapError(mapCustomerAccountFailure("account-link.lock")),
+          Effect.flatMap((adapter) =>
+            sections.withActiveAccount(
+              accountId,
+              resolveHeldCustomerAccountLink({
+                findLink: links.find,
+                isReviewAccount: reviewAccounts.isReviewAccount,
+                classify: adapter.classifyExactEmailCustomers,
+                claimLink: links.claim,
+                reactivate: adapter.reactivateCustomer,
+              }),
+              { recheck: "session" }
+            )
+          )
+        ),
+    });
   });
 
 /**
@@ -363,13 +358,10 @@ export class CurrentCustomerAccount extends Context.Service<
    * The standing over the account services in context. The Dotypos adapter
    * is taken from context when the layer is built.
    */
-  static withRecoveryPolicy = (canRecover: typeof isRecoverableCause) =>
-    Layer.effect(
-      this,
-      standingOver(Effect.service(CustomerDotyposAdapter), canRecover)
-    );
-
-  static Default = this.withRecoveryPolicy(isRecoverableCause);
+  static Default = Layer.effect(
+    this,
+    standingOver(Effect.service(CustomerDotyposAdapter))
+  );
 
   /**
    * The standing whose Dotypos adapter is built from `dotypos` when a
@@ -378,14 +370,12 @@ export class CurrentCustomerAccount extends Context.Service<
    * `unavailable` (`account-link.lock`) from `resolve`.
    */
   static resolvingThrough = <E, R>(
-    dotypos: Layer.Layer<CustomerDotyposAdapter, E, R>,
-    canRecover = isRecoverableCause
+    dotypos: Layer.Layer<CustomerDotyposAdapter, E, R>
   ) =>
     Layer.effect(
       this,
       standingOver(
-        Effect.map(Layer.build(dotypos), Context.get(CustomerDotyposAdapter)),
-        canRecover
+        Effect.map(Layer.build(dotypos), Context.get(CustomerDotyposAdapter))
       )
     );
 

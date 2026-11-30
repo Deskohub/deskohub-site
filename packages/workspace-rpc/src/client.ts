@@ -70,7 +70,10 @@ import type {
   SilentAnalyticsGrantRequest,
 } from "./legal";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
-import type { UnlimitedStartDatesRequest } from "./passes";
+import type {
+  EntryPackGiftInvitationRequest,
+  UnlimitedStartDatesRequest,
+} from "./passes";
 import type { PassCheckoutRequests } from "./passes-checkout";
 import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
 import type {
@@ -354,6 +357,12 @@ export const makeWorkspaceRpcClient = () =>
       unlimitedPassStartDates: (
         payload: typeof UnlimitedStartDatesRequest.Type
       ) => withBackendFailures(client("Passes.unlimitedStartDates", payload)),
+      resolveEntryPackGiftInvitation: (
+        payload: typeof EntryPackGiftInvitationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Passes.resolveEntryPackGiftInvitation", payload)
+        ),
       beginEntryPackCheckout: (
         payload: typeof PassCheckoutRequests.beginEntryPack.Type
       ) =>

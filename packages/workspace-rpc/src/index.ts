@@ -172,6 +172,8 @@ export {
 export {
   AccountEntryPacks,
   AccountUnlimitedPasses,
+  EntryPackGiftInvitation,
+  EntryPackGiftInvitationRequest,
   PassesRpcs,
   PassesUnavailable,
   UnlimitedStartDates,

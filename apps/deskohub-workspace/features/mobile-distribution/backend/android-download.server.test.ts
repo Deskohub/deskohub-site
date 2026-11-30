@@ -9,7 +9,10 @@ import type {
 } from "@/features/mobile-releases/backend/latest-android-release.server";
 import { WorkspaceClockLive } from "@/shared/backend/observability/workspace-clock";
 import { SharedSnapshotLoadFailure } from "@/shared/backend/shared-snapshot";
-import { findNextControlFlow } from "@/shared/backend/workspace-effect";
+import {
+  findNextControlFlow,
+  NextControlFlowPassthroughLive,
+} from "@/shared/backend/workspace-effect";
 
 // A copy taken before the mock below replaces the module's exports.
 const releaseModule = {
@@ -125,7 +128,9 @@ test("lets Next.js control flow from the lookup through", async () => {
     })
   );
 
-  const exit = await Effect.runPromiseExit(loadAndroidDownload);
+  const exit = await Effect.runPromiseExit(
+    loadAndroidDownload.pipe(Effect.provide(NextControlFlowPassthroughLive))
+  );
 
   expect(Exit.isFailure(exit)).toBe(true);
   if (Exit.isFailure(exit)) {

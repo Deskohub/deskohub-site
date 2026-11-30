@@ -11,7 +11,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { contractWithdrawalReceiptPreviewProps } from "./_fixtures/preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createContractWithdrawalReceiptPreviewProps } from "./_fixtures/preview-props";
 import type { WorkspaceEmailDetail } from "./workspace-email-detail";
 
 export type ContractWithdrawalReceiptEmailProps = {
@@ -146,7 +147,9 @@ export const contractWithdrawalReceiptDetails = ({
     : []),
 ];
 
-ContractWithdrawalReceiptEmail.PreviewProps =
-  contractWithdrawalReceiptPreviewProps;
+setLazyPreviewProps(
+  ContractWithdrawalReceiptEmail,
+  createContractWithdrawalReceiptPreviewProps
+);
 
 export default ContractWithdrawalReceiptEmail;

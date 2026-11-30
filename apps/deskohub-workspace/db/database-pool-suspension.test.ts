@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
+import { registerVercelRuntimeHost } from "@/shared/deployment/vercel-runtime-host";
 import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { makeDatabaseClient } from "./database-client";
@@ -69,6 +70,7 @@ describe("Database release reporting to Vercel", () => {
   test("keeps the instance awake past the pools' idle close after each release", async () => {
     const vercel = withVercelRequest();
     restoreVercel = vercel.restore;
+    registerVercelRuntimeHost();
     const report = attachDatabaseReleaseReporter(200);
 
     const started = Date.now();

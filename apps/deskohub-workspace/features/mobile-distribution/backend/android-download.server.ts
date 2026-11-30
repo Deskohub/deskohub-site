@@ -1,9 +1,9 @@
 import "server-only";
 
-import { Cause, Effect, Option } from "effect";
+import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
+import { Effect, Option } from "effect";
 import "@/shared/polyfills/temporal";
 import { loadLatestAndroidRelease } from "@/features/mobile-releases/backend/latest-android-release.server";
-import { findNextControlFlow } from "@/shared/backend/workspace-effect";
 import type { AndroidDownload } from "../android-download";
 
 /**
@@ -24,13 +24,10 @@ export const loadAndroidDownload: Effect.Effect<AndroidDownload> =
         onSome: (release): AndroidDownload => ({ kind: "release", release }),
       })
     ),
-    Effect.catchTag("MobileReleaseLookupError", (error) =>
-      Option.fromNullishOr(findNextControlFlow(Cause.fail(error))).pipe(
-        Option.match({
-          onNone: () =>
-            Effect.succeed<AndroidDownload>({ kind: "unavailable" }),
-          onSome: () => Effect.die(error),
-        })
+    Effect.catchTag(
+      "MobileReleaseLookupError",
+      passControlFlowThrough(() =>
+        Effect.succeed<AndroidDownload>({ kind: "unavailable" })
       )
     ),
     Effect.withSpan("MobileDistribution.loadAndroidDownload")

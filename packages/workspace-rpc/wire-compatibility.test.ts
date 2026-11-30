@@ -950,6 +950,14 @@ const successValues = {
       },
     },
   ],
+  "Passes.resolveEntryPackGiftInvitation": [
+    null,
+    {
+      orderId: passOrderId,
+      email: "synthetic-holder",
+      holderAccountId: "synthetic-account",
+    },
+  ],
   "PassesCheckout.beginEntryPack": [
     {
       result: {
@@ -2125,6 +2133,11 @@ const getCallSample = (tag: string) => {
           startsOn: "2026-06-10",
           predecessorOrderIds: [passOrderId],
         },
+        rejected: new PassesUnavailable(),
+      };
+    case "Passes.resolveEntryPackGiftInvitation":
+      return {
+        request: { secret: "synthetic-gift-secret" },
         rejected: new PassesUnavailable(),
       };
     case "PassesCheckout.beginEntryPack":

@@ -27,7 +27,9 @@ mock.module("next/server", () => ({
   ...nextServer,
   connection: () => Promise.resolve(),
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect:
     () =>
     <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> =>

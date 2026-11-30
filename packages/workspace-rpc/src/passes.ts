@@ -129,6 +129,19 @@ export const UnlimitedStartDates = Schema.Union([
   }),
 ]);
 
+export const EntryPackGiftInvitationRequest = Schema.Struct({
+  secret: Schema.String,
+});
+
+/** The invitation a gift link prefills sign-in with; null when it is not usable. */
+export const EntryPackGiftInvitation = Schema.NullOr(
+  Schema.Struct({
+    orderId,
+    email: Schema.String,
+    holderAccountId: Schema.String,
+  })
+);
+
 export class PassesUnavailable extends Schema.TaggedError<PassesUnavailable>()(
   "PassesUnavailable",
   {}
@@ -148,6 +161,11 @@ export class PassesRpcs extends RpcGroup.make(
   Rpc.make("Passes.unlimitedStartDates", {
     payload: UnlimitedStartDatesRequest,
     success: UnlimitedStartDates,
+    error: PassesUnavailable,
+  }),
+  Rpc.make("Passes.resolveEntryPackGiftInvitation", {
+    payload: EntryPackGiftInvitationRequest,
+    success: EntryPackGiftInvitation,
     error: PassesUnavailable,
   })
 ).middleware(CallerContext) {}

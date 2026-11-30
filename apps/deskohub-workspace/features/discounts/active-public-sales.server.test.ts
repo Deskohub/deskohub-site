@@ -38,7 +38,9 @@ const discoverActiveSales = mock(() =>
 
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({ ...nextServer, connection }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect:
     () =>
     <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> =>

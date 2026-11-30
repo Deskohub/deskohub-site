@@ -11,7 +11,9 @@ interface RegisteredHooks {
 }
 
 test("closes both database pools last when a container shuts down", async () => {
-  await import("./database-provider.server");
+  // The pool never connects; it only needs a connection string to build.
+  process.env.DATABASE_URL ??= "postgres://synthetic@localhost:5432/workspace";
+  await import("./auth-database-pool");
   const holder: typeof globalThis & { [lifecycleKey]?: RegisteredHooks } =
     globalThis;
   const lifecycle = holder[lifecycleKey];

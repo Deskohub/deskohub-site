@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ControlFlowPassthrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import { Cause, Effect, Exit, Result } from "effect";
-import { catchRecoverableCause } from "./recoverable-cause";
+import { canRecoverFrom, catchRecoverableCause } from "./recoverable-cause";
 
 class HostRedirect {
   readonly _tag = "HostRedirect";
@@ -80,5 +80,32 @@ describe("catchRecoverableCause", () => {
         )
       )
     ).resolves.toBe("fallback");
+  });
+});
+
+describe("canRecoverFrom", () => {
+  const withHostRedirects = Effect.provideService(
+    ControlFlowPassthrough,
+    findHostRedirect
+  );
+
+  test("accepts failures without host control flow", async () => {
+    await expect(
+      Effect.runPromise(
+        canRecoverFrom(Cause.fail("broken")).pipe(withHostRedirects)
+      )
+    ).resolves.toBe(true);
+  });
+
+  test("rejects interruption and host control flow", async () => {
+    for (const cause of [
+      Cause.interrupt(),
+      Cause.combine(Cause.fail("broken"), Cause.die(new HostRedirect())),
+      Cause.fail(new HostRedirect()),
+    ]) {
+      await expect(
+        Effect.runPromise(canRecoverFrom(cause).pipe(withHostRedirects))
+      ).resolves.toBe(false);
+    }
   });
 });

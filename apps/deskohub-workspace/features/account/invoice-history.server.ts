@@ -1,5 +1,6 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, type Layer } from "effect";
 import { cache } from "react";
 import {
@@ -9,10 +10,7 @@ import {
 } from "@/features/accounting/customer-invoice";
 import { formatInvoiceTotal } from "@/features/accounting/invoice-settlement";
 import type { Locale } from "@/features/i18n";
-import {
-  catchRecoverableCause,
-  runWorkspaceEffectOrElse,
-} from "@/shared/backend/workspace-effect";
+import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { formatPlainDate } from "@/shared/utils/date-time-format";
 import { CustomerInvoiceService } from "./backend/customer-invoice.service";
 import { CustomerInvoiceServiceWithTransport } from "./backend/customer-invoice-transport.server";
