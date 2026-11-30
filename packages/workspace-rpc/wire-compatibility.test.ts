@@ -6,8 +6,20 @@ import { readAccountBaseline } from "./fixtures/account-baseline";
 import accountRecorded from "./fixtures/account-baseline.json" with {
   type: "json",
 };
+import { readAccountDataExportBaseline } from "./fixtures/account-data-export-baseline";
+import accountDataExportRecorded from "./fixtures/account-data-export-baseline.json" with {
+  type: "json",
+};
+import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baseline";
+import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
+  type: "json",
+};
 import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
+  type: "json",
+};
+import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
+import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
 };
 import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
@@ -37,6 +49,13 @@ import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" 
 };
 import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-baseline";
 import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
+  type: "json",
+};
+import {
+  type EdgeGatewayStreamSampleKind,
+  readEdgeGatewayStreamBaseline,
+} from "./fixtures/edge-gateway-stream-baseline";
+import edgeGatewayStreamRecorded from "./fixtures/edge-gateway-stream-baseline.json" with {
   type: "json",
 };
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
@@ -86,8 +105,13 @@ import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json
   type: "json",
 };
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
+import { readWithdrawalsBaseline } from "./fixtures/withdrawals-baseline";
+import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
+  type: "json",
+};
 import {
   AdminCliUnavailable,
+  AdminEmailImageUploadUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -97,8 +121,10 @@ import {
   CapabilityExchangeRejected,
   CheckoutStatusUnavailable,
   CliApprovalUnavailable,
+  EdgeGatewayRpcs,
   FioRefundUnavailable,
   GatewaySurfaceRejected,
+  HttpExchangeChunk,
   InvalidCallerHeaders,
   Mutation,
   NexiWebhookRefused,
@@ -113,6 +139,7 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
+import { AccountDataExportUnavailable } from "./src/account-data-export";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
@@ -125,16 +152,19 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...referralsRecorded,
   ...legalRecorded,
   ...accountRecorded,
+  ...accountDeletionRecorded,
   ...avatarRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
   ...adminAccessRecorded,
+  ...adminEmailsRecorded,
   ...adminPaymentsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
@@ -147,10 +177,13 @@ const baseline: Readonly<Record<string, string>> = {
   ...checkoutStatusRecorded,
   ...protectedReservationReadsRecorded,
   ...customerInvoicesRecorded,
+  ...accountDataExportRecorded,
   ...passesReadsRecorded,
+  ...withdrawalsRecorded,
 };
 
 const requestId = "17";
+const streamTag = "EdgeGateway.forwardStream";
 const webhookAttempt = {
   id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
   workspaceReservationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
@@ -392,6 +425,18 @@ const paymentContext = {
   release: preparePayStateRequest.release,
   documents: paymentDocuments,
 };
+
+const withdrawalQuote = {
+  contractId: passOrderId,
+  contractLabel: "Fixture pass",
+  customerName: null,
+  receiptEmail: "fixture-recipient",
+  paidAmount: { value: 120_000, exponent: 2, currency: "CZK" },
+  refundAmount: { value: 80_000, exponent: 2, currency: "CZK" },
+  refundBasis: { kind: "partial", unit: "day", unstarted: 20, total: 30 },
+  refundTermsKey: "fixture-terms",
+  periodEndsAt: "2026-06-15T08:00:00Z",
+} as const;
 
 const adminEmail = ["operator", "example.test"].join(String.fromCharCode(64));
 const adminAccountId = "synthetic-administrator";
@@ -662,6 +707,37 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "Withdrawals.quote": [
+    { status: "available", quote: withdrawalQuote },
+    { status: "refused", reason: "period_ended" },
+  ],
+  "Withdrawals.record": [
+    {
+      result: {
+        status: "withdrawn",
+        recorded: true,
+        receipt: {
+          withdrawalId: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
+          submittedAt: "2026-06-02T08:00:00Z",
+          refundAmount: withdrawalQuote.refundAmount,
+          receiptEmail: withdrawalQuote.receiptEmail,
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "refund_changed",
+        quote: { ...withdrawalQuote, refundBasis: { kind: "full" } },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "refused", reason: "already_withdrawn" },
+      invalidated: [],
+    },
+    { result: { status: "name_required" }, invalidated: [] },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -848,9 +924,50 @@ const successValues = {
     },
     { status: "not-found" },
   ],
+  "Account.deleteAccount": [
+    {
+      result: {
+        deletion: { status: "deleted" },
+        setCookies: [
+          "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax",
+        ],
+        personAnonymisation: {
+          reason: "deleted-account",
+          accountId: "synthetic-account",
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        deletion: { status: "reauthentication-required" },
+        setCookies: [],
+        personAnonymisation: null,
+      },
+      invalidated: [],
+    },
+  ],
   "Account.customerLink": [
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
+  ],
+  "AccountDataExport.availability": [undefined],
+  "AccountDataExport.snapshot": [
+    {
+      generatedAt: "2099-03-04T05:06:07Z",
+      sections: {
+        "identity.json": { accountId: "synthetic-account" },
+        "dotypos-profile.json": null,
+        "reservation-history.json": [],
+        "workspace-reservations.json": [],
+        "payments.json": { payments: [], latePaymentRecoveries: [] },
+        "discount-applications.json": [],
+        "invoices.json": { invoices: [], customerEmailDeliveries: [] },
+        "consents.json": { marketingConsent: null, legalEvidenceEvents: [] },
+        "access-grants.json": { accessGrants: [] },
+        "withdrawals.json": [],
+      },
+    },
   ],
   "CustomerInvoices.list": [
     [{ id: "synthetic-invoice", invoiceNumber: "WS-2099-000001" }],
@@ -1253,6 +1370,17 @@ const successValues = {
     },
     { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
   ],
+  "AdminEmails.authorizeImageUpload": [
+    {
+      url: "https://api.cloudinary.invalid/v1_1/synthetic-cloud/image/upload",
+      fields: {
+        folder: "email-campaigns/preview",
+        public_id: avatarToken,
+        signature: "synthetic-signature",
+      },
+      publicId: `email-campaigns/preview/${avatarToken}`,
+    },
+  ],
   "AdminPayments.listFioOrderMovements": [[], [fioSettlement]],
   "AdminPayments.listFioSettlementQueue": [
     [
@@ -1594,6 +1722,7 @@ const successValues = {
       },
     ],
   ],
+  [streamTag]: [],
   "EdgeGateway.forward": [
     {
       status: 200,
@@ -1731,6 +1860,20 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Withdrawals.quote":
+      return {
+        request: { contract: { kind: "reservation", id: "reservation-1" } },
+        rejected: new WithdrawalUnavailable(),
+      };
+    case "Withdrawals.record":
+      return {
+        request: {
+          contract: { kind: "entry-pack", id: passOrderId },
+          refundTermsKey: "fixture-terms",
+          customerName: "Fixture Customer",
+        },
+        rejected: new WithdrawalUnavailable(),
+      };
     case "Avatar.prepareUpload":
       return {
         request: { released: true },
@@ -1853,10 +1996,21 @@ const getCallSample = (tag: string) => {
         request: { ico: "27074358" },
         rejected: new AccountAccessRefused({ reason: "unverified-email" }),
       };
+    case "Account.deleteAccount":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
     case "Account.customerLink":
       return {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "AccountDataExport.availability":
+    case "AccountDataExport.snapshot":
+      return {
+        request: undefined,
+        rejected: new AccountDataExportUnavailable(),
       };
     case "CustomerInvoices.list":
       return {
@@ -1925,6 +2079,11 @@ const getCallSample = (tag: string) => {
       return {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
+      };
+    case "AdminEmails.authorizeImageUpload":
+      return {
+        request: undefined,
+        rejected: new AdminEmailImageUploadUnavailable(),
       };
     case "AdminPayments.listFioOrderMovements":
       return {
@@ -2075,7 +2234,7 @@ interface WireSample {
 
 type BinaryEnvelope = Extract<
   typeof RpcMessage.EncodedSchema.Type,
-  { readonly _tag: "Request" | "Exit" }
+  { readonly _tag: "Request" | "Chunk" | "Exit" }
 >;
 
 const binary = Schema.decodeUnknownSync(Schema.Uint8Array);
@@ -2099,6 +2258,7 @@ const getSamples = Effect.gen(function* () {
   const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
 
   for (const [tag, successes] of Object.entries(successValues)) {
+    if (tag === streamTag) continue;
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
     const protectedRead =
@@ -2267,6 +2427,223 @@ const cacheSamples = Effect.runSync(
   }).pipe(Effect.provide(WorkspaceRpcSerialization))
 );
 
+const streamRequest = {
+  surface: "agent-tools",
+  method: "POST",
+  pathAndQuery: "/api/mcp?session=synthetic",
+  headers: [
+    ["accept", "application/json, text/event-stream"],
+    ["mcp-param-name", "synthetic"],
+  ],
+  body: new TextEncoder().encode("{}"),
+} as const;
+const streamHead = {
+  _tag: "Head",
+  status: 200,
+  headers: [
+    ["content-type", "text/event-stream"],
+    ["set-cookie", "a=1"],
+    ["set-cookie", "b=2"],
+  ],
+} as const;
+const streamBody = {
+  _tag: "Body",
+  bytes: new TextEncoder().encode("data: synthetic\n\n"),
+} as const;
+
+interface StreamSample {
+  readonly name: string;
+  readonly kind: EdgeGatewayStreamSampleKind;
+  readonly encoded: Uint8Array;
+  readonly expected: unknown;
+  readonly readCandidate: (bytes: Uint8Array) => unknown;
+}
+
+const streamSamples = Effect.runSync(
+  Effect.gen(function* () {
+    const { makeUnsafe, codecFor } = yield* RpcSerialization.RpcSerialization;
+    const rpc = EdgeGatewayRpcs.requests.get(streamTag);
+    if (!rpc) throw new Error(`Missing RPC: ${streamTag}`);
+    const chunks = Schema.NonEmptyArray(HttpExchangeChunk);
+    const exitSchema = Rpc.exitSchema(rpc);
+    const encode =
+      <S extends Schema.Top & { readonly EncodingServices: never }>(
+        schema: S
+      ) =>
+      (value: S["Type"]) =>
+        binary(Schema.encodeUnknownSync(codecFor(schema))(value));
+    const decode = <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(
+      schema: S
+    ) => Schema.decodeUnknownSync(codecFor(schema));
+    const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
+    const decodeFrame = (bytes: Uint8Array) => {
+      const parser = makeUnsafe();
+      const midpoint = Math.floor(bytes.length / 2);
+      const frames = [
+        ...parser.decode(bytes.subarray(0, midpoint)),
+        ...parser.decode(bytes.subarray(midpoint)),
+      ];
+      expect(frames).toHaveLength(1);
+      const message = Schema.decodeUnknownSync(RpcMessage.EncodedSchema)(
+        frames[0]
+      );
+      switch (message._tag) {
+        case "Request":
+          expect(
+            Schema.decodeUnknownSync(CallerHeaders)(
+              Headers.fromInput(message.headers)
+            )
+          ).toEqual({
+            ...baselineHeaders,
+            "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
+          });
+          return {
+            ...message,
+            payload: decode(rpc.payloadSchema)(message.payload),
+          };
+        case "Chunk":
+          return {
+            _tag: message._tag,
+            requestId: message.requestId,
+            values: decode(chunks)(message.values),
+          };
+        case "Exit": {
+          const exit = decode(exitSchema)(message.exit);
+          return {
+            _tag: message._tag,
+            requestId: message.requestId,
+            exit: Exit.isSuccess(exit)
+              ? { _tag: "Success" }
+              : {
+                  _tag: "Failure",
+                  error: Option.getOrThrow(Cause.findErrorOption(exit.cause))
+                    ._tag,
+                },
+          };
+        }
+        default:
+          throw new Error(`Unexpected frame: ${message._tag}`);
+      }
+    };
+    const headers = Object.entries(yield* encodeCallerHeaders(caller));
+    const payload = encode(rpc.payloadSchema)(streamRequest);
+    const exitEnvelope = { _tag: "Exit" as const, requestId };
+    const exitSample = (
+      name: string,
+      exit: Exit.Exit<void, GatewaySurfaceRejected | InvalidCallerHeaders>,
+      expected:
+        | { readonly _tag: "Success" }
+        | { readonly _tag: "Failure"; readonly error: string }
+    ): StreamSample => ({
+      name: `${streamTag}/exit/${name}`,
+      kind: "exit-frame",
+      // A stream RPC exit carries Void on success; the encoder takes the
+      // exit as unknown because its typed success is the stream itself.
+      encoded: frame({
+        ...exitEnvelope,
+        exit: binary(Schema.encodeUnknownSync(codecFor(exitSchema))(exit)),
+      }),
+      expected: { ...exitEnvelope, exit: expected },
+      readCandidate: decodeFrame,
+    });
+    const samples: StreamSample[] = [
+      {
+        name: `${streamTag}/payload`,
+        kind: "request-payload",
+        encoded: payload,
+        expected: streamRequest,
+        readCandidate: decode(rpc.payloadSchema),
+      },
+      {
+        name: `${streamTag}/request`,
+        kind: "request-frame",
+        encoded: frame({
+          _tag: "Request",
+          id: requestId,
+          tag: streamTag,
+          headers,
+          payload,
+        }),
+        expected: {
+          _tag: "Request",
+          id: requestId,
+          tag: streamTag,
+          headers: Object.entries(baselineHeaders),
+          payload: streamRequest,
+        },
+        readCandidate: decodeFrame,
+      },
+      ...[streamHead, streamBody].map(
+        (chunk): StreamSample => ({
+          name: `${streamTag}/chunk/${chunk._tag}`,
+          kind: "chunk",
+          encoded: encode(HttpExchangeChunk)(chunk),
+          expected: chunk,
+          readCandidate: decode(HttpExchangeChunk),
+        })
+      ),
+      {
+        name: `${streamTag}/chunk-frame`,
+        kind: "chunk-frame",
+        encoded: frame({
+          _tag: "Chunk",
+          requestId,
+          values: encode(chunks)([streamHead, streamBody]),
+        }),
+        expected: {
+          _tag: "Chunk",
+          requestId,
+          values: [streamHead, streamBody],
+        },
+        readCandidate: decodeFrame,
+      },
+      {
+        name: `${streamTag}/error/rejected`,
+        kind: "rejected",
+        encoded: encode(GatewaySurfaceRejected)(new GatewaySurfaceRejected()),
+        expected: { _tag: "GatewaySurfaceRejected" },
+        readCandidate: (bytes) =>
+          errorFields(decode(GatewaySurfaceRejected)(bytes)),
+      },
+      exitSample("success", Exit.void, { _tag: "Success" }),
+      exitSample("rejected", Exit.fail(new GatewaySurfaceRejected()), {
+        _tag: "Failure",
+        error: "GatewaySurfaceRejected",
+      }),
+      exitSample("invalid-caller", Exit.fail(new InvalidCallerHeaders()), {
+        _tag: "Failure",
+        error: "InvalidCallerHeaders",
+      }),
+    ];
+    return samples;
+  }).pipe(Effect.provide(WorkspaceRpcSerialization))
+);
+
+describe("EdgeGateway.forwardStream SchemaBinary contract", () => {
+  test("has a baseline for every sample", () => {
+    expect(Object.keys(edgeGatewayStreamRecorded).sort()).toEqual(
+      streamSamples.map(({ name }) => name).sort()
+    );
+  });
+
+  for (const sample of streamSamples) {
+    test(sample.name, () => {
+      const recorded: Readonly<Record<string, string>> =
+        edgeGatewayStreamRecorded;
+      const hex = recorded[sample.name];
+      if (!hex) throw new Error(`Missing baseline: ${sample.name}`);
+      expect(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
+        sample.expected
+      );
+      expect(
+        readEdgeGatewayStreamBaseline(sample.kind, sample.encoded)
+      ).toEqual(sample.expected);
+    });
+  }
+});
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(
@@ -2288,8 +2665,12 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (sample.tag.startsWith("Account.")) {
+      if (sample.tag === "Account.deleteAccount") {
+        reader = readAccountDeletionBaseline;
+      } else if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("AccountDataExport.")) {
+        reader = readAccountDataExportBaseline;
       } else if (sample.tag.startsWith("Avatar.")) {
         reader = readAvatarBaseline;
       } else if (sample.tag.startsWith("CustomerInvoices.")) {
@@ -2298,6 +2679,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReferralsBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
         reader = readPassesReadsBaseline;
+      } else if (sample.tag.startsWith("Withdrawals.")) {
+        reader = readWithdrawalsBaseline;
       } else if (sample.tag.startsWith("Legal.")) {
         reader = readLegalBaseline;
       } else if (
@@ -2310,6 +2693,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag.startsWith("AdminCli.")
       ) {
         reader = readAdminAccessBaseline;
+      } else if (sample.tag.startsWith("AdminEmails.")) {
+        reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {

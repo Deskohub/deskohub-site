@@ -1,5 +1,8 @@
+import {
+  type SupportedLocale as Locale,
+  supportedLocales as locales,
+} from "@deskohub/i18n/locale-registry";
 import { Option, Schema } from "effect";
-import { type Locale, locales } from "@/features/i18n";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,

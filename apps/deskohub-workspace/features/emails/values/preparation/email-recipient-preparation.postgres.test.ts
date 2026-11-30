@@ -12,10 +12,8 @@ import { Effect, Layer } from "effect";
 import { discountProductTargets, discounts } from "@/db/schema";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import { seedCampaignSend } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
-import {
-  EmailPersistence,
-  EmailRecipientPersistence,
-} from "@/features/emails/backend";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
+import { EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
 import { locales } from "@/features/i18n";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {

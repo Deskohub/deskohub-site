@@ -1,4 +1,3 @@
-import { customerSignInLocaleHeader } from "@deskohub/workspace-customer-api/customer-locale";
 import {
   allowlistCallerCookies,
   authGatewayPasskeyGateHeader,
@@ -8,6 +7,7 @@ import {
   gatewayRequestBodyLimit,
   type HttpExchangeRequest,
   type HttpExchangeResponse,
+  httpExchangePolicies,
 } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
 import { capturePreviewAuthDelivery } from "./preview-auth-delivery";
@@ -22,17 +22,7 @@ const allowedHeaders = new Set([
   authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
   authGatewaySignInCodeGateHeader,
-  "accept",
-  "authorization",
-  "content-type",
-  customerSignInLocaleHeader,
-  "dpop",
-  "expo-origin",
-  "origin",
-  "referer",
-  "sec-fetch-dest",
-  "sec-fetch-mode",
-  "sec-fetch-site",
+  ...httpExchangePolicies["better-auth"].requestHeaders,
 ]);
 
 interface BetterAuthForwarding {

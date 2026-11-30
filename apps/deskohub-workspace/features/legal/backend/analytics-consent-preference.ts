@@ -1,11 +1,11 @@
 import "server-only";
 
 import { recordAnalyticsPreference } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Option } from "effect";
 import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analytics-person-anonymisation";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import type { Locale } from "@/features/i18n";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 
 export { readAnalyticsPreference } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
 

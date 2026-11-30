@@ -5,7 +5,7 @@ import {
   type LocalizedRoute,
   type LocalizedRouteParams,
   type UnprefixedRoutePath,
-} from "@/features/i18n/routing";
+} from "@/features/i18n/page-path";
 
 /** A page or route handler of the administration. */
 type AdministrationRoute = Extract<

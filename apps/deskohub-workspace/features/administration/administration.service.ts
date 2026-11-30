@@ -5,17 +5,8 @@ import {
   type DotyposReservation,
   type DotyposReservationId,
   DotyposService,
-  type DotyposTable,
-  type DotyposTableId,
 } from "@deskohub/dotypos";
-import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
-import type {
-  AdministrationReservationFamily,
-  AdministrationReservationListStatusFilter,
-  AdministrationReservationSort,
-  AdministrationReservationSortDirection,
-  AdministrationReservationWithdrawalType,
-} from "@deskohub/workspace-admin-api";
+import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import {
   and,
   asc,
@@ -25,127 +16,85 @@ import {
   eq,
   inArray,
   isNotNull,
-  isNull,
   max,
   notInArray,
-  or,
   type SQL,
   sql,
   sum,
 } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
-import { unstable_rethrow } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { equalsAny } from "@/db/equals-any";
 import {
-  contractWithdrawals,
   customerMarketingConsents,
   discountApplications,
-  type LatePaymentRecoveryState,
-  latePaymentRecoveries,
-  legalEvidenceEvents,
-  type PaymentAttemptState,
-  type PaymentRefundState,
   paymentAttempts,
-  reservationAccessGrants,
   type WorkspaceReservationRow,
-  webhookEvents,
   workspaceReservations,
 } from "@/db/schema";
-import {
-  isCustomerOwnAuthor,
-  ReservationAuthorDirectory,
-} from "@/features/account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import { ReservationAuthorDirectory } from "@/features/account";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import {
-  isInvoiceReplacedOnRestoration,
-  type ReservationInvoiceStanding,
-  readReservationInvoiceStanding,
-} from "@/features/accounting/backend/reservation-invoice-standing";
-import type {
-  CheckoutSessionKey,
-  PaymentAttemptId,
-} from "@/features/checkout/checkout-identifiers";
-import {
-  getWorkspaceProductByTier,
   type WorkspaceCoworkProductTier,
   workspaceCoworkTiers,
 } from "@/features/checkout/product-catalog";
-import type { DiscountApplicationId } from "@/features/discounts/persistence-contracts";
 import { marketingConsentState } from "@/features/legal/backend/marketing-consent-ledger";
 import type { MarketingConsentStatus } from "@/features/legal/marketing-consent-status";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
 import {
   StoredReservationDetails,
-  type WithStoredReservationDetails,
   type WorkspaceReservationDetailsMalformedError,
 } from "@/features/reservation/backend/stored-reservation-details.server";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getDotyposReservationAccessTiming } from "@/features/reservation/backend/workspace-reservation.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { canCancelReservation } from "@/features/reservation/reservation-cancellation-policy";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
-import { getReservationAccessName } from "@/features/reservation-access";
-import { getRestoredReservationAccess } from "@/features/reservation-access/reservation-access";
-import {
-  type ContractWithdrawal,
-  toContractWithdrawal,
-} from "@/features/withdrawal/backend/withdrawal.repository";
-import {
-  getWithdrawalSettlementStatus,
-  type WithdrawalSettlementStatus,
-} from "@/features/withdrawal/backend/withdrawal-settlement-status";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import type { Money } from "@/shared/money/money";
 import { workspaceSiteConstants } from "@/shared/utils";
+import { instantStringSchema } from "@/shared/utils/temporal";
 import {
-  instantStringSchema,
-  temporalInstantToIsoString,
-} from "@/shared/utils/temporal";
+  type AdministrationBookingSummary,
+  type AdministrationCustomerSummary,
+  type AdministrationPaymentAttempt,
+  type AdministrationReservationActivity,
+  type AdministrationReservationActivityDate,
+  type AdministrationReservationSummary,
+  type AdministrationSortDirection,
+  excludeReservationFamily,
+  findBookingTable,
+  getReservationActivityRange,
+  getReservationTypeLabel,
+  makeAdministrationReadCore,
+  type ReservationFamilyExclusion,
+  type SafeReservationRow,
+  safePaymentAttemptSelection,
+  safeReservationSelection,
+  toAdministrationPaymentAttempt,
+  toBookingSummary,
+  toIsoString,
+} from "./administration-read-core";
+import {
+  type AdministrationReservationDetail,
+  type AdministrationReservationExportInput,
+  type AdministrationReservationPage,
+  makeAdministrationReservationReads,
+  type ReservationListInput,
+} from "./administration-reservation-reads";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
+import { describeAdministrationCustomer } from "./customer-identity";
+import { getAdministrationPagination } from "./listing";
 import {
-  type AdministrationCustomer,
-  describeAdministrationCustomer,
-  nameAdministrationCustomer,
-} from "./customer-identity";
-import {
-  type AdministrationCustomerName,
-  unnamedCustomerDisplayName,
-} from "./customer-name";
-import {
-  buildLatePaymentRecoveryTimeline,
-  buildLatePaymentTimeline,
-  type LatePaymentEventRow,
-} from "./late-payment-timeline";
-import {
-  getAdministrationExternalOrderPageIds,
-  getAdministrationPagination,
-} from "./listing";
-import {
-  type AdministrationOrder,
   type IPaymentAdministrationService,
   PaymentAdministrationService,
 } from "./payment-administration.service";
-import { getRefundAmountDue, needsNexiRefund } from "./payment-presentation";
-import type { AdministrationPaymentTimelineEvent } from "./payment-timeline";
-import {
-  buildPaymentAttemptTimeline,
-  getOrderTimeline,
-} from "./payment-timeline";
-import {
-  mergeReservationHistory,
-  PostHogReservationHistory,
-} from "./posthog-reservation-history";
+import { PostHogReservationHistory } from "./posthog-reservation-history";
 import {
   type AdministrationListSourceUnavailableError,
   degradeProviderRead,
   failProviderRead,
   type ProviderReadPolicy,
-  recoverProviderRead,
 } from "./provider-read-policy";
 import {
   type EarlySetupDetailsById,
@@ -153,101 +102,48 @@ import {
   getBookedStart,
   getBookedStartsAt,
   getEarlySetupDetails,
-  getEarlySetupOrderCandidates,
   getReservationDate,
   isAdministrationDateInRange,
-  isHeldFromPreviousDateWithEarlySetup,
-  sortByBookedStart,
 } from "./reservation-booked-date";
 import {
   type AdministrationReservationDateRange,
   getAdministrationOverviewDateRanges,
   getAdministrationReservationDateRange,
 } from "./reservation-date-range";
-import { getUniqueReservationId } from "./reservation-lookup.server";
-import { getReservationLookupConditions } from "./reservation-lookup-conditions";
-import {
-  type AdministrationReservationOperatorNotice,
-  getReservationOperatorNotice,
-  getReservationStatusNote,
-} from "./reservation-notices";
 import {
   type AdministrationReservationProduct,
   getAdministrationReservationProduct,
 } from "./reservation-product";
-import {
-  getRestorationRefund,
-  type RestorationRefundedPayment,
-} from "./reservation-restoration-refund";
-import {
-  type AdministrationReservationStatusNote,
-  canRestoreReservation,
-  getAdministrationReservationLifecycle,
-  getAdministrationReservationStatus,
-  getAdministrationReservationStatusNoteFields,
-} from "./reservation-status";
-import {
-  reservationStatusCondition,
-  successfulReservationCondition,
-} from "./reservation-status-condition";
-import type { AdministrationReservationTimelineEvent } from "./reservation-timeline";
-import { toAdministrationWithdrawal } from "./reservation-withdrawal";
+import { getAdministrationReservationStatus } from "./reservation-status";
+import { successfulReservationCondition } from "./reservation-status-condition";
 
-const reservationPageSize = 24;
+export type {
+  AdministrationBookingSummary,
+  AdministrationCustomerSummary,
+  AdministrationPaymentAttempt,
+  AdministrationReservationActivity,
+  AdministrationReservationActivityDate,
+  AdministrationReservationSummary,
+} from "./administration-read-core";
+export type {
+  AdministrationReservationAccessGrant,
+  AdministrationReservationDetail,
+  AdministrationReservationExportInput,
+  AdministrationReservationListInput,
+  AdministrationReservationPage,
+  AdministrationTimelineItem,
+} from "./administration-reservation-reads";
+
 const bookingPageSize = 24;
 const customerPageSize = 24;
 const customerReservationPageSize = 10;
 const customerActivityReservationLimit = 24;
 const customerActivityTransactionLimit = 50;
 
-const paymentAttemptStateLabels = {
-  created: "Started",
-  pending: "Pending",
-  paid: "Paid",
-  failed: "Unsuccessful",
-  cancelled: "Unsuccessful",
-  expired: "Unsuccessful",
-} as const;
-
-/**
- * The reservation list's criteria. `status` is a durable workflow status group
- * or the payment-attempt refund work queue shared by late payments and
- * operator cancellations.
- */
-export type AdministrationReservationListInput = {
-  readonly customerId?: DotyposCustomerId;
-  readonly date?: string;
-  readonly direction?: AdministrationReservationSortDirection;
-  readonly from?: string;
-  readonly page?: number;
-  readonly sort?: AdministrationReservationSort;
-  readonly status?: AdministrationReservationListStatusFilter;
-  readonly to?: string;
-  readonly type?: AdministrationReservationFamily;
-};
-
-type AdministrationSortDirection = "asc" | "desc";
-
-type ReservationFamilyExclusion = {
-  readonly excludedType?: AdministrationReservationFamily;
-};
-
-type ReservationListInput = AdministrationReservationListInput &
-  ReservationFamilyExclusion & {
-    readonly includePassDays?: boolean;
-    readonly pageSize?: number;
-  };
-
 type CustomerReservationsInput = ReservationFamilyExclusion & {
   readonly customerId: DotyposCustomerId;
   readonly page?: number;
 };
-
-/** The list filters and order of a reservation export, which has no pages. */
-export type AdministrationReservationExportInput = Omit<
-  AdministrationReservationListInput,
-  "page"
-> & { readonly includePassDays?: boolean };
 
 /**
  * The customer list's criteria. `from` and `to` are inclusive Workspace
@@ -281,68 +177,6 @@ export type AdministrationBookingListInput = {
 
 type AdministrationBookingSort = "booking" | "status";
 
-export type AdministrationReservationSummary = {
-  readonly id: WorkspaceReservationId;
-  /** The customer's withdrawal, once submitted: what it owes, how it settles. */
-  readonly withdrawal?: {
-    readonly refundAmount: Money;
-    readonly refundAmountDue: Money;
-    readonly settlement: WithdrawalSettlementStatus["settlement"];
-  };
-  readonly dotyposReservationId: DotyposReservationId | null;
-  readonly customerId: DotyposCustomerId;
-  readonly customer: AdministrationCustomer | null;
-  readonly liveDetailsAvailable: boolean;
-  /** The booked start, after any early-setup time. */
-  readonly startsAt: string | null;
-  readonly endsAt: string | null;
-  /**
-   * When the room is held from for a meeting room booked with early setup,
-   * which Dotypos stores as the reservation's start; otherwise null.
-   */
-  readonly setupStartsAt: string | null;
-  readonly date: string | null;
-  readonly type: WorkspaceReservationKind;
-  readonly product: AdministrationReservationProduct;
-  /** The English product name the administration API shows. */
-  readonly typeLabel: string;
-  readonly purpose: WorkspaceReservationRow["reservationPurpose"];
-  readonly status: ReturnType<typeof getAdministrationReservationStatus>;
-  readonly statusNote: string | null;
-  readonly statusNoteCode: AdministrationReservationStatusNote | null;
-  readonly createdAt: string;
-  readonly latestPayment: AdministrationPaymentAttempt | null;
-  readonly updatedAt: string;
-};
-
-export type AdministrationReservationPage = {
-  readonly items: readonly AdministrationReservationSummary[];
-  readonly page: number;
-  readonly pageCount: number;
-  readonly total: number;
-};
-
-export type AdministrationBookingSummary = {
-  readonly id: DotyposReservationId;
-  readonly customerId: DotyposCustomerId | null;
-  readonly customer: AdministrationCustomer | null;
-  readonly startsAt: string;
-  readonly endsAt: string;
-  readonly seats: string;
-  readonly status: "NEW" | "CONFIRMED" | "CANCELLED";
-  readonly statusLabel: string;
-  readonly tableId: DotyposTableId | null;
-  readonly tableName: string | null;
-  readonly tableLocation: string | null;
-  readonly linkedReservation: {
-    readonly id: WorkspaceReservationId;
-    readonly label: string;
-    readonly product: AdministrationReservationProduct;
-  } | null;
-  readonly createdAt: string | null;
-  readonly updatedAt: string | null;
-};
-
 export type AdministrationBookingPage = {
   readonly items: readonly AdministrationBookingSummary[];
   readonly page: number;
@@ -357,30 +191,6 @@ export type AdministrationBookingDetail = {
     readonly customerId: DotyposCustomerId | null;
     readonly workspaceReservationId: WorkspaceReservationId | null;
   };
-};
-
-export type AdministrationPaymentAttempt = {
-  readonly id: PaymentAttemptId;
-  readonly state: PaymentAttemptState;
-  readonly refundState: PaymentRefundState;
-  readonly providerOrderId: NexiOrderId | null;
-  /** Who collects the payment: Nexi online, or nobody for an included reservation. */
-  readonly provider: typeof paymentAttempts.$inferSelect.provider;
-  readonly providerLabel: string;
-  readonly stateLabel: string;
-  readonly failureCode: string | null;
-  readonly amount: Money;
-  /**
-   * What the refund owes while one is required or done: the whole payment,
-   * or less after a customer's partial withdrawal. Null when none is owed.
-   */
-  readonly refundTarget: Money | null;
-  /** Total Nexi reports as refunded: once refunded, or while short of `refundTarget`. */
-  readonly refundedAmount: Money | null;
-  readonly refundedAt: string | null;
-  readonly createdAt: string;
-  readonly providerOrderCreatedAt: string | null;
-  readonly updatedAt: string;
 };
 
 export type AdministrationCustomerTransaction = {
@@ -417,25 +227,6 @@ export type AdministrationCustomerActivity = {
   readonly marketingConsent: AdministrationCustomerMarketingConsent | null;
 };
 
-/**
- * Reservation counts per Workspace calendar date between `from` and `to`,
- * inclusive. Dates without reservations are omitted, and `dates` is null when
- * the booking dates can't be loaded.
- */
-export type AdministrationReservationActivity<
-  TDate extends
-    AdministrationReservationActivityDate = AdministrationReservationActivityDate,
-> = {
-  readonly from: string;
-  readonly to: string;
-  readonly dates: readonly TDate[] | null;
-};
-
-export type AdministrationReservationActivityDate = {
-  readonly date: string;
-  readonly count: number;
-};
-
 export type AdministrationCustomerReservationActivity =
   AdministrationReservationActivity<
     AdministrationReservationActivityDate & {
@@ -457,126 +248,6 @@ const customerReservationActivityCategoryPriority = {
   "meeting-room": 4,
   office: 5,
 } satisfies Record<AdministrationCustomerReservationActivityCategory, number>;
-
-type AdministrationDiscountApplication = {
-  readonly id: DiscountApplicationId;
-  readonly label: string;
-  readonly amount: {
-    readonly value: number;
-    readonly exponent: number;
-    readonly currency: string;
-  };
-};
-
-export type AdministrationTimelineItem = {
-  readonly id: string;
-  /** What happened, for the Admin UI's localized copy. */
-  readonly event:
-    | AdministrationReservationTimelineEvent
-    | AdministrationPaymentTimelineEvent;
-  /** English copy the administration API shows. */
-  readonly title: string;
-  readonly description: string;
-  readonly occurredAt: string;
-  readonly tone: "neutral" | "positive" | "warning";
-  /** A fragment that links to the entry's record on the same page. */
-  readonly href?: `#${string}`;
-};
-
-/**
- * The customer account that made a reservation for someone else. A deleted
- * author shows nothing but the fact. An unavailable author could not be read,
- * so the screen doesn't imply the customer booked it themselves.
- */
-type AdministrationReservationAuthor =
-  | (AdministrationCustomerName & {
-      readonly kind: "account";
-      /** The author's own linked Dotypos customer, which names them. */
-      readonly customerId: DotyposCustomerId | null;
-      /** The author's login email; empty when their customer is deleted or expired. */
-      readonly email: string;
-    })
-  | { readonly kind: "deleted" }
-  | { readonly kind: "unavailable" };
-
-/** What restoring a cancelled reservation would do, for the operator to confirm. */
-type AdministrationReservationRestoration = {
-  /** The cancellation email reached the customer, so a restoration email can follow. */
-  readonly cancellationEmailRecorded: boolean;
-  /** The reservation hasn't ended, so restoring issues a new access code. */
-  readonly issuesNewAccess: boolean;
-  /**
-   * The reservation's invoice was cancelled with it, so restoring issues and
-   * sends a new one; the cancelled invoice and its credit note stay.
-   */
-  readonly issuesNewInvoice: boolean;
-  /** Restoring clears a refund still awaiting Nexi; it is no longer owed. */
-  readonly clearsRefundRequirement: boolean;
-  /** What Nexi already refunded. The refund stays; the operator acknowledges it. */
-  readonly refundedPayment: RestorationRefundedPayment | null;
-};
-
-export type AdministrationReservationDetail = {
-  /** Absent when the reservation is authorless or the customer booked it. */
-  readonly author: AdministrationReservationAuthor | null;
-  readonly canCancel: boolean;
-  /** The customer's online withdrawal from the reservation, once submitted. */
-  readonly withdrawal: AdministrationReservationWithdrawalType | null;
-  readonly canRestore: boolean;
-  /** Null unless `canRestore`. */
-  readonly restoration: AdministrationReservationRestoration | null;
-  /** The reservation's latest invoice; `null` without one. */
-  readonly invoice: ReservationInvoiceStanding | null;
-  readonly reservation: AdministrationReservationSummary;
-  readonly booking: AdministrationBookingSummary | null;
-  readonly lifecycle: ReturnType<typeof getAdministrationReservationLifecycle>;
-  readonly operatorNotice: AdministrationReservationOperatorNotice | null;
-  readonly timeline: readonly AdministrationTimelineItem[];
-  readonly paymentAttempts: readonly AdministrationPaymentAttempt[];
-  readonly orders: readonly AdministrationOrder[];
-  readonly discounts: readonly AdministrationDiscountApplication[];
-  readonly accessGrant: AdministrationReservationAccessGrant | null;
-  readonly otherCustomerReservations: readonly AdministrationReservationSummary[];
-  readonly sameDateReservations: readonly AdministrationReservationSummary[];
-  readonly references: {
-    readonly workspaceReservationId: WorkspaceReservationId;
-    readonly dotyposReservationId: DotyposReservationId | null;
-    readonly customerId: DotyposCustomerId;
-  };
-};
-
-export type AdministrationReservationAccessGrant = {
-  readonly id: string;
-  readonly state:
-    | "pending"
-    | "provisioning"
-    | "issued"
-    | "expired"
-    | "uncertain"
-    | "failed";
-  readonly provider: string;
-  readonly credentialType: string;
-  readonly deviceId: string;
-  readonly providerCredentialId: string | null;
-  readonly accessName: string;
-  readonly scheduledStartsAt: string;
-  readonly startsAt: string;
-  readonly endsAt: string;
-  readonly provisioningStartedAt: string | null;
-  readonly issuedAt: string | null;
-  readonly failedAt: string | null;
-  readonly failureCode: string | null;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-};
-
-export type AdministrationCustomerSummary = {
-  readonly customer: AdministrationCustomer | null;
-  readonly customerId: DotyposCustomerId;
-  readonly marketingConsent: MarketingConsentStatus;
-  readonly reservationCount: number;
-  readonly lastActivityAt: string;
-};
 
 export type AdministrationOverviewMetric = {
   readonly completed: number;
@@ -631,141 +302,7 @@ export type AdministrationOverviewSource = {
   readonly rows: readonly AdministrationOverviewRow[];
 };
 
-type SafeReservationRow = WithStoredReservationDetails<
-  Pick<
-    WorkspaceReservationRow,
-    | "id"
-    | "activePaymentAttemptId"
-    | "dotyposCustomerId"
-    | "dotyposReservationId"
-    | "reservationState"
-    | "paymentState"
-    | "fulfillmentState"
-    | "reservationDetails"
-    | "reservationPurpose"
-    | "reservationCreatedAt"
-    | "reservationConfirmedAt"
-    | "reservationCancelledAt"
-    | "cancellationCause"
-    | "reservationHoldExpiredAt"
-    | "paidAt"
-    | "fulfilledAt"
-    | "fulfillmentFailedAt"
-    | "failureCode"
-    | "createdAt"
-    | "updatedAt"
-  >
->;
-
-const safeReservationSelection = {
-  id: workspaceReservations.id,
-  activePaymentAttemptId: workspaceReservations.activePaymentAttemptId,
-  dotyposCustomerId: workspaceReservations.dotyposCustomerId,
-  dotyposReservationId: workspaceReservations.dotyposReservationId,
-  reservationState: workspaceReservations.reservationState,
-  paymentState: workspaceReservations.paymentState,
-  fulfillmentState: workspaceReservations.fulfillmentState,
-  reservationDetails: workspaceReservations.reservationDetails,
-  reservationPurpose: workspaceReservations.reservationPurpose,
-  reservationCreatedAt: workspaceReservations.reservationCreatedAt,
-  reservationConfirmedAt: workspaceReservations.reservationConfirmedAt,
-  reservationCancelledAt: workspaceReservations.reservationCancelledAt,
-  cancellationCause: workspaceReservations.cancellationCause,
-  reservationHoldExpiredAt: workspaceReservations.reservationHoldExpiredAt,
-  paidAt: workspaceReservations.paidAt,
-  fulfilledAt: workspaceReservations.fulfilledAt,
-  fulfillmentFailedAt: workspaceReservations.fulfillmentFailedAt,
-  failureCode: workspaceReservations.failureCode,
-  createdAt: workspaceReservations.createdAt,
-  updatedAt: workspaceReservations.updatedAt,
-} as const;
-
-const toIsoString = (instant: Temporal.Instant) => instant.toString();
-
 const decodeInstantString = Schema.decodeUnknownOption(instantStringSchema);
-
-type SafePaymentAttemptRow = {
-  readonly id: PaymentAttemptId;
-  readonly workspaceReservationId: WorkspaceReservationId | null;
-  readonly providerOrderId: string | null;
-  readonly provider: typeof paymentAttempts.$inferSelect.provider;
-  readonly state: PaymentAttemptState;
-  readonly failureCode: string | null;
-  readonly refundState: PaymentRefundState;
-  readonly refundTargetValue: number | null;
-  readonly refundedAmountValue: number | null;
-  readonly refundedAt: Temporal.Instant | null;
-  readonly amountValue: number;
-  readonly amountExponent: number;
-  readonly currency: string;
-  readonly createdAt: Temporal.Instant;
-  readonly providerOrderCreatedAt: Temporal.Instant | null;
-  readonly updatedAt: Temporal.Instant;
-};
-
-const safePaymentAttemptSelection = {
-  id: paymentAttempts.id,
-  workspaceReservationId: paymentAttempts.workspaceReservationId,
-  providerOrderId: paymentAttempts.providerOrderId,
-  provider: paymentAttempts.provider,
-  state: paymentAttempts.state,
-  failureCode: paymentAttempts.failureCode,
-  refundState: paymentAttempts.refundState,
-  refundTargetValue: paymentAttempts.refundTargetValue,
-  refundedAmountValue: paymentAttempts.refundedAmountValue,
-  refundedAt: paymentAttempts.refundedAt,
-  amountValue: paymentAttempts.amountValue,
-  amountExponent: paymentAttempts.amountExponent,
-  currency: paymentAttempts.currency,
-  createdAt: paymentAttempts.createdAt,
-  providerOrderCreatedAt: paymentAttempts.providerOrderCreatedAt,
-  updatedAt: paymentAttempts.updatedAt,
-} as const;
-
-const toAdministrationPaymentAttempt = (
-  attempt: SafePaymentAttemptRow
-): AdministrationPaymentAttempt => ({
-  id: attempt.id,
-  state: attempt.state,
-  refundState: attempt.refundState,
-  providerOrderId:
-    attempt.provider === "nexi" && attempt.providerOrderId
-      ? NexiOrderIdSchema.make(attempt.providerOrderId)
-      : null,
-  provider: attempt.provider,
-  providerLabel:
-    attempt.provider === "internal" ? "Included" : "Online payment",
-  stateLabel:
-    attempt.failureCode === "payment_abandoned_after_provider_cutoff"
-      ? "Abandoned"
-      : paymentAttemptStateLabels[attempt.state],
-  failureCode: attempt.failureCode,
-  amount: {
-    value: attempt.amountValue,
-    exponent: attempt.amountExponent,
-    currency: attempt.currency,
-  },
-  refundTarget:
-    attempt.refundState === "not_required"
-      ? null
-      : {
-          value: attempt.refundTargetValue ?? attempt.amountValue,
-          exponent: attempt.amountExponent,
-          currency: attempt.currency,
-        },
-  refundedAmount:
-    attempt.refundedAmountValue === null
-      ? null
-      : {
-          value: attempt.refundedAmountValue,
-          exponent: attempt.amountExponent,
-          currency: attempt.currency,
-        },
-  refundedAt: attempt.refundedAt ? toIsoString(attempt.refundedAt) : null,
-  createdAt: toIsoString(attempt.createdAt),
-  providerOrderCreatedAt: attempt.providerOrderCreatedAt?.toString() ?? null,
-  updatedAt: toIsoString(attempt.updatedAt),
-});
 
 const toMoneyTotals = (
   rows: readonly {
@@ -831,21 +368,6 @@ const toCustomerMarketingConsent = (
       }
     : null;
 
-const getReservationTypeLabel = (
-  row: Pick<SafeReservationRow, "reservationDetails">
-) => {
-  if (row.reservationDetails.kind === "meeting-room") return "Meeting Room";
-  if (row.reservationDetails.kind === "office") return "Private Office";
-  if (row.reservationDetails.kind === "table") return "Team Table";
-  return getWorkspaceProductByTier(row.reservationDetails.entryTier).label;
-};
-
-/** The 365 Workspace calendar dates ending today. */
-const getReservationActivityRange = () => {
-  const to = getCurrentWorkspaceDate();
-  return { from: to.subtract({ days: 364 }), to };
-};
-
 const isReservationInRange = (
   reservation: DotyposReservation,
   range: AdministrationReservationDateRange,
@@ -880,277 +402,6 @@ const countLinkedReservations = (input: {
         : [];
     })
   ).size;
-
-type LiveReservationDetails = {
-  readonly reservation: DotyposReservation | null;
-  readonly customer: DotyposCustomer | null;
-};
-
-/**
- * A reservation is refunded once Nexi reports a refund for every payment that
- * required one. Any successful refund counts, including a partial one.
- */
-/**
- * The withdrawal owes a refund its cancellation hasn't put on the payment
- * yet; once cancelled, the payment's own refund state carries it.
- */
-const withdrawalOwesRefund = (withdrawal: ContractWithdrawal) =>
-  withdrawal.refundAmount.value > 0 && withdrawal.contractCancelledAt === null;
-
-const isReservationRefunded = (
-  attempts: readonly Pick<SafePaymentAttemptRow, "provider" | "refundState">[]
-) =>
-  attempts.some(
-    ({ provider, refundState }) =>
-      provider === "nexi" && refundState === "refunded"
-  ) && !attempts.some(needsNexiRefund);
-
-const toReservationSummary = ({
-  attemptRows,
-  latePayment = false,
-  refunded = false,
-  recoveryState,
-  latestPayment = null,
-  live,
-  now,
-  row,
-  withdrawal,
-}: {
-  readonly attemptRows: readonly SafePaymentAttemptRow[];
-  readonly latePayment?: boolean;
-  /** Nexi reported a refund for every payment attempt that required one. */
-  readonly refunded?: boolean;
-  readonly recoveryState?: LatePaymentRecoveryState;
-  readonly latestPayment?: AdministrationPaymentAttempt | null;
-  readonly live: LiveReservationDetails;
-  /** When the live details were read, for the customer's lifecycle. */
-  readonly now: Date;
-  readonly row: SafeReservationRow;
-  /** The customer's withdrawal from the reservation, if they withdrew. */
-  readonly withdrawal?: ContractWithdrawal;
-}): AdministrationReservationSummary => {
-  // An early-setup booking's Dotypos start is its setup start, so show the
-  // booked start beside it. Other bookings keep the provider's values as is;
-  // derived starts use the provider's millisecond ISO format.
-  const earlySetup = Option.fromNullishOr(live.reservation).pipe(
-    Option.map((reservation) =>
-      decodeBookedReservation(reservation, row.reservationDetails)
-    ),
-    Option.flatMap(({ setupStart, start }) => Option.all({ setupStart, start }))
-  );
-  const dotyposStatus = live.reservation?.status;
-  return {
-    id: row.id,
-    ...(withdrawal && {
-      withdrawal: {
-        refundAmount: withdrawal.refundAmount,
-        refundAmountDue: getRefundAmountDue(
-          withdrawal.refundAmount,
-          attemptRows.find(({ id }) => id === row.activePaymentAttemptId)
-            ?.refundedAmountValue ?? null
-        ),
-        settlement: getWithdrawalSettlementStatus(withdrawal).settlement,
-      },
-    }),
-    dotyposReservationId: row.dotyposReservationId,
-    customerId: row.dotyposCustomerId,
-    customer: live.customer
-      ? describeAdministrationCustomer(live.customer, now)
-      : null,
-    liveDetailsAvailable: Boolean(live.reservation),
-    startsAt: Option.match(earlySetup, {
-      onNone: () => live.reservation?.startDate ?? null,
-      onSome: ({ start }) => temporalInstantToIsoString(start),
-    }),
-    endsAt: live.reservation?.endDate ?? null,
-    setupStartsAt: Option.match(earlySetup, {
-      onNone: () => null,
-      onSome: ({ setupStart }) => temporalInstantToIsoString(setupStart),
-    }),
-    date: live.reservation
-      ? getReservationDate(live.reservation, row.reservationDetails)
-      : null,
-    type: row.reservationDetails.kind,
-    product: getAdministrationReservationProduct(row.reservationDetails),
-    typeLabel: getReservationTypeLabel(row),
-    purpose: row.reservationPurpose,
-    status: getAdministrationReservationStatus({
-      dotyposStatus,
-      failureCode: row.failureCode,
-      fulfillmentState: row.fulfillmentState,
-      latePayment,
-      latePaymentRecovery: recoveryState,
-      paymentState: row.paymentState,
-      refunded,
-      reservationState: row.reservationState,
-      withdrawn: Boolean(withdrawal),
-    }),
-    ...getAdministrationReservationStatusNoteFields(
-      getReservationStatusNote({
-        dotyposStatus,
-        failureCode: row.failureCode,
-        latePayment,
-        needsRefund:
-          attemptRows.some(needsNexiRefund) ||
-          (withdrawal !== undefined && withdrawalOwesRefund(withdrawal)),
-        recoveryState,
-        refunded,
-        reservationState: row.reservationState,
-      })
-    ),
-    createdAt: toIsoString(row.createdAt),
-    latestPayment,
-    updatedAt: toIsoString(row.updatedAt),
-  };
-};
-
-const bookingStatusLabels = {
-  NEW: "New",
-  CONFIRMED: "Confirmed",
-  CANCELLED: "Cancelled",
-} as const;
-
-/** The table Dotypos lists under a booking's table id, if any. */
-const findBookingTable = (
-  tables: readonly DotyposTable[],
-  bookingTableId: DotyposReservation["_tableId"]
-) => {
-  return bookingTableId
-    ? (tables.find(({ id }) => id === bookingTableId) ?? null)
-    : null;
-};
-
-/** Where a booking's table stands, if Dotypos still lists the table. */
-const toBookingTableLocation = (table: DotyposTable | null) => ({
-  tableName: table?.name ?? null,
-  tableLocation: table?.locationName ?? null,
-});
-
-/** The Workspace reservation a booking belongs to, if one links it. */
-const toLinkedReservation = (row: SafeReservationRow | null) =>
-  row
-    ? {
-        id: row.id,
-        label: getReservationTypeLabel(row),
-        product: getAdministrationReservationProduct(row.reservationDetails),
-      }
-    : null;
-
-const toBookingSummary = ({
-  booking,
-  customer,
-  now,
-  row,
-  table,
-}: {
-  readonly booking: DotyposReservation;
-  readonly customer: DotyposCustomer | null;
-  /** When the customer was read, for its lifecycle. */
-  readonly now: Date;
-  readonly row: SafeReservationRow | null;
-  readonly table: DotyposTable | null;
-}): AdministrationBookingSummary => {
-  const customerId = booking._customerId;
-  const tableId = booking._tableId;
-
-  return {
-    id: booking.id,
-    customerId: customerId ?? null,
-    customer:
-      customerId && customer
-        ? describeAdministrationCustomer(customer, now)
-        : null,
-    startsAt: getBookedStartsAt(booking, row?.reservationDetails),
-    endsAt: booking.endDate,
-    seats: booking.seats,
-    status: booking.status,
-    statusLabel: bookingStatusLabels[booking.status],
-    tableId: tableId ?? null,
-    ...toBookingTableLocation(table),
-    linkedReservation: toLinkedReservation(row),
-    createdAt: booking.created ?? null,
-    updatedAt: booking.versionDate ?? null,
-  };
-};
-
-/** The booking of a reservation's live Dotypos details, if it has one. */
-const toLinkedBookingSummary = ({
-  live,
-  now,
-  row,
-  table,
-}: {
-  readonly live: LiveReservationDetails;
-  readonly now: Date;
-  readonly row: SafeReservationRow;
-  readonly table: DotyposTable | null;
-}) =>
-  live.reservation && row.dotyposReservationId
-    ? toBookingSummary({
-        booking: { ...live.reservation, id: row.dotyposReservationId },
-        customer: live.customer,
-        now,
-        row,
-        table,
-      })
-    : null;
-
-/**
- * Whether a late payment leaves the reservation needing a refund. The latest
- * recovery decides once one ran; before that, any late payment Nexi reported
- * does.
- */
-const isLatePaymentRefundRequired = (
-  recoveryState: LatePaymentRecoveryState | undefined,
-  latePaymentEvents: readonly LatePaymentEventRow[]
-) =>
-  recoveryState
-    ? recoveryState === "refund_required"
-    : latePaymentEvents.length > 0;
-
-type AccessGrantInstantField =
-  | "scheduledStartsAt"
-  | "startsAt"
-  | "endsAt"
-  | "createdAt"
-  | "updatedAt";
-
-type AccessGrantOptionalInstantField =
-  | "provisioningStartedAt"
-  | "issuedAt"
-  | "failedAt";
-
-/** A reservation's access grant as Workspace stores it. */
-type StoredReservationAccessGrant = Omit<
-  AdministrationReservationAccessGrant,
-  "accessName" | AccessGrantInstantField | AccessGrantOptionalInstantField
-> & {
-  /** Null on grants created before names were stored. */
-  readonly accessName: string | null;
-} & {
-  readonly [Field in AccessGrantInstantField]: Temporal.Instant;
-} & {
-  readonly [Field in AccessGrantOptionalInstantField]: Temporal.Instant | null;
-};
-
-const toNullableIsoString = (instant: Temporal.Instant | null) =>
-  instant?.toString() ?? null;
-
-const toAccessGrantDetail = (
-  grant: StoredReservationAccessGrant,
-  reservationId: WorkspaceReservationId
-): AdministrationReservationAccessGrant => ({
-  ...grant,
-  accessName: getReservationAccessName({ ...grant, reservationId }),
-  scheduledStartsAt: grant.scheduledStartsAt.toString(),
-  startsAt: grant.startsAt.toString(),
-  endsAt: grant.endsAt.toString(),
-  provisioningStartedAt: toNullableIsoString(grant.provisioningStartedAt),
-  issuedAt: toNullableIsoString(grant.issuedAt),
-  failedAt: toNullableIsoString(grant.failedAt),
-  createdAt: grant.createdAt.toString(),
-  updatedAt: grant.updatedAt.toString(),
-});
 
 const getDateRangeBounds = (startDate: string, endDate: string) => {
   const start = Temporal.PlainDate.from(startDate).toZonedDateTime({
@@ -1198,240 +449,6 @@ const customerWithSuccessfulReservationAmong = (
           successfulReservationCondition
         )}
       )`;
-
-const reservationStatusSort = sql<string>`case
-  when ${workspaceReservations.fulfillmentState} = 'failed' then 'Confirmation issue'
-  when ${workspaceReservations.reservationState} = 'cancellation_failed' then 'Cancellation issue'
-  when ${workspaceReservations.reservationState} = 'cancelled'
-    and ${workspaceReservations.failureCode} = 'payment_abandoned_after_provider_cutoff'
-    then 'Abandoned'
-  when ${workspaceReservations.reservationState} = 'cancelled' then 'Cancelled'
-  when ${workspaceReservations.fulfillmentState} = 'fulfilled' then 'Complete'
-  when ${workspaceReservations.reservationState} = 'cancelling' then 'Cancelling'
-  when ${workspaceReservations.reservationState} = 'hold_expired' then 'Expired'
-  when ${workspaceReservations.fulfillmentState} = 'awaiting_delivery'
-    then 'Delivering confirmation'
-  when ${workspaceReservations.paymentState} = 'paid'
-    or ${workspaceReservations.fulfillmentState} = 'processing'
-    or ${workspaceReservations.reservationState} in ('confirming', 'confirmed')
-    then 'Confirming'
-  when ${workspaceReservations.paymentState} = 'pending' then 'Payment pending'
-  when ${workspaceReservations.paymentState} = 'failed'
-    and ${workspaceReservations.reservationState} = 'held' then 'Payment failed'
-  when ${workspaceReservations.paymentState} = 'expired'
-    and ${workspaceReservations.reservationState} = 'held' then 'Payment expired'
-  when ${workspaceReservations.reservationState} = 'held'
-    and ${workspaceReservations.paymentState} in ('not_started', 'cancelled')
-    then 'Awaiting payment'
-  when ${workspaceReservations.reservationState} in ('draft', 'creating_hold')
-    then 'Starting'
-  else 'In progress'
-end`;
-
-const reservationTypeSort = sql<string>`case
-  when ${StoredReservationDetails.kind} = 'meeting-room'
-    then 'Meeting Room'
-  when ${StoredReservationDetails.kind} = 'table'
-    then 'Team Table'
-  else 'Cowork ' || initcap(${StoredReservationDetails.property("cowork", "tier")})
-end`;
-
-const excludeReservationFamily = (
-  family: AdministrationReservationFamily | undefined
-) =>
-  family === undefined
-    ? undefined
-    : sql`${StoredReservationDetails.kind} is distinct from ${family}`;
-
-const getReservationOrderBy = (input: {
-  readonly direction?: AdministrationReservationSortDirection;
-  readonly sort?: Exclude<AdministrationReservationSort, "date">;
-}) => {
-  const order = input.direction === "asc" ? asc : desc;
-  const fields = {
-    created: workspaceReservations.createdAt,
-    reservation: reservationTypeSort,
-    status: reservationStatusSort,
-  } as const;
-  const field = fields[input.sort ?? "created"];
-  return [order(field), order(workspaceReservations.id)] as const;
-};
-
-const buildTimeline = (row: SafeReservationRow) => {
-  const items: AdministrationTimelineItem[] = [
-    {
-      id: "workflow-created",
-      event: { source: "reservation", kind: "workflow_created" },
-      title: "Checkout workflow created",
-      description: "Deskohub created the local reservation workflow.",
-      occurredAt: toIsoString(row.createdAt),
-      tone: "neutral",
-    },
-  ];
-  const add = (
-    id: string,
-    kind: AdministrationReservationTimelineEvent["kind"],
-    title: string,
-    description: string,
-    occurredAt: Temporal.Instant | null,
-    tone: AdministrationTimelineItem["tone"]
-  ) => {
-    if (occurredAt) {
-      items.push({
-        id,
-        event: { source: "reservation", kind },
-        title,
-        description,
-        occurredAt: toIsoString(occurredAt),
-        tone,
-      });
-    }
-  };
-  add(
-    "reservation-created",
-    "reservation_held",
-    "Reservation held",
-    "The booking was held for the customer.",
-    row.reservationCreatedAt,
-    "neutral"
-  );
-  add(
-    "payment-paid",
-    "payment_recorded",
-    "Payment recorded by Deskohub",
-    "Deskohub verified the provider payment and marked the reservation paid.",
-    row.paidAt,
-    "positive"
-  );
-  add(
-    "reservation-confirmed",
-    "reservation_confirmed",
-    "Reservation confirmed",
-    "The reservation was confirmed.",
-    row.reservationConfirmedAt,
-    "positive"
-  );
-  add(
-    "fulfilled",
-    "access_delivered",
-    "Customer access sent",
-    "The customer confirmation was delivered.",
-    row.fulfilledAt,
-    "positive"
-  );
-  add(
-    "fulfillment-failed",
-    "confirmation_failed",
-    "Customer confirmation failed",
-    "The confirmation could not be completed.",
-    row.fulfillmentFailedAt,
-    "warning"
-  );
-  add(
-    "hold-expired",
-    "hold_expired",
-    "Reservation hold expired",
-    "The held reservation reached its expiry time.",
-    row.reservationHoldExpiredAt,
-    "warning"
-  );
-  add(
-    "cancelled",
-    "hold_cancelled",
-    "Reservation cancelled",
-    "The held reservation was cancelled.",
-    row.reservationCancelledAt,
-    "warning"
-  );
-  return items.toSorted((left, right) =>
-    left.occurredAt.localeCompare(right.occurredAt)
-  );
-};
-
-// These timeline and operator notices refer to Nexi refunds. Fio
-// reconciliation is projected from the movement evidence instead.
-const nexiLatePaymentAttempt = and(
-  eq(latePaymentRecoveries.paymentAttemptId, paymentAttempts.id),
-  eq(paymentAttempts.provider, "nexi")
-);
-
-const latePaymentRecoverySelection = {
-  paymentAttemptId: latePaymentRecoveries.paymentAttemptId,
-  reservationId: latePaymentRecoveries.workspaceReservationId,
-  state: latePaymentRecoveries.state,
-  failureCode: latePaymentRecoveries.failureCode,
-  verifiedPaidAt: latePaymentRecoveries.verifiedPaidAt,
-  completedAt: latePaymentRecoveries.completedAt,
-} as const;
-
-const latePaymentSelection = {
-  eventId: webhookEvents.eventId,
-  receivedAt: webhookEvents.receivedAt,
-  reservationId: workspaceReservations.id,
-} as const;
-
-const latePaymentCondition = (
-  reservationIds: readonly WorkspaceReservationId[]
-) =>
-  and(
-    equalsAny(workspaceReservations.id, reservationIds),
-    eq(webhookEvents.errorCode, "nexi_webhook_late_payment")
-  );
-
-/** The facts the reservation detail decides a restore from. */
-type ReservationRestorationSource = {
-  readonly accessGrant: Pick<StoredReservationAccessGrant, "state"> | null;
-  readonly attemptRows: readonly SafePaymentAttemptRow[];
-  readonly cancellationEmailSentAt: Temporal.Instant | null;
-  readonly checkoutSessionKey: CheckoutSessionKey;
-  readonly live: LiveReservationDetails;
-  readonly row: SafeReservationRow;
-};
-
-/**
- * The access span of a reservation restorable apart from its checkout
- * session, from the span Dotypos holds, as the restore reads it. None when
- * Dotypos can't read the booking now, so the restore would fail now too.
- */
-const loadRestorableAccess = ({
-  live,
-  row,
-}: Pick<ReservationRestorationSource, "live" | "row">): Effect.Effect<
-  Option.Option<{ readonly reservedUntil: Temporal.Instant }>
-> =>
-  Option.fromNullishOr(live.reservation).pipe(
-    Option.filter(() =>
-      canRestoreReservation(row, { hasActiveSuccessor: false })
-    ),
-    Option.match({
-      onNone: () => Effect.succeedNone,
-      onSome: (reservation) =>
-        getDotyposReservationAccessTiming({
-          reservationId: row.id,
-          reservation: decodeBookedReservation(
-            reservation,
-            row.reservationDetails
-          ),
-        }).pipe(Effect.option),
-    })
-  );
-
-const getReservationRestoration = (
-  input: Pick<
-    ReservationRestorationSource,
-    "accessGrant" | "attemptRows" | "cancellationEmailSentAt"
-  > & {
-    readonly access: { readonly reservedUntil: Temporal.Instant };
-    readonly now: Temporal.Instant;
-  }
-): Omit<AdministrationReservationRestoration, "issuesNewInvoice"> => ({
-  cancellationEmailRecorded: input.cancellationEmailSentAt !== null,
-  // An ended reservation needs no access; the grant state can't change that.
-  issuesNewAccess:
-    getRestoredReservationAccess(input.accessGrant, input.access, input.now) !==
-    "not_needed",
-  ...getRestorationRefund(input.attemptRows),
-});
 
 export class AdministrationService extends Context.Service<
   AdministrationService,
@@ -1576,1072 +593,19 @@ export class AdministrationService extends Context.Service<
     Effect.gen(function* () {
       const { db } = yield* WorkspaceDatabase;
       const dotypos = yield* DotyposService;
-      const reservationHistory = yield* PostHogReservationHistory;
       const paymentAdministration = yield* PaymentAdministrationService;
-      const reservationAuthors = yield* ReservationAuthorDirectory;
-      const reservations = yield* WorkspaceReservationRepository;
       const customerDirectory = yield* AdministrationCustomerDirectory;
-      const reservationInvoices = yield* ReservationInvoiceService;
-
-      /**
-       * Whether restoring the reservation reissues its cancelled invoice, as
-       * the restore plans it. An unreadable invoice or a failed read issues
-       * none, so the preview promises none.
-       */
-      const isInvoiceReissuedOnRestore = (
-        reservationId: WorkspaceReservationId
-      ) =>
-        reservationInvoices.planRestoredInvoice({ reservationId }).pipe(
-          Effect.map((plan) => plan.kind === "reissue"),
-          Effect.catch((cause) =>
-            Effect.logWarning(
-              "The restore preview could not read the reservation's cancelled invoice.",
-              cause
-            ).pipe(Effect.as(false))
-          )
-        );
-
-      const loadLiveReservation = Effect.fn(
-        "AdministrationService.loadLiveReservation"
-      )((row: SafeReservationRow): Effect.Effect<LiveReservationDetails> => {
-        const loadCustomer = dotypos.getCustomer(row.dotyposCustomerId).pipe(
-          Effect.map(
-            (customer): LiveReservationDetails => ({
-              reservation: null,
-              customer: Option.getOrNull(customer),
-            })
-          ),
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Live customer details unavailable", {
-              cause,
-              workspaceReservationId: row.id,
-            }).pipe(Effect.as({ reservation: null, customer: null } as const));
-          })
-        );
-
-        if (!row.dotyposReservationId) return loadCustomer;
-
-        return dotypos.getReservation(row.dotyposReservationId).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => loadCustomer,
-              onSome: ({ customer, reservation }) =>
-                Effect.succeed<LiveReservationDetails>({
-                  customer,
-                  reservation,
-                }),
-            })
-          ),
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Live booking details unavailable", {
-              cause,
-              workspaceReservationId: row.id,
-            }).pipe(Effect.andThen(loadCustomer));
-          })
-        );
-      });
-
-      const loadAuthor = Effect.fn("AdministrationService.loadAuthor")(
-        function* (
-          accountId: CustomerAccountId,
-          customerId: DotyposCustomerId
-        ) {
-          const author = (yield* reservationAuthors.describe([accountId])).get(
-            accountId
-          );
-          if (!author) return { kind: "unavailable" } as const;
-          if (isCustomerOwnAuthor(author, customerId)) return null;
-          if (author.kind === "deleted") return { kind: "deleted" } as const;
-          const customer = author.dotyposCustomerId
-            ? (yield* customerDirectory.findMany([
-                author.dotyposCustomerId,
-              ])).get(author.dotyposCustomerId)
-            : undefined;
-          const name: AdministrationCustomerName =
-            customer && author.dotyposCustomerId
-              ? nameAdministrationCustomer(customer, yield* DateTime.nowAsDate)
-              : {
-                  displayName: unnamedCustomerDisplayName,
-                  hasName: false,
-                  lifecycle: "active",
-                };
-          return {
-            kind: "account",
-            customerId: author.dotyposCustomerId,
-            ...name,
-            // An inactive customer's contacts are never shown. The contract
-            // requires a string, so the login email becomes empty.
-            email: name.lifecycle === "active" ? author.email : "",
-          } as const;
-        },
-        (effect, accountId) =>
-          effect.pipe(
-            Effect.catch((cause) => {
-              unstable_rethrow(cause);
-              return Effect.logWarning("Reservation author unavailable", {
-                cause,
-                accountId,
-              }).pipe(Effect.as({ kind: "unavailable" } as const));
-            })
-          )
-      );
-
-      const loadLiveReservations = Effect.fn(
-        "AdministrationService.loadLiveReservations"
-      )(function* <E = never>(
-        rows: readonly SafeReservationRow[],
-        knownReservations:
-          | ReadonlyMap<DotyposReservationId, DotyposReservation>
-          | undefined,
-        policy: ProviderReadPolicy<E>
-      ) {
-        const missingReservationIds = rows.flatMap((row) =>
-          row.dotyposReservationId &&
-          !knownReservations?.has(row.dotyposReservationId)
-            ? [row.dotyposReservationId]
-            : []
-        );
-        const loadedReservations = yield* dotypos
-          .getReservationsByIds(missingReservationIds, {
-            concurrency: 3,
-            ...(policy.kind === "degrade" && {
-              onBatchFailure: (cause) =>
-                degradeProviderRead.recover(
-                  {
-                    cause,
-                    message: "Live booking details unavailable",
-                    source: "booking-details",
-                  },
-                  undefined
-                ),
-            }),
-          })
-          .pipe(
-            Effect.catch(
-              recoverProviderRead(
-                policy,
-                {
-                  message: "Live booking details unavailable",
-                  source: "booking-details",
-                },
-                new Map<DotyposReservationId, DotyposReservation>()
-              )
-            )
-          );
-        const reservationsById = new Map([
-          ...(knownReservations ?? []),
-          ...loadedReservations,
-        ]);
-        const customerIds = [
-          ...new Set(
-            rows.map((row) => {
-              const reservation = row.dotyposReservationId
-                ? reservationsById.get(row.dotyposReservationId)
-                : undefined;
-              return reservation?._customerId ?? row.dotyposCustomerId;
-            })
-          ),
-        ];
-        const customersById = yield* customerDirectory.findMany(
-          customerIds,
-          policy
-        );
-
-        return rows.map((row) => {
-          const reservation = row.dotyposReservationId
-            ? (reservationsById.get(row.dotyposReservationId) ?? null)
-            : null;
-          const customerId = reservation?._customerId ?? row.dotyposCustomerId;
-          return {
-            live: {
-              reservation,
-              customer: customersById.get(customerId) ?? null,
-            },
-            row,
-          };
-        });
-      });
-
-      const enrichRows = Effect.fn("AdministrationService.enrichRows")(
-        function* <E = never>(
-          rows: readonly SafeReservationRow[],
-          knownReservations?: ReadonlyMap<
-            DotyposReservationId,
-            DotyposReservation
-          >,
-          policy: ProviderReadPolicy<E> = degradeProviderRead
-        ) {
-          if (rows.length === 0) return [];
-          const {
-            attemptRows,
-            latePaymentRows,
-            liveRows,
-            recoveryRows,
-            withdrawalRows,
-          } = yield* Effect.all(
-            {
-              withdrawalRows: db
-                .select()
-                .from(contractWithdrawals)
-                .where(
-                  and(
-                    eq(contractWithdrawals.contractKind, "reservation"),
-                    equalsAny(
-                      contractWithdrawals.contractId,
-                      rows.map(({ id }) => id)
-                    )
-                  )
-                ),
-              attemptRows: db
-                .select(safePaymentAttemptSelection)
-                .from(paymentAttempts)
-                .where(
-                  equalsAny(
-                    paymentAttempts.workspaceReservationId,
-                    rows.map(({ id }) => id)
-                  )
-                )
-                .orderBy(desc(paymentAttempts.createdAt)),
-              latePaymentRows: db
-                .select(latePaymentSelection)
-                .from(webhookEvents)
-                .innerJoin(
-                  paymentAttempts,
-                  eq(webhookEvents.paymentAttemptId, paymentAttempts.id)
-                )
-                .innerJoin(
-                  workspaceReservations,
-                  eq(
-                    workspaceReservations.id,
-                    paymentAttempts.workspaceReservationId
-                  )
-                )
-                .where(latePaymentCondition(rows.map(({ id }) => id))),
-              recoveryRows: db
-                .select(latePaymentRecoverySelection)
-                .from(latePaymentRecoveries)
-                .innerJoin(paymentAttempts, nexiLatePaymentAttempt)
-                .where(
-                  equalsAny(
-                    latePaymentRecoveries.workspaceReservationId,
-                    rows.map(({ id }) => id)
-                  )
-                )
-                .orderBy(asc(latePaymentRecoveries.createdAt)),
-              liveRows: loadLiveReservations(rows, knownReservations, policy),
-            },
-            { concurrency: 3 }
-          );
-          const latePaymentReservationIds = new Set(
-            latePaymentRows.map(({ reservationId }) => reservationId)
-          );
-          const attemptsByReservation = Map.groupBy(
-            attemptRows,
-            ({ workspaceReservationId }) => workspaceReservationId
-          );
-          const recoveryByReservation = new Map(
-            recoveryRows.map((recovery) => [recovery.reservationId, recovery])
-          );
-          const withdrawalByReservation = new Map(
-            withdrawalRows.map((withdrawal) => [
-              withdrawal.contractId,
-              toContractWithdrawal(withdrawal),
-            ])
-          );
-          const latestPaymentByReservation = new Map<
-            WorkspaceReservationId | null,
-            AdministrationPaymentAttempt
-          >();
-          for (const attempt of attemptRows) {
-            if (
-              !latestPaymentByReservation.has(attempt.workspaceReservationId)
-            ) {
-              latestPaymentByReservation.set(
-                attempt.workspaceReservationId,
-                toAdministrationPaymentAttempt(attempt)
-              );
-            }
-          }
-
-          const now = yield* DateTime.nowAsDate;
-          return liveRows.map(({ live, row }) => {
-            const attempts = attemptsByReservation.get(row.id) ?? [];
-            return toReservationSummary({
-              attemptRows: attempts,
-              latestPayment: latestPaymentByReservation.get(row.id) ?? null,
-              latePayment: recoveryByReservation.has(row.id)
-                ? recoveryByReservation.get(row.id)?.state === "refund_required"
-                : latePaymentReservationIds.has(row.id),
-              recoveryState: recoveryByReservation.get(row.id)?.state,
-              refunded: isReservationRefunded(attempts),
-              live,
-              now,
-              row,
-              withdrawal: withdrawalByReservation.get(row.id),
-            });
-          });
-        }
-      );
-
-      const loadBookingTables = () =>
-        dotypos.getTables().pipe(
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Booking table details unavailable", {
-              cause,
-            }).pipe(Effect.as([] as const));
-          })
-        );
-
-      /**
-       * Keeps the bookings whose booked start falls in the range. Only a
-       * booking that early setup would hold from the previous date can
-       * change date, so only those read their stored details.
-       */
-      const keepBookedInRange = Effect.fn(
-        "AdministrationService.keepBookedInRange"
-      )(function* (
-        reservations: ReadonlyMap<DotyposReservationId, DotyposReservation>,
-        range: AdministrationReservationDateRange
-      ) {
-        const shiftedIds = [...reservations].flatMap(([id, reservation]) =>
-          isHeldFromPreviousDateWithEarlySetup(reservation) ? [id] : []
-        );
-        if (shiftedIds.length === 0) return reservations;
-        const detailsById = yield* loadEarlySetupDetails(db, shiftedIds);
-        // The other bookings' held date is their booked date, which the
-        // held bounds already keep in the range.
-        const shifted = new Set(shiftedIds);
-        return new Map(
-          [...reservations].filter(
-            ([id, reservation]) =>
-              !shifted.has(id) ||
-              isAdministrationDateInRange(
-                getReservationDate(reservation, detailsById.get(id)),
-                range
-              )
-          )
-        );
-      });
-
-      /**
-       * The Dotypos bookings whose booked start falls in the range, by ID, in
-       * Dotypos start order. Dotypos holds an early-setup meeting room from
-       * before its booked start, so the read starts that much earlier.
-       */
-      const loadReservationRangeMap = <E = never>(
-        range: AdministrationReservationDateRange | undefined,
-        policy: ProviderReadPolicy<E> = degradeProviderRead
-      ) => {
-        if (!range) return Effect.succeed(undefined);
-        return dotypos
-          .listReservations({
-            ...getAdministrationReservationHeldRangeBounds(range),
-            order: "startDateAscending",
-          })
-          .pipe(
-            Effect.map(
-              (reservations) =>
-                new Map(
-                  reservations.map(
-                    (reservation) => [reservation.id, reservation] as const
-                  )
-                )
-            ),
-            Effect.catch(
-              recoverProviderRead(
-                policy,
-                {
-                  annotations: range,
-                  message: "Reservation date filter unavailable",
-                  source: "booking-dates",
-                },
-                null
-              )
-            ),
-            Effect.flatMap((reservations) =>
-              reservations
-                ? keepBookedInRange(reservations, range)
-                : Effect.succeed(reservations)
-            )
-          );
-      };
-
-      /**
-       * The IDs of bookings given in Dotypos start order, earliest first, in
-       * booked-start order in the direction. Early setup holds a meeting room
-       * from before its booked start, so Dotypos start order can put it ahead
-       * of a booking that starts in between.
-       */
-      const orderByBookedStart = Effect.fn(
-        "AdministrationService.orderByBookedStart"
-      )(function* (
-        bookings: readonly (DotyposReservation & {
-          readonly id: DotyposReservationId;
-        })[],
-        direction: AdministrationReservationExportInput["direction"]
-      ) {
-        const earlySetupDetails = yield* loadEarlySetupDetails(
-          db,
-          getEarlySetupOrderCandidates(bookings).map(({ id }) => id)
-        );
-        const ids = sortByBookedStart(bookings, earlySetupDetails).map(
-          ({ id }) => id
-        );
-        return direction === "asc" ? ids : ids.toReversed();
-      });
-
-      const loadReservationDateOrder = Effect.fn(
-        "AdministrationService.loadReservationDateOrder"
-      )(function* <E>(
-        input: AdministrationReservationExportInput,
-        hasDateRange: boolean,
-        dateReservations:
-          | ReadonlyMap<DotyposReservationId, DotyposReservation>
-          | null
-          | undefined,
-        policy: ProviderReadPolicy<E>
-      ) {
-        if (hasDateRange) {
-          if (!dateReservations) return null;
-          return yield* orderByBookedStart(
-            [...dateReservations].map(([id, reservation]) => ({
-              ...reservation,
-              id,
-            })),
-            input.direction
-          );
-        }
-        const bookings = yield* dotypos
-          .listReservations({
-            ...(input.customerId && { customerId: input.customerId }),
-            order:
-              input.direction === "asc"
-                ? "startDateAscending"
-                : "startDateDescending",
-          })
-          .pipe(
-            Effect.catch(
-              recoverProviderRead(
-                policy,
-                {
-                  message: "Reservation date sorting unavailable",
-                  source: "booking-dates",
-                },
-                null
-              )
-            )
-          );
-        if (!bookings) return null;
-        // Dotypos ordered them in the requested direction.
-        return yield* orderByBookedStart(
-          input.direction === "asc" ? bookings : bookings.toReversed(),
-          input.direction
-        );
-      });
-
-      const countReservationsNeedingRefund = Effect.fn(
-        "AdministrationService.countReservationsNeedingRefund"
-      )(function* () {
-        const [row] = yield* db
-          .select({ value: count() })
-          .from(workspaceReservations)
-          .where(reservationStatusCondition("needs_refund"));
-        return Number(row?.value ?? 0);
-      });
-
-      /**
-       * The SQL condition of the list filters, with the Dotypos bookings that
-       * decide date filtering and, for the date sort, the provider order.
-       */
-      const loadReservationListScope = Effect.fn(
-        "AdministrationService.loadReservationListScope"
-      )(function* <E = never>(
-        input: AdministrationReservationExportInput &
-          ReservationFamilyExclusion,
-        policy: ProviderReadPolicy<E> = degradeProviderRead
-      ) {
-        const dateRange = getAdministrationReservationDateRange(input);
-        const dateReservations = yield* loadReservationRangeMap(
-          dateRange,
-          policy
-        );
-        const conditions: (SQL | undefined)[] = [
-          input.includePassDays
-            ? undefined
-            : isNull(workspaceReservations.passId),
-          excludeReservationFamily(input.excludedType),
-        ];
-        if (input.customerId) {
-          conditions.push(
-            eq(workspaceReservations.dotyposCustomerId, input.customerId)
-          );
-        }
-        if (input.status)
-          conditions.push(reservationStatusCondition(input.status));
-        if (input.type) {
-          conditions.push(
-            sql`${StoredReservationDetails.kind} = ${input.type}`
-          );
-        }
-        if (dateRange) {
-          const ids = dateReservations ? [...dateReservations.keys()] : [];
-          conditions.push(
-            ids.length > 0
-              ? equalsAny(workspaceReservations.dotyposReservationId, ids)
-              : sql`false`
-          );
-        }
-        const orderedProviderIds =
-          input.sort === "date"
-            ? yield* loadReservationDateOrder(
-                input,
-                Boolean(dateRange),
-                dateReservations,
-                policy
-              )
-            : undefined;
-        return {
-          dateRange,
-          dateReservations,
-          orderedProviderIds,
-          where: and(...conditions),
-        };
-      });
-
-      /**
-       * The matching rows in list order: one page of them, or every row when
-       * no page is given.
-       */
-      const selectReservationListRows = Effect.fn(
-        "AdministrationService.selectReservationListRows"
-      )(function* ({
-        direction,
-        orderedProviderIds,
-        page,
-        sort,
-        where,
-      }: Pick<AdministrationReservationExportInput, "direction" | "sort"> & {
-        readonly orderedProviderIds:
-          | readonly DotyposReservationId[]
-          | null
-          | undefined;
-        readonly page?: { readonly offset: number; readonly pageSize: number };
-        readonly where: SQL | undefined;
-      }) {
-        if (orderedProviderIds) {
-          const references = yield* db
-            .select({
-              id: workspaceReservations.id,
-              externalId: workspaceReservations.dotyposReservationId,
-            })
-            .from(workspaceReservations)
-            .where(where);
-          const pageIds = getAdministrationExternalOrderPageIds({
-            offset: page?.offset ?? 0,
-            orderedExternalIds: orderedProviderIds,
-            pageSize: page?.pageSize ?? references.length,
-            references,
-          });
-          const pageRows =
-            pageIds.length === 0
-              ? []
-              : yield* db
-                  .select(safeReservationSelection)
-                  .from(workspaceReservations)
-                  .where(equalsAny(workspaceReservations.id, pageIds))
-                  .pipe(Effect.flatMap(StoredReservationDetails.decodeRows));
-          const rowById = new Map(pageRows.map((row) => [row.id, row]));
-          return pageIds.flatMap((id) => {
-            const row = rowById.get(id);
-            return row ? [row] : [];
-          });
-        }
-        const rows = db
-          .select(safeReservationSelection)
-          .from(workspaceReservations)
-          .where(where)
-          .orderBy(
-            ...getReservationOrderBy({
-              direction,
-              sort: sort === "date" ? "created" : sort,
-            })
-          );
-        const selected = yield* page
-          ? rows.limit(page.pageSize).offset(page.offset)
-          : rows;
-        return yield* StoredReservationDetails.decodeRows(selected);
-      });
-
-      const listReservations = Effect.fn(
-        "AdministrationService.listReservations"
-      )(function* (input: ReservationListInput) {
-        const pageSize = input.pageSize ?? reservationPageSize;
-        const { dateRange, dateReservations, orderedProviderIds, where } =
-          yield* loadReservationListScope(input);
-
-        const countRows = yield* db
-          .select({ value: count() })
-          .from(workspaceReservations)
-          .where(where);
-        const total = Number(countRows[0]?.value ?? 0);
-        const pagination = getAdministrationPagination({
-          pageSize,
-          requestedPage: input.page,
-          total,
-        });
-        const rows = yield* selectReservationListRows({
-          direction: input.direction,
-          orderedProviderIds,
-          page: { offset: pagination.offset, pageSize },
-          sort: input.sort,
-          where,
-        });
-        return {
-          items: yield* enrichRows(rows, dateReservations ?? undefined),
-          page: pagination.page,
-          pageCount: pagination.pageCount,
-          total,
-          dateFilterUnavailable: Boolean(
-            dateRange && dateReservations === null
-          ),
-          dateSortUnavailable:
-            input.sort === "date" && orderedProviderIds === null,
-        };
-      });
-
-      const exportReservations = Effect.fn(
-        "AdministrationService.exportReservations"
-      )(function* (input: AdministrationReservationExportInput) {
-        const { dateReservations, orderedProviderIds, where } =
-          yield* loadReservationListScope(input, failProviderRead);
-        const rows = yield* selectReservationListRows({
-          direction: input.direction,
-          orderedProviderIds,
-          sort: input.sort,
-          where,
-        });
-        yield* Effect.annotateCurrentSpan({ reservationCount: rows.length });
-        return yield* enrichRows(
-          rows,
-          dateReservations ?? undefined,
-          failProviderRead
-        );
-      });
-
-      /**
-       * Up to four other Workspace reservations whose bookings Dotypos lists
-       * on the live booking's date. A reservation without a live booking has
-       * none.
-       */
-      const loadSameDateRows = Effect.fnUntraced(function* (
-        row: SafeReservationRow,
-        liveReservation: DotyposReservation | null,
-        excludedType: AdministrationReservationFamily | undefined
-      ) {
-        if (!liveReservation) return [];
-        const date = getReservationDate(
-          liveReservation,
-          row.reservationDetails
-        );
-        const dateReservations = yield* loadReservationRangeMap({
-          from: date,
-          to: date,
-        });
-        const reservationIds = dateReservations
-          ? [...dateReservations.keys()].filter(
-              (reservationId) => reservationId !== row.dotyposReservationId
-            )
-          : [];
-        if (reservationIds.length === 0) return [];
-        return yield* db
-          .select(safeReservationSelection)
-          .from(workspaceReservations)
-          .where(
-            and(
-              inArray(
-                workspaceReservations.dotyposReservationId,
-                reservationIds
-              ),
-              excludeReservationFamily(excludedType)
-            )
-          )
-          .orderBy(desc(workspaceReservations.updatedAt))
-          .limit(4)
-          .pipe(Effect.flatMap(StoredReservationDetails.decodeRows));
-      });
-
-      /**
-       * What restoring the reservation would do, or null when it can't be
-       * restored. Only a reservation restorable apart from its checkout
-       * session needs the successor lookup.
-       */
-      const loadRestoration = Effect.fn(
-        "AdministrationService.loadRestoration"
-      )((input: ReservationRestorationSource) =>
-        loadRestorableAccess(input).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () =>
-                Effect.succeed<Omit<
-                  AdministrationReservationRestoration,
-                  "issuesNewInvoice"
-                > | null>(null),
-              onSome: (access) =>
-                reservations
-                  .findCurrentByCheckoutSessionKey(input.checkoutSessionKey)
-                  .pipe(
-                    Effect.map((successor) =>
-                      canRestoreReservation(input.row, {
-                        hasActiveSuccessor: successor !== null,
-                      })
-                        ? getReservationRestoration({
-                            ...input,
-                            access,
-                            now: Temporal.Now.instant(),
-                          })
-                        : null
-                    )
-                  ),
-            })
-          )
-        )
-      );
-
-      const loadReservation = Effect.fn(
-        "AdministrationService.loadReservation"
-      )(function* (
-        id: WorkspaceReservationId,
-        relatedReservations?: ReservationFamilyExclusion
-      ) {
-        const [reservationRow] = yield* db
-          .select({
-            ...safeReservationSelection,
-            authorAccountId: workspaceReservations.authorAccountId,
-            passId: workspaceReservations.passId,
-            cancellationEmailSentAt:
-              workspaceReservations.cancellationEmailSentAt,
-            checkoutSessionKey: workspaceReservations.checkoutSessionKey,
-          })
-          .from(workspaceReservations)
-          .where(eq(workspaceReservations.id, id))
-          .limit(1)
-          .pipe(Effect.flatMap(StoredReservationDetails.decodeRows));
-        if (!reservationRow) return null;
-        const {
-          authorAccountId,
-          cancellationEmailSentAt,
-          checkoutSessionKey,
-          passId,
-          ...row
-        } = reservationRow;
-
-        const {
-          accessRows,
-          applicationRows,
-          attemptRows,
-          author,
-          history,
-          latePaymentRows,
-          recoveryRows,
-          live,
-          orders,
-          otherRows,
-          tables,
-          withdrawalRows,
-        } = yield* Effect.all(
-          {
-            withdrawalRows: db
-              .select()
-              .from(contractWithdrawals)
-              .where(
-                and(
-                  eq(contractWithdrawals.contractKind, "reservation"),
-                  eq(contractWithdrawals.contractId, row.id)
-                )
-              )
-              .limit(1),
-            accessRows: db
-              .select({
-                id: reservationAccessGrants.id,
-                state: reservationAccessGrants.state,
-                provider: reservationAccessGrants.provider,
-                credentialType: reservationAccessGrants.credentialType,
-                deviceId: reservationAccessGrants.deviceId,
-                providerCredentialId:
-                  reservationAccessGrants.providerCredentialId,
-                accessName: reservationAccessGrants.accessName,
-                scheduledStartsAt:
-                  reservationAccessGrants.scheduledAccessStartsAt,
-                startsAt: reservationAccessGrants.accessStartsAt,
-                endsAt: reservationAccessGrants.accessEndsAt,
-                provisioningStartedAt:
-                  reservationAccessGrants.provisioningStartedAt,
-                issuedAt: reservationAccessGrants.issuedAt,
-                failedAt: reservationAccessGrants.failedAt,
-                failureCode: reservationAccessGrants.failureCode,
-                createdAt: reservationAccessGrants.createdAt,
-                updatedAt: reservationAccessGrants.updatedAt,
-              })
-              .from(reservationAccessGrants)
-              .where(eq(reservationAccessGrants.workspaceReservationId, row.id))
-              .limit(1),
-            applicationRows: db
-              .select({
-                id: discountApplications.id,
-                label: discountApplications.label,
-                staffLabel: discountApplications.staffLabel,
-                appliedAmountValue: discountApplications.appliedAmountValue,
-                appliedAmountExponent:
-                  discountApplications.appliedAmountExponent,
-                appliedAmountCurrency:
-                  discountApplications.appliedAmountCurrency,
-              })
-              .from(discountApplications)
-              .where(eq(discountApplications.workspaceReservationId, row.id))
-              .orderBy(discountApplications.sequence),
-            attemptRows: db
-              .select(safePaymentAttemptSelection)
-              .from(paymentAttempts)
-              .where(eq(paymentAttempts.workspaceReservationId, row.id))
-              .orderBy(paymentAttempts.createdAt),
-            author: loadAuthor(authorAccountId, row.dotyposCustomerId),
-            history: reservationHistory.load(row.id),
-            latePaymentRows: db
-              .select(latePaymentSelection)
-              .from(webhookEvents)
-              .innerJoin(
-                paymentAttempts,
-                eq(webhookEvents.paymentAttemptId, paymentAttempts.id)
-              )
-              .innerJoin(
-                workspaceReservations,
-                eq(
-                  workspaceReservations.id,
-                  paymentAttempts.workspaceReservationId
-                )
-              )
-              .where(latePaymentCondition([row.id]))
-              .orderBy(webhookEvents.receivedAt),
-            recoveryRows: db
-              .select(latePaymentRecoverySelection)
-              .from(latePaymentRecoveries)
-              .innerJoin(paymentAttempts, nexiLatePaymentAttempt)
-              .where(eq(latePaymentRecoveries.workspaceReservationId, row.id))
-              .orderBy(latePaymentRecoveries.createdAt),
-            live: loadLiveReservation(row),
-            orders: paymentAdministration.loadReservationOrders(row.id),
-            tables: loadBookingTables(),
-            otherRows: db
-              .select(safeReservationSelection)
-              .from(workspaceReservations)
-              .where(
-                and(
-                  eq(
-                    workspaceReservations.dotyposCustomerId,
-                    row.dotyposCustomerId
-                  ),
-                  sql`${workspaceReservations.id} <> ${row.id}`,
-                  excludeReservationFamily(relatedReservations?.excludedType)
-                )
-              )
-              .orderBy(desc(workspaceReservations.updatedAt))
-              .limit(4)
-              .pipe(Effect.flatMap(StoredReservationDetails.decodeRows)),
-          },
-          { concurrency: 9 }
-        );
-
-        const sameDateRows = yield* loadSameDateRows(
-          row,
-          live.reservation,
-          relatedReservations?.excludedType
-        );
-
-        const { otherCustomerReservations, sameDateReservations } =
-          yield* Effect.all(
-            {
-              otherCustomerReservations: enrichRows(otherRows),
-              sameDateReservations: enrichRows(sameDateRows),
-            },
-            { concurrency: 2 }
-          );
-
-        const attempts = attemptRows.map(toAdministrationPaymentAttempt);
-        const refunded = isReservationRefunded(attemptRows);
-        const recoveryState = recoveryRows.at(-1)?.state;
-        const latePayment = isLatePaymentRefundRequired(
-          recoveryState,
-          latePaymentRows
-        );
-        const accessGrant = accessRows[0] ?? null;
-        const [withdrawalRow] = withdrawalRows;
-        const withdrawal = withdrawalRow
-          ? toContractWithdrawal(withdrawalRow)
-          : null;
-        const invoice = yield* readReservationInvoiceStanding(db, row.id);
-        const restoration = passId
-          ? null
-          : yield* loadRestoration({
-              accessGrant,
-              attemptRows,
-              cancellationEmailSentAt,
-              checkoutSessionKey,
-              live,
-              row,
-            });
-
-        const now = yield* DateTime.nowAsDate;
-        return {
-          author,
-          reservation: toReservationSummary({
-            attemptRows,
-            latestPayment: attempts.at(-1) ?? null,
-            latePayment,
-            recoveryState,
-            refunded,
-            live,
-            now,
-            row,
-            withdrawal: withdrawal ?? undefined,
-          }),
-          booking: toLinkedBookingSummary({
-            live,
-            now,
-            row,
-            table: findBookingTable(tables, live.reservation?._tableId),
-          }),
-          lifecycle: getAdministrationReservationLifecycle({
-            dotyposStatus: live.reservation?.status,
-            failureCode: row.failureCode,
-            fulfillmentState: row.fulfillmentState,
-            latePayment,
-            latePaymentRecovery: recoveryState,
-            paymentState: row.paymentState,
-            refunded,
-            reservationState: row.reservationState,
-          }),
-          operatorNotice: getReservationOperatorNotice({
-            failureCode: row.failureCode,
-            latePayment,
-            recoveryState,
-            refunded,
-          }),
-          timeline: mergeReservationHistory({
-            durable: [
-              ...buildTimeline(row),
-              ...buildPaymentAttemptTimeline(attempts, orders),
-              ...buildLatePaymentTimeline(latePaymentRows),
-              ...buildLatePaymentRecoveryTimeline(recoveryRows),
-              ...getOrderTimeline(orders),
-            ],
-            history,
-          }),
-          paymentAttempts: attempts,
-          orders,
-          discounts: applicationRows.map((application) => ({
-            id: application.id,
-            label: application.staffLabel ?? application.label,
-            amount: {
-              value: application.appliedAmountValue,
-              exponent: application.appliedAmountExponent,
-              currency: application.appliedAmountCurrency,
-            },
-          })),
-          accessGrant: accessGrant && toAccessGrantDetail(accessGrant, row.id),
-          otherCustomerReservations,
-          sameDateReservations,
-          references: {
-            workspaceReservationId: row.id,
-            dotyposReservationId: row.dotyposReservationId,
-            customerId: row.dotyposCustomerId,
-          },
-          canCancel:
-            passId === null && withdrawal === null && canCancelReservation(row),
-          withdrawal: withdrawal && toAdministrationWithdrawal(withdrawal),
-          canRestore: restoration !== null,
-          restoration: restoration && {
-            ...restoration,
-            issuesNewInvoice:
-              isInvoiceReplacedOnRestoration(invoice) &&
-              (yield* isInvoiceReissuedOnRestore(row.id)),
-          },
-          invoice,
-        } satisfies AdministrationReservationDetail;
-      });
-
-      const findReservationId = Effect.fn(
-        "AdministrationService.findReservationId"
-      )(function* (identifier: string) {
-        const conditions = getReservationLookupConditions(identifier);
-        const {
-          applicationRows,
-          evidenceRows,
-          paymentRows,
-          reservationRows,
-          webhookRows,
-        } = yield* Effect.all(
-          {
-            reservationRows: db
-              .selectDistinct({ reservationId: workspaceReservations.id })
-              .from(workspaceReservations)
-              .where(conditions.reservations)
-              .limit(2),
-            paymentRows: db
-              .selectDistinct({
-                reservationId: paymentAttempts.workspaceReservationId,
-              })
-              .from(paymentAttempts)
-              .where(conditions.paymentAttempts)
-              .limit(2),
-            applicationRows: db
-              .selectDistinct({
-                reservationId: discountApplications.workspaceReservationId,
-              })
-              .from(discountApplications)
-              .where(conditions.discountApplications)
-              .limit(2),
-            evidenceRows: db
-              .selectDistinct({
-                reservationId: legalEvidenceEvents.workspaceReservationId,
-              })
-              .from(legalEvidenceEvents)
-              .where(conditions.legalEvidenceEvents)
-              .limit(2),
-            webhookRows: db
-              .selectDistinct({
-                reservationId: paymentAttempts.workspaceReservationId,
-              })
-              .from(webhookEvents)
-              .innerJoin(
-                paymentAttempts,
-                or(
-                  eq(webhookEvents.paymentAttemptId, paymentAttempts.id),
-                  and(
-                    eq(webhookEvents.provider, paymentAttempts.provider),
-                    eq(
-                      webhookEvents.providerOrderId,
-                      paymentAttempts.providerOrderId
-                    )
-                  )
-                )
-              )
-              .where(conditions.webhookEvents)
-              .limit(2),
-          },
-          { concurrency: 5 }
-        );
-
-        return getUniqueReservationId([
-          ...reservationRows.map(({ reservationId }) => reservationId),
-          ...paymentRows.map(({ reservationId }) => reservationId),
-          ...applicationRows.map(({ reservationId }) => reservationId),
-          ...evidenceRows.map(({ reservationId }) => reservationId),
-          ...webhookRows.map(({ reservationId }) => reservationId),
-        ]);
-      });
+      const readCore = yield* makeAdministrationReadCore;
+      const { enrichRows, loadBookingTables, loadReservationRangeMap } =
+        readCore;
+      const {
+        countReservationsNeedingRefund,
+        listReservations,
+        exportReservations,
+        loadReservation,
+        loadReservationProduct,
+        findReservationId,
+      } = yield* makeAdministrationReservationReads(readCore);
 
       const listBookings = Effect.fn("AdministrationService.listBookings")(
         function* (input: AdministrationBookingListInput) {
@@ -2754,23 +718,6 @@ export class AdministrationService extends Context.Service<
           } satisfies AdministrationBookingPage;
         }
       );
-
-      const loadReservationProduct = Effect.fn(
-        "AdministrationService.loadReservationProduct"
-      )(function* (id: WorkspaceReservationId) {
-        const [row] = yield* db
-          .select({
-            id: workspaceReservations.id,
-            reservationDetails: workspaceReservations.reservationDetails,
-          })
-          .from(workspaceReservations)
-          .where(eq(workspaceReservations.id, id))
-          .limit(1)
-          .pipe(Effect.flatMap(StoredReservationDetails.decodeRows));
-        return row
-          ? getAdministrationReservationProduct(row.reservationDetails)
-          : null;
-      });
 
       /** The Dotypos booking, or null when Dotypos no longer has it. */
       const findBookingDetails = (id: DotyposReservationId) =>
@@ -3264,13 +1211,14 @@ export class AdministrationService extends Context.Service<
             order: "startDateAscending",
           })
           .pipe(
-            Effect.catch((cause) => {
-              unstable_rethrow(cause);
-              return Effect.logWarning(
-                "Customer reservation activity unavailable",
-                { cause, customerId }
-              ).pipe(Effect.as(null));
-            })
+            Effect.catch(
+              passControlFlowThrough((cause) => {
+                return Effect.logWarning(
+                  "Customer reservation activity unavailable",
+                  { cause, customerId }
+                ).pipe(Effect.as(null));
+              })
+            )
           );
 
         if (!reservations) {
@@ -3351,13 +1299,14 @@ export class AdministrationService extends Context.Service<
           linkedRows.flatMap(({ id }) => (id ? [id] : [])),
           range
         ).pipe(
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Reservation activity unavailable", {
-              cause,
-              ...range,
-            }).pipe(Effect.as(null));
-          }),
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Reservation activity unavailable", {
+                cause,
+                ...range,
+              }).pipe(Effect.as(null));
+            })
+          ),
           Effect.tap((bookings) =>
             Effect.annotateCurrentSpan({
               reservationCount: bookings?.items.length ?? 0,
@@ -3429,13 +1378,14 @@ export class AdministrationService extends Context.Service<
             kind: "available" as const,
             ...bookings,
           })),
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Reservation overview unavailable", {
-              cause,
-              ...overviewRange,
-            }).pipe(Effect.as({ kind: "unavailable" as const }));
-          }),
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Reservation overview unavailable", {
+                cause,
+                ...overviewRange,
+              }).pipe(Effect.as({ kind: "unavailable" as const }));
+            })
+          ),
           Effect.tap((result) =>
             Effect.annotateCurrentSpan({
               reservationCount:

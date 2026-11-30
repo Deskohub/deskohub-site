@@ -1,5 +1,6 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -15,7 +16,6 @@ import { getTableAdvertisedPriceReservation } from "@/features/reservation/table
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
 import { loadAdvisoryTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-advisory-capacity";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { currentInstant } from "@/shared/utils/temporal";
 import type { TeamTablePrice } from "../team-table-price";
 

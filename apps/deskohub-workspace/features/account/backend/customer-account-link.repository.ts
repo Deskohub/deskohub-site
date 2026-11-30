@@ -1,7 +1,4 @@
-export type {
-  CustomerAccountActivityState,
-  CustomerAccountLinkError,
-} from "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository";
+export type { CustomerAccountActivityState } from "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository";
 
 import { CustomerAccountLinkRepository as Capability } from "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository";
 import { Layer } from "effect";

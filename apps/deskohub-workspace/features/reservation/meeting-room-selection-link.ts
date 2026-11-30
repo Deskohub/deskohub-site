@@ -1,6 +1,7 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { decodeStandardSchema } from "@deskohub/standard-schema";
 import { Schema } from "effect";
-import { defaultPhoneRegion, type Locale } from "@/features/i18n";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import {
   type MeetingRoomReservationInput,
   meetingRoomReservationDefaultValues,

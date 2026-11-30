@@ -1,4 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { Cause, Clock, Context, Deferred, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { redirect } from "next/navigation";
@@ -12,7 +13,6 @@ import {
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
 import * as serverAnalyticsDelivery from "./analytics/analytics-event-delivery.service";
-import { shareAcrossRequests } from "./share-across-requests";
 
 const workspaceLogs = captureWorkspaceLogs();
 const logFlushes = spyOn(workspaceLogs.loggerProvider, "forceFlush");
@@ -62,6 +62,7 @@ const {
   catchRecoverableCause,
   defineWorkspaceTask,
   findNextControlFlow,
+  NextControlFlowPassthroughLive,
   runWorkspaceEffect,
   runWorkspaceEffectAfterResponse,
   runWorkspaceEffectOrElse,
@@ -591,7 +592,11 @@ describe("catchRecoverableCause", () => {
       Effect.try({ try: () => redirect("/target"), catch: (thrown) => thrown })
     )
   );
-  const recover = catchRecoverableCause(() => Effect.succeed("fallback"));
+  const recover = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      catchRecoverableCause(() => Effect.succeed("fallback")),
+      Effect.provide(NextControlFlowPassthroughLive)
+    );
 
   test("answers typed failures and defects", async () => {
     for (const cause of [

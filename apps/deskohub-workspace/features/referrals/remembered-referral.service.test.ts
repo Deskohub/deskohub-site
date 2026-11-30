@@ -18,6 +18,7 @@ import {
 } from "@/features/account/customer-account";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
+import { NextControlFlowPassthroughLive } from "@/shared/backend/workspace-effect";
 import { parseReferralCode } from "./client";
 import { ReferralError } from "./contracts";
 import type { IReferralService } from "./referral.service";
@@ -64,6 +65,7 @@ const run = async <A, E>(
   const standingReads = { peeks: 0 };
   const exit = await Effect.runPromiseExit(
     Effect.flatMap(RememberedReferral, use).pipe(
+      Effect.provide(NextControlFlowPassthroughLive),
       Effect.provide(
         (options.heldByClient
           ? RememberedReferral.fromClient(options.cookie)

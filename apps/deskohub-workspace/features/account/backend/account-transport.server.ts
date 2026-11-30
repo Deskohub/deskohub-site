@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
   AccountAccessRefused,
   CallerAuthenticationUnavailable,
@@ -22,9 +23,10 @@ import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
   type CustomerAccountId,
+  customerAccountIdSchema,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
-import { defaultPhoneRegion, type Locale } from "@/features/i18n";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
@@ -36,7 +38,13 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { accountCustomerLinkFor } from "./account-customer-link";
+import { AnalyticsPersonAnonymisation } from "./analytics-person-anonymisation";
+import { CustomerAccountDeletionEndpoint } from "./auth/delete-account-endpoint";
 import { CompanyLookupService } from "./company-lookup.service";
+import {
+  type CustomerAccountDeletionOutcome,
+  requestCurrentAccountDeletion,
+} from "./current-account-deletion";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountSections } from "./customer-account-sections";
 import { CustomerAuthentication } from "./customer-authentication.service";
@@ -261,3 +269,84 @@ export const customerLinkWithTransport = Effect.fnUntraced(function* (
     link
   );
 }, refusedRemotely);
+
+/**
+ * A deletion the backend couldn't answer: a session it couldn't accept asks
+ * for reauthentication, anything else is a retryable failure, logged by its
+ * fixed reason only.
+ */
+const remoteDeletionFailure = (
+  failure: CustomerAccountAccessError
+): Effect.Effect<CustomerAccountDeletionOutcome> =>
+  failure.reason === "unauthenticated" ||
+  failure.reason === "unverified-email" ||
+  failure.reason === "link-required"
+    ? Effect.succeed({ status: "reauthentication-required" })
+    : Effect.logWarning("Customer account deletion did not complete", {
+        code: "account.delete.rpc",
+        reason: failure.reason,
+      }).pipe(Effect.as({ status: "failed" } as const));
+
+/**
+ * The backend's deletion as the website applies it. A deletion requests the
+ * anonymisation of the deleted account's PostHog person, which the website
+ * schedules after its own response: the container can't run work after its
+ * response. A deletion without that request breaks the contract.
+ */
+const applyRemoteDeletion = Effect.fnUntraced(function* ({
+  deletion,
+  setCookies,
+  personAnonymisation,
+}: {
+  readonly deletion: {
+    readonly status: CustomerAccountDeletionOutcome["status"];
+  };
+  readonly setCookies: ReadonlyArray<string>;
+  readonly personAnonymisation: { readonly accountId: string } | null;
+}) {
+  if (deletion.status !== "deleted") {
+    return { status: deletion.status } satisfies CustomerAccountDeletionOutcome;
+  }
+  if (personAnonymisation === null) {
+    return yield* Effect.die(
+      new Error("A remote deletion requested no PostHog person anonymisation")
+    );
+  }
+  const accountId = yield* Schema.decodeEffect(customerAccountIdSchema)(
+    personAnonymisation.accountId
+  ).pipe(Effect.orDie);
+  yield* Effect.flatMap(AnalyticsPersonAnonymisation, (anonymisation) =>
+    anonymisation.anonymiseDeletedAccount(accountId)
+  ).pipe(Effect.provide(AnalyticsPersonAnonymisation.Live));
+  return {
+    status: "deleted",
+    accountId,
+    setCookies,
+  } satisfies CustomerAccountDeletionOutcome;
+});
+
+/**
+ * Deletes the signed-in account through Better Auth. Over RPC the backend's
+ * Better Auth deletes it with this request's cookies and answers the
+ * Set-Cookie headers that clear them, which the action applies.
+ */
+export const deleteAccountWithTransport = Effect.fnUntraced(function* (
+  locale: Locale
+) {
+  const { transport } = yield* accountBackend;
+  if (transport === "local") {
+    return yield* requestCurrentAccountDeletion.pipe(
+      Effect.provide(
+        Layer.merge(
+          CustomerAuthentication.Default,
+          CustomerAccountDeletionEndpoint.Default
+        )
+      )
+    );
+  }
+  return yield* callAccount(locale, (client) => client.deleteAccount()).pipe(
+    Effect.tap(({ invalidated }) => updateTags(invalidated)),
+    Effect.flatMap(({ result }) => applyRemoteDeletion(result)),
+    Effect.catch((failure) => remoteDeletionFailure(accountFailure(failure)))
+  );
+});

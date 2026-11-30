@@ -1,8 +1,9 @@
+import { defaultLocale } from "@deskohub/i18n/locale-routing";
 import { Schema } from "effect";
 import isEmail from "validator/lib/isEmail.js";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { m } from "@/features/administration/i18n";
-import { defaultLocale, type Locale } from "@/features/i18n";
+import type { Locale } from "@/features/i18n";
 
 const administratorEmailMaximumLength = 255;
 

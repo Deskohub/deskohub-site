@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -58,7 +59,9 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     })
   );
   const layer = Layer.mergeAll(
-    UnlimitedPassWithdrawals.Default,
+    UnlimitedPassWithdrawals.Default.pipe(
+      Layer.provide(UnlimitedPassWithdrawalContracts.Default)
+    ),
     WithdrawalRepository.Default
   ).pipe(Layer.provideMerge(Layer.merge(testDatabase.layer, accounting)));
 

@@ -1,4 +1,5 @@
 import { NextEffect } from "@deskohub/next-effect";
+import { ControlFlowPassthrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Cause, Data, Effect, Exit, identity, Layer, Result } from "effect";
 import { HttpRouter } from "effect/http";
@@ -84,6 +85,7 @@ const runWorkspaceExit = <A, E>(
 ) => {
   const exit = workspaceRuntime.runExit(
     effect.pipe(
+      Effect.provideService(ControlFlowPassthrough, findNextControlFlowError),
       flushTiming === "before-settling"
         ? Effect.ensuring(flushTelemetry)
         : identity,
@@ -207,8 +209,21 @@ const causeFailures = (cause: Cause.Cause<unknown>) =>
     return [];
   });
 
+/**
+ * The Next.js control flow `cause` carries, as the error Next.js must receive:
+ * a failure holding it, or a success when `cause` carries none.
+ */
+const findNextControlFlowError = (cause: unknown) =>
+  Result.try(() => unstable_rethrow(cause));
+
 const isNextControlFlow = (cause: unknown) =>
-  Result.isFailure(Result.try(() => unstable_rethrow(cause)));
+  Result.isFailure(findNextControlFlowError(cause));
+
+/** Lets backend recovery pass Next.js control flow through to Next.js. */
+export const NextControlFlowPassthroughLive = Layer.succeed(
+  ControlFlowPassthrough,
+  findNextControlFlowError
+);
 
 /**
  * The Next.js control flow `cause` carries, such as a redirect, `notFound`,
@@ -219,43 +234,18 @@ export const findNextControlFlow = (cause: Cause.Cause<unknown>) =>
   causeFailures(cause).find(isNextControlFlow);
 
 /**
- * `cause` with each typed failure as a defect and every other reason, such as
- * interruption or Next.js control flow beside it, kept as it was.
- */
-export const failuresAsDefects = <E>(cause: Cause.Cause<E>) =>
-  Cause.fromReasons<never>(
-    cause.reasons.map((reason) =>
-      Cause.isFailReason(reason) ? Cause.makeDieReason(reason.error) : reason
-    )
-  );
-
-/**
  * Whether a fallback may answer `cause`: it is neither only interruption nor
  * carries Next.js control flow, both of which must propagate unchanged.
  */
 export const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
   !Cause.hasInterruptsOnly(cause) && findNextControlFlow(cause) === undefined;
 
-/**
- * Answers every failure a fallback may answer, defects included, with
- * `onFailure`. Interruption and Next.js control flow propagate, with any typed
- * failure beside them as a defect (`failuresAsDefects`), so the result never
- * fails.
- */
-export const catchRecoverableCause =
-  <B, R2>(
-    onFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<B, never, R2>
-  ) =>
-  <A, E, R>(
-    self: Effect.Effect<A, E, R>
-  ): Effect.Effect<A | B, never, R | R2> =>
-    self.pipe(
-      Effect.catchCause((cause) =>
-        isRecoverableCause(cause)
-          ? onFailure(cause)
-          : Effect.failCause(failuresAsDefects(cause))
-      )
-    );
+// Backend recovery reads `ControlFlowPassthrough`, which every Workspace run
+// and web handler provides, so it passes Next.js control flow through.
+export {
+  catchRecoverableCause,
+  failuresAsDefects,
+} from "@deskohub/workspace-backend/shared/recoverable-cause";
 
 export const defineWorkspaceTask =
   <Args extends readonly unknown[], A, E>(
@@ -418,9 +408,11 @@ export const toWorkspaceWebHandler = <A, E>(
   let handler: ((request: Request) => Promise<Response>) | undefined;
   return (request) => {
     handler ??= HttpRouter.toWebHandler(
-      Layer.merge(api, SharedWorkspaceObservabilityLive).pipe(
-        Layer.provide(NodeHttpServer.layerHttpServices)
-      ),
+      Layer.mergeAll(
+        api,
+        SharedWorkspaceObservabilityLive,
+        NextControlFlowPassthroughLive
+      ).pipe(Layer.provide(NodeHttpServer.layerHttpServices)),
       { disableLogger: true, memoMap }
     ).handler;
     const response = handler(request);

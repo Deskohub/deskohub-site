@@ -7,6 +7,13 @@ export {
   AccountRpcs,
 } from "./account";
 export {
+  AccountDataExportLoadFailed,
+  AccountDataExportRpcs,
+  AccountDataExportSectionContents,
+  AccountDataExportSnapshot,
+  AccountDataExportUnavailable,
+} from "./account-data-export";
+export {
   AdminAccessRpcs,
   AdminCliSessionRpcs,
   AdministratorRosterRpcs,
@@ -45,6 +52,11 @@ export {
   StandaloneAccessCodeCreationFailure,
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
+export {
+  AdminEmailImageUploadUnavailable,
+  AdminEmailsRpcs,
+  EmailImageUploadAuthorization,
+} from "./admin-emails";
 export {
   AdminPaymentsRpcs,
   AdminPaymentsUnavailable,
@@ -127,6 +139,7 @@ export {
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,
+  HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
 } from "./edge-gateway";
@@ -139,6 +152,15 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  forwardedExchangeRequestHeaders,
+  forwardedExchangeResponseHeaders,
+  type HttpExchangeMethod,
+  type HttpExchangeSurface,
+  type HttpExchangeSurfacePolicy,
+  httpExchangePolicies,
+  interruptsOnDisconnect,
+} from "./http-exchange-policy";
 export {
   DeviceAnalyticsChoice,
   LegalRpcs,
@@ -190,4 +212,13 @@ export {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
+export {
+  WithdrawalContract,
+  WithdrawalQuoteOutcome,
+  WithdrawalQuoteRequest,
+  WithdrawalRecordOutcome,
+  WithdrawalRecordRequest,
+  WithdrawalRpcs,
+  WithdrawalUnavailable,
+} from "./withdrawals";
 export { WorkspaceRpcs } from "./workspace-rpcs";

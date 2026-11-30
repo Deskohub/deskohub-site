@@ -1,21 +1,57 @@
 "use server";
 
-import { Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import { CampaignImageService } from "@/features/email-campaigns/backend/campaign-image.service";
+import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
+import {
+  CampaignImageService,
+  CampaignImageServiceLive,
+} from "@/features/email-campaigns/backend/campaign-image.service";
+import type { Locale } from "@/features/i18n";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { emailsEditorActionFailureCopy } from "./editor-action-failure-copy";
+
+const refusedAdministrator = () =>
+  Effect.fail(
+    new AdministratorUnauthorizedError({
+      message: "The Workspace backend refused the administrator.",
+    })
+  );
+
+/**
+ * Signs the upload here or on the Workspace backend. Either way only the
+ * signature travels: the browser posts the image to Cloudinary itself.
+ */
+const authorizeEmailImageUploadWorkflow = (
+  _input: undefined,
+  { locale }: { readonly locale: Locale }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.flatMap(
+      CampaignImageService,
+      (images) => images.authorizeUpload
+    ).pipe(Effect.provide(CampaignImageServiceLive)),
+    (client) =>
+      client.authorizeEmailImageUpload().pipe(
+        Effect.catchTags({
+          CallerUnauthenticated: refusedAdministrator,
+          CallerForbidden: refusedAdministrator,
+        })
+      )
+  );
 
 const authorizeEmailImageUploadAction = defineAdministrationAction(
   {
     operation: "email-campaigns.admin.authorize-image-upload",
     schema: Schema.toStandardSchemaV1(Schema.Undefined),
     failureCopy: emailsEditorActionFailureCopy,
-    capabilities: CampaignImageService.Live,
+    capabilities: Layer.empty,
     publicFailure: (_, locale) =>
       m.emailsEditorImageUploadFailed({}, { locale }),
   },
-  () => CampaignImageService.use((images) => images.authorizeUpload)
+  authorizeEmailImageUploadWorkflow
 );
 
 /**

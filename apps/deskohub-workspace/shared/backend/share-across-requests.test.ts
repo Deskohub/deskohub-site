@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
   HttpApi,
@@ -8,7 +9,6 @@ import {
   HttpApiEndpoint,
   HttpApiGroup,
 } from "effect/http-api";
-import { shareAcrossRequests } from "./share-across-requests";
 import { runWorkspaceEffect, toWorkspaceWebHandler } from "./workspace-effect";
 
 const overlapping = 3;

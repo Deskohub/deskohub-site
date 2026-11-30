@@ -6,7 +6,7 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import { EmailPersistence } from "@/features/emails/backend";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
 import { writeEmailDraft } from "@/features/emails/backend/write-email-draft";
 import { emailsEditorActionFailureCopy } from "../editor/editor-action-failure-copy";
 
