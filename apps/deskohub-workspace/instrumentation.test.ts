@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { CacheTagExpiryAdapter } from "@deskohub/workspace-backend/shared/cache-tag-expiry";
 import type { LoggerProvider } from "@opentelemetry/api-logs";
 import type { registerOTel as registerVercelOTel } from "@vercel/otel";
-import type { CacheTagExpiryAdapter } from "@deskohub/workspace-backend/shared/cache-tag-expiry";
 import { Effect, Layer } from "effect";
 
 // Nothing here reaches a real OpenTelemetry or PostHog endpoint: the OTel
@@ -80,7 +80,9 @@ mock.module("./env", () => ({
       key === "WORKSPACE_RUNTIME_HOST" ? runtimeHost : Reflect.get(target, key),
   }),
 }));
-const registerCacheTagExpiry = mock((_adapter: CacheTagExpiryAdapter) => undefined);
+const registerCacheTagExpiry = mock(
+  (_adapter: CacheTagExpiryAdapter) => undefined
+);
 mock.module("@deskohub/workspace-backend/shared/cache-tag-expiry", () => ({
   registerCacheTagExpiry,
 }));

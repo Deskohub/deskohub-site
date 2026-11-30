@@ -18,7 +18,9 @@ type GlobalWithCacheTagExpiry = typeof globalThis & {
  * with a tagged frontend cache, such as the Next app, registers one; a host
  * without one, such as the Cloud Run API, leaves expiry a no-op.
  */
-export const registerCacheTagExpiry = (adapter: CacheTagExpiryAdapter): void => {
+export const registerCacheTagExpiry = (
+  adapter: CacheTagExpiryAdapter
+): void => {
   const processGlobals: GlobalWithCacheTagExpiry = globalThis;
   processGlobals[cacheTagExpiryKey] = adapter;
 };

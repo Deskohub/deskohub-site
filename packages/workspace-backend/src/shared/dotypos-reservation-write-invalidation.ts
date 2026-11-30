@@ -1,6 +1,5 @@
 import { DotyposService } from "@deskohub/dotypos";
 import {
-  type WorkspaceCacheTag,
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
@@ -17,41 +16,39 @@ import { expireCacheTags } from "./cache-tag-expiry";
  * Outside a request's invalidation collector the tags go to `CacheTagExpiry`.
  */
 export const ReservationWriteInvalidation = Layer.effect(
-    DotyposService,
-    Effect.gen(function* () {
-      const dotypos = yield* DotyposService;
-      const expiringTags = (...tags: readonly string[]) => {
-        const validatedTags = tags.map((tag) => workspaceCacheTag(tag));
-        const invalidate = Effect.serviceOption(CacheInvalidation).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => expireCacheTags(validatedTags),
-              onSome: (cache) => cache.invalidate(validatedTags),
-            })
-          )
-        );
-        return <Args extends readonly unknown[], A, E, R>(
-          write: (...args: Args) => Effect.Effect<A, E, R>
-        ) =>
-          (...args: Args) =>
-            write(...args).pipe(Effect.ensuring(invalidate));
-      };
-      const expiringOccupancy = expiringTags(
-        workspaceCacheTags.reservations,
-        workspaceCacheTags.reservationRecords
+  DotyposService,
+  Effect.gen(function* () {
+    const dotypos = yield* DotyposService;
+    const expiringTags = (...tags: readonly string[]) => {
+      const validatedTags = tags.map((tag) => workspaceCacheTag(tag));
+      const invalidate = Effect.serviceOption(CacheInvalidation).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => expireCacheTags(validatedTags),
+            onSome: (cache) => cache.invalidate(validatedTags),
+          })
+        )
       );
-      const expiringRecords = expiringTags(
-        workspaceCacheTags.reservationRecords
-      );
-      return {
-        ...dotypos,
-        createReservation: expiringOccupancy(dotypos.createReservation),
-        updateReservation: expiringOccupancy(dotypos.updateReservation),
-        cancelReservation: expiringOccupancy(dotypos.cancelReservation),
-        confirmReservation: expiringRecords(dotypos.confirmReservation),
-        restoreCancelledReservation: expiringOccupancy(
-          dotypos.restoreCancelledReservation
-        ),
-      };
-    })
-  );
+      return <Args extends readonly unknown[], A, E, R>(
+        write: (...args: Args) => Effect.Effect<A, E, R>
+      ) =>
+        (...args: Args) =>
+          write(...args).pipe(Effect.ensuring(invalidate));
+    };
+    const expiringOccupancy = expiringTags(
+      workspaceCacheTags.reservations,
+      workspaceCacheTags.reservationRecords
+    );
+    const expiringRecords = expiringTags(workspaceCacheTags.reservationRecords);
+    return {
+      ...dotypos,
+      createReservation: expiringOccupancy(dotypos.createReservation),
+      updateReservation: expiringOccupancy(dotypos.updateReservation),
+      cancelReservation: expiringOccupancy(dotypos.cancelReservation),
+      confirmReservation: expiringRecords(dotypos.confirmReservation),
+      restoreCancelledReservation: expiringOccupancy(
+        dotypos.restoreCancelledReservation
+      ),
+    };
+  })
+);

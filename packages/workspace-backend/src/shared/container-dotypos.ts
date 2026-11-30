@@ -32,4 +32,6 @@ const dotyposRuntime = Layer.effect(
 );
 
 export const ContainerDotypos = ReservationWriteInvalidation.pipe(
-  Layer.provide(DotyposService.Live), Layer.provide(dotyposRuntime));
+  Layer.provide(DotyposService.Live),
+  Layer.provide(dotyposRuntime)
+);
