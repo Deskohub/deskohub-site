@@ -32,7 +32,9 @@ let publishStarted: Deferred.Deferred<void> | undefined;
 mock.module("server-only", () => ({}));
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, updateTag }));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: readCookie, set: setCookie }),
   headers: async () => new Headers(),
 }));
