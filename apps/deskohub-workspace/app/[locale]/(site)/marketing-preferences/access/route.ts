@@ -1,7 +1,7 @@
 import { Effect, Option } from "effect";
 import { NextResponse } from "next/server";
 import { getLocalizedParamsDecoder } from "@/features/i18n/server/route-params";
-import { MarketingManagementCookies } from "@/features/legal";
+import { MarketingManagementCookies } from "@/features/legal/backend/marketing-management-cookies.service";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { publicUrl } from "@/shared/deployment/public-origin";
 

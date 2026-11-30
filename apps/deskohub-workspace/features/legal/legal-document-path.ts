@@ -1,20 +1,18 @@
 import { parseLocalizedPathname } from "@deskohub/i18n/pathname";
+import {
+  type LegalDocumentKey,
+  legalDocumentKeys,
+} from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedPagePath, locales } from "@/features/i18n/routing";
 
 // The proxy imports this module, so it stays clear of the documents and the
 // message catalogs.
 
-/** Every published legal document, by the page path it has under each locale. */
-export const legalDocumentKeys = [
-  "privacy-policy",
-  "marketing-communications",
-  "terms-and-conditions",
-  "cookie-policy",
-  "operating-rules",
-] as const;
-
-export type LegalDocumentKey = (typeof legalDocumentKeys)[number];
+export {
+  type LegalDocumentKey,
+  legalDocumentKeys,
+} from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 
 const legalDocumentKeySet: ReadonlySet<string> = new Set(legalDocumentKeys);
 

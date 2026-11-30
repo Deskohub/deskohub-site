@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
+import { legalDocumentHashAlgorithm } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { Predicate } from "effect";
 import { Children, isValidElement, type ReactNode } from "react";
 import type { LegalDocumentContent } from "./content";
-
-export const legalDocumentHashAlgorithm = "sha256";
 
 function reactNodeToCanonicalText(node: ReactNode): string {
   if (node === null || node === undefined || Predicate.isBoolean(node)) {
