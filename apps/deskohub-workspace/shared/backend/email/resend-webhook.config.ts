@@ -6,8 +6,11 @@ import { env } from "@/env";
 
 export { ResendWebhookConfig };
 
-export const ResendWebhookConfigLive = Layer.sync(ResendWebhookConfig, () => ({
-  apiKey: env.EMAIL_API_KEY,
-  deploymentEnvironment: env.VERCEL_ENV,
-  webhookSecret: env.RESEND_WEBHOOK_SECRET,
-}));
+export const workspaceResendWebhookConfigLayer = Layer.sync(
+  ResendWebhookConfig,
+  () => ({
+    apiKey: env.EMAIL_API_KEY,
+    deploymentEnvironment: env.VERCEL_ENV,
+    webhookSecret: env.RESEND_WEBHOOK_SECRET,
+  })
+);
