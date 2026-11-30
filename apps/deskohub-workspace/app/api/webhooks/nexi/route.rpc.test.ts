@@ -103,7 +103,11 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
         }),
     }),
 }));
+const backendPreviewModule = await import(
+  "@/shared/rpc/workspace-backend-preview.server"
+);
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...backendPreviewModule,
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 
