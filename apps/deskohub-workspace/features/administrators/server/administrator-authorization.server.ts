@@ -1,12 +1,13 @@
 import "server-only";
 
+import { isSupportedLocale as isLocale } from "@deskohub/i18n/locale-registry";
+import { defaultLocale } from "@deskohub/i18n/locale-routing";
 import { Data, Effect } from "effect";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
-import { defaultLocale, isLocale } from "@/features/i18n";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { parseSameOriginPath } from "@/shared/utils/same-origin-path";
 import type { AdministratorAccountActor } from "../account-role";

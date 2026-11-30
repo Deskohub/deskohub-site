@@ -1,10 +1,6 @@
 import { Effect, type Exit, type Layer } from "effect";
 import { type ExecuteOptions, executeExit, settle } from "./internal/executor";
-import {
-  makeSharedLayerProvider,
-  shareAcrossRequests,
-  shareUntilShutdown,
-} from "./internal/shared-layer";
+import { makeSharedLayerProvider } from "./internal/shared-layer";
 
 interface NextEffectBaseOptions {
   /** Maps the failure of any run, whatever its error type. */
@@ -99,6 +95,4 @@ function make<R, LE>(
 export const NextEffect = {
   make,
   settle,
-  shareAcrossRequests,
-  shareUntilShutdown,
 };

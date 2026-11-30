@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
   AccountAccessRefused,
   CallerAuthenticationUnavailable,
@@ -25,7 +26,7 @@ import {
   customerAccountIdSchema,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
-import { defaultPhoneRegion, type Locale } from "@/features/i18n";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";

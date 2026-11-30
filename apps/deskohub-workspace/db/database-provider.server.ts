@@ -1,9 +1,9 @@
 import "server-only";
 
+import { shareUntilShutdown } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { Duration, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { env } from "@/env";
-import { shareUntilShutdown } from "@/shared/backend/share-across-requests";
 import { onRuntimeShutdown } from "@/shared/deployment/runtime-lifecycle";
 import { WorkspaceDatabase } from "./database.service";
 import {

@@ -1,3 +1,4 @@
+import { localeCookieName } from "@deskohub/i18n/locale-routing";
 import { setLocaleCookie } from "@deskohub/i18n/next";
 import { exchangeCapability } from "@deskohub/workspace-backend/features/reservation/backend/exchange-capability";
 import {
@@ -7,7 +8,6 @@ import {
 import { Effect, Schema } from "effect";
 import { type NextRequest, NextResponse } from "next/server";
 import type { Locale } from "@/features/i18n";
-import { localeCookieName } from "@/features/i18n/routing";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";
 import {
   reservationAccessTokenQueryParam,

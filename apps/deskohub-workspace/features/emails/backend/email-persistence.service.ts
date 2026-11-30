@@ -26,13 +26,13 @@ import {
 } from "@/features/emails/body/email-image-policy";
 import { currentInstant } from "@/shared/utils/temporal";
 
-export class EmailNotFound extends Data.TaggedError("EmailNotFound")<{
+class EmailNotFound extends Data.TaggedError("EmailNotFound")<{
   readonly emailId: EmailId;
 }> {}
 export class EmailVersionInvalid extends Data.TaggedError(
   "EmailVersionInvalid"
 )<{ readonly versionId: EmailVersionId }> {}
-export class EmailPublicationInvalid extends Data.TaggedError(
+class EmailPublicationInvalid extends Data.TaggedError(
   "EmailPublicationInvalid"
 )<{ readonly emailId: EmailId }> {}
 

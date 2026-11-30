@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { appendVercelPreviewProtectionBypass } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import type { Locale } from "@/features/i18n";
-import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { getLocalizedPagePath } from "@/features/i18n/page-path";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 
 const marketingPreferencesAccessUrl = (

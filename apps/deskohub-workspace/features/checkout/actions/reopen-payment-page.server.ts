@@ -1,8 +1,8 @@
 import "server-only";
 
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { Effect, Schema } from "effect";
 import { CheckoutPaymentPageService } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
-import { locales } from "@/features/i18n";
 import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";

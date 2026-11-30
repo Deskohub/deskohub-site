@@ -17,11 +17,9 @@ import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
-import {
-  type EmailDraftFormValues,
-  EmailEditor,
-  type EmailEditorDiscount,
-} from "../editor";
+import type { EmailDraftFormValues } from "../editor/email-draft-form";
+import { EmailEditor } from "../editor/email-editor";
+import type { EmailEditorDiscount } from "../editor/email-values-section";
 import { previewEmailDraft } from "../editor/preview-actions";
 import {
   createReusableEmail,

@@ -1,4 +1,5 @@
 import { enqueueReservationHoldCleanup } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
@@ -8,7 +9,6 @@ import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backe
 import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { WorkspaceActionDeadlineAt } from "@/shared/backend/workspace-action";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import "server-only";
 
 import { Clock, Duration, Effect, Layer, Option, Schema } from "effect";

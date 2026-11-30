@@ -1,9 +1,9 @@
 import "server-only";
 
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { Effect, Schema } from "effect";
 import { CheckoutService } from "@/features/checkout/backend/checkout/checkout.service";
 import { readAuthorPaymentWindow } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
-import { locales } from "@/features/i18n";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 
 const continuePaymentInput = Schema.Struct({

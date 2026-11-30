@@ -5,13 +5,13 @@ import {
 
 export type { DisplayedDiscountAffirmationInput } from "@deskohub/workspace-backend/features/discounts/discount.service";
 
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { ReferralService } from "@/features/referrals";
 import { CalendarResourceConfigLive } from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
-import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Option } from "effect";
 import {
   WorkspaceDatabase,
@@ -17,7 +18,6 @@ import { listHeldEntryPacks } from "@/features/passes/backend/held-entry-packs";
 import { listHeldUnlimitedPasses } from "@/features/passes/backend/held-unlimited-passes";
 import { listUnlimitedPassCoverageWindows } from "@/features/passes/backend/unlimited-pass-window";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   type CoworkEntryPacks,

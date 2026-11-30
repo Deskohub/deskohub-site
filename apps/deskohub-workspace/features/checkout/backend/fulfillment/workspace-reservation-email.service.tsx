@@ -11,6 +11,10 @@ import type {
   EmailAttachment,
   EmailMessage,
 } from "@deskohub/email/types/email.types";
+import {
+  isSupportedLocale as isLocale,
+  type SupportedLocale as Locale,
+} from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { env } from "@/env";
@@ -19,7 +23,6 @@ import {
   isCustomerOwnAuthor,
   type ReservationAuthor,
 } from "@/features/account";
-import { isLocale, type Locale } from "@/features/i18n";
 import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
 import {
   getReservationAccessPath,
