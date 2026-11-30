@@ -1,3 +1,4 @@
+import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import "@/shared/testing/workspace-test-env";
 
 import { expect, mock, test } from "bun:test";
@@ -376,6 +377,7 @@ test("resolves a gift invitation locally without RPC", async () => {
               VERCEL_ENV: "production",
               WORKSPACE_PASSES_TRANSPORT: "local",
               DATABASE_URL: "postgres://synthetic@127.0.0.1:1/synthetic",
+              CHECKOUT_PAY_STATE_KEYS: syntheticSealedStateKeyRing(["test", 1]),
             })
           )
         )

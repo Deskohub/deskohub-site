@@ -8,13 +8,13 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
-import { checkoutPayStateKeys } from "../checkout/checkout-pay-state-keys";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -66,7 +66,7 @@ const passesUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 const resolveGiftInvitationFromLedger = (secret: string) =>
   resolveEntryPackGiftInvitation(secret).pipe(
-    Effect.provide(checkoutPayStateKeys)
+    Effect.provide(SealedStateKeys.Default)
   );
 
 /** Tests replace how a gift link's invitation resolves. */
