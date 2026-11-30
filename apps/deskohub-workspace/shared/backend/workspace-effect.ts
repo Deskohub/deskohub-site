@@ -1,4 +1,5 @@
 import { NextEffect } from "@deskohub/next-effect";
+import { ControlFlowPassthrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Cause, Data, Effect, Exit, identity, Layer, Result } from "effect";
 import { HttpRouter } from "effect/http";
@@ -84,6 +85,7 @@ const runWorkspaceExit = <A, E>(
 ) => {
   const exit = workspaceRuntime.runExit(
     effect.pipe(
+      Effect.provideService(ControlFlowPassthrough, findNextControlFlowError),
       flushTiming === "before-settling"
         ? Effect.ensuring(flushTelemetry)
         : identity,
@@ -207,8 +209,21 @@ const causeFailures = (cause: Cause.Cause<unknown>) =>
     return [];
   });
 
+/**
+ * The Next.js control flow `cause` carries, as the error Next.js must receive:
+ * a failure holding it, or a success when `cause` carries none.
+ */
+const findNextControlFlowError = (cause: unknown) =>
+  Result.try(() => unstable_rethrow(cause));
+
 const isNextControlFlow = (cause: unknown) =>
-  Result.isFailure(Result.try(() => unstable_rethrow(cause)));
+  Result.isFailure(findNextControlFlowError(cause));
+
+/** Lets backend recovery pass Next.js control flow through to Next.js. */
+export const NextControlFlowPassthroughLive = Layer.succeed(
+  ControlFlowPassthrough,
+  findNextControlFlowError
+);
 
 /**
  * The Next.js control flow `cause` carries, such as a redirect, `notFound`,
@@ -418,9 +433,11 @@ export const toWorkspaceWebHandler = <A, E>(
   let handler: ((request: Request) => Promise<Response>) | undefined;
   return (request) => {
     handler ??= HttpRouter.toWebHandler(
-      Layer.merge(api, SharedWorkspaceObservabilityLive).pipe(
-        Layer.provide(NodeHttpServer.layerHttpServices)
-      ),
+      Layer.mergeAll(
+        api,
+        SharedWorkspaceObservabilityLive,
+        NextControlFlowPassthroughLive
+      ).pipe(Layer.provide(NodeHttpServer.layerHttpServices)),
       { disableLogger: true, memoMap }
     ).handler;
     const response = handler(request);

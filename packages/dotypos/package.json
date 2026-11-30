@@ -22,7 +22,8 @@
   "dependencies": {
     "@deskohub/phone-number": "workspace:*",
     "@deskohub/provider-request": "workspace:*",
-    "effect": "4.1.4"
+    "effect": "4.1.4",
+    "@deskohub/workspace-domain": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.2.7"

@@ -28,6 +28,7 @@ import { checkoutSessionKeySchema } from "@/features/checkout/checkout-identifie
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { NextControlFlowPassthroughLive } from "@/shared/backend/workspace-effect";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils";
@@ -1149,7 +1150,7 @@ describe("AdministrationService", () => {
       });
   });
 
-  test("rethrows Next prerender interruptions instead of returning unavailable details", async () => {
+  test("rethrows Next prerender interruptions on Vercel instead of returning unavailable details", async () => {
     const customerId = "dotypos-customer";
     const database = await makeRecordingWorkspaceDatabase();
     database.setRows([
@@ -1195,6 +1196,7 @@ describe("AdministrationService", () => {
           )
         )
       ),
+      Effect.provide(NextControlFlowPassthroughLive),
       Effect.exit,
       Effect.runPromise
     );
