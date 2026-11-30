@@ -5,6 +5,7 @@ import {
   discountIdSchema,
   discountQuoteCodec,
 } from "../discounts/contracts";
+import { unlimitedPassCoffeePrice } from "./pass-offer";
 
 export const passQuoteSelectionSchema = Schema.Struct({
   submittedCode: Schema.optionalKey(canonicalPromotionCodeSchema),
@@ -24,3 +25,8 @@ export const withPassPurchaseCoffee = (
   base: Money,
   coffeeAmountMinor?: number | null
 ) => moneyWithValue(base.value + (coffeeAmountMinor ?? 0), base);
+
+export type PassPurchaseQuote = typeof passPurchaseQuoteCodec.Type;
+
+export const catalogCoffeeAmountMinor = (unlimitedCoffee?: boolean | null) =>
+  unlimitedCoffee ? unlimitedPassCoffeePrice.value : null;

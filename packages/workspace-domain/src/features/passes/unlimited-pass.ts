@@ -4,7 +4,9 @@ import { type Money, sameMoneyUnit } from "../../shared/money/money";
 import type { PlainDate } from "../../shared/utils/temporal";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
 import { workspaceProductMonitorOptions } from "../checkout/product-catalog";
+import { getLastConsumerWithdrawalDate } from "../legal/early-performance";
 import { getCurrentWorkspaceDate } from "../reservation/reservation-date";
+import type { ReservationPurpose } from "../reservation/reservation-purpose";
 import { getWorkspaceAvailabilityRange } from "../reservation/workspace-availability";
 import type { PassStatus } from "./pass";
 import { unlimitedPassDays } from "./pass-offer";
@@ -84,4 +86,20 @@ export function getUnlimitedPassWithdrawal(input: {
     ),
     refund: currencyCZK(Number(wholeKoruna * 100n)),
   };
+}
+
+export type UnlimitedPassSelection = typeof unlimitedPassSelectionSchema.Type;
+
+export function unlimitedPassRequiresEarlyStart(
+  startDate: PlainDate,
+  agreedOn: Temporal.PlainDate,
+  purpose: ReservationPurpose = "personal"
+) {
+  return (
+    purpose === "personal" &&
+    Temporal.PlainDate.compare(
+      startDate,
+      getLastConsumerWithdrawalDate(agreedOn)
+    ) <= 0
+  );
 }
