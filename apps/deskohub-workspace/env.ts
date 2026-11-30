@@ -2,7 +2,7 @@ import {
   type WorkspaceRuntimeEnv,
   workspaceEnvValidationOptions,
 } from "@deskohub/workspace-backend/shared/env/workspace-env";
-import { createEnv } from "@t3-oss/env-nextjs";
+import { createEnv } from "@t3-oss/env-core";
 import { workspaceClientEnvSchema } from "./client-env.schema";
 import {
   createEnvironmentSchema,
@@ -33,6 +33,7 @@ export const createWorkspaceEnv = (
 ) =>
   createEnv({
     server: workspaceServerEnvSchema.fields,
+    clientPrefix: "NEXT_PUBLIC_",
     client: workspaceClientEnvSchema.fields,
     runtimeEnv: { ...runtimeEnv },
     createFinalSchema: createEnvironmentSchema,
