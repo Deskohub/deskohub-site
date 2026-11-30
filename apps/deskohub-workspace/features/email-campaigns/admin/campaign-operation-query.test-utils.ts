@@ -12,6 +12,8 @@ import type { ICampaignOperations } from "../backend/campaign-operations.service
 import type { CampaignAudienceId } from "../campaign-identifiers";
 import type { invokeCampaignOperation } from "./campaign-operation-query.server";
 
+const nextHeaders = await import("next/headers");
+
 class StubCampaignOperations extends Context.Service<
   StubCampaignOperations,
   ICampaignOperations
@@ -86,6 +88,7 @@ export const stubCampaignPageQueries = () => {
     })
   );
   mock.module("next/headers", () => ({
+    ...nextHeaders,
     cookies: async () => ({ get: () => undefined, getAll: () => [] }),
     headers: async () =>
       new Headers({ referer: "https://deskohub.test/en-US/admin" }),

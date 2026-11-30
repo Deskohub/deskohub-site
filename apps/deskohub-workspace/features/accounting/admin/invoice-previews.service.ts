@@ -1,3 +1,4 @@
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -5,7 +6,6 @@ import { invoicePreviews } from "@/db/schema/invoice-previews";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { sealedAccountingJson } from "@/features/accounting/backend/sealed-accounting-json";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import type { InvoicePreviewId } from "./invoice-preview-id";
 
 /** How long a kept preview can be opened. */

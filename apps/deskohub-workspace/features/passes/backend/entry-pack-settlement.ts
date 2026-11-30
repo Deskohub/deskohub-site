@@ -1,5 +1,6 @@
 import "server-only";
 
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
@@ -12,7 +13,6 @@ import {
 } from "@/db/schema";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { isEndedUnpaidPaymentState, type OrderId } from "@/features/order";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { currentInstant } from "@/shared/utils/temporal";
 import { isEntryPackQuoteExpired } from "../pass-offer";
 import { queueInitialEntryPackGift } from "./entry-pack-gift";

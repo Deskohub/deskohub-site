@@ -7,73 +7,45 @@ import {
   DotyposService,
 } from "@deskohub/dotypos";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
-import {
-  and,
-  asc,
-  count,
-  countDistinct,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  max,
-  notInArray,
-  type SQL,
-  sql,
-  sum,
-} from "drizzle-orm";
+import { isNotNull } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { equalsAny } from "@/db/equals-any";
 import {
-  customerMarketingConsents,
-  discountApplications,
-  paymentAttempts,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "@/db/schema";
 import { ReservationAuthorDirectory } from "@/features/account";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
-import {
-  type WorkspaceCoworkProductTier,
-  workspaceCoworkTiers,
-} from "@/features/checkout/product-catalog";
-import { marketingConsentState } from "@/features/legal/backend/marketing-consent-ledger";
-import type { MarketingConsentStatus } from "@/features/legal/marketing-consent-status";
 import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
-import {
-  StoredReservationDetails,
-  type WorkspaceReservationDetailsMalformedError,
-} from "@/features/reservation/backend/stored-reservation-details.server";
+import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import type { Money } from "@/shared/money/money";
 import { workspaceSiteConstants } from "@/shared/utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
 import {
-  type AdministrationBookingSummary,
+  type AdministrationBookingDetail,
+  type AdministrationBookingListInput,
+  type AdministrationBookingPage,
+  makeAdministrationBookingReads,
+} from "./administration-booking-reads";
+import {
+  type AdministrationCustomerActivity,
+  type AdministrationCustomerExportInput,
+  type AdministrationCustomerListInput,
+  type AdministrationCustomerReservationActivity,
+  type CustomerReservationsInput,
+  makeAdministrationCustomerReads,
+} from "./administration-customer-reads";
+import {
   type AdministrationCustomerSummary,
-  type AdministrationPaymentAttempt,
   type AdministrationReservationActivity,
-  type AdministrationReservationActivityDate,
   type AdministrationReservationSummary,
-  type AdministrationSortDirection,
-  excludeReservationFamily,
-  findBookingTable,
   getReservationActivityRange,
-  getReservationTypeLabel,
   makeAdministrationReadCore,
   type ReservationFamilyExclusion,
-  type SafeReservationRow,
-  safePaymentAttemptSelection,
-  safeReservationSelection,
-  toAdministrationPaymentAttempt,
-  toBookingSummary,
-  toIsoString,
 } from "./administration-read-core";
 import {
   type AdministrationReservationDetail,
@@ -84,23 +56,16 @@ import {
 } from "./administration-reservation-reads";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { describeAdministrationCustomer } from "./customer-identity";
-import { getAdministrationPagination } from "./listing";
 import {
   type IPaymentAdministrationService,
   PaymentAdministrationService,
 } from "./payment-administration.service";
 import { PostHogReservationHistory } from "./posthog-reservation-history";
-import {
-  type AdministrationListSourceUnavailableError,
-  degradeProviderRead,
-  failProviderRead,
-  type ProviderReadPolicy,
-} from "./provider-read-policy";
+import type { AdministrationListSourceUnavailableError } from "./provider-read-policy";
 import {
   type EarlySetupDetailsById,
   getAdministrationReservationHeldRangeBounds,
   getBookedStart,
-  getBookedStartsAt,
   getEarlySetupDetails,
   getReservationDate,
   isAdministrationDateInRange,
@@ -108,15 +73,24 @@ import {
 import {
   type AdministrationReservationDateRange,
   getAdministrationOverviewDateRanges,
-  getAdministrationReservationDateRange,
 } from "./reservation-date-range";
-import {
-  type AdministrationReservationProduct,
-  getAdministrationReservationProduct,
-} from "./reservation-product";
+import type { AdministrationReservationProduct } from "./reservation-product";
 import { getAdministrationReservationStatus } from "./reservation-status";
-import { successfulReservationCondition } from "./reservation-status-condition";
 
+export type {
+  AdministrationBookingDetail,
+  AdministrationBookingListInput,
+  AdministrationBookingPage,
+} from "./administration-booking-reads";
+export type {
+  AdministrationCustomerActivity,
+  AdministrationCustomerExportInput,
+  AdministrationCustomerListInput,
+  AdministrationCustomerMarketingConsent,
+  AdministrationCustomerReservationActivity,
+  AdministrationCustomerReservationActivityCategory,
+  AdministrationCustomerTransaction,
+} from "./administration-customer-reads";
 export type {
   AdministrationBookingSummary,
   AdministrationCustomerSummary,
@@ -133,121 +107,6 @@ export type {
   AdministrationReservationPage,
   AdministrationTimelineItem,
 } from "./administration-reservation-reads";
-
-const bookingPageSize = 24;
-const customerPageSize = 24;
-const customerReservationPageSize = 10;
-const customerActivityReservationLimit = 24;
-const customerActivityTransactionLimit = 50;
-
-type CustomerReservationsInput = ReservationFamilyExclusion & {
-  readonly customerId: DotyposCustomerId;
-  readonly page?: number;
-};
-
-/**
- * The customer list's criteria. `from` and `to` are inclusive Workspace
- * calendar dates: a customer belongs to the list only with a successful
- * reservation whose booking starts in the range. `marketingConsent` keeps
- * customers in that current consent state.
- */
-export type AdministrationCustomerListInput = {
-  readonly direction?: AdministrationSortDirection;
-  readonly from?: string;
-  readonly marketingConsent?: MarketingConsentStatus;
-  readonly page?: number;
-  readonly sort?: AdministrationCustomerSort;
-  readonly to?: string;
-};
-
-/** The list filters and order of a customer export, which has no pages. */
-export type AdministrationCustomerExportInput = Omit<
-  AdministrationCustomerListInput,
-  "page"
->;
-
-type AdministrationCustomerSort = "reservations" | "activity";
-
-export type AdministrationBookingListInput = {
-  readonly date: string;
-  readonly direction?: AdministrationSortDirection;
-  readonly page?: number;
-  readonly sort?: AdministrationBookingSort;
-};
-
-type AdministrationBookingSort = "booking" | "status";
-
-export type AdministrationBookingPage = {
-  readonly items: readonly AdministrationBookingSummary[];
-  readonly page: number;
-  readonly pageCount: number;
-  readonly total: number;
-};
-
-export type AdministrationBookingDetail = {
-  readonly booking: AdministrationBookingSummary;
-  readonly references: {
-    readonly bookingId: DotyposReservationId;
-    readonly customerId: DotyposCustomerId | null;
-    readonly workspaceReservationId: WorkspaceReservationId | null;
-  };
-};
-
-export type AdministrationCustomerTransaction = {
-  readonly attempt: AdministrationPaymentAttempt;
-  readonly reservation: Pick<
-    AdministrationReservationSummary,
-    "id" | "typeLabel"
-  > & {
-    /** The booked product; the Admin UI names it in the operator's language. */
-    readonly product: AdministrationReservationProduct;
-  };
-};
-
-export type AdministrationCustomerMarketingConsent = {
-  readonly documentHash: string;
-  readonly locale: string;
-  readonly grantedAt: string;
-  readonly withdrawnAt: string | null;
-};
-
-export type AdministrationCustomerActivity = {
-  readonly reservations: readonly AdministrationReservationSummary[];
-  readonly reservationHistoryTruncated: boolean;
-  readonly transactions: readonly AdministrationCustomerTransaction[];
-  readonly transactionHistoryTruncated: boolean;
-  readonly stats: {
-    readonly reservationCount: number;
-    readonly favoriteProduct: string | null;
-    /** The product behind `favoriteProduct`, which the Admin UI names. */
-    readonly favoriteReservationProduct: AdministrationReservationProduct | null;
-    readonly revenue: readonly Money[];
-    readonly discountSavings: readonly Money[];
-  };
-  readonly marketingConsent: AdministrationCustomerMarketingConsent | null;
-};
-
-export type AdministrationCustomerReservationActivity =
-  AdministrationReservationActivity<
-    AdministrationReservationActivityDate & {
-      readonly category: AdministrationCustomerReservationActivityCategory;
-    }
-  >;
-
-export type AdministrationCustomerReservationActivityCategory =
-  | `cowork-${WorkspaceCoworkProductTier}`
-  | Exclude<WorkspaceReservationKind, "cowork">;
-
-const customerReservationActivityCategoryPriority = {
-  "cowork-open-space": 0,
-  "cowork-reserved-desk": 1,
-  "cowork-basic": 0,
-  "cowork-plus": 1,
-  "cowork-profi": 2,
-  table: 3,
-  "meeting-room": 4,
-  office: 5,
-} satisfies Record<AdministrationCustomerReservationActivityCategory, number>;
 
 export type AdministrationOverviewMetric = {
   readonly completed: number;
@@ -304,70 +163,6 @@ export type AdministrationOverviewSource = {
 
 const decodeInstantString = Schema.decodeUnknownOption(instantStringSchema);
 
-const toMoneyTotals = (
-  rows: readonly {
-    readonly value: string | null;
-    readonly exponent: number;
-    readonly currency: string;
-  }[]
-): readonly Money[] =>
-  rows
-    .map((row) => ({ ...row, value: Number(row.value ?? 0) }))
-    .toSorted((left, right) => left.currency.localeCompare(right.currency));
-
-const isWorkspaceCoworkProductTier = Schema.is(
-  Schema.Literals(workspaceCoworkTiers)
-);
-
-const getFavoriteReservationProduct = (
-  row:
-    | { readonly kind: string | null; readonly tier: string | null }
-    | undefined
-): AdministrationReservationProduct | null => {
-  if (
-    row?.kind === "meeting-room" ||
-    row?.kind === "office" ||
-    row?.kind === "table"
-  ) {
-    return { kind: row.kind };
-  }
-  return row?.tier && isWorkspaceCoworkProductTier(row.tier)
-    ? { kind: "cowork", tier: row.tier }
-    : null;
-};
-
-/** The English label of a customer's most booked product, as the API shows it. */
-const getFavoriteProductLabel = (
-  row:
-    | { readonly kind: string | null; readonly tier: string | null }
-    | undefined
-): string | null => {
-  if (row?.kind === "meeting-room") return "Meeting Room";
-  if (row?.kind === "table") return "Team Table";
-  return row?.tier
-    ? `Cowork ${row.tier[0]?.toUpperCase()}${row.tier.slice(1)}`
-    : null;
-};
-
-const toCustomerMarketingConsent = (
-  row:
-    | (Omit<
-        AdministrationCustomerMarketingConsent,
-        "grantedAt" | "withdrawnAt"
-      > & {
-        readonly grantedAt: Temporal.Instant;
-        readonly withdrawnAt: Temporal.Instant | null;
-      })
-    | undefined
-): AdministrationCustomerMarketingConsent | null =>
-  row
-    ? {
-        ...row,
-        grantedAt: toIsoString(row.grantedAt),
-        withdrawnAt: row.withdrawnAt ? toIsoString(row.withdrawnAt) : null,
-      }
-    : null;
-
 const isReservationInRange = (
   reservation: DotyposReservation,
   range: AdministrationReservationDateRange,
@@ -417,38 +212,6 @@ const getDateRangeBounds = (startDate: string, endDate: string) => {
     startsBefore: end.toInstant().toString(),
   };
 };
-
-const successfulReservationCount =
-  sql<number>`count(*) filter (where ${successfulReservationCondition})`.mapWith(
-    Number
-  );
-
-/**
- * The reservation's customer's current marketing consent state. The customer
- * list filters and displays this one definition, so both always agree.
- */
-const customerMarketingConsentState = marketingConsentState(
-  workspaceReservations.dotyposCustomerId
-);
-
-/**
- * Selects every reservation of a customer who has a successful reservation
- * among the given Dotypos bookings, so the customer's aggregates keep their
- * full history.
- */
-const customerWithSuccessfulReservationAmong = (
-  reservationIds: readonly DotyposReservationId[]
-): SQL =>
-  reservationIds.length === 0
-    ? sql`false`
-    : sql`${workspaceReservations.dotyposCustomerId} in (
-        select ${workspaceReservations.dotyposCustomerId}
-        from ${workspaceReservations}
-        where ${and(
-          equalsAny(workspaceReservations.dotyposReservationId, reservationIds),
-          successfulReservationCondition
-        )}
-      )`;
 
 export class AdministrationService extends Context.Service<
   AdministrationService,
@@ -596,8 +359,6 @@ export class AdministrationService extends Context.Service<
       const paymentAdministration = yield* PaymentAdministrationService;
       const customerDirectory = yield* AdministrationCustomerDirectory;
       const readCore = yield* makeAdministrationReadCore;
-      const { enrichRows, loadBookingTables, loadReservationRangeMap } =
-        readCore;
       const {
         countReservationsNeedingRefund,
         listReservations,
@@ -607,671 +368,16 @@ export class AdministrationService extends Context.Service<
         findReservationId,
       } = yield* makeAdministrationReservationReads(readCore);
 
-      const listBookings = Effect.fn("AdministrationService.listBookings")(
-        function* (input: AdministrationBookingListInput) {
-          // Dotypos holds an early-setup meeting room from before its booked
-          // start, so the read starts that much earlier and the bookings'
-          // stored details decide their booked start, date, and order.
-          const range = { from: input.date, to: input.date };
-          const heldBookings = yield* dotypos.listReservations({
-            ...getAdministrationReservationHeldRangeBounds(range),
-            order: "startDateAscending",
-          });
-          const earlySetupDetails = yield* loadEarlySetupDetails(
-            db,
-            heldBookings.map(({ id }) => id)
-          );
-          const direction = input.direction === "desc" ? -1 : 1;
-          const sortedBookings = heldBookings
-            .flatMap((booking) => {
-              const details = earlySetupDetails.get(booking.id);
-              return isAdministrationDateInRange(
-                getReservationDate(booking, details),
-                range
-              )
-                ? [{ booking, startsAt: getBookedStart(booking, details) }]
-                : [];
-            })
-            .toSorted((left, right) => {
-              const byStart = Temporal.Instant.compare(
-                left.startsAt,
-                right.startsAt
-              );
-              const primary =
-                input.sort === "status"
-                  ? left.booking.status.localeCompare(right.booking.status)
-                  : byStart;
-              return (
-                direction *
-                (primary ||
-                  byStart ||
-                  left.booking.id.localeCompare(right.booking.id))
-              );
-            })
-            .map(({ booking }) => booking);
-          const pagination = getAdministrationPagination({
-            pageSize: bookingPageSize,
-            requestedPage: input.page,
-            total: sortedBookings.length,
-          });
-          const pageBookings = sortedBookings.slice(
-            pagination.offset,
-            pagination.offset + bookingPageSize
-          );
-          const bookingIds = pageBookings.map(({ id }) => id);
-          const customerIds = [
-            ...new Set(
-              pageBookings.flatMap((booking) =>
-                booking._customerId ? [booking._customerId] : []
-              )
-            ),
-          ];
-          const { customersById, rows, tables } = yield* Effect.all(
-            {
-              customersById: customerDirectory.findMany(customerIds),
-              rows:
-                bookingIds.length > 0
-                  ? db
-                      .select(safeReservationSelection)
-                      .from(workspaceReservations)
-                      .where(
-                        inArray(
-                          workspaceReservations.dotyposReservationId,
-                          bookingIds
-                        )
-                      )
-                      .pipe(Effect.flatMap(StoredReservationDetails.decodeRows))
-                  : Effect.succeed<readonly SafeReservationRow[]>([]),
-              tables: loadBookingTables(),
-            },
-            { concurrency: 3 }
-          );
-          const rowsByBookingId = new Map(
-            rows.flatMap((row) =>
-              row.dotyposReservationId
-                ? [[row.dotyposReservationId, row] as const]
-                : []
-            )
-          );
-          const tablesById = new Map(
-            tables.map((table) => [table.id, table] as const)
-          );
-
-          const now = yield* DateTime.nowAsDate;
-          return {
-            items: pageBookings.map((booking) =>
-              toBookingSummary({
-                booking,
-                now,
-                customer: booking._customerId
-                  ? (customersById.get(booking._customerId) ?? null)
-                  : null,
-                row: rowsByBookingId.get(booking.id) ?? null,
-                table: booking._tableId
-                  ? (tablesById.get(booking._tableId) ?? null)
-                  : null,
-              })
-            ),
-            page: pagination.page,
-            pageCount: pagination.pageCount,
-            total: sortedBookings.length,
-          } satisfies AdministrationBookingPage;
-        }
-      );
-
-      /** The Dotypos booking, or null when Dotypos no longer has it. */
-      const findBookingDetails = (id: DotyposReservationId) =>
-        dotypos.getReservation(id).pipe(
-          Effect.map(Option.getOrNull),
-          // A missing booking is the none above, so a not-found rejection
-          // here is the booking's linked customer missing, which also reads
-          // as no booking for now.
-          Effect.catchIf(
-            (failure) =>
-              failure._tag === "DotyposRejected" &&
-              failure.reason === "not-found",
-            () => Effect.succeed(null)
-          )
-        );
-
-      const loadBooking = Effect.fn("AdministrationService.loadBooking")(
-        function* (id: DotyposReservationId) {
-          const { details, rows, tables } = yield* Effect.all(
-            {
-              details: findBookingDetails(id),
-              rows: db
-                .select(safeReservationSelection)
-                .from(workspaceReservations)
-                .where(eq(workspaceReservations.dotyposReservationId, id))
-                .limit(1)
-                .pipe(Effect.flatMap(StoredReservationDetails.decodeRows)),
-              tables: loadBookingTables(),
-            },
-            { concurrency: 3 }
-          );
-          if (!details) return null;
-          const { customer, reservation } = details;
-          const [row] = rows;
-          const booking = toBookingSummary({
-            booking: { ...reservation, id },
-            customer,
-            now: yield* DateTime.nowAsDate,
-            row: row ?? null,
-            table: findBookingTable(tables, reservation._tableId),
-          });
-
-          return {
-            booking,
-            references: {
-              bookingId: id,
-              customerId: booking.customerId,
-              workspaceReservationId: booking.linkedReservation?.id ?? null,
-            },
-          } satisfies AdministrationBookingDetail;
-        }
-      );
-
-      const loadBookingBreadcrumb = Effect.fn(
-        "AdministrationService.loadBookingBreadcrumb"
-      )(function* (id: DotyposReservationId) {
-        const { details, earlySetupDetails, tables } = yield* Effect.all(
-          {
-            details: findBookingDetails(id),
-            earlySetupDetails: loadEarlySetupDetails(db, [id]),
-            tables: loadBookingTables(),
-          },
-          { concurrency: 3 }
-        );
-        if (!details) return null;
-        return {
-          startsAt: getBookedStartsAt(
-            details.reservation,
-            earlySetupDetails.get(id)
-          ),
-          tableName:
-            findBookingTable(tables, details.reservation._tableId)?.name ??
-            null,
-        };
-      });
-
-      /**
-       * The customer list's filter. A booking-date range Dotypos can't answer
-       * selects no customers and reports `dateFilterUnavailable`, so the list
-       * never broadens to customers outside the range.
-       */
-      const getCustomerListFilter = Effect.fn(
-        "AdministrationService.getCustomerListFilter"
-      )(function* <E = never>(
-        input: AdministrationCustomerExportInput,
-        policy: ProviderReadPolicy<E> = degradeProviderRead
-      ) {
-        const dateRange = getAdministrationReservationDateRange({
-          from: input.from,
-          to: input.to,
-        });
-        const dateReservations = yield* loadReservationRangeMap(
-          dateRange,
-          policy
-        );
-        const conditions: SQL[] = [];
-        if (dateRange) {
-          // A booking Dotypos cancelled doesn't count, even when Deskohub
-          // still records it as fulfilled.
-          conditions.push(
-            customerWithSuccessfulReservationAmong(
-              [...(dateReservations ?? [])].flatMap(([id, reservation]) =>
-                reservation.status === "CANCELLED" ? [] : [id]
-              )
-            )
-          );
-        }
-        if (input.marketingConsent) {
-          conditions.push(
-            sql`${customerMarketingConsentState} = ${input.marketingConsent}`
-          );
-        }
-        return {
-          dateFilterUnavailable: Boolean(dateRange && !dateReservations),
-          where: conditions.length > 0 ? and(...conditions) : undefined,
-        };
-      });
-
-      /**
-       * One row per customer matching `where`, in the list's sort order, with
-       * full-history aggregates. Callers add paging.
-       */
-      const selectCustomerSummaryRows = (
-        input: Pick<AdministrationCustomerListInput, "direction" | "sort">,
-        where: SQL | undefined
-      ) => {
-        const lastActivityAt = max(workspaceReservations.updatedAt);
-        const order = input.direction === "asc" ? asc : desc;
-        return db
-          .select({
-            customerId: workspaceReservations.dotyposCustomerId,
-            marketingConsent: customerMarketingConsentState,
-            reservationCount: successfulReservationCount,
-            lastActivityAt,
-          })
-          .from(workspaceReservations)
-          .where(where)
-          .groupBy(workspaceReservations.dotyposCustomerId)
-          .orderBy(
-            order(
-              input.sort === "reservations"
-                ? successfulReservationCount
-                : lastActivityAt
-            ),
-            asc(workspaceReservations.dotyposCustomerId)
-          );
-      };
-
-      const toCustomerSummaries = Effect.fn(
-        "AdministrationService.toCustomerSummaries"
-      )(function* <E = never>(
-        rows: readonly {
-          readonly customerId: DotyposCustomerId;
-          readonly marketingConsent: MarketingConsentStatus;
-          readonly reservationCount: number;
-          readonly lastActivityAt: Temporal.Instant | null;
-        }[],
-        policy: ProviderReadPolicy<E> = degradeProviderRead
-      ) {
-        const customersById = yield* customerDirectory.findMany(
-          rows.map(({ customerId }) => customerId),
-          policy
-        );
-        const now = yield* DateTime.nowAsDate;
-        return rows.map((row): AdministrationCustomerSummary => {
-          const customer = customersById.get(row.customerId);
-          return {
-            customer: customer
-              ? describeAdministrationCustomer(customer, now)
-              : null,
-            customerId: row.customerId,
-            marketingConsent: row.marketingConsent,
-            reservationCount: Number(row.reservationCount),
-            lastActivityAt: row.lastActivityAt
-              ? toIsoString(row.lastActivityAt)
-              : Temporal.Instant.fromEpochMilliseconds(0).toString(),
-          };
-        });
-      });
-
-      const listCustomers = Effect.fn("AdministrationService.listCustomers")(
-        function* (input: AdministrationCustomerListInput) {
-          const { dateFilterUnavailable, where } =
-            yield* getCustomerListFilter(input);
-          const countRows = yield* db
-            .select({
-              value: countDistinct(workspaceReservations.dotyposCustomerId),
-            })
-            .from(workspaceReservations)
-            .where(where);
-          const total = Number(countRows[0]?.value ?? 0);
-          const pagination = getAdministrationPagination({
-            pageSize: customerPageSize,
-            requestedPage: input.page,
-            total,
-          });
-          const rows = yield* selectCustomerSummaryRows(input, where)
-            .limit(customerPageSize)
-            .offset(pagination.offset);
-          return {
-            dateFilterUnavailable,
-            items: yield* toCustomerSummaries(rows),
-            page: pagination.page,
-            pageCount: pagination.pageCount,
-            total,
-          };
-        }
-      );
-
-      const exportCustomers = Effect.fn(
-        "AdministrationService.exportCustomers"
-      )(function* (input: AdministrationCustomerExportInput) {
-        // A failed range read fails the export, so the filter is never left
-        // unavailable here.
-        const { where } = yield* getCustomerListFilter(input, failProviderRead);
-        const rows = yield* selectCustomerSummaryRows(input, where);
-        yield* Effect.annotateCurrentSpan({ customerCount: rows.length });
-        return yield* toCustomerSummaries(rows, failProviderRead);
-      });
-
-      const loadCustomerReservations = Effect.fn(
-        "AdministrationService.loadCustomerReservations"
-      )(function* (input: CustomerReservationsInput) {
-        const where = and(
-          eq(workspaceReservations.dotyposCustomerId, input.customerId),
-          excludeReservationFamily(input.excludedType)
-        );
-        const countRows = yield* db
-          .select({ value: count() })
-          .from(workspaceReservations)
-          .where(where);
-        const total = Number(countRows[0]?.value ?? 0);
-        const pagination = getAdministrationPagination({
-          pageSize: customerReservationPageSize,
-          requestedPage: input.page,
-          total,
-        });
-        const rows = yield* db
-          .select(safeReservationSelection)
-          .from(workspaceReservations)
-          .where(where)
-          .orderBy(desc(workspaceReservations.updatedAt))
-          .limit(customerReservationPageSize)
-          .offset(pagination.offset)
-          .pipe(Effect.flatMap(StoredReservationDetails.decodeRows));
-        return {
-          items: yield* enrichRows(rows),
-          page: pagination.page,
-          pageCount: pagination.pageCount,
-          total,
-        };
-      });
-
-      const loadCustomerActivity = Effect.fn(
-        "AdministrationService.loadCustomerActivity"
-      )(function* <E = never>(
-        customerId: DotyposCustomerId,
-        options?: ReservationFamilyExclusion,
-        policy: ProviderReadPolicy<E> = degradeProviderRead
-      ) {
-        const { attemptRowsWithSentinel, marketingConsentRows, recentRows } =
-          yield* Effect.all(
-            {
-              recentRows: db
-                .select(safeReservationSelection)
-                .from(workspaceReservations)
-                .where(
-                  and(
-                    eq(workspaceReservations.dotyposCustomerId, customerId),
-                    excludeReservationFamily(options?.excludedType)
-                  )
-                )
-                .orderBy(desc(workspaceReservations.updatedAt))
-                .limit(customerActivityReservationLimit + 1)
-                .pipe(Effect.flatMap(StoredReservationDetails.decodeRows)),
-              attemptRowsWithSentinel: db
-                .select({
-                  attempt: safePaymentAttemptSelection,
-                  reservation: {
-                    id: workspaceReservations.id,
-                    reservationDetails:
-                      workspaceReservations.reservationDetails,
-                  },
-                })
-                .from(paymentAttempts)
-                .innerJoin(
-                  workspaceReservations,
-                  eq(
-                    paymentAttempts.workspaceReservationId,
-                    workspaceReservations.id
-                  )
-                )
-                .where(eq(workspaceReservations.dotyposCustomerId, customerId))
-                .orderBy(desc(paymentAttempts.createdAt))
-                .limit(customerActivityTransactionLimit + 1)
-                .pipe(
-                  Effect.flatMap((rows) =>
-                    Effect.forEach(rows, ({ attempt, reservation }) =>
-                      StoredReservationDetails.decodeRow(reservation).pipe(
-                        Effect.map((decoded) => ({
-                          attempt,
-                          reservation: decoded,
-                        }))
-                      )
-                    )
-                  )
-                ),
-              marketingConsentRows: db
-                .select({
-                  documentHash: customerMarketingConsents.documentHash,
-                  grantedAt: customerMarketingConsents.grantedAt,
-                  locale: customerMarketingConsents.locale,
-                  withdrawnAt: customerMarketingConsents.withdrawnAt,
-                })
-                .from(customerMarketingConsents)
-                .where(
-                  eq(customerMarketingConsents.dotyposCustomerId, customerId)
-                )
-                .limit(1),
-            },
-            { concurrency: 3 }
-          );
-        const marketingConsent = toCustomerMarketingConsent(
-          marketingConsentRows[0]
-        );
-
-        // A family filter can hide every reservation while payments and totals
-        // still belong in the customer's activity.
-        if (recentRows.length === 0 && options?.excludedType === undefined) {
-          return {
-            reservations: [],
-            reservationHistoryTruncated: false,
-            transactions: [],
-            transactionHistoryTruncated: false,
-            stats: {
-              reservationCount: 0,
-              favoriteProduct: null,
-              favoriteReservationProduct: null,
-              revenue: [],
-              discountSavings: [],
-            },
-            marketingConsent,
-          } satisfies AdministrationCustomerActivity;
-        }
-
-        const rows = recentRows.slice(0, customerActivityReservationLimit);
-        const productKind = StoredReservationDetails.kind;
-        const productTier = sql<
-          string | null
-        >`${StoredReservationDetails.property("cowork", "tier")}`;
-        const productCount = count();
-        const {
-          applicationRows,
-          productRows,
-          reservationCountRows,
-          reservations,
-          revenueRows,
-        } = yield* Effect.all(
-          {
-            reservations: enrichRows(rows, undefined, policy),
-            reservationCountRows: db
-              .select({ value: count() })
-              .from(workspaceReservations)
-              .where(
-                and(
-                  eq(workspaceReservations.dotyposCustomerId, customerId),
-                  successfulReservationCondition
-                )
-              ),
-            revenueRows: db
-              .select({
-                // Revenue is what Deskohub keeps: a recorded Nexi refund,
-                // full or partial, comes off the paid amount.
-                value: sum(
-                  sql`${paymentAttempts.amountValue} - coalesce(${paymentAttempts.refundedAmountValue}, 0)`
-                ),
-                exponent: paymentAttempts.amountExponent,
-                currency: paymentAttempts.currency,
-              })
-              .from(paymentAttempts)
-              .innerJoin(
-                workspaceReservations,
-                eq(
-                  paymentAttempts.workspaceReservationId,
-                  workspaceReservations.id
-                )
-              )
-              .where(
-                and(
-                  eq(workspaceReservations.dotyposCustomerId, customerId),
-                  eq(paymentAttempts.state, "paid")
-                )
-              )
-              .groupBy(
-                paymentAttempts.amountExponent,
-                paymentAttempts.currency
-              ),
-            applicationRows: db
-              .select({
-                value: sum(discountApplications.appliedAmountValue),
-                exponent: discountApplications.appliedAmountExponent,
-                currency: discountApplications.appliedAmountCurrency,
-              })
-              .from(discountApplications)
-              .innerJoin(
-                paymentAttempts,
-                eq(discountApplications.paymentAttemptId, paymentAttempts.id)
-              )
-              .innerJoin(
-                workspaceReservations,
-                eq(
-                  discountApplications.workspaceReservationId,
-                  workspaceReservations.id
-                )
-              )
-              .where(
-                and(
-                  eq(workspaceReservations.dotyposCustomerId, customerId),
-                  eq(paymentAttempts.state, "paid")
-                )
-              )
-              .groupBy(
-                discountApplications.appliedAmountExponent,
-                discountApplications.appliedAmountCurrency
-              ),
-            productRows: db
-              .select({
-                count: productCount,
-                kind: productKind,
-                tier: productTier,
-              })
-              .from(workspaceReservations)
-              .where(
-                and(
-                  eq(workspaceReservations.dotyposCustomerId, customerId),
-                  notInArray(workspaceReservations.reservationState, [
-                    "cancelled",
-                    "hold_expired",
-                  ])
-                )
-              )
-              .groupBy(productKind, productTier)
-              .orderBy(desc(productCount), productKind, productTier)
-              .limit(1),
-          },
-          { concurrency: 7 }
-        );
-        const attemptRows = attemptRowsWithSentinel.slice(
-          0,
-          customerActivityTransactionLimit
-        );
-        const favoriteProduct = productRows[0];
-
-        return {
-          reservations,
-          reservationHistoryTruncated:
-            recentRows.length > customerActivityReservationLimit,
-          transactions: attemptRows.map(({ attempt, reservation }) => ({
-            attempt: toAdministrationPaymentAttempt(attempt),
-            reservation: {
-              id: reservation.id,
-              typeLabel: getReservationTypeLabel(reservation),
-              product: getAdministrationReservationProduct(
-                reservation.reservationDetails
-              ),
-            },
-          })),
-          transactionHistoryTruncated:
-            attemptRowsWithSentinel.length > customerActivityTransactionLimit,
-          stats: {
-            reservationCount: Number(reservationCountRows[0]?.value ?? 0),
-            favoriteProduct: getFavoriteProductLabel(favoriteProduct),
-            favoriteReservationProduct:
-              getFavoriteReservationProduct(favoriteProduct),
-            revenue: toMoneyTotals(revenueRows),
-            discountSavings: toMoneyTotals(applicationRows),
-          },
-          marketingConsent,
-        } satisfies AdministrationCustomerActivity;
-      });
-
-      const loadCustomerReservationActivity = Effect.fn(
-        "AdministrationService.loadCustomerReservationActivity"
-      )(function* (customerId: DotyposCustomerId) {
-        const { from, to } = getReservationActivityRange();
-        const range = { from: from.toString(), to: to.toString() };
-        const reservations = yield* dotypos
-          .listReservations({
-            customerId,
-            ...getAdministrationReservationHeldRangeBounds(range),
-            order: "startDateAscending",
-          })
-          .pipe(
-            Effect.catch(
-              passControlFlowThrough((cause) => {
-                return Effect.logWarning(
-                  "Customer reservation activity unavailable",
-                  { cause, customerId }
-                ).pipe(Effect.as(null));
-              })
-            )
-          );
-
-        if (!reservations) {
-          return {
-            from: from.toString(),
-            to: to.toString(),
-            dates: null,
-          } satisfies AdministrationCustomerReservationActivity;
-        }
-
-        const reservationIds = reservations.map(
-          (reservation) => reservation.id
-        );
-        const linkedRows =
-          reservationIds.length === 0
-            ? []
-            : yield* db
-                .select({
-                  id: workspaceReservations.id,
-                  dotyposReservationId:
-                    workspaceReservations.dotyposReservationId,
-                  reservationDetails: workspaceReservations.reservationDetails,
-                  fulfillmentState: workspaceReservations.fulfillmentState,
-                  paymentState: workspaceReservations.paymentState,
-                  reservationState: workspaceReservations.reservationState,
-                })
-                .from(workspaceReservations)
-                .where(
-                  and(
-                    eq(workspaceReservations.dotyposCustomerId, customerId),
-                    inArray(
-                      workspaceReservations.dotyposReservationId,
-                      reservationIds
-                    )
-                  )
-                )
-                .pipe(Effect.flatMap(StoredReservationDetails.decodeRows));
-        const linkedReservations = new Map(
-          linkedRows.flatMap(({ dotyposReservationId, ...row }) =>
-            dotyposReservationId ? ([[dotyposReservationId, row]] as const) : []
-          )
-        );
-
-        return {
-          from: from.toString(),
-          to: to.toString(),
-          dates: summarizeCustomerReservationActivity({
-            linkedReservations,
-            range,
-            reservations,
-          }),
-        } satisfies AdministrationCustomerReservationActivity;
-      });
+      const { listBookings, loadBooking, loadBookingBreadcrumb } =
+        yield* makeAdministrationBookingReads(readCore);
+      const {
+        listCustomers,
+        exportCustomers,
+        loadCustomerReservations,
+        loadCustomerActivity,
+        loadCustomerActivityStrict,
+        loadCustomerReservationActivity,
+      } = yield* makeAdministrationCustomerReads(readCore);
 
       /**
        * Counts every live booking in the activity range that a Workspace
@@ -1538,11 +644,7 @@ export class AdministrationService extends Context.Service<
         exportCustomers,
         loadCustomerReservations,
         loadCustomerActivity,
-        loadCustomerActivityStrict: Effect.fn(
-          "AdministrationService.loadCustomerActivityStrict"
-        )((customerId) =>
-          loadCustomerActivity(customerId, undefined, failProviderRead)
-        ),
+        loadCustomerActivityStrict,
         loadCustomerReservationActivity,
         loadReservationActivity,
         listOrders: paymentAdministration.listOrders,
@@ -1570,107 +672,6 @@ export class AdministrationService extends Context.Service<
     )
   );
 }
-
-type CustomerActivityReservation = Pick<
-  SafeReservationRow,
-  | "id"
-  | "reservationDetails"
-  | "fulfillmentState"
-  | "paymentState"
-  | "reservationState"
->;
-
-type CustomerReservationActivity = {
-  readonly category: AdministrationCustomerReservationActivityCategory;
-  readonly count: number;
-};
-
-const getCustomerReservationActivityCategory = (
-  reservationDetails: SafeReservationRow["reservationDetails"]
-): AdministrationCustomerReservationActivityCategory =>
-  reservationDetails.kind === "cowork"
-    ? (`cowork-${reservationDetails.entryTier}` as const)
-    : reservationDetails.kind;
-
-/**
- * The date and category of a confirmed booking whose Workspace reservation
- * completed, if its date falls in the range.
- */
-const getCompletedCustomerBooking = ({
-  linkedReservations,
-  range,
-  reservation,
-}: {
-  readonly linkedReservations: ReadonlyMap<
-    DotyposReservationId,
-    CustomerActivityReservation
-  >;
-  readonly range: AdministrationReservationDateRange;
-  readonly reservation: DotyposReservation;
-}) => {
-  if (reservation.status !== "CONFIRMED") return undefined;
-  const row = linkedReservations.get(reservation.id);
-  if (!row || getAdministrationReservationStatus(row).group !== "complete") {
-    return undefined;
-  }
-  const date = getReservationDate(reservation, row.reservationDetails);
-  return isAdministrationDateInRange(date, range)
-    ? {
-        date,
-        category: getCustomerReservationActivityCategory(
-          row.reservationDetails
-        ),
-      }
-    : undefined;
-};
-
-/** A date's activity with one more booking; the higher-priority category names it. */
-const addCustomerReservationActivity = (
-  current: CustomerReservationActivity | undefined,
-  category: AdministrationCustomerReservationActivityCategory
-): CustomerReservationActivity => ({
-  count: (current?.count ?? 0) + 1,
-  category:
-    !current ||
-    customerReservationActivityCategoryPriority[category] >
-      customerReservationActivityCategoryPriority[current.category]
-      ? category
-      : current.category,
-});
-
-/** The completed bookings per date, in date order. */
-const summarizeCustomerReservationActivity = ({
-  linkedReservations,
-  range,
-  reservations,
-}: {
-  readonly linkedReservations: ReadonlyMap<
-    DotyposReservationId,
-    CustomerActivityReservation
-  >;
-  readonly range: AdministrationReservationDateRange;
-  readonly reservations: readonly DotyposReservation[];
-}) => {
-  const activityByDate = new Map<string, CustomerReservationActivity>();
-  for (const reservation of reservations) {
-    const booking = getCompletedCustomerBooking({
-      linkedReservations,
-      range,
-      reservation,
-    });
-    if (!booking) continue;
-    activityByDate.set(
-      booking.date,
-      addCustomerReservationActivity(
-        activityByDate.get(booking.date),
-        booking.category
-      )
-    );
-  }
-  return [...activityByDate]
-    .map(([date, activity]) => ({ date, ...activity }))
-    .toSorted((left, right) => left.date.localeCompare(right.date));
-};
 
 const getCompletedReservationIds = (
   rows: readonly AdministrationOverviewRow[]

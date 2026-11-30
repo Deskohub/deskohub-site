@@ -1,8 +1,10 @@
 import "./temporal";
 import {
+  AccountDataExportRpcHandlers,
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
   AdminEmailsRpcHandlers,
+  AdminPaymentsRpcHandlers,
   AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
@@ -54,8 +56,10 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       Layer.mergeAll(
         WorkspaceRpcHandlers,
         AccountRpcHandlers,
+        AccountDataExportRpcHandlers,
         AdminAccessRpcHandlers,
         AdminEmailsRpcHandlers,
+        AdminPaymentsRpcHandlers,
         AvatarRpcHandlers,
         CustomerInvoicesRpcHandlers,
         CapabilityRpcHandlers,

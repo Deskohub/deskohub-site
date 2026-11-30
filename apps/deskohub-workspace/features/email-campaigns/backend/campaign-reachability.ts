@@ -1,18 +1,18 @@
 import "server-only";
 
 import type { DotyposCustomer, DotyposCustomerId } from "@deskohub/dotypos";
+import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { and, eq, inArray } from "drizzle-orm";
 import { Data, Effect, Match, Option, Result, Schema } from "effect";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { customerMarketingConsents } from "@/db/schema";
 import { marketingConsentState } from "@/features/legal/backend/marketing-consent-ledger";
-import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";
 import type { CampaignPurpose } from "../body/campaign-content";
 import type { CampaignRecipientSkipReason } from "../campaign-states";
 import { isCampaignRecipientAllowed } from "../recipient-domain-guard";
 
-const decodeEmail = Schema.decodeUnknownOption(reservationCustomerEmailSchema);
+const decodeEmail = Schema.decodeUnknownOption(reservationContactEmailSchema);
 
 /** Why the campaign can't reach a customer at their Dotypos profile email. */
 export type CampaignUnreachableReason = Exclude<
