@@ -122,7 +122,7 @@ describe("previewCalendarExpression", () => {
         expression: { daysOfMonth: [31], months: [2] },
         usage: "trigger",
         locale: "en-US",
-      }).pipe(Effect.flip)
+      }).pipe(Effect.flip, Effect.provide(calendarExpressionPhrasingLayer))
     );
 
     expect(error._tag).toBe("CalendarExpressionNeverOccurs");
