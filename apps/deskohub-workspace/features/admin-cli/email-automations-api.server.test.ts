@@ -26,6 +26,7 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
 import { inactiveCustomerDisplayNames } from "@/features/administration/customer-name";
 import { automationDryRunFixture } from "@/features/email-campaigns/admin/automation/activation/automation-dry-run.test-utils";
+import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import {
   AutomationDraftChanged,
   AutomationRunNotFound,
@@ -113,6 +114,7 @@ const callAutomationsApi = <A, E>(
     Effect.provide(options.bearer ?? authorizedCliRequest()),
     Effect.provide(
       CampaignOperations.Default.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(CampaignAudienceService, {}),
