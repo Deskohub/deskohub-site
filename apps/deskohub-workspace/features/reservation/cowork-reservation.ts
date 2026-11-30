@@ -1,4 +1,8 @@
-import { isCoworkOpenSpaceDayCutoffReached } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import {
+  type CoworkReservationIssue,
+  getCoworkReservationDateIssues,
+  getCoworkReservationStayIssues,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation";
 import {
   Effect,
   Match,
@@ -16,11 +20,7 @@ import {
   normalizeCoworkReservationProduct,
   type WorkspaceCoworkProductTier,
 } from "@/features/reservation/cowork-reservation-product";
-import {
-  type CoworkStay,
-  coworkStaySchema,
-  overnightCoworkStayTier,
-} from "@/features/reservation/cowork-stay";
+import { coworkStaySchema } from "@/features/reservation/cowork-stay";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
@@ -28,10 +28,6 @@ import {
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { isTodayOrFutureWorkspaceDate } from "@/features/reservation/reservation-date";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
-import {
-  type WorkspaceOpeningHours,
-  workspaceSiteConstants,
-} from "@/shared/utils/site-constants";
 import {
   instantStringSchema,
   isPlainDateString,
@@ -42,7 +38,6 @@ import {
 const _decodeLocalDateTime = Schema.decodeUnknownSync(localDateTimeSchema);
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
 const _decodeInstant = Schema.decodeSync(instantStringSchema);
-const openingHours: WorkspaceOpeningHours = workspaceSiteConstants.openingHours;
 
 export {
   getCoworkReservationInterval,
@@ -59,20 +54,21 @@ const dateSchema = Schema.String.check(
   })
 );
 
-const getCoworkReservationDateIssues = (data: {
-  readonly entryTier: WorkspaceCoworkProductTier;
-  readonly date: string;
-}): readonly Schema.FilterIssue[] => {
-  const until = openingHours.openSpaceUsableUntil;
-  return until != null && isCoworkOpenSpaceDayCutoffReached(data)
-    ? [
-        {
-          path: ["date"],
-          issue: m.reservationValidationOpenSpaceDayEnded({ until }),
-        },
-      ]
-    : [];
-};
+const formatCoworkReservationIssue = (
+  issue: CoworkReservationIssue
+): Schema.FilterIssue =>
+  Match.value(issue).pipe(
+    Match.discriminatorsExhaustive("code")({
+      "open-space-day-ended": ({ path, until }) => ({
+        path,
+        issue: m.reservationValidationOpenSpaceDayEnded({ until }),
+      }),
+      "overnight-stay-unavailable": ({ path }) => ({
+        path,
+        issue: "Only a Reserved Desk offers an overnight stay.",
+      }),
+    })
+  );
 
 const coworkReservationOrderBaseSchema = (defaultPhoneRegion: string) =>
   Schema.Struct({
@@ -169,25 +165,14 @@ export {
   getCoworkReservationDetails,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-pricing";
 
-const getCoworkReservationStayIssues = (data: {
-  readonly entryTier: WorkspaceCoworkProductTier;
-  readonly stay?: CoworkStay | undefined;
-}): readonly Schema.FilterIssue[] =>
-  data.stay === "overnight" && data.entryTier !== overnightCoworkStayTier
-    ? [
-        {
-          path: ["stay"],
-          issue: "Only a Reserved Desk offers an overnight stay.",
-        },
-      ]
-    : [];
-
 const getCoworkReservationIssues = (
   data: CoworkReservationOrderInput | CoworkReservationFormInput
 ): readonly Schema.FilterIssue[] => [
   ...getCoworkReservationProductIssues(data),
-  ...getCoworkReservationDateIssues(data),
-  ...getCoworkReservationStayIssues(data),
+  ...[
+    ...getCoworkReservationDateIssues(data),
+    ...getCoworkReservationStayIssues(data),
+  ].map(formatCoworkReservationIssue),
 ];
 
 type NormalizedCoworkReservationBase = Omit<

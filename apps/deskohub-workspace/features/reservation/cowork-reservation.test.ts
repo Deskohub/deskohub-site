@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Result, Schema } from "effect";
 import "@/shared/polyfills/temporal";
+import { m } from "@/features/i18n";
 import {
   coworkCurrentReservationOrderSchema,
   coworkReservationSchema,
@@ -276,5 +277,45 @@ describe("getCoworkReservationDefaultValues", () => {
       billing: { purpose: "personal", invoice: "none" },
       marketingConsent: false,
     });
+  });
+});
+
+describe("cowork reservation localized issues", () => {
+  const openSpaceToday = {
+    entryTier: "open-space",
+    date: "2026-01-05",
+    coffee: false,
+    monitorOption: undefined,
+    name: "Ada Lovelace",
+    email: testEmailAddress("ada"),
+    phone: "+420777777777",
+    marketingConsent: false,
+  };
+
+  test("localizes an ended Open Space day", () => {
+    setSystemTime(new Date("2026-01-05T16:30:00Z"));
+    try {
+      const result = safeParseCoworkReservation(openSpaceToday);
+      expect(Result.isFailure(result)).toBe(true);
+      if (Result.isFailure(result)) {
+        expect(String(result.failure)).toContain(
+          m.reservationValidationOpenSpaceDayEnded({ until: "17:00" })
+        );
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("rejects an overnight stay outside Reserved Desk at the stay", () => {
+    const result = safeParseCoworkReservation({
+      ...openSpaceToday,
+      date: "2099-06-10",
+      stay: "overnight",
+    });
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) {
+      expect(String(result.failure)).toContain('at ["stay"]');
+    }
   });
 });
