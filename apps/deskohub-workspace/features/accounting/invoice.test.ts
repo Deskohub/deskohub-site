@@ -24,10 +24,10 @@ import {
   invoiceDocumentSchema,
   isLineItemInvoiceDocument,
   makeInvoiceDocument,
-  makePassPurchaseInvoiceDocument,
 } from "./invoice";
 import { makeTestManualInvoiceDocument } from "./invoice.test-utils";
 import { getInvoiceStatedLines } from "./invoice-presentation";
+import { makePassPurchaseInvoiceDocument } from "./pass-purchase-invoice-document";
 
 const coworkOrder = {
   entryTier: "basic",

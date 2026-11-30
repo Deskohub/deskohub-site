@@ -1,5 +1,6 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -20,7 +21,6 @@ import {
   readReservationInvoiceStanding,
 } from "@/features/accounting/backend/reservation-invoice-standing";
 import type { InvoiceNoticeSummary } from "@/features/accounting/invoice-cancellation";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@/features/administrators/administration-source";
 import { WorkspaceCheckoutNetworkDetailsService } from "@/features/checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
