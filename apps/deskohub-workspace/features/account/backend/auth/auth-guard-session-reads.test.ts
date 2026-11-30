@@ -39,7 +39,9 @@ const requestHeaders = new Headers();
  * `nextCookies` plugin forwards for direct `auth.api` calls instead of
  * trusting its presence.
  */
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => requestHeaders,
   cookies: async () => ({
     set: (name: string, value: string) => {

@@ -22,7 +22,9 @@ import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { passPurchaseQuoteCodec } from "./pass-purchase-quote";
 
 const requestHeaders = new AsyncLocalStorage<Headers>();
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => requestHeaders.getStore() ?? new Headers(),
   cookies: async () => ({
     get: (name: string) => {
