@@ -27,13 +27,7 @@ export type EmailDraftTranslation = NonNullable<
   EmailDraftFormValues["translations"]
 >[string];
 
-/** A translated text: its inline parts. */
-export type EmailDraftInlineParts = NonNullable<
-  EmailDraftTranslation["subject"]
->;
-
-/** One inline part of a translated text. */
-export type EmailDraftInlinePart = EmailDraftInlineParts[number];
+export type { EmailDraftInlineParts } from "@deskohub/workspace-email-body/features/emails/admin/editor/email-inline-parts";
 
 /** A value definition's source settings. */
 export type EmailDraftValueSource = NonNullable<

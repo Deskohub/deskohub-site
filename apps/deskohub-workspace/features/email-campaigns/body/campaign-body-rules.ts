@@ -7,5 +7,4 @@ export {
   emptyCampaignBody,
   isCampaignBodyEmpty,
   isCampaignImageSource,
-  isCampaignLinkHref,
 } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-body-rules";
