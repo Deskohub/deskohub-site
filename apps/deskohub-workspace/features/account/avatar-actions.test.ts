@@ -27,7 +27,9 @@ import {
 const revalidatePath = mock(
   (_path: string, _type?: "layout" | "page") => undefined
 );
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidatePath,
   revalidateTag: () => undefined,
   updateTag: () => undefined,
