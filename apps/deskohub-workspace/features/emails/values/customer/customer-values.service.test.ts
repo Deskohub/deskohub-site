@@ -10,13 +10,13 @@ import {
   emailCustomerFieldCatalogue,
   selectedEmailCustomerShape as selectedEmailCustomerFields,
 } from "@deskohub/workspace-admin-api";
-import { Effect, Layer, Schema } from "effect";
-import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
-import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import {
   CustomerValueSource,
   CustomerValueUnavailable,
-} from "./customer-value-source.service";
+} from "@deskohub/workspace-backend/features/emails/customer-value-source";
+import { Effect, Layer, Schema } from "effect";
+import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
+import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import { CustomerValues, makeCustomerValues } from "./customer-values.service";
 
 const customerId = Schema.decodeUnknownSync(dotyposCustomerIdSchema)(
