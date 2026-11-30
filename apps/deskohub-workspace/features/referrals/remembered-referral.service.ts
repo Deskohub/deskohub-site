@@ -5,9 +5,9 @@ import {
   RememberedReferralError,
   RememberedReferral as RememberedReferralService,
 } from "@deskohub/workspace-backend/features/referrals/remembered-referral.service";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Layer } from "effect";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import {
   clearReferralCodeCookie,

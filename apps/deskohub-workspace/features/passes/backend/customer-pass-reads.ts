@@ -1,5 +1,6 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import type {
   CustomerBookableCoworkTier,
   CustomerCoworkStay,
@@ -28,7 +29,6 @@ import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import {
   currentInstant,
   type PlainDate,

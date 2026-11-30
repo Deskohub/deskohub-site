@@ -1,8 +1,8 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Data, Effect, Layer } from "effect";
 import { isLocale } from "@/features/i18n";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { createDownloadResponse } from "@/shared/utils/download-response";
 import { markPrivateResponse } from "@/shared/utils/private-response";

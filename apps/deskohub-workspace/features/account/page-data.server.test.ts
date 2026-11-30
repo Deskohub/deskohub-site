@@ -53,7 +53,10 @@ import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewAccountsMock } from "@/features/review-accounts/backend/review-accounts.repository.mock";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import { findNextControlFlow } from "@/shared/backend/workspace-effect";
+import {
+  findNextControlFlow,
+  NextControlFlowPassthroughLive,
+} from "@/shared/backend/workspace-effect";
 import {
   type AccountPageLayers,
   accountPageCapabilities,
@@ -452,7 +455,10 @@ describe("loadAccountPageState", () => {
   const loadPageState = (remembered?: string) => {
     rememberedReferralCode = remembered;
     return Effect.runPromise(
-      loadAccountPageState.pipe(Effect.provide(pageLayer()))
+      loadAccountPageState.pipe(
+        Effect.provide(pageLayer()),
+        Effect.provide(NextControlFlowPassthroughLive)
+      )
     );
   };
 
@@ -1631,7 +1637,10 @@ describe("loadAccountPageState", () => {
         );
       const loadExit = () =>
         Effect.runPromiseExit(
-          loadAccountPageState.pipe(Effect.provide(pageLayer()))
+          loadAccountPageState.pipe(
+            Effect.provide(pageLayer()),
+            Effect.provide(NextControlFlowPassthroughLive)
+          )
         );
 
       test("keeps the control flow of a section read", async () => {
