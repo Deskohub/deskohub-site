@@ -1,13 +1,26 @@
-import type { PaymentAttemptState } from "@/db/schema";
+import type {
+  PaymentAttemptState,
+  PaymentRefundState,
+  paymentProviders,
+} from "@/db/schema";
 import type { Locale } from "@/features/i18n";
 import { type Money, moneyWithValue } from "@/shared/money/money";
-import type { AdministrationPaymentAttempt } from "./administration.service";
 import { m } from "./i18n";
+
+type PaymentProvider = (typeof paymentProviders)[number];
+
+/** The payment attempt facts these labels read. */
+type PresentedPaymentAttempt = {
+  readonly provider: PaymentProvider;
+  readonly refundState: PaymentRefundState;
+  readonly state: PaymentAttemptState;
+  readonly failureCode: string | null;
+};
 
 export const needsNexiRefund = ({
   provider,
   refundState,
-}: Pick<AdministrationPaymentAttempt, "provider" | "refundState">) =>
+}: Pick<PresentedPaymentAttempt, "provider" | "refundState">) =>
   provider === "nexi" && refundState === "required";
 
 export const getRefundAmountDue = (
@@ -110,7 +123,7 @@ export const getProviderOperationTimelineTone = (
 
 /** Whether the hold cleanup gave up on the payment after the local payment window. */
 export const isAbandonedPayment = (
-  payment: Pick<AdministrationPaymentAttempt, "failureCode">
+  payment: Pick<PresentedPaymentAttempt, "failureCode">
 ) => payment.failureCode === "payment_abandoned_after_provider_cutoff";
 
 /**
@@ -119,7 +132,7 @@ export const isAbandonedPayment = (
  * releasing it after the local payment window, which is "Abandoned".
  */
 export const getAdministrationPaymentStateLabel = (
-  payment: Pick<AdministrationPaymentAttempt, "failureCode" | "state">,
+  payment: Pick<PresentedPaymentAttempt, "failureCode" | "state">,
   locale: Locale
 ) => {
   if (isAbandonedPayment(payment)) {
@@ -162,7 +175,7 @@ export const getAdministrationPaymentAttemptStateLabel = (
 
 /** How the payment is collected: online through Nexi, or included at no charge. */
 export const getAdministrationPaymentProviderLabel = (
-  provider: AdministrationPaymentAttempt["provider"],
+  provider: PaymentProvider,
   locale: Locale
 ) =>
   provider === "internal"
