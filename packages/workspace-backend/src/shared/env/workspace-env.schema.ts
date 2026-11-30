@@ -194,6 +194,26 @@ const betterAuthSecretsProductionEnvironmentCheck = Schema.makeFilter<{
       ];
 });
 
+/** The Dotypos connection variables, which every Dotypos host validates alike. */
+export const dotyposEnvSchema = Schema.Struct({
+  DOTYPOS_API_TIMEOUT: toEnvSchema(
+    Schema.FiniteFromString.check(Schema.isInt())
+      .check(Schema.isGreaterThan(0))
+      .pipe(
+        Schema.withDecodingDefaultType(
+          Effect.succeed(dotyposApiTimeoutDefaultMilliseconds)
+        )
+      )
+  ),
+  DOTYPOS_API_URL: urlEnvSchema,
+  DOTYPOS_BRANCH_ID: nonEmptyStringSchema,
+  DOTYPOS_CLIENT_ID: nonEmptyStringSchema,
+  DOTYPOS_CLIENT_SECRET: nonEmptyStringSchema,
+  DOTYPOS_CLOUD_ID: nonEmptyStringSchema,
+  DOTYPOS_EMPLOYEE_ID: nonEmptyStringSchema,
+  DOTYPOS_REFRESH_TOKEN: nonEmptyStringSchema,
+});
+
 /**
  * Builds the Workspace environment schemas for a feature flag contract, whose
  * keys the owning application supplies because it generates the contract.
@@ -215,22 +235,7 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     DATABASE_URL: urlEnvSchema,
     DATABASE_URL_UNPOOLED: optionalUrlEnvSchema,
     BETTER_AUTH_SECRETS: toEnvSchema(Schema.optional(Schema.NonEmptyString)),
-    DOTYPOS_API_TIMEOUT: toEnvSchema(
-      Schema.FiniteFromString.check(Schema.isInt())
-        .check(Schema.isGreaterThan(0))
-        .pipe(
-          Schema.withDecodingDefaultType(
-            Effect.succeed(dotyposApiTimeoutDefaultMilliseconds)
-          )
-        )
-    ),
-    DOTYPOS_API_URL: urlEnvSchema,
-    DOTYPOS_BRANCH_ID: nonEmptyStringSchema,
-    DOTYPOS_CLIENT_ID: nonEmptyStringSchema,
-    DOTYPOS_CLIENT_SECRET: nonEmptyStringSchema,
-    DOTYPOS_CLOUD_ID: nonEmptyStringSchema,
-    DOTYPOS_EMPLOYEE_ID: nonEmptyStringSchema,
-    DOTYPOS_REFRESH_TOKEN: nonEmptyStringSchema,
+    ...dotyposEnvSchema.fields,
     EMAIL_API_KEY: optionalStringSchema,
     EMAIL_CAMPAIGN_ADMIN_INBOX: optionalEmailAddressSchema,
     EMAIL_CAMPAIGN_FROM: optionalEmailAddressSchema,
