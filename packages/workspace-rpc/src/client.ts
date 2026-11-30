@@ -485,6 +485,12 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("ReservationAccess.unlimitedState", payload)
         ),
+      accountDataExportAvailability: () =>
+        withBackendFailures(
+          client("AccountDataExport.availability", undefined)
+        ),
+      accountDataExport: () =>
+        withBackendFailures(client("AccountDataExport.snapshot", undefined)),
       customerInvoices: () =>
         withBackendFailures(client("CustomerInvoices.list", undefined)),
       customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>

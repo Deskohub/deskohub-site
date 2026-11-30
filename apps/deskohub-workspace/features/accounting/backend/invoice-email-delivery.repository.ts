@@ -3,7 +3,6 @@ import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 
 export {
-  type CustomerInvoiceDelivery,
   type IInvoiceEmailDeliveryRepository,
   noInvoiceDeliveries,
 } from "@deskohub/workspace-backend/features/accounting/invoice-email-delivery.repository";

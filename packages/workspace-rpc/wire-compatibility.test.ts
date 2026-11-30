@@ -6,6 +6,10 @@ import { readAccountBaseline } from "./fixtures/account-baseline";
 import accountRecorded from "./fixtures/account-baseline.json" with {
   type: "json",
 };
+import { readAccountDataExportBaseline } from "./fixtures/account-data-export-baseline";
+import accountDataExportRecorded from "./fixtures/account-data-export-baseline.json" with {
+  type: "json",
+};
 import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baseline";
 import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
   type: "json",
@@ -129,6 +133,7 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
+import { AccountDataExportUnavailable } from "./src/account-data-export";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
@@ -165,6 +170,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...checkoutStatusRecorded,
   ...protectedReservationReadsRecorded,
   ...customerInvoicesRecorded,
+  ...accountDataExportRecorded,
   ...passesReadsRecorded,
   ...withdrawalsRecorded,
 };
@@ -919,6 +925,24 @@ const successValues = {
   "Account.customerLink": [
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
+  ],
+  "AccountDataExport.availability": [undefined],
+  "AccountDataExport.snapshot": [
+    {
+      generatedAt: "2099-03-04T05:06:07Z",
+      sections: {
+        "identity.json": { accountId: "synthetic-account" },
+        "dotypos-profile.json": null,
+        "reservation-history.json": [],
+        "workspace-reservations.json": [],
+        "payments.json": { payments: [], latePaymentRecoveries: [] },
+        "discount-applications.json": [],
+        "invoices.json": { invoices: [], customerEmailDeliveries: [] },
+        "consents.json": { marketingConsent: null, legalEvidenceEvents: [] },
+        "access-grants.json": { accessGrants: [] },
+        "withdrawals.json": [],
+      },
+    },
   ],
   "CustomerInvoices.list": [
     [{ id: "synthetic-invoice", invoiceNumber: "WS-2099-000001" }],
@@ -1934,6 +1958,12 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
+    case "AccountDataExport.availability":
+    case "AccountDataExport.snapshot":
+      return {
+        request: undefined,
+        rejected: new AccountDataExportUnavailable(),
+      };
     case "CustomerInvoices.list":
       return {
         request: undefined,
@@ -2576,6 +2606,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAccountDeletionBaseline;
       } else if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("AccountDataExport.")) {
+        reader = readAccountDataExportBaseline;
       } else if (sample.tag.startsWith("Avatar.")) {
         reader = readAvatarBaseline;
       } else if (sample.tag.startsWith("CustomerInvoices.")) {
