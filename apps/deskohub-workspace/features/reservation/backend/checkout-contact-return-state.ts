@@ -1,14 +1,14 @@
 import "server-only";
 
+import {
+  baseLocale,
+  type SupportedLocale as Locale,
+  supportedLocales as locales,
+} from "@deskohub/i18n/locale-registry";
 import { formatPhoneNumber, parsePhoneNumber } from "@deskohub/phone-number";
 import { Effect, Option, Schema } from "effect";
 import { makeAuthReturnState } from "@/features/account/backend/auth-return-state";
-import {
-  baseLocale,
-  defaultPhoneRegion,
-  type Locale,
-  locales,
-} from "@/features/i18n";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import {
   checkoutOfficeSelectionSchema,

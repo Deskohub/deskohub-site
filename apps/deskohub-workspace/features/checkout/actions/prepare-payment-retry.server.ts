@@ -1,11 +1,11 @@
 import "server-only";
 
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { Effect, Match, Schema } from "effect";
 import {
   CheckoutPaymentRetryService,
   type PaymentRetryPreparation,
 } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
-import { locales } from "@/features/i18n";
 import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";

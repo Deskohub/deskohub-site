@@ -1,6 +1,11 @@
 import "server-only";
 
 import {
+  isSupportedLocale as isLocale,
+  type SupportedLocale as Locale,
+  supportedLocales as locales,
+} from "@deskohub/i18n/locale-registry";
+import {
   type AccountAnalyticsDecisionForDevice,
   type DeviceAnalyticsChoice,
   mirrorDeviceChoice,
@@ -13,7 +18,6 @@ import {
 import { Effect, Option } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { isLocale, type Locale, locales } from "@/features/i18n";
 import type {
   AnalyticsConsentDecision,
   AnalyticsConsentMirrorSource,

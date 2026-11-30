@@ -1,3 +1,4 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { checkoutSummarySchema } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Schema } from "effect";
 import {
@@ -9,7 +10,6 @@ import { meetingRoomReservationQuoteSchema } from "@/features/checkout/reservati
 import { officeReservationQuoteSchema } from "@/features/checkout/reservation-quote-office";
 import { tableReservationQuoteSchema } from "@/features/checkout/reservation-quote-table";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
-import { locales } from "@/features/i18n";
 import { coworkAdvertisedPriceReservationSchema } from "@/features/reservation/cowork-reservation";
 import { meetingRoomAdvertisedPriceReservationSchema } from "@/features/reservation/meeting-room-reservation";
 import { officeAdvertisedPriceReservationSchema } from "@/features/reservation/office-reservation";
