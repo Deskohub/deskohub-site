@@ -10,6 +10,7 @@ const allowedDependencies = new Set([
   "@deskohub/standard-schema",
   "@deskohub/workspace-admin-api",
   "@deskohub/workspace-customer-api",
+  "@js-temporal/polyfill",
 ]);
 
 const forbidden =

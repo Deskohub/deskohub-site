@@ -2,11 +2,8 @@ import {
   type EntryPackInvoiceDocument,
   entryPackInvoiceDocumentSchema,
   type InvoiceDocument,
-  invoiceDocumentSchema,
   isEntryPackInvoiceDocument,
   isManualInvoiceDocument,
-  type ManualInvoiceDocument,
-  manualInvoiceDocumentSchema,
 } from "@deskohub/workspace-backend/features/accounting/invoice-document-schema";
 
 export {
@@ -22,14 +19,24 @@ export {
 } from "@deskohub/workspace-backend/features/accounting/invoice-document-schema";
 
 import {
+  getInvoiceVariableSymbol,
+  type InvoiceNumber,
+} from "@deskohub/workspace-domain/features/accounting/invoice";
+
+export {
+  formatInvoiceNumber,
+  getInvoiceNumberingYear,
+  getInvoiceVariableSymbol,
   type InvoiceNumber,
   invoiceNumberSchema,
 } from "@deskohub/workspace-domain/features/accounting/invoice";
 
+import { getInvoiceGenerationProvenance } from "@deskohub/workspace-backend/features/accounting/invoice-document";
+
 export {
-  type InvoiceNumber,
-  invoiceNumberSchema,
-} from "@deskohub/workspace-domain/features/accounting/invoice";
+  makeInvoiceDocument,
+  makeManualInvoiceDocument,
+} from "@deskohub/workspace-backend/features/accounting/invoice-document";
 
 import { Schema } from "effect";
 import { m } from "@/features/i18n";
@@ -44,17 +51,8 @@ import {
   temporalInstantToIsoString,
   temporalInstantToPlainDate,
 } from "@/shared/utils/temporal";
-import {
-  type AccountingDocumentSnapshot,
-  type PassPurchaseAccountingSnapshot,
-  workspaceAccountingSupplier,
-} from "./accounting-document-snapshot";
+import type { PassPurchaseAccountingSnapshot } from "./accounting-document-snapshot";
 import type { InvoiceBuyer } from "./billing-identity";
-import {
-  type InvoiceVariableSymbol,
-  invoiceVariableSymbolSchema,
-  type NormalizedManualInvoiceInput,
-} from "./manual-invoice";
 
 export {
   type InvoiceBuyer,
@@ -70,107 +68,6 @@ export const getInvoiceEmailReference = (document: InvoiceDocument) => {
     source: "reservation",
     orderId: document.workspaceReservationId,
   } as const;
-};
-
-const decodeInvoiceNumber = Schema.decodeUnknownSync(invoiceNumberSchema);
-export const getInvoiceNumberingYear = (issuedAt: Temporal.Instant) =>
-  issuedAt.toZonedDateTimeISO(workspaceSiteConstants.location.timeZone).year;
-
-export const formatInvoiceNumber = (input: {
-  readonly year: number;
-  readonly sequence: number;
-}): InvoiceNumber => {
-  if (
-    !Number.isInteger(input.year) ||
-    !Number.isInteger(input.sequence) ||
-    input.sequence < 1
-  ) {
-    throw new RangeError("Invoice number components are outside their range.");
-  }
-
-  return decodeInvoiceNumber(
-    `WS-FV-${input.year}-${input.sequence.toString().padStart(6, "0")}`
-  );
-};
-
-export const makeInvoiceDocument = (input: {
-  readonly source: AccountingDocumentSnapshot;
-  readonly buyer: InvoiceBuyer;
-  readonly paymentAttemptId: string;
-  readonly invoiceNumber: InvoiceNumber;
-  readonly issuedAt: Temporal.Instant;
-  readonly fulfilledAt: Temporal.Instant;
-  readonly paidAt: Temporal.Instant;
-  readonly provenance?: {
-    readonly source: "reservation-request" | "post-order-link";
-  };
-}): InvoiceDocument => {
-  const generatedAt = instantStringSchema.make(
-    temporalInstantToIsoString(input.issuedAt)
-  );
-  return invoiceDocumentSchema.make({
-    ...input.source,
-    supplier: {
-      ...input.source.supplier,
-      commercialRegister: workspaceSiteConstants.company.commercialRegister,
-    },
-    buyer: input.buyer,
-    paymentAttemptId: input.paymentAttemptId,
-    invoiceNumber: input.invoiceNumber,
-    issuedAt: generatedAt,
-    fulfilledAt: instantStringSchema.make(
-      temporalInstantToIsoString(input.fulfilledAt)
-    ),
-    paidAt: instantStringSchema.make(temporalInstantToIsoString(input.paidAt)),
-    provenance: {
-      ...getInvoiceGenerationProvenance(generatedAt),
-      ...(input.provenance ?? { source: "reservation-request" }),
-    },
-  });
-};
-
-export const getInvoiceVariableSymbol = (
-  invoiceNumber: InvoiceNumber
-): InvoiceVariableSymbol =>
-  invoiceVariableSymbolSchema.make(invoiceNumber.replace(/\D/g, "").slice(-10));
-
-export const makeManualInvoiceDocument = (input: {
-  readonly normalized: NormalizedManualInvoiceInput;
-  readonly invoiceNumber: InvoiceNumber;
-  readonly issuedAt: Temporal.Instant;
-}): ManualInvoiceDocument => {
-  const { normalized } = input;
-  const generatedAt = instantStringSchema.make(
-    temporalInstantToIsoString(input.issuedAt)
-  );
-  return manualInvoiceDocumentSchema.make({
-    documentKind: "manual",
-    invoiceId: normalized.invoiceId,
-    dotyposCustomerId: normalized.dotyposCustomerId,
-    locale: normalized.locale,
-    supplier: {
-      ...workspaceAccountingSupplier,
-      commercialRegister: workspaceSiteConstants.company.commercialRegister,
-    },
-    buyer: normalized.buyer,
-    delivery: { email: normalized.deliveryEmail },
-    invoiceNumber: input.invoiceNumber,
-    issuedAt: generatedAt,
-    serviceDate: normalized.serviceDate,
-    ...(normalized.payment.status === "paid"
-      ? { payment: normalized.payment }
-      : { dueDate: normalized.payment.date }),
-    currency: normalized.currency,
-    variableSymbol:
-      normalized.variableSymbol ??
-      getInvoiceVariableSymbol(input.invoiceNumber),
-    lines: normalized.lines,
-    total: normalized.total,
-    provenance: {
-      ...normalized.provenance,
-      ...getInvoiceGenerationProvenance(generatedAt),
-    },
-  });
 };
 
 export const makePassPurchaseInvoiceDocument = (input: {
@@ -246,7 +143,3 @@ export const makePassPurchaseInvoiceDocument = (input: {
     provenance: getInvoiceGenerationProvenance(issuedAt),
   });
 };
-
-const getInvoiceGenerationProvenance = (
-  generatedAt: typeof instantStringSchema.Type
-) => ({ system: "deskohub-workspace" as const, generatedAt });

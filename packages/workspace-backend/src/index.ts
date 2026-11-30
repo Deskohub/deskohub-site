@@ -5,7 +5,9 @@ export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";
 export { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoices-rpc-handlers";
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
+export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
+export { AdminEmailsRpcHandlers } from "./features/email-campaigns/admin-emails-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
 export { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";
 export { MobileRpcHandlers } from "./features/mobile/mobile-rpc-handlers";
@@ -14,6 +16,7 @@ export { ReferralRpcHandlers } from "./features/referrals/referral-rpc-handlers"
 export { ReservationAccessRpcHandlers } from "./features/reservation/access-rpc-handlers";
 export { ReservationAvailabilityRpcHandlers } from "./features/reservation/availability-rpc-handlers";
 export { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rpc-handlers";
+export { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-handlers";
 export { WorkspaceBackendLive } from "./workspace-backend";
 export {
   CallerContextLive,

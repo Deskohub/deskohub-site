@@ -15,7 +15,6 @@ export {
   isWholeHour,
   localDateTimeSchema,
   localDateTimeToInstant,
-  localDateTimeToOffsetInstantString,
   localDateTimeToTemporalInstantString,
   localTimeSchema,
   makeWholeHourInstantStringSchema,

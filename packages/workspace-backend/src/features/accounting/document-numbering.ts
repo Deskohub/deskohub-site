@@ -1,11 +1,9 @@
-import "@/shared/polyfills/temporal";
-
+import { getInvoiceNumberingYear } from "@deskohub/workspace-domain/features/accounting/invoice";
+import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { WorkspaceTransaction } from "@/db/database.service";
-import type { AnnualNumberCounter } from "@/db/schema";
-import { getInvoiceNumberingYear } from "@/features/accounting/invoice";
-import { temporalInstantToIsoString } from "@/shared/utils/temporal";
+import { WorkspaceTransaction } from "../../db/database.service";
+import type { AnnualNumberCounter } from "../../db/schema";
 
 class DocumentNumberAllocationError extends Data.TaggedError(
   "DocumentNumberAllocationError"

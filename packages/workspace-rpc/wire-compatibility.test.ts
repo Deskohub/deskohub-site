@@ -10,6 +10,18 @@ import { readAccountDataExportBaseline } from "./fixtures/account-data-export-ba
 import accountDataExportRecorded from "./fixtures/account-data-export-baseline.json" with {
   type: "json",
 };
+import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baseline";
+import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
+  type: "json",
+};
+import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
+import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
+  type: "json",
+};
+import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
+import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
+  type: "json",
+};
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
 import avatarRecorded from "./fixtures/avatar-baseline.json" with {
   type: "json",
@@ -33,6 +45,13 @@ import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" 
 };
 import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-baseline";
 import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
+  type: "json",
+};
+import {
+  type EdgeGatewayStreamSampleKind,
+  readEdgeGatewayStreamBaseline,
+} from "./fixtures/edge-gateway-stream-baseline";
+import edgeGatewayStreamRecorded from "./fixtures/edge-gateway-stream-baseline.json" with {
   type: "json",
 };
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
@@ -82,12 +101,24 @@ import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json
   type: "json",
 };
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
+import { readWithdrawalsBaseline } from "./fixtures/withdrawals-baseline";
+import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
+  type: "json",
+};
 import {
+  AdminCliUnavailable,
+  AdminEmailImageUploadUnavailable,
+  AdministratorAccountNotFound,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
   CheckoutStatusUnavailable,
+  CliApprovalUnavailable,
+  EdgeGatewayRpcs,
   GatewaySurfaceRejected,
+  HttpExchangeChunk,
   InvalidCallerHeaders,
   Mutation,
   NexiWebhookRefused,
@@ -95,6 +126,7 @@ import {
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
   ReservationPricingUnavailable,
+  StandaloneAccessCodeUnavailable,
   WorkspaceCacheTag,
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
@@ -114,15 +146,19 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
   ...referralsRecorded,
   ...legalRecorded,
   ...accountRecorded,
+  ...accountDeletionRecorded,
   ...avatarRecorded,
   ...galleryRecorded,
   ...mobileRecorded,
+  ...adminAccessRecorded,
+  ...adminEmailsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -136,9 +172,11 @@ const baseline: Readonly<Record<string, string>> = {
   ...customerInvoicesRecorded,
   ...accountDataExportRecorded,
   ...passesReadsRecorded,
+  ...withdrawalsRecorded,
 };
 
 const requestId = "17";
+const streamTag = "EdgeGateway.forwardStream";
 const webhookAttempt = {
   id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
   workspaceReservationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
@@ -381,6 +419,40 @@ const paymentContext = {
   documents: paymentDocuments,
 };
 
+const withdrawalQuote = {
+  contractId: passOrderId,
+  contractLabel: "Fixture pass",
+  customerName: null,
+  receiptEmail: "fixture-recipient",
+  paidAmount: { value: 120_000, exponent: 2, currency: "CZK" },
+  refundAmount: { value: 80_000, exponent: 2, currency: "CZK" },
+  refundBasis: { kind: "partial", unit: "day", unstarted: 20, total: 30 },
+  refundTermsKey: "fixture-terms",
+  periodEndsAt: "2026-06-15T08:00:00Z",
+} as const;
+
+const adminEmail = ["operator", "example.test"].join(String.fromCharCode(64));
+const adminAccountId = "synthetic-administrator";
+const cliCode = "A".repeat(43);
+const cliSessionId = "0190a3c4-1111-7aaa-8bbb-0123456789ab";
+const accessAttemptId = "0190a3c4-2222-7aaa-8bbb-0123456789ab";
+const cliApproval = {
+  id: "0190a3c4-3333-7aaa-8bbb-0123456789ab",
+  clientName: "Synthetic laptop",
+  cliVersion: "1.2.3",
+  buildTarget: "linux-x64-baseline",
+  createdAt: "2026-09-10T09:00:00.000Z",
+  expiresAt: "2026-09-10T09:05:00.000Z",
+  state: "pending",
+} as const;
+const accessCodeResult = {
+  attemptId: accessAttemptId,
+  providerCredentialId: "synthetic-credential",
+  name: "Synthetic guest",
+  startsAt: "2026-09-10T10:00",
+  endsAt: "2026-09-10T12:00",
+  issuedAt: "2026-09-10T09:00:00.000Z",
+} as const;
 const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
 
 const statusTimes = {
@@ -610,6 +682,37 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "Withdrawals.quote": [
+    { status: "available", quote: withdrawalQuote },
+    { status: "refused", reason: "period_ended" },
+  ],
+  "Withdrawals.record": [
+    {
+      result: {
+        status: "withdrawn",
+        recorded: true,
+        receipt: {
+          withdrawalId: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
+          submittedAt: "2026-06-02T08:00:00Z",
+          refundAmount: withdrawalQuote.refundAmount,
+          receiptEmail: withdrawalQuote.receiptEmail,
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "refund_changed",
+        quote: { ...withdrawalQuote, refundBasis: { kind: "full" } },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "refused", reason: "already_withdrawn" },
+      invalidated: [],
+    },
+    { result: { status: "name_required" }, invalidated: [] },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -795,6 +898,29 @@ const successValues = {
       },
     },
     { status: "not-found" },
+  ],
+  "Account.deleteAccount": [
+    {
+      result: {
+        deletion: { status: "deleted" },
+        setCookies: [
+          "__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax",
+        ],
+        personAnonymisation: {
+          reason: "deleted-account",
+          accountId: "synthetic-account",
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        deletion: { status: "reauthentication-required" },
+        setCookies: [],
+        personAnonymisation: null,
+      },
+      invalidated: [],
+    },
   ],
   "Account.customerLink": [
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
@@ -1219,6 +1345,96 @@ const successValues = {
     },
     { result: { status: "unavailable", reason: "provider" }, invalidated: [] },
   ],
+  "AdminEmails.authorizeImageUpload": [
+    {
+      url: "https://api.cloudinary.invalid/v1_1/synthetic-cloud/image/upload",
+      fields: {
+        folder: "email-campaigns/preview",
+        public_id: avatarToken,
+        signature: "synthetic-signature",
+      },
+      publicId: `email-campaigns/preview/${avatarToken}`,
+    },
+  ],
+  "AdminAccess.listAdministrators": [
+    [],
+    [
+      {
+        accountId: adminAccountId,
+        email: adminEmail,
+        grantedBy: null,
+        grantedAt: "2026-09-10T09:00:00.000Z",
+      },
+    ],
+  ],
+  "AdminAccess.grantAdministrator": [
+    { result: { changed: true, email: adminEmail }, invalidated: [] },
+  ],
+  "AdminAccess.revokeAdministrator": [
+    { result: { changed: false }, invalidated: [] },
+  ],
+  "AdminAccess.createStandaloneAccessCode": [
+    {
+      result: {
+        status: "succeeded",
+        outcome: { ...accessCodeResult, outcome: "created", pin: "7654321" },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "succeeded",
+        outcome: { ...accessCodeResult, outcome: "already-created" },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "failed",
+        outcome: {
+          outcome: "ambiguous",
+          cleanupTarget: {
+            attemptId: accessAttemptId,
+            name: "Synthetic guest",
+          },
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: { status: "failed", outcome: { outcome: "rejected" } },
+      invalidated: [],
+    },
+  ],
+  "AdminCli.describeApproval": [
+    { administratorEmail: adminEmail, request: null },
+    { administratorEmail: adminEmail, request: cliApproval },
+  ],
+  "AdminCli.approveAuthentication": [
+    { result: { ...cliApproval, state: "approved" }, invalidated: [] },
+  ],
+  "AdminCli.listSessions": [
+    {
+      administratorEmail: adminEmail,
+      sessions: [
+        {
+          id: cliSessionId,
+          approvedBy: "Synthetic operator",
+          approvedByEmail: adminEmail,
+          clientName: "Synthetic laptop",
+          cliVersion: "1.2.3",
+          buildTarget: "darwin-arm64",
+          createdAt: "2026-09-10T09:00:00.000Z",
+          lastUsedAt: "2026-09-10T09:30:00.000Z",
+          expiresAt: null,
+          revokedAt: null,
+          status: "active",
+        },
+      ],
+    },
+  ],
+  "AdminCli.revokeSession": [{ result: { revoked: true }, invalidated: [] }],
+  "AdminCli.renameSession": [{ result: { renamed: true }, invalidated: [] }],
   "Mobile.latestAndroidRelease": [
     null,
     {
@@ -1458,6 +1674,7 @@ const successValues = {
       },
     ],
   ],
+  [streamTag]: [],
   "EdgeGateway.forward": [
     {
       status: 200,
@@ -1595,6 +1812,20 @@ const getCallSample = (tag: string) => {
         request: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
         rejected: new ReservationAccessUnavailable(),
       };
+    case "Withdrawals.quote":
+      return {
+        request: { contract: { kind: "reservation", id: "reservation-1" } },
+        rejected: new WithdrawalUnavailable(),
+      };
+    case "Withdrawals.record":
+      return {
+        request: {
+          contract: { kind: "entry-pack", id: passOrderId },
+          refundTermsKey: "fixture-terms",
+          customerName: "Fixture Customer",
+        },
+        rejected: new WithdrawalUnavailable(),
+      };
     case "Avatar.prepareUpload":
       return {
         request: { released: true },
@@ -1717,6 +1948,11 @@ const getCallSample = (tag: string) => {
         request: { ico: "27074358" },
         rejected: new AccountAccessRefused({ reason: "unverified-email" }),
       };
+    case "Account.deleteAccount":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
     case "Account.customerLink":
       return {
         request: undefined,
@@ -1795,6 +2031,61 @@ const getCallSample = (tag: string) => {
       return {
         request: calendarDiscountRequest,
         rejected: new ReservationPricingUnavailable(),
+      };
+    case "AdminEmails.authorizeImageUpload":
+      return {
+        request: undefined,
+        rejected: new AdminEmailImageUploadUnavailable(),
+      };
+    case "AdminAccess.listAdministrators":
+      return {
+        request: undefined,
+        rejected: new AdministratorRosterUnavailable(),
+      };
+    case "AdminAccess.grantAdministrator":
+      return {
+        request: { email: adminEmail },
+        rejected: new AdministratorAccountNotFound(),
+      };
+    case "AdminAccess.revokeAdministrator":
+      return {
+        request: { accountId: adminAccountId },
+        rejected: new AdministratorSelfRevocation(),
+      };
+    case "AdminAccess.createStandaloneAccessCode":
+      return {
+        request: {
+          attemptId: accessAttemptId,
+          name: "Synthetic guest",
+          startsAt: "2026-09-10T10:00",
+          endsAt: "2026-09-10T12:00",
+        },
+        rejected: new StandaloneAccessCodeUnavailable(),
+      };
+    case "AdminCli.describeApproval":
+      return {
+        request: { code: cliCode },
+        rejected: new AdminCliUnavailable(),
+      };
+    case "AdminCli.approveAuthentication":
+      return {
+        request: {
+          code: cliCode,
+          sessionLifetime: { _tag: "Duration", amount: 30, unit: "days" },
+        },
+        rejected: new CliApprovalUnavailable({ message: "Request expired" }),
+      };
+    case "AdminCli.listSessions":
+      return { request: undefined, rejected: new AdminCliUnavailable() };
+    case "AdminCli.revokeSession":
+      return {
+        request: { sessionId: cliSessionId },
+        rejected: new AdminCliUnavailable(),
+      };
+    case "AdminCli.renameSession":
+      return {
+        request: { sessionId: cliSessionId, clientName: "Renamed laptop" },
+        rejected: new AdminCliUnavailable(),
       };
     case "Mobile.latestAndroidRelease":
     case "Mobile.androidReleaseVersions":
@@ -1880,7 +2171,7 @@ interface WireSample {
 
 type BinaryEnvelope = Extract<
   typeof RpcMessage.EncodedSchema.Type,
-  { readonly _tag: "Request" | "Exit" }
+  { readonly _tag: "Request" | "Chunk" | "Exit" }
 >;
 
 const binary = Schema.decodeUnknownSync(Schema.Uint8Array);
@@ -1904,6 +2195,7 @@ const getSamples = Effect.gen(function* () {
   const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
 
   for (const [tag, successes] of Object.entries(successValues)) {
+    if (tag === streamTag) continue;
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
     const protectedRead =
@@ -2072,6 +2364,223 @@ const cacheSamples = Effect.runSync(
   }).pipe(Effect.provide(WorkspaceRpcSerialization))
 );
 
+const streamRequest = {
+  surface: "agent-tools",
+  method: "POST",
+  pathAndQuery: "/api/mcp?session=synthetic",
+  headers: [
+    ["accept", "application/json, text/event-stream"],
+    ["mcp-param-name", "synthetic"],
+  ],
+  body: new TextEncoder().encode("{}"),
+} as const;
+const streamHead = {
+  _tag: "Head",
+  status: 200,
+  headers: [
+    ["content-type", "text/event-stream"],
+    ["set-cookie", "a=1"],
+    ["set-cookie", "b=2"],
+  ],
+} as const;
+const streamBody = {
+  _tag: "Body",
+  bytes: new TextEncoder().encode("data: synthetic\n\n"),
+} as const;
+
+interface StreamSample {
+  readonly name: string;
+  readonly kind: EdgeGatewayStreamSampleKind;
+  readonly encoded: Uint8Array;
+  readonly expected: unknown;
+  readonly readCandidate: (bytes: Uint8Array) => unknown;
+}
+
+const streamSamples = Effect.runSync(
+  Effect.gen(function* () {
+    const { makeUnsafe, codecFor } = yield* RpcSerialization.RpcSerialization;
+    const rpc = EdgeGatewayRpcs.requests.get(streamTag);
+    if (!rpc) throw new Error(`Missing RPC: ${streamTag}`);
+    const chunks = Schema.NonEmptyArray(HttpExchangeChunk);
+    const exitSchema = Rpc.exitSchema(rpc);
+    const encode =
+      <S extends Schema.Top & { readonly EncodingServices: never }>(
+        schema: S
+      ) =>
+      (value: S["Type"]) =>
+        binary(Schema.encodeUnknownSync(codecFor(schema))(value));
+    const decode = <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(
+      schema: S
+    ) => Schema.decodeUnknownSync(codecFor(schema));
+    const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
+    const decodeFrame = (bytes: Uint8Array) => {
+      const parser = makeUnsafe();
+      const midpoint = Math.floor(bytes.length / 2);
+      const frames = [
+        ...parser.decode(bytes.subarray(0, midpoint)),
+        ...parser.decode(bytes.subarray(midpoint)),
+      ];
+      expect(frames).toHaveLength(1);
+      const message = Schema.decodeUnknownSync(RpcMessage.EncodedSchema)(
+        frames[0]
+      );
+      switch (message._tag) {
+        case "Request":
+          expect(
+            Schema.decodeUnknownSync(CallerHeaders)(
+              Headers.fromInput(message.headers)
+            )
+          ).toEqual({
+            ...baselineHeaders,
+            "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
+          });
+          return {
+            ...message,
+            payload: decode(rpc.payloadSchema)(message.payload),
+          };
+        case "Chunk":
+          return {
+            _tag: message._tag,
+            requestId: message.requestId,
+            values: decode(chunks)(message.values),
+          };
+        case "Exit": {
+          const exit = decode(exitSchema)(message.exit);
+          return {
+            _tag: message._tag,
+            requestId: message.requestId,
+            exit: Exit.isSuccess(exit)
+              ? { _tag: "Success" }
+              : {
+                  _tag: "Failure",
+                  error: Option.getOrThrow(Cause.findErrorOption(exit.cause))
+                    ._tag,
+                },
+          };
+        }
+        default:
+          throw new Error(`Unexpected frame: ${message._tag}`);
+      }
+    };
+    const headers = Object.entries(yield* encodeCallerHeaders(caller));
+    const payload = encode(rpc.payloadSchema)(streamRequest);
+    const exitEnvelope = { _tag: "Exit" as const, requestId };
+    const exitSample = (
+      name: string,
+      exit: Exit.Exit<void, GatewaySurfaceRejected | InvalidCallerHeaders>,
+      expected:
+        | { readonly _tag: "Success" }
+        | { readonly _tag: "Failure"; readonly error: string }
+    ): StreamSample => ({
+      name: `${streamTag}/exit/${name}`,
+      kind: "exit-frame",
+      // A stream RPC exit carries Void on success; the encoder takes the
+      // exit as unknown because its typed success is the stream itself.
+      encoded: frame({
+        ...exitEnvelope,
+        exit: binary(Schema.encodeUnknownSync(codecFor(exitSchema))(exit)),
+      }),
+      expected: { ...exitEnvelope, exit: expected },
+      readCandidate: decodeFrame,
+    });
+    const samples: StreamSample[] = [
+      {
+        name: `${streamTag}/payload`,
+        kind: "request-payload",
+        encoded: payload,
+        expected: streamRequest,
+        readCandidate: decode(rpc.payloadSchema),
+      },
+      {
+        name: `${streamTag}/request`,
+        kind: "request-frame",
+        encoded: frame({
+          _tag: "Request",
+          id: requestId,
+          tag: streamTag,
+          headers,
+          payload,
+        }),
+        expected: {
+          _tag: "Request",
+          id: requestId,
+          tag: streamTag,
+          headers: Object.entries(baselineHeaders),
+          payload: streamRequest,
+        },
+        readCandidate: decodeFrame,
+      },
+      ...[streamHead, streamBody].map(
+        (chunk): StreamSample => ({
+          name: `${streamTag}/chunk/${chunk._tag}`,
+          kind: "chunk",
+          encoded: encode(HttpExchangeChunk)(chunk),
+          expected: chunk,
+          readCandidate: decode(HttpExchangeChunk),
+        })
+      ),
+      {
+        name: `${streamTag}/chunk-frame`,
+        kind: "chunk-frame",
+        encoded: frame({
+          _tag: "Chunk",
+          requestId,
+          values: encode(chunks)([streamHead, streamBody]),
+        }),
+        expected: {
+          _tag: "Chunk",
+          requestId,
+          values: [streamHead, streamBody],
+        },
+        readCandidate: decodeFrame,
+      },
+      {
+        name: `${streamTag}/error/rejected`,
+        kind: "rejected",
+        encoded: encode(GatewaySurfaceRejected)(new GatewaySurfaceRejected()),
+        expected: { _tag: "GatewaySurfaceRejected" },
+        readCandidate: (bytes) =>
+          errorFields(decode(GatewaySurfaceRejected)(bytes)),
+      },
+      exitSample("success", Exit.void, { _tag: "Success" }),
+      exitSample("rejected", Exit.fail(new GatewaySurfaceRejected()), {
+        _tag: "Failure",
+        error: "GatewaySurfaceRejected",
+      }),
+      exitSample("invalid-caller", Exit.fail(new InvalidCallerHeaders()), {
+        _tag: "Failure",
+        error: "InvalidCallerHeaders",
+      }),
+    ];
+    return samples;
+  }).pipe(Effect.provide(WorkspaceRpcSerialization))
+);
+
+describe("EdgeGateway.forwardStream SchemaBinary contract", () => {
+  test("has a baseline for every sample", () => {
+    expect(Object.keys(edgeGatewayStreamRecorded).sort()).toEqual(
+      streamSamples.map(({ name }) => name).sort()
+    );
+  });
+
+  for (const sample of streamSamples) {
+    test(sample.name, () => {
+      const recorded: Readonly<Record<string, string>> =
+        edgeGatewayStreamRecorded;
+      const hex = recorded[sample.name];
+      if (!hex) throw new Error(`Missing baseline: ${sample.name}`);
+      expect(sample.readCandidate(Buffer.from(hex, "hex"))).toEqual(
+        sample.expected
+      );
+      expect(
+        readEdgeGatewayStreamBaseline(sample.kind, sample.encoded)
+      ).toEqual(sample.expected);
+    });
+  }
+});
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(
@@ -2093,7 +2602,9 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         ? readProtectedReservationBaseline
         : readBaseline;
       let reader = read;
-      if (sample.tag.startsWith("Account.")) {
+      if (sample.tag === "Account.deleteAccount") {
+        reader = readAccountDeletionBaseline;
+      } else if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
       } else if (sample.tag.startsWith("AccountDataExport.")) {
         reader = readAccountDataExportBaseline;
@@ -2105,6 +2616,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReferralsBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
         reader = readPassesReadsBaseline;
+      } else if (sample.tag.startsWith("Withdrawals.")) {
+        reader = readWithdrawalsBaseline;
       } else if (sample.tag.startsWith("Legal.")) {
         reader = readLegalBaseline;
       } else if (
@@ -2112,6 +2625,13 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag === "Checkout.clearDiscountCode"
       ) {
         reader = readCheckoutDiscountBaseline;
+      } else if (
+        sample.tag.startsWith("AdminAccess.") ||
+        sample.tag.startsWith("AdminCli.")
+      ) {
+        reader = readAdminAccessBaseline;
+      } else if (sample.tag.startsWith("AdminEmails.")) {
+        reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {
