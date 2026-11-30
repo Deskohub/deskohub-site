@@ -23,7 +23,7 @@ import { CustomerAccountSections } from "../account/backend/customer-account-sec
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { EntryPackWithdrawalContracts } from "../passes/backend/entry-pack-withdrawal-contracts";
 import { UnlimitedPassWithdrawalContracts } from "../passes/backend/unlimited-pass-withdrawal-contracts";
@@ -46,7 +46,7 @@ const readers = WithdrawableContractReaders.Default.pipe(
   ),
   Layer.provide(
     AccountingDocumentSnapshots.Default.pipe(
-      Layer.provide(readAccountingSnapshotKeys)
+      Layer.provide(AccountingSnapshotKeyService.Default)
     )
   ),
   Layer.provide(ContainerDotypos)

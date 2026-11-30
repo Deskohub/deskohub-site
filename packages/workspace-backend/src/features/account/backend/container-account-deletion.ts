@@ -3,7 +3,7 @@ import type { DotyposService } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import { WorkspaceCloudinaryFromConfig } from "../../../shared/cloudinary";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { checkoutPayStateKeys } from "../../checkout/checkout-pay-state-keys";
+import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
 import { ReservationInviteeEmailKeys } from "../../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../../reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
@@ -47,7 +47,7 @@ export const makeContainerAccountDeletion = <E, R>(
         CustomerAccountSections.Default.pipe(Layer.provide(noSession)),
         ReservationInvitees.Live.pipe(
           Layer.provide(ReservationInviteeEmailKeys.Live),
-          Layer.provide(checkoutPayStateKeys)
+          Layer.provide(SealedStateKeys.Default)
         )
       )
     ),
