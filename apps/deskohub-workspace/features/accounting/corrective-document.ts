@@ -1,14 +1,12 @@
-import {
-  type CorrectiveDocumentNumber,
-  correctiveDocumentNumberSchema,
-} from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 
 export {
   type CorrectiveDocumentNumber,
   correctiveDocumentNumberSchema,
+  formatCorrectiveDocumentNumber,
 } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 
-import { BigDecimal, Schema } from "effect";
+import { BigDecimal } from "effect";
 
 export {
   type CorrectiveDocument,
@@ -29,29 +27,6 @@ import {
   instantStringSchema,
   temporalInstantToIsoString,
 } from "@/shared/utils/temporal";
-
-const decodeCorrectiveDocumentNumber = Schema.decodeUnknownSync(
-  correctiveDocumentNumberSchema
-);
-
-export const formatCorrectiveDocumentNumber = (input: {
-  readonly year: number;
-  readonly sequence: number;
-}): CorrectiveDocumentNumber => {
-  if (
-    !Number.isInteger(input.year) ||
-    !Number.isInteger(input.sequence) ||
-    input.sequence < 1
-  ) {
-    throw new RangeError(
-      "Corrective document number components are outside their range."
-    );
-  }
-
-  return decodeCorrectiveDocumentNumber(
-    `WS-OD-${input.year}-${input.sequence.toString().padStart(6, "0")}`
-  );
-};
 
 const negateDecimal = (amount: string) =>
   BigDecimal.format(BigDecimal.negate(BigDecimal.fromStringUnsafe(amount)));

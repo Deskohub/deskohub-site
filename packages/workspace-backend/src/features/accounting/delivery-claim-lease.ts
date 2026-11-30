@@ -1,9 +1,7 @@
-import "@/shared/polyfills/temporal";
-
 import { type Column, eq, lt, type SQL, sql } from "drizzle-orm";
 
 /** How long a claimed delivery stays processing before another worker may reclaim it. */
-const deliveryProcessingLease = Temporal.Duration.from({ minutes: 1 });
+const deliveryProcessingLease = { minutes: 1 } as const;
 
 /**
  * Matches a processing delivery of an email-delivery ledger (invoice emails,
