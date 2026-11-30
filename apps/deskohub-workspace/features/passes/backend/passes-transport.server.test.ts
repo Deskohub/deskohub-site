@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, mock, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import type {
   AccountEntryPackHoldings,
   AccountUnlimitedPassHolding,
@@ -108,7 +109,10 @@ type RpcClient = Effect.Success<
 >;
 type PassesClient = Pick<
   RpcClient,
-  "accountEntryPacks" | "accountUnlimitedPasses" | "unlimitedPassStartDates"
+  | "accountEntryPacks"
+  | "accountUnlimitedPasses"
+  | "unlimitedPassStartDates"
+  | "resolveEntryPackGiftInvitation"
 >;
 const invalidated = [workspaceCacheTags.reservations];
 const entryPackRead = mock<PassesClient["accountEntryPacks"]>(() =>
@@ -120,6 +124,14 @@ const unlimitedRead = mock<PassesClient["accountUnlimitedPasses"]>(() =>
 const startDatesRead = mock<PassesClient["unlimitedPassStartDates"]>(() =>
   Effect.succeed(startDates)
 );
+const giftEmail = testEmailAddress("passes-gift-transport");
+const giftRead = mock<PassesClient["resolveEntryPackGiftInvitation"]>(() =>
+  Effect.succeed({
+    orderId,
+    email: giftEmail,
+    holderAccountId: accountId,
+  })
+);
 const remote = mock(
   (
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
@@ -130,6 +142,7 @@ const remote = mock(
       accountEntryPacks: entryPackRead,
       accountUnlimitedPasses: unlimitedRead,
       unlimitedPassStartDates: startDatesRead,
+      resolveEntryPackGiftInvitation: giftRead,
     })
 );
 const revalidate = mock((_tag: string, _profile: string) => undefined);
@@ -161,7 +174,17 @@ mock.module("./unlimited-pass-start-dates", () => ({
   readUnlimitedPassStartDates: localStartDates,
 }));
 
+const entryPackGiftModule = await import("./entry-pack-gift");
+const localGift = mock((_secret: string) =>
+  Effect.succeed({ orderId, email: giftEmail, holderAccountId: accountId })
+);
+mock.module("./entry-pack-gift", () => ({
+  ...entryPackGiftModule,
+  resolveEntryPackGiftInvitation: localGift,
+}));
+
 const {
+  entryPackGiftInvitationWithTransport,
   accountEntryPackHoldingsWithTransport,
   accountUnlimitedPassHoldingsWithTransport,
   unlimitedPassStartDatesWithTransport,
@@ -296,4 +319,76 @@ test("reads anonymous start dates locally without predecessors", async () => {
   );
   expect(localStartDates).toHaveBeenCalledWith({});
   expect(requireActive).not.toHaveBeenCalled();
+});
+
+test("resolves a gift invitation over RPC as a public caller", async () => {
+  remote.mockClear();
+  giftRead.mockClear();
+  localGift.mockClear();
+  const invitation = await Effect.runPromise(
+    withRequest(
+      entryPackGiftInvitationWithTransport({
+        locale: "cs-CZ",
+        secret: "gift-secret",
+      })
+    )
+  );
+
+  expect(invitation).toEqual({
+    orderId,
+    email: giftEmail,
+    holderAccountId: accountId,
+  });
+  expect(giftRead).toHaveBeenCalledWith({ secret: "gift-secret" });
+  const [caller] = remote.mock.calls[0] ?? [];
+  expect(caller?.locale).toBe("cs-CZ");
+  expect(caller?.cookie).toBeUndefined();
+  expect(localGift).not.toHaveBeenCalled();
+});
+
+test("an unusable gift link resolves to nothing over RPC", async () => {
+  giftRead.mockImplementationOnce(() => Effect.succeed(null));
+  const invitation = await Effect.runPromise(
+    withRequest(
+      entryPackGiftInvitationWithTransport({
+        locale: "en-US",
+        secret: "stale-secret",
+      })
+    )
+  );
+
+  expect(invitation).toBeUndefined();
+});
+
+test("resolves a gift invitation locally without RPC", async () => {
+  remote.mockClear();
+  localGift.mockClear();
+  const invitation = await Effect.runPromise(
+    withRequest(
+      entryPackGiftInvitationWithTransport({
+        locale: "en-US",
+        secret: "gift-secret",
+      }).pipe(
+        // The local database layer is built but never queried here.
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              VERCEL_ENV: "production",
+              WORKSPACE_PASSES_TRANSPORT: "local",
+              DATABASE_URL: "postgres://synthetic@127.0.0.1:1/synthetic",
+            })
+          )
+        )
+      ),
+      "local"
+    )
+  );
+
+  expect(invitation).toEqual({
+    orderId,
+    email: giftEmail,
+    holderAccountId: accountId,
+  });
+  expect(localGift).toHaveBeenCalledWith("gift-secret");
+  expect(remote).not.toHaveBeenCalled();
 });
