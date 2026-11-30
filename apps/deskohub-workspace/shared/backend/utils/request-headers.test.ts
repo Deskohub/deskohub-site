@@ -7,7 +7,11 @@ import { notFound } from "next/navigation";
 
 const getNextHeaders = mock(() => Promise.resolve(new Headers()));
 
-mock.module("next/headers", () => ({ headers: getNextHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: getNextHeaders,
+}));
 
 const captureThrown = (throwing: () => never) => {
   try {
