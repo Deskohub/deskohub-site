@@ -66,7 +66,9 @@ mock.module("next-safe-action/stateful-hooks", () => ({
 mock.module("@/features/contact/actions/submit-contact", () => ({
   submitContactForm: submitContactFormMock,
 }));
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useSearchParams: () => {
     contactSearchParamsReads.push(contactSearchParams);
     return new URLSearchParams(contactSearchParams);

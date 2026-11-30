@@ -39,7 +39,9 @@ mock.module("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
   headers: async () => requestHeaders,
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => {},
   connection: () => Promise.resolve(),
 }));

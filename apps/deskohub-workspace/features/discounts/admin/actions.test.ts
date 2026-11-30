@@ -26,7 +26,9 @@ const fiberState = () =>
 const sinceMutation = () => timeline.slice(timeline.indexOf("inside:mutate"));
 
 mock.module("server-only", () => ({}));
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   cacheLife: () => undefined,
   cacheTag: () => undefined,
   revalidatePath: () => undefined,

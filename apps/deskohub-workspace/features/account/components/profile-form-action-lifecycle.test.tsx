@@ -39,7 +39,9 @@ const updateCustomerProfile = mock<typeof accountActions.updateCustomerProfile>(
   () => Promise.resolve({ data: { status: "updated" } })
 );
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ refresh: routerRefresh }),
 }));
 

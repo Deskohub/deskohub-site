@@ -40,7 +40,9 @@ mock.module("./bot-protection/bot-protection.runtime", () => ({
 mock.module("botid/server", () => ({
   checkBotId: () => Promise.resolve({ isBot: false }),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => {
     scheduledTelemetryFlushes += 1;
   },

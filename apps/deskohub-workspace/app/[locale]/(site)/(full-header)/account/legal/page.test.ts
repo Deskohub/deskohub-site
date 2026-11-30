@@ -51,7 +51,8 @@ const runWithRequestLocale = mock(
   (callback: (locale: "en-US") => unknown): unknown => callback("en-US")
 );
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("@/features/account/components/account-loading", () => ({
   AccountContentLoading,
 }));

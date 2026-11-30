@@ -5,6 +5,8 @@ export type NextCacheCall =
   | { readonly cacheLife: SharedSnapshotLifetime }
   | { readonly cacheTag: ReadonlyArray<string> };
 
+const nextCache = await import("next/cache");
+
 type NextCacheFunction = "cacheLife" | "cacheTag";
 
 /**
@@ -29,6 +31,7 @@ export const recordNextCache = () => {
   return {
     calls,
     module: {
+      ...nextCache,
       cacheLife: (lifetime: SharedSnapshotLifetime) =>
         record("cacheLife", { cacheLife: lifetime }),
       cacheTag: (...tags: string[]) => record("cacheTag", { cacheTag: tags }),

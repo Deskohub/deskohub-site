@@ -38,11 +38,11 @@ const forwardedCookies = [
   "__Host-workspace-example=synthetic; Secure; HttpOnly; SameSite=Lax; Path=/",
 ];
 
-const backendPreviewModule = await import(
+const workspaceBackendPreview = await import(
   "@/shared/rpc/workspace-backend-preview.server"
 );
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
-  ...backendPreviewModule,
+  ...workspaceBackendPreview,
   authBackend: Effect.sync(() => ({
     transport: rpcMode,
     publicOrigin: `https://${HOST}`,

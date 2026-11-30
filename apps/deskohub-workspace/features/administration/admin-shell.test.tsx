@@ -18,7 +18,9 @@ import {
 
 let currentPathname = "/en-US/admin";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => currentPathname,
   useSearchParams: () => new URLSearchParams("status=paid"),
 }));
