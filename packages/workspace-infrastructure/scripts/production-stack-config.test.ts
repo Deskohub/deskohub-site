@@ -11,7 +11,7 @@ const inputs = {
   ],
 };
 
-test("builds a production stack with pinned API secret references and no schedules", async () => {
+test("builds a production stack with pinned backend secret references and no schedules", async () => {
   const config = await Effect.runPromise(productionStackConfig(inputs));
   expect(JSON.parse(config)).toMatchObject({
     stage: "production",
@@ -19,7 +19,7 @@ test("builds a production stack with pinned API secret references and no schedul
     alertNotificationChannels: inputs.alertChannels,
     secrets: [
       {
-        consumers: ["api"],
+        consumers: ["api", "tasks-worker", "scheduler-worker"],
         environmentVariable: "DATABASE_URL",
         secretId: "workspace-database-url",
         version: "5",
@@ -33,6 +33,42 @@ test("builds a production stack with pinned API secret references and no schedul
     ],
   });
   expect(config).not.toContain("posthogOtlp");
+});
+
+test("binds the pinned email credential to the API and both workers", async () => {
+  const config = await Effect.runPromise(
+    productionStackConfig({ ...inputs, emailApiKeyVersion: "3" })
+  );
+  expect(JSON.parse(config)).toMatchObject({
+    secrets: [
+      {
+        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        environmentVariable: "EMAIL_API_KEY",
+        secretId: "workspace-email-api-key",
+        version: "3",
+      },
+      { environmentVariable: "DATABASE_URL" },
+      { environmentVariable: "BETTER_AUTH_SECRETS" },
+    ],
+  });
+});
+
+test("binds the pinned reservation access signing secret to the API and both workers", async () => {
+  const config = await Effect.runPromise(
+    productionStackConfig({ ...inputs, reservationAccessVersion: "4" })
+  );
+  expect(JSON.parse(config)).toMatchObject({
+    secrets: [
+      {
+        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        environmentVariable: "RESERVATION_ACCESS_TOKEN_SECRET",
+        secretId: "workspace-reservation-access-token-secret",
+        version: "4",
+      },
+      { environmentVariable: "DATABASE_URL" },
+      { environmentVariable: "BETTER_AUTH_SECRETS" },
+    ],
+  });
 });
 
 test("binds a pinned review login secret only to the production API", async () => {
