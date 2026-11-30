@@ -3,7 +3,7 @@ import { Context, Layer } from "effect";
 import {
   type OperationLedger,
   unscopedOperationLedger,
-} from "@/features/administration/administration-operation-port";
+} from "@/features/administration/operation-port";
 
 /**
  * Where a campaign operation records its request ID. Each adapter provides
