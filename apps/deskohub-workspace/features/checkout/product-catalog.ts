@@ -13,13 +13,11 @@ export {
   type WorkspaceCoworkCurrentTier,
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
-  type WorkspaceProductMonitorResolution,
   workspaceCoworkCurrentTiers,
   workspaceCoworkHistoricalTiers,
   workspaceCoworkTiers,
   workspaceMeetingRoomCatalog,
   workspaceProductMonitorOptions,
   workspaceProductMonitorOptionTableTags,
-  workspaceProductMonitorSetups,
   workspaceProductWorkstationAddonPrice,
 } from "@deskohub/workspace-domain/features/checkout/product-catalog";
