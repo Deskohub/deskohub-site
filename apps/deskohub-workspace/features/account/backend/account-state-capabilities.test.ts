@@ -15,7 +15,9 @@ import { reservationCustomerEmailSchema } from "@/features/reservation/reservati
 const nextRequestApi = mock(() => {
   throw new Error("Next.js request API reached outside Next.js");
 });
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: nextRequestApi,
   cookies: nextRequestApi,
 }));

@@ -22,7 +22,9 @@ import {
 import { campaignIdSchema } from "../../campaign-identifiers";
 import { captureCampaignOperations } from "../campaign-operation-actions.test-utils";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale: "en-US" }),
   useRouter: () => ({
     push: workspaceRouterPush,

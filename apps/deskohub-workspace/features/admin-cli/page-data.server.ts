@@ -9,7 +9,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
-import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { CliAuthentication } from "./cli-authentication.service";
 
 type CliAuthenticationCodeInput = FormDataEntryValue | null | undefined;
@@ -36,7 +36,7 @@ export const loadCliAuthenticationApproval = async (
       const decoded = Schema.decodeUnknownOption(CliAuthenticationCode)(code);
       if (Option.isNone(decoded)) return null;
       // The code travels to the backend only in the request body.
-      return yield* withAdminAccessTransport(
+      return yield* withAdministrationTransport(
         locale,
         Effect.gen(function* () {
           const administrator = yield* CurrentAdministrator;
@@ -57,7 +57,7 @@ export const loadCliSessions = async (): Promise<CliSessionsPageData> => {
   const locale = await getRequestLocale();
   return runAdministrationPage(
     "cli-authentication.list-sessions",
-    withAdminAccessTransport(
+    withAdministrationTransport(
       locale,
       Effect.gen(function* () {
         const administrator = yield* CurrentAdministrator;

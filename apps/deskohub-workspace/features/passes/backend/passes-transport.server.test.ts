@@ -138,11 +138,15 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: remote,
 }));
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidateTag: revalidate,
   updateTag: mock(() => undefined),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: (callback: () => void) => afterResponse.push(callback),
 }));
 

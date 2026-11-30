@@ -55,7 +55,9 @@ const submitContactFormMock = Object.assign(
 mock.module("@/features/contact/actions/submit-contact", () => ({
   submitContactForm: submitContactFormMock,
 }));
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useSearchParams: () => new URLSearchParams(contactSearchParams),
 }));
 

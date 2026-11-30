@@ -8,6 +8,7 @@ import {
   type EmailVersionId,
   emailValueSnapshotForDefinition,
 } from "@deskohub/workspace-admin-api";
+import type { EmailIssuanceParameters } from "@deskohub/workspace-domain/features/emails/values/discount/email-discount-value";
 import { and, eq, inArray } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -73,13 +74,6 @@ export type EmailPreparationOutcome =
     };
 
 /** Fully resolved parameters, including absolute expiry, persisted before provider work. */
-export type EmailIssuanceParameters = {
-  readonly discountId: string;
-  readonly expiresAt: string;
-  readonly maxUses: number;
-  readonly maxUsesPerCustomer: number;
-};
-
 export interface IEmailRecipientPersistence {
   readonly freezeOneOffVersion: (
     sendId: CampaignSendId,

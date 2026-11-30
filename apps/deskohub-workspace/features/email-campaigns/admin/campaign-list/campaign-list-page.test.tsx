@@ -13,7 +13,9 @@ const locale = "en-US";
 mock.module("@/features/i18n/server/request-locale", () => ({
   getRequestLocale: async () => locale,
 }));
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale }),
   useRouter: () => ({ push: () => undefined }),
   // The administration's browser Effects rethrow only Next control flow,

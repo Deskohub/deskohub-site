@@ -6,12 +6,15 @@ import {
   markdownLinkUrls,
   markdownPlainText,
 } from "@/shared/markdown/markdown.test-utils";
-import { getCanonicalLegalDocument } from "./canonical-document";
+import {
+  getCanonicalLegalDocument,
+  hashLegalDocument,
+} from "./canonical-document";
 import { InAppLegalPage } from "./components/in-app-legal-page";
 import { LegalPage } from "./components/legal-page";
 import { getLegalDocument } from "./content";
 import { getServedLegalDocument } from "./content.server";
-import { getLegalDocumentVersion, hashLegalDocument } from "./document-version";
+import { getLegalDocumentVersion } from "./document-version";
 import { legalPageMarkdown } from "./legal-page-markdown";
 import {
   getPaymentSubmitLegalDocuments,

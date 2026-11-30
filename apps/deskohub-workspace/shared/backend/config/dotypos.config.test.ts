@@ -27,9 +27,19 @@ const revalidateTag = mock(
   (_tag: string, _profile: { readonly expire: number }) => undefined
 );
 
-mock.module("next/cache", () => ({ revalidateTag }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
 
-const { ReservationWritesExpireSharedReads } = await import("./dotypos.config");
+const { ReservationWriteInvalidation } = await import(
+  "@deskohub/workspace-backend/shared/dotypos-reservation-write-invalidation"
+);
+const { registerCacheTagExpiry } = await import(
+  "@deskohub/workspace-backend/shared/cache-tag-expiry"
+);
+const { NextCacheTagExpiry } = await import(
+  "@/shared/backend/cache-invalidation"
+);
+registerCacheTagExpiry(NextCacheTagExpiry);
 
 const failure = new DotyposRejected({
   operation: "cancelReservation",
@@ -74,7 +84,7 @@ const runWithDotypos = <A, E>(
     Effect.result(
       Effect.flatMap(DotyposService, use).pipe(
         Effect.provide(
-          ReservationWritesExpireSharedReads.pipe(Layer.provide(dotypos))
+          ReservationWriteInvalidation.pipe(Layer.provide(dotypos))
         )
       )
     )

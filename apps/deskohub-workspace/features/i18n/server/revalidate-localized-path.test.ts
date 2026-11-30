@@ -4,7 +4,9 @@ import { getUnprefixedPagePath } from "../routing";
 
 const revalidatedPaths: string[] = [];
 
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidatePath: (path: string) => {
     revalidatedPaths.push(path);
   },

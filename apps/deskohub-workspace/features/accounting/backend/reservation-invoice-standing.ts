@@ -1,3 +1,7 @@
+import {
+  type InvoiceId,
+  invoiceIdSchema,
+} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { and, eq, exists, isNotNull, or } from "drizzle-orm";
 import { Effect } from "effect";
 import type { WorkspaceDatabase } from "@/db/database.service";
@@ -9,10 +13,6 @@ import {
 } from "@/db/schema";
 import type { InvoiceNumber } from "@/features/accounting/invoice";
 import type { InvoiceCancellationCause } from "@/features/accounting/invoice-cancellation";
-import {
-  type InvoiceId,
-  invoiceIdSchema,
-} from "@/features/accounting/manual-invoice";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { isChainTail } from "./invoice-reads";
 

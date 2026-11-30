@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Schema } from "effect";
-import {
-  invoiceBuyerSchema,
-  toDotyposCustomerBillingDetails,
-} from "./billing-identity";
-
-const decodeBuyer = Schema.decodeUnknownSync(invoiceBuyerSchema);
+import { Result, Schema } from "effect";
+import { m } from "@/features/i18n";
+import { invoiceBuyerSchema } from "./billing-identity";
 
 const address = {
   line1: "Synthetic street 1",
@@ -14,61 +10,27 @@ const address = {
   country: "CZ",
 };
 
-describe("Dotypos customer billing details", () => {
-  test("clear a person buyer's company fields and an absent second address line", () => {
+const issueText = (input: typeof invoiceBuyerSchema.Encoded) => {
+  const result = Schema.decodeUnknownResult(invoiceBuyerSchema)(input, {
+    errors: "all",
+  });
+  return Result.isFailure(result) ? String(result.failure) : "";
+};
+
+describe("localized billing identity schemas", () => {
+  test("report an unknown country with the app's message", () => {
     expect(
-      toDotyposCustomerBillingDetails(
-        decodeBuyer({
-          kind: "person",
-          legalName: "Synthetic Customer",
-          address,
-        })
-      )
-    ).toEqual({
-      addressLine1: "Synthetic street 1",
-      addressLine2: "",
-      city: "Prague",
-      zip: "100 00",
-      country: "CZ",
-      companyName: "",
-      companyId: "",
-      vatId: "",
-    });
+      issueText({
+        kind: "person",
+        legalName: "Synthetic Customer",
+        address: { ...address, country: "XX" },
+      })
+    ).toContain(m.reservationBillingCountryInvalid());
   });
 
-  test("hold a business buyer's legal name, company and VAT ids", () => {
-    expect(
-      toDotyposCustomerBillingDetails(
-        decodeBuyer({
-          kind: "business",
-          legalName: "Synthetic Company s.r.o.",
-          companyId: "12345678",
-          vatId: "CZ12345678",
-          address: { ...address, line2: "Unit 2", country: "SK" },
-        })
-      )
-    ).toEqual({
-      addressLine1: "Synthetic street 1",
-      addressLine2: "Unit 2",
-      city: "Prague",
-      zip: "100 00",
-      country: "SK",
-      companyName: "Synthetic Company s.r.o.",
-      companyId: "12345678",
-      vatId: "CZ12345678",
-    });
-  });
-
-  test("clear an absent VAT id of a business buyer", () => {
-    expect(
-      toDotyposCustomerBillingDetails(
-        decodeBuyer({
-          kind: "business",
-          legalName: "Synthetic Company s.r.o.",
-          companyId: "12345678",
-          address,
-        })
-      )
-    ).toMatchObject({ companyId: "12345678", vatId: "" });
+  test("report a missing legal name with the app's required message", () => {
+    expect(issueText({ kind: "person", legalName: "", address })).toContain(
+      m.reservationBillingFieldRequired()
+    );
   });
 });

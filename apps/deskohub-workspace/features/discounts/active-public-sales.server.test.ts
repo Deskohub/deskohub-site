@@ -36,7 +36,8 @@ const discoverActiveSales = mock(() =>
   Effect.die("provider should not be called")
 );
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("@/shared/backend/workspace-effect", () => ({
   runWorkspaceEffect:
     () =>

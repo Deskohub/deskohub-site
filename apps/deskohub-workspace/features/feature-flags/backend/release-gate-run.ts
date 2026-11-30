@@ -1,6 +1,6 @@
-import { cached } from "@deskohub/next-effect/cached";
+import { cached } from "@deskohub/workspace-backend/shared/cached";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Context, Effect, identity, Layer, Scope } from "effect";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import type { ReleaseGateClass } from "./release-gate";
 
 /** What a gate's request decision does when its run fails. */

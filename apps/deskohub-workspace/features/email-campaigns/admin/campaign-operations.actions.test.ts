@@ -23,7 +23,9 @@ const { access } = await mockAdministrationActionRequest({
 });
 const revalidatePath = mock((_path: string) => undefined);
 
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidatePath,
   revalidateTag: () => undefined,
 }));

@@ -1,8 +1,8 @@
 import type { AdministrationOperationReference } from "@deskohub/workspace-admin-api";
+import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { InvoicePreviews } from "@/features/accounting/admin/invoice-previews.service";
-import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { administrationHref } from "@/features/administration/administration-href";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 

@@ -3,6 +3,11 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Effect, Option, Result } from "effect";
 import type { WorkspaceFeatureFlagConstancy } from "./feature-flag-evaluation-mode.server";
+import {
+  WorkspaceFeatureFlagService,
+  type WorkspaceFeatureFlagSources,
+  WorkspaceFeatureFlagSourcesLoader,
+} from "./workspace-feature-flag.service";
 
 const evaluateFlags = mock(() =>
   // posthog-node reports failed remote evaluations as empty snapshots.
@@ -207,6 +212,47 @@ describe("WorkspaceFeatureFlagService", () => {
     expect(await constantValue()).toEqual(Result.succeed(Option.none()));
     constancy = { kind: "unclassified" };
     expect(Result.isFailure(await constantValue())).toBe(true);
+    expect(getCurrentFeatureFlagAudience).not.toHaveBeenCalled();
+  });
+
+  test("a runtime outside Next.js answers from the sources it provides", async () => {
+    const remoteEvaluations = mock(() =>
+      Effect.succeed({ getFlag: () => true })
+    );
+    const sources: WorkspaceFeatureFlagSources = {
+      globalValues: () => Promise.resolve(undefined),
+      globalValue: (key) =>
+        Promise.resolve(key === "office_page" ? false : undefined),
+      constancy: (key) =>
+        Promise.resolve(
+          key === "office_page"
+            ? { kind: "constant", value: false }
+            : { kind: "per-request" }
+        ),
+      liveConstantValue: () => Effect.succeed(Option.none()),
+      makeRequestFlags: () => ({
+        evaluate: remoteEvaluations(),
+        isEnabled: () => remoteEvaluations().pipe(Effect.as(true)),
+      }),
+    };
+
+    const values = await Effect.runPromise(
+      WorkspaceFeatureFlagService.pipe(
+        Effect.flatMap((flags) =>
+          Effect.all([
+            flags.isEnabled("office_page"),
+            flags.decision("meeting_room_page"),
+          ])
+        ),
+        Effect.provide(WorkspaceFeatureFlagService.Default),
+        Effect.provideService(WorkspaceFeatureFlagSourcesLoader, () =>
+          Promise.resolve(sources)
+        )
+      )
+    );
+
+    expect(values).toEqual([false, true]);
+    expect(getGlobalWorkspaceFeatureFlagValue).not.toHaveBeenCalled();
     expect(getCurrentFeatureFlagAudience).not.toHaveBeenCalled();
   });
 });

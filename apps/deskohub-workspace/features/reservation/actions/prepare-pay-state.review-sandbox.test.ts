@@ -69,7 +69,9 @@ import {
 import type { PreparePayStateInput } from "./prepare-pay-state.schema";
 
 mock.module("server-only", () => ({}));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined }),
   headers: async () => new Headers({ referer: "https://deskohub.test/en-US" }),
 }));
