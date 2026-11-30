@@ -42,9 +42,10 @@ import {
   OnceCampaignLifecycle,
 } from "./once-campaign-lifecycle";
 
-const campaignConfirmationCodeLifetime = Temporal.Duration.from({
-  hours: 24,
-});
+const campaignConfirmationCodeLifetime = () =>
+  Temporal.Duration.from({
+    hours: 24,
+  });
 
 /** Unambiguous uppercase letters and digits; 256 is a multiple of its length. */
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -414,7 +415,7 @@ export class CampaignConfirmationCodeService extends Context.Service<
             Effect.bind("code", () => makeCode),
             Effect.bind("issuedAt", () => currentInstant),
             Effect.let("expiresAt", ({ issuedAt }) =>
-              issuedAt.add(campaignConfirmationCodeLifetime)
+              issuedAt.add(campaignConfirmationCodeLifetime())
             ),
             Effect.tap(({ code, ...issued }) =>
               transaction(

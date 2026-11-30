@@ -60,9 +60,10 @@ import {
 } from "../reservation/workspace-table-assignment.service";
 
 export const latePaymentRecoveryMaxExecutionSeconds = 5 * 60;
-const recoveryClaimTimeout = Temporal.Duration.from({
-  seconds: latePaymentRecoveryMaxExecutionSeconds + 60,
-});
+const recoveryClaimTimeout = () =>
+  Temporal.Duration.from({
+    seconds: latePaymentRecoveryMaxExecutionSeconds + 60,
+  });
 
 type TeamReplacement = {
   readonly claim: TeamTableHoldClaim;
@@ -757,8 +758,9 @@ export class LatePaymentRecoveryService extends Context.Service<
         }
         const claimed = yield* recoveries.claim({
           paymentAttemptId: input.paymentAttemptId,
-          staleProcessingBefore:
-            Temporal.Now.instant().subtract(recoveryClaimTimeout),
+          staleProcessingBefore: Temporal.Now.instant().subtract(
+            recoveryClaimTimeout()
+          ),
         });
         if (!claimed) {
           return yield* retryLater(
