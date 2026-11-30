@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import type { AnalyticsEventMessage } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import { Effect, Logger, Option } from "effect";
 import {
   type CustomerAccountId,
@@ -11,7 +12,6 @@ import {
   classifyAgentTraffic,
   unclassifiedTraffic,
 } from "@/shared/agent-traffic/agent-traffic";
-import type { AnalyticsEventMessage } from "@/shared/backend/analytics/analytics-event-delivery.service";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import {

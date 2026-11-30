@@ -1,10 +1,14 @@
 import "server-only";
 
 import { Context, Effect, Layer } from "effect";
-import type { AgentTraffic } from "@/shared/agent-traffic/agent-traffic";
+import {
+  type AgentTraffic,
+  agentTrafficProperties,
+} from "@/shared/agent-traffic/agent-traffic";
 import {
   ServerAnalytics,
   type ServerEventProperties,
+  WorkspaceServerAnalyticsLayer,
 } from "@/shared/backend/analytics/server-analytics.service";
 import {
   defineWorkspaceTask,
@@ -39,7 +43,10 @@ export class AgentTrafficEvents extends Context.Service<
         record: ({ event, traffic, properties, timestamp }) =>
           analytics.capture({
             name: event,
-            subject: { kind: "anonymous", traffic },
+            subject: {
+              kind: "anonymous",
+              agentTraffic: agentTrafficProperties(traffic),
+            },
             properties,
             timestamp,
           }),
@@ -47,7 +54,7 @@ export class AgentTrafficEvents extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(Layer.provide(ServerAnalytics.Live));
+  static Live = this.Default.pipe(Layer.provide(WorkspaceServerAnalyticsLayer));
 }
 
 /**

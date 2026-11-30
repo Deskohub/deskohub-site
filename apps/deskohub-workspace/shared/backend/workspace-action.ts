@@ -1,3 +1,4 @@
+import { collectSpanMetadata } from "@deskohub/workspace-backend/shared/backend/observability/span-metadata";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   Cause,
@@ -29,10 +30,7 @@ import {
   type SafeActionFailure,
 } from "../utils/safe-action-client";
 import { BotProtectionService } from "./bot-protection/bot-protection.service";
-import {
-  collectSpanMetadata,
-  continueActiveTrace,
-} from "./observability/trace-correlation";
+import { continueActiveTrace } from "./observability/trace-correlation";
 import { runStandaloneWorkspaceEffect } from "./standalone-workspace-effect";
 import { getRequestHeaders } from "./utils/request-headers";
 import { findNextControlFlow, runWorkspaceEffect } from "./workspace-effect";

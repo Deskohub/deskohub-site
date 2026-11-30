@@ -11,6 +11,7 @@ import type { ReservationLifecycleEvent } from "@/features/checkout/reservation-
 import {
   ServerAnalytics,
   type ServerEventProperties,
+  WorkspaceServerAnalyticsLayer,
 } from "@/shared/backend/analytics/server-analytics.service";
 import { moneyMajorAmount } from "@/shared/money/money";
 import { ReservationAnalyticsPerson } from "./reservation-analytics-person";
@@ -179,7 +180,10 @@ export class CheckoutAnalytics extends CheckoutAnalyticsCapability {
 
   static Live = this.Default.pipe(
     Layer.provide(
-      Layer.mergeAll(ServerAnalytics.Live, ReservationAnalyticsPerson.Live)
+      Layer.mergeAll(
+        WorkspaceServerAnalyticsLayer,
+        ReservationAnalyticsPerson.Live
+      )
     )
   );
 }
