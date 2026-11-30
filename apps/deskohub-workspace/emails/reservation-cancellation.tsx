@@ -9,7 +9,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { reservationCancellationPreviewProps } from "./_fixtures/preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createReservationCancellationPreviewProps } from "./_fixtures/preview-props";
 
 export type ReservationCancellationEmailProps = {
   readonly locale: Locale;
@@ -46,6 +47,9 @@ export function ReservationCancellationEmail(
   );
 }
 
-ReservationCancellationEmail.PreviewProps = reservationCancellationPreviewProps;
+setLazyPreviewProps(
+  ReservationCancellationEmail,
+  createReservationCancellationPreviewProps
+);
 
 export default ReservationCancellationEmail;

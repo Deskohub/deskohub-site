@@ -1,8 +1,8 @@
 import { localeRouteSegment } from "@deskohub/i18n/locale-routing";
 import { Struct } from "effect";
 import { after } from "next/server";
-import type { AppRoutes } from "@/.next/types/routes";
 import type { AgentTraffic } from "@/shared/agent-traffic/agent-traffic";
+import type { AppPageRoute } from "@/shared/utils/app-routes";
 import { routeTemplateMatcher } from "@/shared/utils/route-template";
 
 export interface AgentPageRequest {
@@ -15,13 +15,13 @@ export interface AgentPageRequest {
 // Administration pages record no agent page request, and the not-found
 // catch-all is reported as `unknown`.
 type AgentPageRoute = Exclude<
-  Extract<AppRoutes, `${typeof localeRouteSegment}${string}`>,
+  Extract<AppPageRoute, `${typeof localeRouteSegment}${string}`>,
   | `${typeof localeRouteSegment}/[...not-found]`
   | `${typeof localeRouteSegment}/admin`
   | `${typeof localeRouteSegment}/admin/${string}`
 >;
 
-// Next generates `AppRoutes` from the app directory, so typecheck fails until
+// Next generates the app page routes from the app directory, so typecheck fails until
 // a new page is listed here and once a listed page is gone.
 const agentPageRoutes = {
   "/[locale]": true,

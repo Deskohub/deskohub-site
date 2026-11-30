@@ -21,7 +21,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { reservationAuthorPreviewProps } from "./_fixtures/preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createReservationAuthorPreviewProps } from "./_fixtures/preview-props";
 
 /**
  * The confirmation for an account that booked a reservation for someone
@@ -108,6 +109,9 @@ export function ReservationAuthorEmail(props: ReservationAuthorEmailProps) {
   );
 }
 
-ReservationAuthorEmail.PreviewProps = reservationAuthorPreviewProps;
+setLazyPreviewProps(
+  ReservationAuthorEmail,
+  createReservationAuthorPreviewProps
+);
 
 export default ReservationAuthorEmail;
