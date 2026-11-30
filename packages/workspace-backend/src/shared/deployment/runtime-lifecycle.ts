@@ -40,8 +40,8 @@ export type DatabaseReleaseSource = EventEmitter & {
 
 /**
  * What a serverless host, such as Vercel, does for work and connections that
- * outlive a response. A container host registers none: it drains pending work
- * and closes pools on SIGTERM itself.
+ * outlive a response. Without one, the hooks do nothing: a container process
+ * drains pending work and closes pools on SIGTERM itself.
  */
 export interface RuntimeHost {
   /** Keeps the invocation running until `work` settles. */
