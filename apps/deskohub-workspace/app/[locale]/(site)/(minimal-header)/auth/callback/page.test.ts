@@ -5,7 +5,8 @@ import { getLocalizedPagePath, locales } from "@/features/i18n/routing";
 
 const connection = mock(() => Promise.resolve());
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module(
   "@/features/account/backend/customer-authentication.service",
   () => ({

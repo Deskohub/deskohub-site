@@ -29,11 +29,14 @@ import { workspaceSiteConstants } from "@/shared/utils";
 
 const guardedLinkHrefs: string[] = [];
 
-mock.module("next/cache", () => ({ cacheLife: () => undefined }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, cacheLife: () => undefined }));
 mock.module("@/features/i18n/server/request-locale", () => ({
   getRequestLocale: () => Promise.resolve("cs-CZ"),
 }));
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => "/cs-CZ/pricing",
   useSearchParams: () => new URLSearchParams(),
 }));

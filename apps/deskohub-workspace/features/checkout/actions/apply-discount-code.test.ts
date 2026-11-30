@@ -16,7 +16,9 @@ const redirectMock = mock((_url: string) => {
   throw new Error("NEXT_REDIRECT");
 });
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   redirect: redirectMock,
   RedirectType: { replace: "replace" },
   unstable_rethrow: () => undefined,
