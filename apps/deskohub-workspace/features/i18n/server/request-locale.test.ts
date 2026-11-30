@@ -7,7 +7,9 @@ mock.module("next/root-params", () => ({
   locale: () => Promise.resolve(requestedLocale),
 }));
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   notFound: () => {
     throw notFoundError;
   },

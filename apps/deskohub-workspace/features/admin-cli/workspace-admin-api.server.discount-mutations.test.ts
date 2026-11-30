@@ -29,7 +29,9 @@ const refreshes: string[] = [];
 const revalidatedPaths: string[] = [];
 let refusesRevalidation = false;
 const nextServer = await import("next/server");
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   cacheLife: () => undefined,
   cacheTag: () => undefined,
   revalidatePath: (path: string) => {

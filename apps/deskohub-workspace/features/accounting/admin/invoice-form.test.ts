@@ -49,7 +49,9 @@ const invoiceActions = {
   searchAdministrationInvoiceCustomers: async () => ({}),
 };
 mock.module("./actions", () => invoiceActions);
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale: "en-US" }),
   useRouter: () => ({ push: workspaceRouterPush }),
   // The administration's export control runs browser Effects, whose runner

@@ -25,7 +25,9 @@ const routerPush = mock((_href: string) => undefined);
 const routerRefresh = mock(() => undefined);
 const routerReplace = mock((_href: string) => undefined);
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => pathname,
   useRouter: () => ({
     push: routerPush,

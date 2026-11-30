@@ -24,7 +24,9 @@ mock.module("next/headers", () => ({
   headers: async () =>
     new Headers({ referer: "https://deskohub.test/en-US/admin" }),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));
