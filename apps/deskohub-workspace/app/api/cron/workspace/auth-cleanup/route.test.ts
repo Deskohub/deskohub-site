@@ -37,7 +37,7 @@ const fakeCleanupLayer = Layer.succeed(FakeCleanupService, {
 
 Object.assign(FakeCleanupService, { Live: fakeCleanupLayer });
 
-mock.module("@/features/account/backend/auth/auth-cleanup.service", () => ({
+mock.module("@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service", () => ({
   AuthCleanupService: FakeCleanupService,
 }));
 

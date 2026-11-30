@@ -18,7 +18,7 @@ import {
   resolveCustomerAgentConnectStep,
 } from "../../customer-agent-routes";
 import { customerAgentTestClientMetadata } from "../../customer-agent-test-client";
-import { AuthCleanupService } from "./auth-cleanup.service";
+import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 import {
   buildDatabaseAdapter,
   type CapturedMagicLink,

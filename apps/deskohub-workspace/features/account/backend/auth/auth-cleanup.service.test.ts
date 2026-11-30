@@ -10,7 +10,7 @@ import {
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
-import { AuthCleanupService } from "./auth-cleanup.service";
+import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
