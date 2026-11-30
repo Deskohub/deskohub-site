@@ -446,6 +446,92 @@ const selectCalendarDate = async (
   await act(async () => fireEvent.click(dateButton));
 };
 
+// React Day Picker keeps the focused day reachable by keyboard, so a disabled
+// day that has focus (the workspace date on open) carries aria-disabled
+// instead of the disabled attribute.
+const isCalendarDateDisabled = (dateButton: HTMLElement) => {
+  const button = elementOf(dateButton, HTMLButtonElement);
+  return button.disabled || button.getAttribute("aria-disabled") === "true";
+};
+
+const expectFullDatesDisabledAndWorkstationRequiredDatesSelectable =
+  async () => {
+    const searchParams = new URLSearchParams();
+    workspaceUseSearchParams.mockReturnValue(searchParams);
+    const availabilityRange = getWorkspaceAvailabilityRange(today());
+    const firstAvailableDate = Temporal.PlainDate.from(availabilityRange.from);
+    const fullDate = firstAvailableDate.with({
+      day: firstAvailableDate.daysInMonth,
+    });
+    const requiredDate = fullDate.add({ days: 1 });
+    expect(fullDate.day).toBe(fullDate.daysInMonth);
+    expect(requiredDate.day).toBe(1);
+    let requestedAvailabilityRange: { from: string; to: string } | undefined;
+    stubFetch((request: RequestInfo | URL) => {
+      const url = String(request);
+      if (!url.startsWith("/api/workspace/availability")) {
+        return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+      }
+
+      const searchParams = new URL(url, "http://localhost").searchParams;
+      const from = searchParams.get("from");
+      const to = searchParams.get("to");
+      if (from !== null && to !== null) {
+        requestedAvailabilityRange = { from, to };
+      }
+      return Promise.resolve(
+        jsonResponse({
+          ...availabilityResponse,
+          date: undefined,
+          from,
+          to,
+          unavailableDates: [fullDate.toString(), requiredDate.toString()],
+          reservedDeskWorkstationRequiredDates: [requiredDate.toString()],
+        })
+      );
+    });
+
+    const view = renderForm({
+      initialValues: reservedDeskFormValues(""),
+    });
+    const datePickerButton = view.getByRole("button", {
+      name: /Reservation date/i,
+    });
+    await act(async () => fireEvent.click(datePickerButton));
+    const dialog = await within(document.body).findByRole("dialog");
+    const fullDateButton = await getCalendarDateButton(
+      dialog,
+      fullDate.toString()
+    );
+    const requiredDateButton = await getCalendarDateButton(
+      dialog,
+      requiredDate.toString()
+    );
+
+    await waitFor(() => {
+      expect(isCalendarDateDisabled(fullDateButton)).toBe(true);
+      expect(isCalendarDateDisabled(requiredDateButton)).toBe(false);
+      expect(
+        view.container.querySelector<HTMLInputElement>("input[name='date']")
+          ?.value
+      ).toBe("");
+    });
+    await act(async () => fireEvent.click(fullDateButton));
+    expect(
+      view.container.querySelector<HTMLInputElement>("input[name='date']")
+        ?.value
+    ).toBe("");
+    if (!requestedAvailabilityRange) {
+      throw new Error("Expected a calendar availability range request");
+    }
+    expect(requestedAvailabilityRange).toEqual({
+      from: availabilityRange.from,
+      to: availabilityRange.to,
+    });
+    expect(requestedAvailabilityRange.from <= fullDate.toString()).toBe(true);
+    expect(requestedAvailabilityRange.to >= requiredDate.toString()).toBe(true);
+  };
+
 const dateOffsetFromToday = (days: number) =>
   Temporal.Now.plainDateISO().add({ days }).toString();
 
@@ -2203,77 +2289,25 @@ describe("CoworkReservationForm advertised pricing", () => {
   });
 
   test("disables full dates and leaves workstation-required dates selectable before a date is chosen", async () => {
-    const searchParams = new URLSearchParams();
-    workspaceUseSearchParams.mockReturnValue(searchParams);
-    const availabilityRange = getWorkspaceAvailabilityRange(today());
-    const firstAvailableDate = Temporal.PlainDate.from(availabilityRange.from);
-    const fullDate = firstAvailableDate.with({
-      day: firstAvailableDate.daysInMonth,
-    });
-    const requiredDate = fullDate.add({ days: 1 });
-    expect(fullDate.day).toBe(fullDate.daysInMonth);
-    expect(requiredDate.day).toBe(1);
-    let requestedAvailabilityRange: { from: string; to: string } | undefined;
-    stubFetch((request: RequestInfo | URL) => {
-      const url = String(request);
-      if (!url.startsWith("/api/workspace/availability")) {
-        return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    await expectFullDatesDisabledAndWorkstationRequiredDatesSelectable();
+  });
+
+  test("disables a full workspace date on the last day of the month at Prague midnight", async () => {
+    const originalTimeZone = process.env.TZ;
+    // 23:15 UTC on 29 November is 00:15 on 30 November in Prague (CET, UTC+1).
+    process.env.TZ = "UTC";
+    setSystemTime(new Date("2026-11-29T23:15:00.000Z"));
+    try {
+      expect(today()).toBe("2026-11-30");
+      await expectFullDatesDisabledAndWorkstationRequiredDatesSelectable();
+    } finally {
+      setSystemTime();
+      if (originalTimeZone === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = originalTimeZone;
       }
-
-      const searchParams = new URL(url, "http://localhost").searchParams;
-      const from = searchParams.get("from");
-      const to = searchParams.get("to");
-      if (from !== null && to !== null) {
-        requestedAvailabilityRange = { from, to };
-      }
-      return Promise.resolve(
-        jsonResponse({
-          ...availabilityResponse,
-          date: undefined,
-          from,
-          to,
-          unavailableDates: [fullDate.toString(), requiredDate.toString()],
-          reservedDeskWorkstationRequiredDates: [requiredDate.toString()],
-        })
-      );
-    });
-
-    const view = renderForm({
-      initialValues: reservedDeskFormValues(""),
-    });
-    const datePickerButton = view.getByRole("button", {
-      name: /Reservation date/i,
-    });
-    await act(async () => fireEvent.click(datePickerButton));
-    const dialog = await within(document.body).findByRole("dialog");
-    const fullDateButton = await getCalendarDateButton(
-      dialog,
-      fullDate.toString()
-    );
-    const requiredDateButton = await getCalendarDateButton(
-      dialog,
-      requiredDate.toString()
-    );
-
-    await waitFor(() => {
-      expect(elementOf(fullDateButton, HTMLButtonElement).disabled).toBe(true);
-      expect(elementOf(requiredDateButton, HTMLButtonElement).disabled).toBe(
-        false
-      );
-      expect(
-        view.container.querySelector<HTMLInputElement>("input[name='date']")
-          ?.value
-      ).toBe("");
-    });
-    if (!requestedAvailabilityRange) {
-      throw new Error("Expected a calendar availability range request");
     }
-    expect(requestedAvailabilityRange).toEqual({
-      from: availabilityRange.from,
-      to: availabilityRange.to,
-    });
-    expect(requestedAvailabilityRange.from <= fullDate.toString()).toBe(true);
-    expect(requestedAvailabilityRange.to >= requiredDate.toString()).toBe(true);
   });
 
   test("keeps range calendar availability while a new selected-date query is pending", async () => {
