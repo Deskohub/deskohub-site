@@ -6,7 +6,7 @@ import {
 
 export type { DiscountReleaseGates } from "@deskohub/workspace-backend/features/discounts/discount-release-gate.service";
 
-import { cached } from "@deskohub/next-effect/cached";
+import { cached } from "@deskohub/workspace-backend/shared/cached";
 import { Effect, Layer } from "effect";
 import {
   closeUnavailableRelease,
