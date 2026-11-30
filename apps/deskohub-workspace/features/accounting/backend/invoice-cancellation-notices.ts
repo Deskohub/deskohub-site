@@ -2,8 +2,8 @@ import {
   type IInvoiceCancellationNotices,
   InvoiceCancellationNotices as InvoiceCancellationNoticesService,
 } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation-notices";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Effect, Layer } from "effect";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import { internalWorkspaceEmailRecipientFor } from "@/shared/backend/email/workspace-email-recipients";
 import { censorLogValue } from "@/shared/backend/logging/censorship";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";

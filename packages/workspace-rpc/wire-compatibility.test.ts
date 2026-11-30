@@ -22,6 +22,10 @@ import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
 };
+import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
+import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with {
+  type: "json",
+};
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
 import avatarRecorded from "./fixtures/avatar-baseline.json" with {
   type: "json",
@@ -111,12 +115,14 @@ import {
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPaymentsUnavailable,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
   CheckoutStatusUnavailable,
   CliApprovalUnavailable,
   EdgeGatewayRpcs,
+  FioRefundUnavailable,
   GatewaySurfaceRejected,
   HttpExchangeChunk,
   InvalidCallerHeaders,
@@ -159,6 +165,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
+  ...adminPaymentsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -473,6 +480,24 @@ const statusPeople = {
   ],
 };
 
+const fioSettlementId = "0199a6f0-0000-7000-8000-000000000001";
+const fioSettlement = {
+  id: fioSettlementId,
+  orderId: "synthetic-reservation",
+  paymentAttemptId: "synthetic-payment-attempt",
+  accountKey: "synthetic-account",
+  movementId: "synthetic-movement",
+  variableSymbol: "1234567890",
+  amountValue: 125_000,
+  currency: "CZK",
+  decimalAmount: null,
+  bookingDate: "2026-09-10",
+  observedAt: "2026-09-10T08:00:00.000Z",
+  disposition: "refund_required",
+  discrepancyReason: null,
+  refundedAt: null,
+  refundTargetValue: 125_000,
+} as const;
 const successValues = {
   "Avatar.prepareUpload": [
     {
@@ -1356,6 +1381,29 @@ const successValues = {
       publicId: `email-campaigns/preview/${avatarToken}`,
     },
   ],
+  "AdminPayments.listFioOrderMovements": [[], [fioSettlement]],
+  "AdminPayments.listFioSettlementQueue": [
+    [
+      {
+        ...fioSettlement,
+        orderId: null,
+        paymentAttemptId: null,
+        variableSymbol: null,
+        disposition: "discrepancy",
+        discrepancyReason: "reference_absent",
+        refundTargetValue: null,
+      },
+    ],
+  ],
+  "AdminPayments.recordFioManualRefund": [
+    {
+      result: {
+        orderId: "synthetic-reservation",
+        refundedAt: "2026-09-10T09:00:00.000Z",
+      },
+      invalidated: [],
+    },
+  ],
   "AdminAccess.listAdministrators": [
     [],
     [
@@ -2037,6 +2085,21 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
       };
+    case "AdminPayments.listFioOrderMovements":
+      return {
+        request: { orderId: "synthetic-reservation" },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.listFioSettlementQueue":
+      return {
+        request: { kind: "unmatched", beforeId: fioSettlementId },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.recordFioManualRefund":
+      return {
+        request: { settlementId: fioSettlementId },
+        rejected: new FioRefundUnavailable(),
+      };
     case "AdminAccess.listAdministrators":
       return {
         request: undefined,
@@ -2632,6 +2695,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminAccessBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
+      } else if (sample.tag.startsWith("AdminPayments.")) {
+        reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {

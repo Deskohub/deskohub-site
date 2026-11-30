@@ -33,7 +33,10 @@ const previewModule = await import(
 );
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   ...previewModule,
-  adminAccessBackend: Effect.succeed({ transport: "rpc", preview: undefined }),
+  administrationBackend: Effect.succeed({
+    transport: "rpc",
+    preview: undefined,
+  }),
 }));
 
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");

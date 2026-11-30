@@ -1,5 +1,8 @@
 import { Schema } from "effect";
-import { administrationSources } from "../administrators/administration-source";
+import {
+  type AdministrationActor,
+  administrationSources,
+} from "../administrators/administration-source";
 
 export const invoiceIdSchema = Schema.String.check(Schema.isUUID())
   .pipe(Schema.brand("InvoiceId"))
@@ -30,6 +33,17 @@ export const manualInvoiceProvenanceSchema = Schema.Struct({
   actor: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(255)),
 });
 export type ManualInvoiceProvenance = typeof manualInvoiceProvenanceSchema.Type;
+
+/** The administrator account issuing a manual invoice, and through what. */
+export type ManualInvoiceIssuer = AdministrationActor;
+
+export const toManualInvoiceProvenance = ({
+  source,
+  administrator,
+}: ManualInvoiceIssuer): ManualInvoiceProvenance => ({
+  source,
+  actor: administrator.email,
+});
 
 export const manualInvoiceLineSchema = Schema.Struct({
   description: Schema.NonEmptyString,

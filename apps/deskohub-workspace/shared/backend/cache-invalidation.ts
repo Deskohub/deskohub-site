@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { CacheTagExpiryAdapter } from "@deskohub/workspace-backend/shared/cache-tag-expiry";
 import { Data, Effect } from "effect";
 import { revalidateTag } from "next/cache";
 
@@ -29,3 +30,8 @@ export const expireCacheTag = Effect.fn("expireCacheTag")((tag: string) =>
     Effect.ignore
   )
 );
+
+/** Expires Workspace cache tags through Next's tagged cache. */
+export const NextCacheTagExpiry: CacheTagExpiryAdapter = {
+  expire: (tags) => Effect.forEach(tags, expireCacheTag, { discard: true }),
+};

@@ -24,6 +24,14 @@ export async function register() {
 
   registerOTel(workspaceOTelRegistration());
 
+  // Backend writes outside a request's collector expire Next's tagged cache.
+  const [{ registerCacheTagExpiry }, { NextCacheTagExpiry }] =
+    await Promise.all([
+      import("@deskohub/workspace-backend/shared/cache-tag-expiry"),
+      import("./shared/backend/cache-invalidation"),
+    ]);
+  registerCacheTagExpiry(NextCacheTagExpiry);
+
   const loggerProvider = workspaceLoggerProvider();
   if (loggerProvider) logs.setGlobalLoggerProvider(loggerProvider);
 

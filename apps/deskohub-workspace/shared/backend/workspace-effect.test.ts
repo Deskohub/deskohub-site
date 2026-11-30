@@ -27,7 +27,11 @@ const ambientHeaders = mock(async () => {
     cookie: `cc_cookie=${consent}; ${POSTHOG_DISTINCT_ID_COOKIE}=ambient-visitor; ${POSTHOG_SESSION_ID_COOKIE}=ambient-session`,
   });
 });
-mock.module("next/headers", () => ({ headers: ambientHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: ambientHeaders,
+}));
 
 // Callbacks Next.js would run after the response. Outside a request scope,
 // Next's `after` throws instead.

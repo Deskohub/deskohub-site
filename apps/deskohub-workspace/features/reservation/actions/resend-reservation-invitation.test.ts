@@ -18,7 +18,9 @@ const orderId = workspaceReservationIdSchema.make("office-order");
 const inviteeId = "office-guest";
 const ownerCookie = "synthetic-owner-cookie";
 let owner = true;
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({
     get: (name: string) =>
       owner && name === getReservationAccessCookieName(orderId)

@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  reservationContactEmailSchema,
+  reservationContactNameSchema,
+  reservationContactValidationCodes,
+} from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { Result, Schema } from "effect";
 import { defaultPhoneRegion, type Locale, locales } from "@/features/i18n";
 import {
   normalizedReservationCustomerSchema,
+  reservationCustomerEmailSchema,
   reservationCustomerSchema,
 } from "./reservation-contact";
 
@@ -65,5 +71,32 @@ describe("normalizedReservationCustomerSchema", () => {
     expect(() =>
       normalizedReservationCustomerSchema.make(customerWithPhone(""))
     ).toThrow();
+  });
+});
+
+describe("contact validation messages", () => {
+  const firstIssueMessage = (
+    schema: Schema.Codec<string, string>,
+    input: string
+  ) => {
+    const result = Schema.decodeUnknownResult(schema)(input);
+    return Result.isFailure(result) ? String(result.failure) : "";
+  };
+
+  test("the domain email schema reports a structured code", () => {
+    expect(firstIssueMessage(reservationContactEmailSchema, "x")).toContain(
+      reservationContactValidationCodes.emailInvalid
+    );
+    expect(firstIssueMessage(reservationContactNameSchema, "a")).toContain(
+      reservationContactValidationCodes.nameMinimum
+    );
+  });
+
+  test("the app email schema reports localized text, not the code", () => {
+    const message = firstIssueMessage(reservationCustomerEmailSchema, "x");
+    expect(message).not.toBe("");
+    expect(message).not.toContain(
+      reservationContactValidationCodes.emailInvalid
+    );
   });
 });
