@@ -8,7 +8,7 @@ import { Effect, Layer, Schema } from "effect";
 import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
 import { findWorkspaceReservationById } from "../reservation/backend/workspace-reservation-lookup";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "./accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
 import { makeInvoiceReads } from "./invoice-reads";
 import { getPostOrderContext } from "./post-order-invoice-context";
 
@@ -47,5 +47,5 @@ export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
   })
 ).pipe(
   Layer.provide(AccountingDocumentSnapshots.Default),
-  Layer.provide(readAccountingSnapshotKeys)
+  Layer.provide(AccountingSnapshotKeyService.Default)
 );

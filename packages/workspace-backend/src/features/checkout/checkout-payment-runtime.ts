@@ -11,10 +11,11 @@ import {
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { makeAccountingDocumentSnapshot } from "../accounting/reservation-accounting-snapshot";
 import { findOrderKind } from "../order/backend/order-kind";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
@@ -57,7 +58,6 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
-import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
 import {
   checkoutNexiService,
   reservationPaymentAccount,
@@ -302,7 +302,7 @@ export const checkoutPaymentRuntime = (input: {
       const urls = yield* getCheckoutUrls;
       const publisher = collectQueuePublications(input.publications);
       const snapshot = AccountingDocumentSnapshots.Default.pipe(
-        Layer.provide(readAccountingSnapshotKeys)
+        Layer.provide(AccountingSnapshotKeyService.Default)
       );
       const checkout = makeCheckoutServiceLayer({
         ...urls,
@@ -346,7 +346,7 @@ export const checkoutPaymentRuntime = (input: {
           )
         ),
         Layer.provideMerge(providers),
-        Layer.provideMerge(checkoutPayStateKeys),
+        Layer.provideMerge(SealedStateKeys.Default),
         Layer.provide(checkoutAccountAuthentication),
         Layer.provide(ContainerDotypos)
       );
@@ -372,7 +372,7 @@ export const paymentSettlementRuntime = (input: {
         Layer.provideMerge(PaymentLifecycleRepository.Default),
         Layer.provide(
           AccountingDocumentSnapshots.Default.pipe(
-            Layer.provide(readAccountingSnapshotKeys)
+            Layer.provide(AccountingSnapshotKeyService.Default)
           )
         ),
         Layer.provideMerge(
