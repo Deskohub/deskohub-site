@@ -29,4 +29,16 @@ describe("remote evaluation policy", () => {
     expect(policyWith({ VERCEL_ENV: "sandbox" })).toBe("disabled");
     expect(policyWith({})).toBe("disabled");
   });
+
+  test("prefers WORKSPACE_DEPLOYMENT_STAGE over VERCEL_ENV", () => {
+    expect(policyWith({ WORKSPACE_DEPLOYMENT_STAGE: "production" })).toBe(
+      "allowed"
+    );
+    expect(
+      policyWith({
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        VERCEL_ENV: "production",
+      })
+    ).toBe("disabled");
+  });
 });

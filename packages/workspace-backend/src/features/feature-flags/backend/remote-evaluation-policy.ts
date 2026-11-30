@@ -1,9 +1,9 @@
 import {
   byStage,
   type DeploymentEnvironment,
-  deploymentStageSchema,
 } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
-import { Config, Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 
 /**
  * Whether this deployment may ask PostHog to evaluate feature flags over the
@@ -29,21 +29,12 @@ export const remoteEvaluationPolicyFor = (
       });
 
 /**
- * The policy for this deployment's `VERCEL_ENV`. A missing, empty or
- * unknown stage counts as non-production.
+ * The policy for this deployment's stage: `WORKSPACE_DEPLOYMENT_STAGE` where
+ * the host sets it, else `VERCEL_ENV`. A missing, empty or unknown stage
+ * counts as non-production.
  */
 export const remoteEvaluationPolicy: Effect.Effect<RemoteEvaluationPolicy> =
-  Config.option(Config.String("VERCEL_ENV")).pipe(
-    Effect.map((stage) =>
-      remoteEvaluationPolicyFor(
-        Option.getOrUndefined(
-          Option.flatMap(
-            stage,
-            Schema.decodeUnknownOption(deploymentStageSchema)
-          )
-        )
-      )
-    ),
-    // An unreadable environment is no production deployment.
+  deploymentStageConfig.pipe(
+    Effect.map(remoteEvaluationPolicyFor),
     Effect.orElseSucceed((): RemoteEvaluationPolicy => "disabled")
   );
