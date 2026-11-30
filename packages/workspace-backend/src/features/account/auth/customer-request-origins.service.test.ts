@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { betterAuth } from "better-auth";
 import { Effect, Result } from "effect";
 
@@ -12,18 +12,16 @@ const workspaceAuth = betterAuth({
 let authContext: Promise<{ isTrustedOrigin: (url: string) => boolean }> =
   workspaceAuth.$context;
 
-mock.module("@/features/account/server/auth.server", () => ({
-  auth: {
-    get $context() {
-      return authContext;
-    },
-  },
+import {
+  CustomerRequestOrigins,
+  CustomerRequestOriginsUnavailableError,
+} from "./customer-request-origins.service";
+
+const workspaceOrigins = CustomerRequestOrigins.fromAuth(async () => ({
+  $context: authContext,
 }));
 
-const { CustomerRequestOrigins, CustomerRequestOriginsUnavailableError } =
-  await import("./customer-request-origins.service");
-
-const isTrusted = (origin: string, layer = CustomerRequestOrigins.Default) =>
+const isTrusted = (origin: string, layer = workspaceOrigins) =>
   Effect.flatMap(CustomerRequestOrigins, (origins) =>
     origins.isTrusted(origin)
   ).pipe(Effect.provide(layer), Effect.result, Effect.runPromise);
