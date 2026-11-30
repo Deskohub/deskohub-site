@@ -13,7 +13,10 @@ const unavailable = () =>
   });
 
 const nextServer = await import("next/server");
-mock.module("next/server", () => ({ ...nextServer, connection: () => Promise.resolve() }));
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: () => Promise.resolve(),
+}));
 mock.module(
   "@/features/meeting-room/backend/meeting-room-release-gate.server",
   () => ({

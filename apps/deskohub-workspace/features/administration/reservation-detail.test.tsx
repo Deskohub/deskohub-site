@@ -19,7 +19,10 @@ import { m } from "./i18n";
 
 mock.module("server-only", () => ({}));
 const nextServer = await import("next/server");
-mock.module("next/server", () => ({ ...nextServer, connection: () => Promise.resolve() }));
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: () => Promise.resolve(),
+}));
 let locale: Locale = "cs-CZ";
 
 mock.module("@/features/passes/admin/pass-page-data.server", () => ({
