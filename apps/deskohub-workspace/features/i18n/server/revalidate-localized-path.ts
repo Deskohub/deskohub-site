@@ -1,6 +1,6 @@
+import { locales } from "@deskohub/i18n/paraglide/runtime";
 import { prefixPathnameWithLocale } from "@deskohub/i18n/pathname";
 import { revalidatePath } from "next/cache";
-import { locales } from "../paraglide/runtime.js";
 import type { LocalizedRoute, UnprefixedRoutePath } from "../routing";
 
 /**

@@ -54,7 +54,7 @@ const { UnusedAdministrationCustomerDirectory } = await import(
   "@/features/administration/customer-directory.test-utils"
 );
 const { prefixPathnameWithLocale } = await import("@deskohub/i18n/pathname");
-const { locales } = await import("@/features/i18n/paraglide/runtime.js");
+const { locales } = await import("@deskohub/i18n/paraglide/runtime");
 const { administrationHref } = await import(
   "@/features/administration/administration-href"
 );

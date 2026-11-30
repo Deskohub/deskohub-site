@@ -1,5 +1,5 @@
 import { getLocaleDefinition } from "@deskohub/i18n/locale-registry";
-import type { Locale } from "./paraglide/runtime.js";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 
 /**
  * The region a phone number entered without a country calling code is read

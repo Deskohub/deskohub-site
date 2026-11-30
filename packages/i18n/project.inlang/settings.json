@@ -10,10 +10,10 @@
   ],
   "plugin.inlang.messageFormat": {
     "pathPattern": [
-      "./features/i18n/messages/{languageTag}.json",
-      "../../packages/i18n/messages/reservations/{languageTag}.json",
-      "../../packages/i18n/messages/workspace-auth/{languageTag}.json",
-      "../../packages/i18n/messages/passes/{languageTag}.json"
+      "./messages/workspace/{languageTag}.json",
+      "./messages/reservations/{languageTag}.json",
+      "./messages/workspace-auth/{languageTag}.json",
+      "./messages/passes/{languageTag}.json"
     ]
   }
 }

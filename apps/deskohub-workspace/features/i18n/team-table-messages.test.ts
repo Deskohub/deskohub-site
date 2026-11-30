@@ -7,7 +7,11 @@ const loadCatalog = (locale: (typeof locales)[number]) =>
   Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
     JSON.parse(
       readFileSync(
-        new URL(`./messages/${locale}.json`, import.meta.url),
+        new URL(
+          import.meta.resolve(
+            `@deskohub/i18n/messages/workspace/${locale}.json`
+          )
+        ),
         "utf8"
       )
     )
