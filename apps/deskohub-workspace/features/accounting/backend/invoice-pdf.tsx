@@ -1,5 +1,17 @@
 import "server-only";
 
+import {
+  AccountingDocumentFooter,
+  AccountingDocumentHeader,
+  AccountingDocumentParties,
+  AccountingDocumentVatNote,
+  renderAccountingDocumentPdf,
+  accountingDocumentPdfStyles as styles,
+} from "@deskohub/workspace-backend/features/accounting/backend/accounting-document-pdf";
+import {
+  getInvoicePaymentRequest,
+  type InvoicePaymentRequest,
+} from "@deskohub/workspace-backend/features/accounting/backend/invoice-payment-qr";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { Data, Effect } from "effect";
 import type { ReactElement } from "react";
@@ -9,18 +21,6 @@ import {
   type InvoicePresentation,
 } from "@/features/accounting/invoice-presentation";
 import { type Locale, m } from "@/features/i18n";
-import {
-  AccountingDocumentFooter,
-  AccountingDocumentHeader,
-  AccountingDocumentParties,
-  AccountingDocumentVatNote,
-  renderAccountingDocumentPdf,
-  accountingDocumentPdfStyles as styles,
-} from "./accounting-document-pdf";
-import {
-  getInvoicePaymentRequest,
-  type InvoicePaymentRequest,
-} from "./invoice-payment-qr";
 
 export class InvoicePdfRenderingError extends Data.TaggedError(
   "InvoicePdfRenderingError"
