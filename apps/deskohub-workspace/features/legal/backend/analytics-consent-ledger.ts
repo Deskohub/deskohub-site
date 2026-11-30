@@ -1,7 +1,6 @@
 import "server-only";
 import { AnalyticsConsentLedger as Ledger } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-ledger";
-import { Layer } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import type { Locale } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
 
 export {
@@ -11,10 +10,12 @@ export {
   type IAnalyticsConsentLedger,
 } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-ledger";
 
-export class AnalyticsConsentLedger extends Ledger {
-  static Default = Ledger.withPrivacyDocument((locale) =>
-    getLegalDocumentVersion(locale, "privacy-policy")
-  );
+const privacyDocumentVersion = (locale: Locale) =>
+  getLegalDocumentVersion(locale, "privacy-policy");
 
-  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
+/** The ledger for the privacy document served in each locale, preview included. */
+export class AnalyticsConsentLedger extends Ledger {
+  static Default = Ledger.withPrivacyDocument(privacyDocumentVersion);
+
+  static Live = Ledger.liveForPrivacyDocument(privacyDocumentVersion);
 }
