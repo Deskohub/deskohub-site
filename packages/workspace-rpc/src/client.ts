@@ -6,6 +6,7 @@ import {
   Option,
   Redacted,
   Schema,
+  Stream,
 } from "effect";
 import {
   FetchHttpClient,
@@ -78,6 +79,10 @@ import type {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
+import type {
+  WithdrawalQuoteRequest,
+  WithdrawalRecordRequest,
+} from "./withdrawals";
 import { WorkspaceRpcs } from "./workspace-rpcs";
 
 interface WorkspaceRpcProtocolOptions {
@@ -378,6 +383,10 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Legal.resolveSilentAnalyticsGrant", payload)
         ),
+      quoteWithdrawal: (payload: typeof WithdrawalQuoteRequest.Type) =>
+        withBackendFailures(client("Withdrawals.quote", payload)),
+      recordWithdrawal: (payload: typeof WithdrawalRecordRequest.Type) =>
+        withBackendFailures(client("Withdrawals.record", payload)),
       updateAccountProfile: (
         payload: typeof AccountProfileUpdateRequest.Type
       ) => withBackendFailures(client("Account.updateProfile", payload)),
@@ -551,6 +560,12 @@ export const makeWorkspaceRpcClient = () =>
         ),
       forward: (payload: typeof HttpExchangeRequest.Type) =>
         withBackendFailures(client("EdgeGateway.forward", payload)),
+      forwardStream: (payload: typeof HttpExchangeRequest.Type) =>
+        client("EdgeGateway.forwardStream", payload).pipe(
+          Stream.catchCause((cause) =>
+            Stream.fromEffect(withBackendFailures(Effect.failCause(cause)))
+          )
+        ),
       exchange: (payload: typeof CapabilityExchange.Type) =>
         withBackendFailures(client("Capabilities.exchange", payload)),
       openPreferences: (payload: {

@@ -22,7 +22,7 @@ type ReservationPaymentAdmissionDetails = Pick<
 >;
 
 // A pending recovery that hasn't progressed may have lost its queue message.
-const stalledRecoveryEnqueueAfter = Temporal.Duration.from({ minutes: 1 });
+const stalledRecoveryEnqueueAfter = { minutes: 1 } as const;
 
 export const makeReservationOrderPaymentHandler = Effect.fnUntraced(
   function* (input: {

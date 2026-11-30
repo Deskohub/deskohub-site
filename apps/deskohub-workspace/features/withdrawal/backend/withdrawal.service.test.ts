@@ -3,6 +3,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, spyOn, test } from "bun:test";
+import { WithdrawableContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-readers";
 import { Effect, Layer, Option } from "effect";
 import {
   CustomerAccountContactService,
@@ -25,6 +26,7 @@ import {
   type WithdrawalId,
   withdrawalIdSchema,
 } from "../withdrawal-identifiers";
+import { contractWithdrawalFixture } from "./contract-withdrawal.test-utils";
 import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
 import {
   type ContractWithdrawal,
@@ -33,6 +35,7 @@ import {
 } from "./withdrawal.repository";
 import { WithdrawalService } from "./withdrawal.service";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
+import { WithdrawalRecording } from "./withdrawal-recording";
 import { getWithdrawalSettlementStatus } from "./withdrawal-settlement-status";
 
 const accountId = customerAccountIdSchema.make("account-1");
@@ -287,12 +290,19 @@ const makeHarness = (options: {
   const layer = WithdrawalService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        repository,
         emails,
         Layer.succeed(WithdrawableContractFamilies, { get: () => family }),
-        sections,
-        contacts
-      )
+        WithdrawalRecording.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(WithdrawableContractReaders, {
+                get: () => family,
+              }),
+              contacts
+            )
+          )
+        )
+      ).pipe(Layer.provideMerge(Layer.mergeAll(repository, sections)))
     )
   );
 
@@ -803,6 +813,69 @@ describe("WithdrawalService.settleDue", () => {
       harness.log.filter((entry) => entry.startsWith("receipt"))
     ).toHaveLength(1);
     expect(harness.log.at(-1)).toBe("cancel refund 66667");
+  });
+});
+
+describe("WithdrawalService.settleRecorded", () => {
+  const recordedRow = (claimedAt: Temporal.Instant | null) => {
+    const submittedAt = Temporal.Instant.from("2027-01-10T08:00:00Z");
+    return {
+      submittedAt,
+      row: contractWithdrawalFixture({
+        contract,
+        accountId,
+        submittedAt,
+        settlementClaimedAt: claimedAt,
+      }),
+    };
+  };
+
+  test("settles the recording's withdrawal under the claim it took", async () => {
+    const harness = makeHarness({});
+    const { row, submittedAt } = recordedRow(
+      Temporal.Instant.from("2027-01-10T08:00:00Z")
+    );
+    harness.rows.set(row.id, row);
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt,
+      })
+    );
+    expect(onlyRow(harness).settledAt).not.toBeNull();
+    expect(
+      harness.log.filter((entry) => entry.startsWith("receipt"))
+    ).toHaveLength(1);
+  });
+
+  test("leaves a withdrawal another run claimed to that run", async () => {
+    const harness = makeHarness({});
+    const { row, submittedAt } = recordedRow(
+      Temporal.Instant.from("2027-01-10T08:20:00Z")
+    );
+    harness.rows.set(row.id, row);
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt,
+      })
+    );
+    expect(onlyRow(harness).settledAt).toBeNull();
+    expect(harness.log).toEqual([]);
+  });
+
+  test("does nothing when no withdrawal was recorded", async () => {
+    const harness = makeHarness({});
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt: Temporal.Instant.from("2027-01-10T08:00:00Z"),
+      })
+    );
+    expect(harness.log).toEqual([]);
   });
 });
 

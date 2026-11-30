@@ -16,6 +16,7 @@ import type {
   AdministrationReservationSortDirection,
   AdministrationReservationWithdrawalType,
 } from "@deskohub/workspace-admin-api";
+import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import {
   and,
   asc,
@@ -35,7 +36,6 @@ import {
 } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
-import { unstable_rethrow } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { equalsAny } from "@/db/equals-any";
 import {
@@ -1611,13 +1611,16 @@ export class AdministrationService extends Context.Service<
               customer: Option.getOrNull(customer),
             })
           ),
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Live customer details unavailable", {
-              cause,
-              workspaceReservationId: row.id,
-            }).pipe(Effect.as({ reservation: null, customer: null } as const));
-          })
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Live customer details unavailable", {
+                cause,
+                workspaceReservationId: row.id,
+              }).pipe(
+                Effect.as({ reservation: null, customer: null } as const)
+              );
+            })
+          )
         );
 
         if (!row.dotyposReservationId) return loadCustomer;
@@ -1633,13 +1636,14 @@ export class AdministrationService extends Context.Service<
                 }),
             })
           ),
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Live booking details unavailable", {
-              cause,
-              workspaceReservationId: row.id,
-            }).pipe(Effect.andThen(loadCustomer));
-          })
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Live booking details unavailable", {
+                cause,
+                workspaceReservationId: row.id,
+              }).pipe(Effect.andThen(loadCustomer));
+            })
+          )
         );
       });
 
@@ -1678,13 +1682,14 @@ export class AdministrationService extends Context.Service<
         },
         (effect, accountId) =>
           effect.pipe(
-            Effect.catch((cause) => {
-              unstable_rethrow(cause);
-              return Effect.logWarning("Reservation author unavailable", {
-                cause,
-                accountId,
-              }).pipe(Effect.as({ kind: "unavailable" } as const));
-            })
+            Effect.catch(
+              passControlFlowThrough((cause) => {
+                return Effect.logWarning("Reservation author unavailable", {
+                  cause,
+                  accountId,
+                }).pipe(Effect.as({ kind: "unavailable" } as const));
+              })
+            )
           )
       );
 
@@ -1887,12 +1892,13 @@ export class AdministrationService extends Context.Service<
 
       const loadBookingTables = () =>
         dotypos.getTables().pipe(
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Booking table details unavailable", {
-              cause,
-            }).pipe(Effect.as([] as const));
-          })
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Booking table details unavailable", {
+                cause,
+              }).pipe(Effect.as([] as const));
+            })
+          )
         );
 
       /**
@@ -3264,13 +3270,14 @@ export class AdministrationService extends Context.Service<
             order: "startDateAscending",
           })
           .pipe(
-            Effect.catch((cause) => {
-              unstable_rethrow(cause);
-              return Effect.logWarning(
-                "Customer reservation activity unavailable",
-                { cause, customerId }
-              ).pipe(Effect.as(null));
-            })
+            Effect.catch(
+              passControlFlowThrough((cause) => {
+                return Effect.logWarning(
+                  "Customer reservation activity unavailable",
+                  { cause, customerId }
+                ).pipe(Effect.as(null));
+              })
+            )
           );
 
         if (!reservations) {
@@ -3351,13 +3358,14 @@ export class AdministrationService extends Context.Service<
           linkedRows.flatMap(({ id }) => (id ? [id] : [])),
           range
         ).pipe(
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Reservation activity unavailable", {
-              cause,
-              ...range,
-            }).pipe(Effect.as(null));
-          }),
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Reservation activity unavailable", {
+                cause,
+                ...range,
+              }).pipe(Effect.as(null));
+            })
+          ),
           Effect.tap((bookings) =>
             Effect.annotateCurrentSpan({
               reservationCount: bookings?.items.length ?? 0,
@@ -3429,13 +3437,14 @@ export class AdministrationService extends Context.Service<
             kind: "available" as const,
             ...bookings,
           })),
-          Effect.catch((cause) => {
-            unstable_rethrow(cause);
-            return Effect.logWarning("Reservation overview unavailable", {
-              cause,
-              ...overviewRange,
-            }).pipe(Effect.as({ kind: "unavailable" as const }));
-          }),
+          Effect.catch(
+            passControlFlowThrough((cause) => {
+              return Effect.logWarning("Reservation overview unavailable", {
+                cause,
+                ...overviewRange,
+              }).pipe(Effect.as({ kind: "unavailable" as const }));
+            })
+          ),
           Effect.tap((result) =>
             Effect.annotateCurrentSpan({
               reservationCount:

@@ -123,6 +123,7 @@ export {
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,
+  HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
 } from "./edge-gateway";
@@ -135,6 +136,15 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  forwardedExchangeRequestHeaders,
+  forwardedExchangeResponseHeaders,
+  type HttpExchangeMethod,
+  type HttpExchangeSurface,
+  type HttpExchangeSurfacePolicy,
+  httpExchangePolicies,
+  interruptsOnDisconnect,
+} from "./http-exchange-policy";
 export {
   DeviceAnalyticsChoice,
   LegalRpcs,
@@ -186,4 +196,13 @@ export {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
+export {
+  WithdrawalContract,
+  WithdrawalQuoteOutcome,
+  WithdrawalQuoteRequest,
+  WithdrawalRecordOutcome,
+  WithdrawalRecordRequest,
+  WithdrawalRpcs,
+  WithdrawalUnavailable,
+} from "./withdrawals";
 export { WorkspaceRpcs } from "./workspace-rpcs";

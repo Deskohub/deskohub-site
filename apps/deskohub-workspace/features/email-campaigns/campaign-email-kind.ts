@@ -1,6 +1,6 @@
-import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { DotyposCustomerIdSchema } from "@deskohub/workspace-domain/features/reservation/dotypos-customer-id";
+import type { EmailKind } from "@deskohub/workspace-domain/shared/email/email-kind";
 import { Schema } from "effect";
-import type { EmailKind } from "@/shared/backend/email/email-kind";
 import { campaignSendIdSchema } from "./campaign-identifiers";
 
 const CampaignEmailMetadata = Schema.Struct({

@@ -19,6 +19,7 @@ import {
   ReservationAvailabilityRpcHandlers,
   ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
+  WithdrawalRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -64,6 +65,7 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
         LegalRpcHandlers,
         MobileRpcHandlers,
         PassesRpcHandlers,
+        WithdrawalRpcHandlers,
         ReferralRpcHandlers,
         RequireCustomerLive,
         ReservationAccessRpcHandlers,
