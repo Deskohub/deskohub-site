@@ -3,8 +3,8 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
 import type { PostHogFeatureFlagDefinition } from "@deskohub/analytics-posthog/feature-flags/management";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Data, Effect } from "effect";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 
 class SyntheticDefinitionsError extends Data.TaggedError(

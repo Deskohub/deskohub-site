@@ -98,10 +98,7 @@
     "feature-flags:sync": {
       "cache": false,
       "env": ["POSTHOG_API_HOST", "POSTHOG_API_KEY", "POSTHOG_PROJECT_ID"],
-      "outputs": [
-        "features/feature-flags/generated/contract.ts",
-        "features/feature-flags/generated/flag-snapshot.ts"
-      ]
+      "outputs": ["features/feature-flags/generated/flag-snapshot.ts"]
     },
     "feature-flags:snapshot": {
       "cache": false,
