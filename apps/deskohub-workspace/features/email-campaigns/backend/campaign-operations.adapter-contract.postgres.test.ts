@@ -37,6 +37,7 @@ import {
   campaignIdSchema,
 } from "@/features/email-campaigns/campaign-identifiers";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { decodeJson } from "@/shared/testing/json-file.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -51,6 +52,12 @@ import { richCampaignBodies } from "../body/campaign-body-document.test-utils";
  * Every run empties the campaign tables, so the suite runs on a database of
  * its own.
  */
+/** Campaign operations here never read desk labels. */
+const UnusedAvailabilityInventory = Layer.mock(
+  AdvisoryAvailabilityInventory,
+  {}
+);
+
 const testDatabase = await createWorkspacePostgresSuiteDatabase(
   "campaign_operations_contract"
 );
@@ -780,7 +787,8 @@ const handleCliRequest = await (async () => {
           CliClientCompatibilityLive,
           UnrecordedAdministrationActions,
           CampaignOperations.Live.pipe(
-            Layer.provide(calendarExpressionPhrasingLayer)
+            Layer.provide(calendarExpressionPhrasingLayer),
+            Layer.provide(UnusedAvailabilityInventory)
           ),
           AdministrationRequestLedger.Default.pipe(
             Layer.provide(testDatabase.layer)
@@ -1077,7 +1085,8 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
             CampaignOperations.Live.pipe(
-              Layer.provide(calendarExpressionPhrasingLayer)
+              Layer.provide(calendarExpressionPhrasingLayer),
+              Layer.provide(UnusedAvailabilityInventory)
             )
           )
         ),

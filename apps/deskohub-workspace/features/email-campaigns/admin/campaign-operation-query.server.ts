@@ -6,6 +6,7 @@ import type {
   OperationInput,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer } from "effect";
+import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { CampaignOperations } from "../backend/campaign-operations.service";
 import { OperationRequestLedger } from "../backend/operation-request-ledger.service";
 import { calendarExpressionPhrasingLayer } from "./calendar-expression-phrasing";
@@ -15,7 +16,10 @@ import { calendarExpressionPhrasingLayer } from "./calendar-expression-phrasing"
  * administrator it authorized.
  */
 export const campaignOperationCapabilities = Layer.mergeAll(
-  CampaignOperations.Live.pipe(Layer.provide(calendarExpressionPhrasingLayer)),
+  CampaignOperations.Live.pipe(
+    Layer.provide(calendarExpressionPhrasingLayer),
+    Layer.provide(SharedAvailabilityInventoryLive)
+  ),
   OperationRequestLedger.unscoped
 );
 

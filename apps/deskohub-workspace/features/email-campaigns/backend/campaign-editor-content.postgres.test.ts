@@ -11,6 +11,7 @@ import {
 import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
+import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -50,7 +51,8 @@ const invoke = async <Name extends CampaignOperationName>(
     Effect.provide(OperationRequestLedger.unscoped),
     Effect.provide(
       CampaignOperations.Live.pipe(
-        Layer.provide(calendarExpressionPhrasingLayer)
+        Layer.provide(calendarExpressionPhrasingLayer),
+        Layer.provide(Layer.mock(AdvisoryAvailabilityInventory, {}))
       )
     ),
     Effect.runPromise
