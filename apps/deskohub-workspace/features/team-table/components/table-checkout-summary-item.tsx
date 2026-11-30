@@ -4,6 +4,10 @@ import { CheckoutSummaryLine } from "@/features/checkout/components/checkout-sum
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
 import { moneyWithValue } from "@/shared/money/money";
+import {
+  getTableHourlyBreakdown,
+  type TableHourlyBreakdown,
+} from "../team-table-hourly-price";
 
 type TableCheckoutSummaryItemData = Extract<
   CheckoutSummaryOrderItem,
@@ -21,19 +25,13 @@ export function TableCheckoutSummaryItem({
 }) {
   return (
     <>
-      <CheckoutSummaryLine
-        amount={item.baseAmount}
+      <TableHourlyBreakdownSummaryLines
+        breakdown={getTableHourlyBreakdown({
+          baseAmount: item.baseAmount,
+          usageAmount: item.usageAmount,
+          durationMinutes: item.product.durationMinutes,
+        })}
         changed={changed}
-        label={m.invoiceTableBaseLineLabel({}, { locale })}
-        locale={locale}
-      />
-      <CheckoutSummaryLine
-        amount={item.usageAmount}
-        changed={changed}
-        label={m.invoiceTableUsageLineLabel(
-          { minutes: item.product.durationMinutes },
-          { locale }
-        )}
         locale={locale}
       />
       {item.originalAmount && item.discounts ? (
@@ -53,6 +51,52 @@ export function TableCheckoutSummaryItem({
           />
         </CheckoutSummaryLine>
       ) : null}
+    </>
+  );
+}
+
+function TableHourlyBreakdownSummaryLines({
+  breakdown,
+  changed,
+  locale,
+}: {
+  readonly breakdown: TableHourlyBreakdown;
+  readonly changed?: boolean;
+  readonly locale: Locale;
+}) {
+  if (breakdown.kind === "under-hour") {
+    return (
+      <CheckoutSummaryLine
+        amount={breakdown.amount}
+        changed={changed}
+        label={m.reservationTableShortBookingLine(
+          { minutes: breakdown.minutes },
+          { locale }
+        )}
+        detail={m.reservationTableShortBookingNote({}, { locale })}
+        locale={locale}
+      />
+    );
+  }
+  return (
+    <>
+      <CheckoutSummaryLine
+        amount={breakdown.firstHour}
+        changed={changed}
+        label={m.reservationTableFirstHourLine({}, { locale })}
+        locale={locale}
+      />
+      {breakdown.additional && (
+        <CheckoutSummaryLine
+          amount={breakdown.additional.amount}
+          changed={changed}
+          label={m.reservationTableAdditionalTimeLine(
+            { minutes: breakdown.additional.minutes },
+            { locale }
+          )}
+          locale={locale}
+        />
+      )}
     </>
   );
 }

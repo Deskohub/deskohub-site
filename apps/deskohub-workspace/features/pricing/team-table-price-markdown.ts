@@ -1,16 +1,29 @@
-import type { Locale } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { markdownList, markdownListItem } from "@/shared/markdown/markdown";
-import { getTeamTablePriceCopy, type TeamTablePrice } from "./team-table-price";
+import {
+  getTeamTablePriceCopy,
+  getTeamTablePriceSummary,
+  type TeamTablePrice,
+} from "./team-table-price";
 
 export const teamTablePriceItems = (
   prices: ReadonlyArray<TeamTablePrice>,
   locale: Locale,
   label = ""
 ) =>
-  prices.map((price) => {
-    const { rates, sale } = getTeamTablePriceCopy(price, locale);
-    return markdownListItem(`${label}${rates}${sale ? ` ${sale}` : ""}`);
-  });
+  prices.length === 0
+    ? []
+    : [
+        ...prices.map((price) => {
+          const { sale } = getTeamTablePriceCopy(price, locale);
+          return markdownListItem(
+            `${label}${getTeamTablePriceSummary(price, locale)}${sale ? ` ${sale}` : ""}`
+          );
+        }),
+        markdownListItem(
+          `${label}${m.pricingTeamTableBillingNote({}, { locale })}`
+        ),
+      ];
 
 export const teamTablePriceMarkdown = (
   prices: ReadonlyArray<TeamTablePrice>,

@@ -4,8 +4,10 @@ import {
   getTableBaseAmount,
   getTableUsageAmount,
 } from "@/features/checkout/table-product-catalog";
+import { m } from "@/features/i18n";
 import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
 import { getTableReservationDurationMinutes } from "@/features/reservation/table-reservation-time";
+import { getTableHourlyBreakdown } from "@/features/team-table/team-table-hourly-price";
 import { formatMoney, moneyWithValue } from "@/shared/money/money";
 import type { WorkspaceE2EDateAllocation } from "../allocation";
 import {
@@ -248,11 +250,36 @@ const assertTablePayPage = (
       baseAmount.value + usageAmount.value,
       baseAmount
     );
+    const breakdown = getTableHourlyBreakdown({
+      baseAmount,
+      usageAmount,
+      durationMinutes,
+    });
+    const locale = { locale: data.locale };
+    const breakdownTexts =
+      breakdown.kind === "under-hour"
+        ? [
+            m.reservationTableShortBookingLine(
+              { minutes: breakdown.minutes },
+              locale
+            ),
+            formatMoney(breakdown.amount, data.locale),
+          ]
+        : [
+            m.reservationTableFirstHourLine({}, locale),
+            formatMoney(breakdown.firstHour, data.locale),
+            ...(breakdown.additional
+              ? [
+                  m.reservationTableAdditionalTimeLine(
+                    { minutes: breakdown.additional.minutes },
+                    locale
+                  ),
+                  formatMoney(breakdown.additional.amount, data.locale),
+                ]
+              : []),
+          ];
     const expectedTexts = [
-      "Team Table base charge",
-      `Team Table time charge · ${durationMinutes} min`,
-      formatMoney(baseAmount, data.locale),
-      formatMoney(usageAmount, data.locale),
+      ...breakdownTexts,
       formatMoney(totalAmount, data.locale),
     ].map((text) => normalizeBrowserText(text));
 
