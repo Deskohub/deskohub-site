@@ -3,8 +3,6 @@ export {
   type IPaymentLifecycleRepository,
   PaymentLifecycleRepository,
   type PaymentLifecycleRepositoryError,
-  persistDiscountApplications,
-  reserveCommittedClaims,
   validateDiscountCommitment,
   validateInternalPaymentCommitment,
 } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle.repository";

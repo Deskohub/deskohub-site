@@ -5,7 +5,7 @@ import {
   deliveryReportHandlers,
 } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
-import { ResendWebhookConfig } from "@/shared/backend/email/resend-webhook.config";
+import { workspaceResendWebhookConfigLayer } from "@/shared/backend/email/resend-webhook.config";
 import { resendWebhookRefusal } from "@/shared/backend/email/resend-webhook-disposition";
 import { defineWebhookRoute } from "@/shared/backend/service-route";
 
@@ -27,7 +27,10 @@ export const POST = defineWebhookRoute(
       ),
       Effect.mapError(resendWebhookRefusal),
       Effect.provide(
-        Layer.mergeAll(ResendWebhookConfig.Default, DeliveryReportHandlersLive)
+        Layer.mergeAll(
+          workspaceResendWebhookConfigLayer,
+          DeliveryReportHandlersLive
+        )
       )
     )
 );

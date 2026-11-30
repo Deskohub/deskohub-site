@@ -6,11 +6,16 @@ import { Tracer } from "effect";
 
 /**
  * Other suites replace the `resend` module; webhook suites verify real
- * signatures, so they restore the real SDK.
+ * signatures, so they restore the real SDK that `@deskohub/email-resend`
+ * resolves.
  */
 export const restoreRealResendModule = async () => {
   const realResendModule = await import(
-    pathToFileURL(createRequire(import.meta.url).resolve("resend")).href
+    pathToFileURL(
+      createRequire(import.meta.resolve("@deskohub/email-resend")).resolve(
+        "resend"
+      )
+    ).href
   );
   mock.module("resend", () => realResendModule);
 };

@@ -85,22 +85,24 @@ const discountCodeCheckoutContext = Layer.effect(
   }))
 );
 
+/** The discounts a checkout prices with, behind these release gates. */
+export const checkoutDiscountService = (release: DiscountReleaseGates) =>
+  DiscountService.withReadAdapters().pipe(
+    Layer.provide(
+      Layer.merge(
+        discountProviders,
+        DiscountReleaseGateService.fromDecisions(release)
+      )
+    )
+  );
+
 export const checkoutDiscountRuntime = (
   release: DiscountReleaseGates & { readonly referrals: boolean }
 ) =>
   CheckoutReferralService.Default.pipe(
     Layer.provideMerge(
       CheckoutPricingService.Default.pipe(
-        Layer.provide(
-          DiscountService.withReadAdapters().pipe(
-            Layer.provide(
-              Layer.merge(
-                discountProviders,
-                DiscountReleaseGateService.fromDecisions(release)
-              )
-            )
-          )
-        )
+        Layer.provide(checkoutDiscountService(release))
       )
     ),
     Layer.provideMerge(

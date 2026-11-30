@@ -13,6 +13,7 @@ import { GalleryRpcs } from "./gallery";
 import { LegalRpcs } from "./legal";
 import { MobileRpcs } from "./mobile";
 import { PassesRpcs } from "./passes";
+import { PassesCheckoutRpcs } from "./passes-checkout";
 import { ReferralsRpcs } from "./referrals";
 import { ReservationAccessRpcs } from "./reservation-access";
 import { ReservationAvailabilityRpcs } from "./reservation-availability";
@@ -35,6 +36,7 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   LegalRpcs,
   MobileRpcs,
   PassesRpcs,
+  PassesCheckoutRpcs,
   ReferralsRpcs,
   ReservationAvailabilityRpcs,
   ReservationPricingRpcs,

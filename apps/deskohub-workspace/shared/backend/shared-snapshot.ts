@@ -1,6 +1,5 @@
 import "server-only";
 
-import { SharedSnapshotLoadFailure } from "@deskohub/workspace-backend/shared/snapshot-load-failure";
 import { Effect, Predicate } from "effect";
 import { type CacheLifeProfiles, cacheLife, cacheTag } from "next/cache";
 import {
@@ -124,21 +123,4 @@ const setLifetime = (lifetime: SharedSnapshotLifetime) =>
     ? profileLifetimes[lifetime]()
     : cacheLife(lifetime);
 
-/**
- * Reads a shared snapshot loader. Reference the loader only inside `load`:
- * the `"use cache"` compiler assigns it after module evaluation.
- */
-export const fromSharedSnapshot = <A>({
-  service,
-  operation,
-  load,
-}: {
-  readonly service: string;
-  readonly operation: string;
-  readonly load: () => Promise<A>;
-}) =>
-  Effect.tryPromise({
-    try: load,
-    catch: (cause) =>
-      new SharedSnapshotLoadFailure({ service, operation, cause }),
-  });
+export { fromSharedSnapshot } from "@deskohub/workspace-backend/shared/backend/shared-snapshot";

@@ -5,7 +5,6 @@ import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
 import { ConfigProvider, Effect, Layer, Logger, Schema } from "effect";
 import * as envModule from "@/env";
 import { m } from "@/features/i18n";
-import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { workspaceSiteConstants } from "@/shared/utils";
 
 type ResendPayload = {
@@ -41,6 +40,9 @@ mock.module("@/env", () => ({
 }));
 
 const { ContactService } = await import("./contact.service");
+const { WorkspaceEmailLayer } = await import(
+  "@/shared/backend/config/email.config"
+);
 
 afterAll(() => {
   vercelEnv = undefined;

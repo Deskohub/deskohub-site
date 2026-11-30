@@ -77,7 +77,6 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id";
 import type { DiscountCandidate } from "@/features/discounts/provider";
-import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { findOrderKind } from "@/features/order/backend/order-kind";
@@ -137,6 +136,7 @@ import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
 import { loadEntryPackRedemption } from "./entry-pack-redemption";
 import { settlePassPurchase } from "./entry-pack-settlement";
 import { loadEntryPackStatus } from "./entry-pack-status";
+import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import {
   readPassCheckoutHandoff,
   readPassCheckoutHandoffForPage,
@@ -197,9 +197,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             phone: null,
           }),
       }),
-      Layer.mock(WorkspaceFeatureFlagService, {
-        isEnabled: () => Effect.succeed(true),
-      }),
+      passCheckoutTestServices(Effect.succeed(true)),
       Layer.mock(DiscountService, {
         quote: (input) =>
           calculateDiscounts({ ...input, candidates: [] }).pipe(
@@ -960,9 +958,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 Layer.mock(CurrentCustomerAccount, {
                   requireActive: Effect.succeed(viewer),
                 }),
-                Layer.mock(WorkspaceFeatureFlagService, {
-                  isEnabled: () => Effect.succeed(enabled),
-                })
+                passCheckoutTestServices(Effect.succeed(enabled))
               )
             ),
             Effect.provide(services)

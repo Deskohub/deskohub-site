@@ -71,6 +71,7 @@ import type {
 } from "./legal";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type { UnlimitedStartDatesRequest } from "./passes";
+import type { PassCheckoutRequests } from "./passes-checkout";
 import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
 import type {
   ReservationAvailabilityQuery,
@@ -353,6 +354,27 @@ export const makeWorkspaceRpcClient = () =>
       unlimitedPassStartDates: (
         payload: typeof UnlimitedStartDatesRequest.Type
       ) => withBackendFailures(client("Passes.unlimitedStartDates", payload)),
+      beginEntryPackCheckout: (
+        payload: typeof PassCheckoutRequests.beginEntryPack.Type
+      ) =>
+        withBackendFailures(client("PassesCheckout.beginEntryPack", payload)),
+      beginUnlimitedCheckout: (
+        payload: typeof PassCheckoutRequests.beginUnlimited.Type
+      ) =>
+        withBackendFailures(client("PassesCheckout.beginUnlimited", payload)),
+      repricePassCheckout: (
+        payload: typeof PassCheckoutRequests.reprice.Type
+      ) => withBackendFailures(client("PassesCheckout.reprice", payload)),
+      payPassCheckout: (payload: typeof PassCheckoutRequests.pay.Type) =>
+        withBackendFailures(client("PassesCheckout.pay", payload)),
+      refreshPassPurchaseStatus: (payload: {
+        readonly orderId: string;
+        readonly viewer: "buyer" | "site";
+        readonly provider: "nexi" | "mock" | "fallback";
+      }) =>
+        withBackendFailures(
+          client("PassesCheckout.refreshPurchaseStatus", payload)
+        ),
       marketingPreferences: (
         payload: typeof MarketingPreferencesRequest.Type
       ) => withBackendFailures(client("Legal.marketingPreferences", payload)),

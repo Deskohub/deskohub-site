@@ -6,8 +6,12 @@ import { CustomerAccountSections } from "@/features/account/backend/customer-acc
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
+import type { OrderId } from "@/features/order";
 import { findOrderKind } from "@/features/order/backend/order-kind";
-import { makeEntryPackOrderPaymentHandler } from "@/features/passes/backend/entry-pack-order-payment-handler";
+import {
+  makeEntryPackOrderPaymentHandler,
+  makePassPurchaseFulfillment,
+} from "@/features/passes/backend/entry-pack-order-payment-handler";
 import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
@@ -39,28 +43,47 @@ const orderPaymentHandlers = Layer.effect(
   })
 );
 
+const handlerDependencies = Layer.mergeAll(
+  WorkspaceReservationRepository.Default,
+  WorkspaceEmailLayer,
+  WorkspaceDotyposLayer,
+  GoogleCalendarWorkspaceLimitationsLive,
+  WorkspaceDatabaseAdvisoryLock.Default,
+  CustomerAccountSections.Live,
+  AccountingStorage.Live,
+  InvoiceEmailDeliveryService.Live,
+  InvoiceEmailDeliveryRepository.Live,
+  livePaymentLifecycleRepository,
+  ReservationFulfillment.Live,
+  PaidFulfillmentQueueService.Default.pipe(Layer.provide(VercelQueuePublisher)),
+  LatePaymentRecoveryRepository.Default,
+  LatePaymentRecoveryQueueService.Default.pipe(
+    Layer.provide(VercelQueuePublisher)
+  )
+).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
+
 export const liveOrderPaymentHandlers = orderPaymentHandlers.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      WorkspaceReservationRepository.Default,
-      WorkspaceEmailLayer,
-      WorkspaceDotyposLayer,
-      GoogleCalendarWorkspaceLimitationsLive,
-      WorkspaceDatabaseAdvisoryLock.Default,
-      CustomerAccountSections.Live,
-      AccountingStorage.Live,
-      InvoiceEmailDeliveryService.Live,
-      InvoiceEmailDeliveryRepository.Live,
-      livePaymentLifecycleRepository,
-      ReservationFulfillment.Live,
-      PaidFulfillmentQueueService.Default.pipe(
-        Layer.provide(VercelQueuePublisher)
-      ),
-      LatePaymentRecoveryRepository.Default,
-      LatePaymentRecoveryQueueService.Default.pipe(
-        Layer.provide(VercelQueuePublisher)
-      )
-    )
-  ),
-  Layer.provide(WorkspaceDatabase.Default)
+  Layer.provide(handlerDependencies)
 );
+
+/**
+ * Delivers paid pass purchases the Workspace backend settled: the Unlimited
+ * days, the gift invitation, and the buyer's receipt and invoice. A delivery
+ * that fails waits for the pass-purchase reconciliation to retry it.
+ */
+export const fulfillPassPurchases = (orderIds: readonly OrderId[]) =>
+  Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+    Effect.forEach(
+      orderIds,
+      (orderId) =>
+        fulfill(orderId).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Pass purchase fulfillment could not complete", {
+              orderId,
+              cause,
+            })
+          )
+        ),
+      { discard: true }
+    )
+  ).pipe(Effect.provide(handlerDependencies));

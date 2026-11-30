@@ -1,7 +1,9 @@
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import {
   type PaymentReturnTarget,
   passPaymentReturnTargetParam,
 } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
+import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
 import type { PaymentProvider } from "./payment-provider";
 
 /**
@@ -16,12 +18,8 @@ export const makeCheckoutCallbackUrls = ({
   readonly origin: string | URL;
   readonly bypassSecret?: string | undefined;
 }) => {
-  const appendBypass = (url: URL, setBypassCookie = false) => {
-    if (!bypassSecret) return;
-    url.searchParams.set("x-vercel-protection-bypass", bypassSecret);
-    if (setBypassCookie)
-      url.searchParams.set("x-vercel-set-bypass-cookie", "true");
-  };
+  const appendBypass = (url: URL, setBypassCookie = false) =>
+    appendVercelPreviewProtectionBypass(url, bypassSecret, { setBypassCookie });
   return {
     notificationUrl: (provider: PaymentProvider) => {
       const url = new URL(
@@ -62,6 +60,20 @@ export const makeCheckoutCallbackUrls = ({
         url.searchParams.set("outcome", input.outcome);
       appendBypass(url, input.setBypassCookie);
       return `${url.pathname}${url.search}`;
+    },
+    /**
+     * Where an app checkout's hosted payment returns a pass purchase: its
+     * status screen in the native app, or in the web app under `/app/`.
+     */
+    passPurchaseReturnDestination: (
+      target: PaymentReturnTarget,
+      orderId: string
+    ) => {
+      const path = `passes/purchases/${encodeURIComponent(orderId)}?after=payment`;
+      if (target === "native-app") return `${nativeApp.scheme}://${path}`;
+      const url = new URL(`/app/${path}`, origin);
+      appendBypass(url, true);
+      return url.toString();
     },
   };
 };

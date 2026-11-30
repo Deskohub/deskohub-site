@@ -4,7 +4,7 @@ import type {
   OrderId,
   OrderKind,
 } from "@deskohub/workspace-domain/features/order/order";
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { CheckoutError } from "../checkout/checkout-error";
 import {
@@ -249,3 +249,12 @@ export const makeStartPaymentSession = (
       })
     );
   });
+
+/**
+ * Starts hosted payments with the callback URLs of the runtime that serves
+ * them. A pass purchase's payment takes it from its runtime.
+ */
+export class PaymentSessions extends Context.Service<
+  PaymentSessions,
+  { readonly start: ReturnType<typeof makeStartPaymentSession> }
+>()("@deskohub-workspace/checkout/PaymentSessions") {}
