@@ -65,6 +65,15 @@ export {
   FioRefundUnavailable,
   FioSettlementQueueRequest,
   FioStaffSettlement,
+  NexiStaffOperation,
+  NexiStaffOrder,
+  StaffOperation,
+  StaffOperationListRequest,
+  StaffOperationRequest,
+  StaffOrder,
+  StaffOrderLink,
+  StaffOrderListRequest,
+  StaffOrderRequest,
 } from "./admin-payments";
 export {
   AvatarCommitRequest,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getUniqueReservationId } from "./reservation-lookup.server";
+import { getUniqueReservationId } from "./reservation-lookup";
 
 describe("reservation lookup", () => {
   test("returns the reservation when several associated IDs converge on it", () => {

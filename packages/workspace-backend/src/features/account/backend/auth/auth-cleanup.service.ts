@@ -1,7 +1,6 @@
-import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import { and, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
   authOauthAccessToken,
   authOauthClientAssertion,
@@ -9,10 +8,11 @@ import {
   authRateLimit,
   authSession,
   authVerification,
-} from "@/db/schema/auth";
+} from "../../../../db/schema/auth";
+import { betterAuthMagicLinkOptions } from "../../auth/auth-options";
 import { tombstoneOrphanedAccounts } from "../customer-account.repository";
 
-type DeletedAuthRowCounts = {
+export type DeletedAuthRowCounts = {
   readonly sessions: number;
   readonly verifications: number;
   readonly rateLimitRows: number;
@@ -29,11 +29,11 @@ type DeletedAuthRowCounts = {
  * Fixed, non-PII cleanup failure. Raw database errors never cross this
  * boundary, so operator logs stay free of table payloads.
  */
-class AuthCleanupFailure extends Data.TaggedError("AuthCleanupFailure")<{
+export class AuthCleanupFailure extends Data.TaggedError("AuthCleanupFailure")<{
   readonly code: "account.cleanup.unavailable";
 }> {}
 
-type AuthCleanupInput = {
+export type AuthCleanupInput = {
   /** The moment the sweep treats as now; rows must be older to be deleted. */
   readonly now: Date;
 };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { LatePaymentRecoveryState } from "@/db/schema";
+import type { LatePaymentRecoveryState } from "@deskohub/workspace-backend/db/schema";
 import {
   getReservationOperatorNotice,
   getReservationStatusNote,

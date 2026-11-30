@@ -1,5 +1,3 @@
-import "server-only";
-
 import { join } from "node:path";
 import {
   type DocumentProps,
@@ -11,7 +9,7 @@ import {
 } from "@react-pdf/renderer";
 import { Effect } from "effect";
 import type { ReactElement } from "react";
-import type { InvoicePresentationParty } from "@/features/accounting/invoice-presentation";
+import type { InvoicePresentationParty } from "../invoice-presentation";
 
 const accountingDocumentFontFamily = "Sculpin";
 const accountingDocumentFontPath = join(

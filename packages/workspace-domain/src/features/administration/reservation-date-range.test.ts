@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   getAdministrationReservationListDateRange,
   getAdministrationReservationListDefaultDateRange,

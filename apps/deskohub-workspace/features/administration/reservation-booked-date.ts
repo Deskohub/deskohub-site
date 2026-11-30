@@ -10,7 +10,7 @@ import {
   getMeetingRoomSetupStart,
 } from "@/features/reservation/meeting-room-early-setup";
 import type { StoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
-import { workspaceSiteConstants } from "@/shared/utils";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { temporalInstantToIsoString } from "@/shared/utils/temporal";
 import {
   type AdministrationReservationDateRange,

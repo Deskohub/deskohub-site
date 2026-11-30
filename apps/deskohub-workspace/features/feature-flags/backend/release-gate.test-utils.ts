@@ -1,5 +1,5 @@
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Layer, Option } from "effect";
-import type { PostHogFeatureFlagKey } from "../generated/contract";
 import type { GlobalRelease } from "./global-release";
 import {
   ReleaseGate,

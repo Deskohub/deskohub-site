@@ -3,12 +3,12 @@ import {
   type PostHogFeatureFlagEvaluationOptions,
   type TypedPostHogFeatureFlagEvaluationSnapshot,
 } from "@deskohub/analytics-posthog/feature-flags/node";
-import { Context, Effect, Layer, Match, Option } from "effect";
 import type {
   PostHogFeatureFlagDefinitions,
   PostHogFeatureFlagKey,
-} from "../generated/contract";
-import { postHogFeatureFlags } from "../generated/contract";
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { Context, Effect, Layer, Match, Option } from "effect";
 import type { ConstantFeatureFlagValues } from "./feature-flag-classification";
 
 type WorkspaceFeatureFlagSnapshot = Pick<
