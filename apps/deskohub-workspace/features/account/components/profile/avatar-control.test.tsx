@@ -42,7 +42,9 @@ const removeCustomerAvatar = mock<typeof avatarActions.removeCustomerAvatar>(
   (input) => removeResult(input)
 );
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ refresh: routerRefresh }),
 }));
 

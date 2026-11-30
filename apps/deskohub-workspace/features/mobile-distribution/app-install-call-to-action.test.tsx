@@ -16,7 +16,9 @@ import {
 import { androidAppIntentUrl } from "./install-android-app";
 import type { AppInstallDecision } from "./install-decision";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => "/cs-CZ",
 }));
 

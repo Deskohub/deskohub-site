@@ -48,7 +48,9 @@ const recordWithdrawal = mock<WithdrawalClient["recordWithdrawal"]>(() =>
   })
 );
 const update = mock((_tag: string) => undefined);
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidateTag: mock(() => undefined),
   updateTag: update,
 }));

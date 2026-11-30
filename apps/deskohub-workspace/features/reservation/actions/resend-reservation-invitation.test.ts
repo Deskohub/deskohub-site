@@ -13,7 +13,8 @@ mock.module("@/shared/backend/bot-protection/bot-protection.runtime", () => ({
 mock.module("botid/server", () => ({
   checkBotId: () => Promise.resolve({ isBot: false }),
 }));
-mock.module("next/server", () => ({ after: () => undefined }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, after: () => undefined }));
 const orderId = workspaceReservationIdSchema.make("office-order");
 const inviteeId = "office-guest";
 const ownerCookie = "synthetic-owner-cookie";

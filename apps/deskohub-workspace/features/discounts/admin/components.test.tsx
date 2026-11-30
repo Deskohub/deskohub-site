@@ -51,7 +51,9 @@ const emptyReservationActivity = {
   dates: [],
 } as const;
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale: "en-US" }),
   useRouter: () => ({
     back,

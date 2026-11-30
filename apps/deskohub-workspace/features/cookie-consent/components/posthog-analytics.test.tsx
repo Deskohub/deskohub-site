@@ -254,7 +254,9 @@ mock.module("@/shared/utils/preloadable-module", () => ({
 }));
 
 let pathname = "/account";
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => pathname,
 }));
 
