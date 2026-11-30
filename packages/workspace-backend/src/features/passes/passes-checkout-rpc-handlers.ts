@@ -24,6 +24,7 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
@@ -31,7 +32,7 @@ import { CustomerAccountSections } from "../account/backend/customer-account-sec
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { CheckoutAnalytics } from "../checkout/backend/analytics/checkout-analytics.service";
 import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
 import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
@@ -52,7 +53,6 @@ import {
   checkoutDiscountService,
   checkoutReferralService,
 } from "../checkout/checkout-discount-runtime";
-import { checkoutPayStateKeys } from "../checkout/checkout-pay-state-keys";
 import {
   getCheckoutUrls,
   getProviderRuntime,
@@ -145,7 +145,7 @@ const passCheckoutRuntime = (
       const base = Layer.mergeAll(
         WorkspaceReservationRepository.Default,
         PaymentAttemptRepository.Default,
-        checkoutPayStateKeys,
+        SealedStateKeys.Default,
         calendarLimitations,
         suppliedDocuments(input.terms),
         Layer.succeed(CheckoutAnalytics, paymentAnalytics(effects.analytics)),
@@ -169,7 +169,7 @@ const passCheckoutRuntime = (
       ).pipe(
         Layer.provideMerge(
           AccountingDocumentSnapshots.Default.pipe(
-            Layer.provide(readAccountingSnapshotKeys)
+            Layer.provide(AccountingSnapshotKeyService.Default)
           )
         ),
         Layer.provideMerge(providers),
