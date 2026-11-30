@@ -8,11 +8,14 @@ import {
 } from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Effect, Layer, Schema } from "effect";
+import {
+  CustomerAgentAuthorization,
+  type CustomerAgentGrant,
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
-import { CustomerAgentAuthorization, type CustomerAgentGrant } from "@/features/account/backend/auth/customer-agent-authorization.service";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
 import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";

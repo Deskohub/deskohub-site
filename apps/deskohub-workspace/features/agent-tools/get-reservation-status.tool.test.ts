@@ -3,8 +3,11 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer, Option } from "effect";
-import { type CustomerAgentGrant, customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
-import { type CustomerAgentScope } from "@/features/account/agent-scopes";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
+import {
+  type CustomerAgentGrant,
+  customerAgentClientIdSchema,
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   CheckoutStatusService,

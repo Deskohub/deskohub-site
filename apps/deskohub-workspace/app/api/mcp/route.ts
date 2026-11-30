@@ -4,11 +4,14 @@ import { CustomerAgentAuthorization } from "@/features/account/backend/auth/cust
 import { AdministrationAgentAccess } from "@/features/administration-agent-tools/administration-agent-access";
 import { AdministrationAgentToolsLive } from "@/features/administration-agent-tools/administration-agent-tools-live";
 import { AgentToolAdmission } from "@/features/agent-tools/agent-tool-admission.service";
-import { answerAgentToolMcpRequest } from "@/features/agent-tools/agent-tool-mcp-handler";
-import { CustomerAgentToolsLive } from "@/features/agent-tools/customer-agent-tools";
-import { customerAgentCatalog, needsAgentPassCatalog } from "@/features/agent-tools/customer-agent-catalog";
 import { identifyAgentToolClient } from "@/features/agent-tools/agent-tool-client";
+import { answerAgentToolMcpRequest } from "@/features/agent-tools/agent-tool-mcp-handler";
 import { readMcpRequest } from "@/features/agent-tools/agent-tool-mcp-messages";
+import {
+  customerAgentCatalog,
+  needsAgentPassCatalog,
+} from "@/features/agent-tools/customer-agent-catalog";
+import { CustomerAgentToolsLive } from "@/features/agent-tools/customer-agent-tools";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import {
