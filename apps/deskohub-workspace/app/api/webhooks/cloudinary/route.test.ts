@@ -30,7 +30,9 @@ mock.module("@deskohub/cloudinary/server", () => ({
 const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
 
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   NextResponse,
   after: () => undefined,
 }));
