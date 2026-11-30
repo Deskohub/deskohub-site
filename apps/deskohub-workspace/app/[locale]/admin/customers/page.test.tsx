@@ -22,7 +22,11 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 
 mock.module("server-only", () => ({}));
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: () => Promise.resolve(),
+}));
 let routeLocale: "cs-CZ" | "en-US" = "en-US";
 
 mock.module("next/root-params", () => ({
