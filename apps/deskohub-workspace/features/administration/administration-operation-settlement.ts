@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { OperationDecodedInput, Operations } from "@deskohub/workspace-admin-api";
+import type {
+  OperationDecodedInput,
+  Operations,
+} from "@deskohub/workspace-admin-api";
 import { Data, Effect } from "effect";
 import { revalidateLocalizedPath } from "@/features/i18n/server/revalidate-localized-path";
 import type { AdministrationPath } from "./administration-href";
