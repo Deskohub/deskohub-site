@@ -1,3 +1,4 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
   type CustomerReservationSettlement,
   customerInputParseOptions,
@@ -7,7 +8,7 @@ import { Option, Schema } from "effect";
 import type { CorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
 import type { CustomerInvoiceSummary } from "@/features/accounting/customer-invoice";
 import type { WorkspaceCoworkProductTier } from "@/features/checkout/product-catalog";
-import { defaultPhoneRegion, type Locale } from "@/features/i18n";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import type { RebookingSelection } from "@/features/reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "@/features/reservation/backend/reservation-on-site-details";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";

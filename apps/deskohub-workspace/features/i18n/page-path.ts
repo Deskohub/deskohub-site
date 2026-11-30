@@ -3,11 +3,10 @@ import {
   getLocalizedRoutePath,
   getUnprefixedRoutePath,
   type LocalizedRouteParams as LocalizedRouteTemplateParams,
+  type localeRouteSegment,
   type UnprefixedRoutePath as UnprefixedRouteTemplatePath,
 } from "@deskohub/i18n/locale-routing";
 import type { AppRouteHandlerRoutes, AppRoutes } from "@/.next/types/routes";
-
-const localeRouteSegment = "/[locale]";
 
 export type StaticLocalizedPageRoute = Exclude<
   Extract<AppRoutes, `${typeof localeRouteSegment}/${string}`>,

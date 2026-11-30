@@ -1,3 +1,4 @@
+import { localeRouteSegment } from "@deskohub/i18n/locale-routing";
 import { Struct } from "effect";
 import { after } from "next/server";
 import type { AppRoutes } from "@/.next/types/routes";
@@ -10,8 +11,6 @@ export interface AgentPageRequest {
   /** The requested pathname, starting with the locale segment. */
   readonly pathname: string;
 }
-
-const localeRouteSegment = "/[locale]";
 
 // Administration pages record no agent page request, and the not-found
 // catch-all is reported as `unknown`.

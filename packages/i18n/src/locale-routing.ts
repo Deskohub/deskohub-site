@@ -32,7 +32,8 @@ export const localeConfig = {
   >;
 };
 
-const localeRouteSegment = "/[locale]";
+/** The dynamic route segment every localized page sits under. */
+export const localeRouteSegment = "/[locale]";
 
 /** A route template under the locale segment, such as `/[locale]/faq`. */
 export type LocalizedRouteTemplate = `${typeof localeRouteSegment}/${string}`;
@@ -69,23 +70,33 @@ export type LocalizedRouteParams<Route extends LocalizedRouteTemplate> = [
 
 const routeParamSegment = /\[([^\]]+)\]/g;
 
-const escapeRegExp = (value: string): string =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /** Whether `path` is `route`'s unprefixed pathname with every `[param]` filled. */
 const fillsRoute = <Route extends LocalizedRouteTemplate>(
   route: Route,
   path: string
-): path is UnprefixedRoutePath<Route> =>
-  new RegExp(
-    `^${route
-      .slice(localeRouteSegment.length)
-      .split(routeParamSegment)
-      .filter((_, index) => index % 2 === 0)
-      .map(escapeRegExp)
-      .join(".*")}$`,
-    "s"
-  ).test(path);
+): path is UnprefixedRoutePath<Route> => {
+  const literals = route
+    .slice(localeRouteSegment.length)
+    .split(routeParamSegment)
+    .filter((_, index) => index % 2 === 0);
+  const [first = "", ...rest] = literals;
+  const last = rest.pop();
+  if (last === undefined) {
+    return path === first;
+  }
+  if (!path.startsWith(first)) {
+    return false;
+  }
+  let offset = first.length;
+  for (const literal of rest) {
+    const found = path.indexOf(literal, offset);
+    if (found === -1) {
+      return false;
+    }
+    offset = found + literal.length;
+  }
+  return path.length - last.length >= offset && path.endsWith(last);
+};
 
 /**
  * Builds a path without a locale prefix from a route template, filling each

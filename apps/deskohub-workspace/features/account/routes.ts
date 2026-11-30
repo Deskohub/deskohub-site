@@ -1,10 +1,11 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { Option } from "effect";
 import {
   type AccountSection,
   defaultAccountSection,
   isAccountSection,
 } from "@/features/account/sections";
-import { getLocalizedPagePath, type Locale } from "@/features/i18n";
+import { getLocalizedPagePath } from "@/features/i18n/page-path";
 import { parseSameOriginPath } from "@/shared/utils/same-origin-path";
 
 /**
