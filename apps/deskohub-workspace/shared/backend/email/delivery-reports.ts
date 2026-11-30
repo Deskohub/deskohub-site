@@ -12,7 +12,6 @@ export {
   dispatchDeliveryReport,
   ignoredDeliveryReport,
   ingestDeliveryReport,
-  type ProviderDeliveryReport,
   processedDeliveryReport,
   type ResendEmailId,
   type ResendWebhookEventId,
