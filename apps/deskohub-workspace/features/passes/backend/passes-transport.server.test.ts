@@ -8,6 +8,8 @@ import type {
   AccountUnlimitedPassHolding,
 } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
 import {
+  AccountAccessRefused,
+  CallerDeletionPending,
   CallerForbidden,
   CallerUnauthenticated,
   workspaceCacheTags,
@@ -15,10 +17,12 @@ import {
 import { ConfigProvider, Effect, Layer } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
+  CustomerAccountAccessError,
   type CustomerAccountId,
   customerAccountIdSchema,
 } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 
@@ -133,6 +137,12 @@ const giftRead = mock<PassesClient["resolveEntryPackGiftInvitation"]>(() =>
     holderAccountId: accountId,
   })
 );
+const resendCall = mock<PassesClient["resendEntryPackInvitation"]>(() =>
+  Effect.succeed("queued" as const)
+);
+const cancelCall = mock<PassesClient["cancelUnlimitedAutoRenewal"]>(() =>
+  Effect.succeed("cancelled" as const)
+);
 const remote = mock(
   (
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
@@ -144,6 +154,8 @@ const remote = mock(
       accountUnlimitedPasses: unlimitedRead,
       unlimitedPassStartDates: startDatesRead,
       resolveEntryPackGiftInvitation: giftRead,
+      resendEntryPackInvitation: resendCall,
+      cancelUnlimitedAutoRenewal: cancelCall,
     })
 );
 const revalidate = mock((_tag: string, _profile: string) => undefined);
@@ -184,8 +196,33 @@ mock.module("./entry-pack-gift", () => ({
   resolveEntryPackGiftInvitation: localGift,
 }));
 
+const entryPackGiftResendModule = await import("./entry-pack-gift-resend");
+const localResend = mock((_orderId: string) =>
+  Effect.succeed("queued" as const)
+);
+mock.module("./entry-pack-gift-resend", () => ({
+  ...entryPackGiftResendModule,
+  requestEntryPackGiftResend: localResend,
+}));
+
+const renewalManagement = await import(
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management"
+);
+const localCancel = mock((_orderId: string) =>
+  Effect.succeed("cancelled" as const)
+);
+mock.module(
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management",
+  () => ({
+    ...renewalManagement,
+    cancelSessionUnlimitedAutoRenewal: localCancel,
+  })
+);
+
 const {
   entryPackGiftInvitationWithTransport,
+  entryPackInvitationResendWithTransport,
+  unlimitedAutoRenewalCancellationWithTransport,
   accountEntryPackHoldingsWithTransport,
   accountUnlimitedPassHoldingsWithTransport,
   unlimitedPassStartDatesWithTransport,
@@ -392,5 +429,172 @@ test("resolves a gift invitation locally without RPC", async () => {
     holderAccountId: accountId,
   });
   expect(localGift).toHaveBeenCalledWith("gift-secret");
+  expect(remote).not.toHaveBeenCalled();
+});
+
+let passesReleased = true;
+const releaseGate = Layer.succeed(CoworkPassesReleaseGate, {
+  isOpen: Effect.sync(() => passesReleased),
+  decision: Effect.sync(() => passesReleased),
+});
+
+// The local layers are built but never queried: the operations are stubbed.
+const localConfig = ConfigProvider.layer(
+  ConfigProvider.fromEnvRecord({
+    VERCEL_ENV: "production",
+    WORKSPACE_PASSES_TRANSPORT: "local",
+    DATABASE_URL: "postgres://synthetic@127.0.0.1:1/synthetic",
+    CHECKOUT_PAY_STATE_KEYS: syntheticSealedStateKeyRing(["test", 1]),
+  })
+);
+
+const resetMutations = () => {
+  passesReleased = true;
+  remote.mockClear();
+  resendCall.mockClear();
+  cancelCall.mockClear();
+  localResend.mockClear();
+  localCancel.mockClear();
+};
+
+test("resends a gift invitation over RPC as the signed-in customer", async () => {
+  resetMutations();
+  const status = await Effect.runPromise(
+    withRequest(
+      entryPackInvitationResendWithTransport({ locale: "cs-CZ", orderId }).pipe(
+        Effect.provide(releaseGate)
+      )
+    )
+  );
+
+  expect(status).toBe("queued");
+  expect(resendCall).toHaveBeenCalledWith({ orderId });
+  const [caller] = remote.mock.calls[0] ?? [];
+  expect(caller?.locale).toBe("cs-CZ");
+  expect(localResend).not.toHaveBeenCalled();
+});
+
+test("a closed release never asks the backend to resend", async () => {
+  resetMutations();
+  passesReleased = false;
+  const status = await Effect.runPromise(
+    withRequest(
+      entryPackInvitationResendWithTransport({ locale: "en-US", orderId }).pipe(
+        Effect.provide(releaseGate)
+      )
+    )
+  );
+
+  expect(status).toBe("unavailable");
+  expect(remote).not.toHaveBeenCalled();
+});
+
+test("a refused remote resend fails as the local resend does", async () => {
+  resetMutations();
+  resendCall.mockImplementationOnce(() =>
+    Effect.fail(new CallerUnauthenticated())
+  );
+  const exit = await Effect.runPromiseExit(
+    withRequest(
+      entryPackInvitationResendWithTransport({ locale: "en-US", orderId }).pipe(
+        Effect.provide(releaseGate)
+      )
+    )
+  );
+
+  expect(exit._tag).toBe("Failure");
+});
+
+test("resends a gift invitation locally without RPC", async () => {
+  resetMutations();
+  localResend.mockImplementationOnce(() =>
+    Effect.succeed("unavailable" as const)
+  );
+  const status = await Effect.runPromise(
+    withRequest(
+      entryPackInvitationResendWithTransport({ locale: "en-US", orderId }).pipe(
+        Effect.provide(releaseGate),
+        Effect.provide(localConfig)
+      ),
+      "local"
+    )
+  );
+
+  expect(status).toBe("unavailable");
+  expect(localResend).toHaveBeenCalledWith(orderId);
+  expect(remote).not.toHaveBeenCalled();
+});
+
+test("cancels an auto-renewal over RPC without reading the session locally", async () => {
+  resetMutations();
+  const status = await Effect.runPromise(
+    withRequest(
+      unlimitedAutoRenewalCancellationWithTransport({
+        locale: "en-US",
+        orderId,
+      })
+    )
+  );
+
+  expect(status).toBe("cancelled");
+  expect(cancelCall).toHaveBeenCalledWith({ orderId });
+  const [, , , policy] = remote.mock.calls[0] ?? [];
+  expect(policy).toBe("protected-reservation");
+  expect(localCancel).not.toHaveBeenCalled();
+});
+
+test.each([
+  {
+    refusal: new CallerUnauthenticated(),
+    expected: { reason: "unauthenticated" },
+  },
+  {
+    refusal: new CallerDeletionPending(),
+    expected: { reason: "link-required", linkReason: "deletion-requested" },
+  },
+  {
+    refusal: new CallerForbidden(),
+    expected: { reason: "unavailable" },
+  },
+  {
+    refusal: new AccountAccessRefused({
+      reason: "link-required",
+      linkReason: "deletion-requested",
+    }),
+    expected: { reason: "link-required", linkReason: "deletion-requested" },
+  },
+])(
+  "a remote $refusal._tag cancellation reads as the local account refusal",
+  async ({ refusal, expected }) => {
+    resetMutations();
+    cancelCall.mockImplementationOnce(() => Effect.fail(refusal));
+    const error = await Effect.runPromise(
+      withRequest(
+        unlimitedAutoRenewalCancellationWithTransport({
+          locale: "en-US",
+          orderId,
+        }).pipe(Effect.flip)
+      )
+    );
+
+    expect(error).toBeInstanceOf(CustomerAccountAccessError);
+    expect(error).toEqual(expect.objectContaining(expected));
+  }
+);
+
+test("cancels an auto-renewal locally without RPC", async () => {
+  resetMutations();
+  const status = await Effect.runPromise(
+    withRequest(
+      unlimitedAutoRenewalCancellationWithTransport({
+        locale: "en-US",
+        orderId,
+      }).pipe(Effect.provide(localConfig)),
+      "local"
+    )
+  );
+
+  expect(status).toBe("cancelled");
+  expect(localCancel).toHaveBeenCalledWith(orderId);
   expect(remote).not.toHaveBeenCalled();
 });

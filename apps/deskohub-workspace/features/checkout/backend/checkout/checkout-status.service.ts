@@ -2,22 +2,19 @@ import {
   type ICheckoutStatusService as IReservationCheckoutStatus,
   ReservationCheckoutStatus,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
-import type {
-  bookedSelectionSourceSchema,
-  CheckoutStatusSnapshot,
-} from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
+import type { CheckoutStatusSnapshot } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import type {
+  BookedSelectionSource,
+  CheckoutStatusViewModel,
+} from "@/features/checkout/checkout-status-view-model";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
-import {
-  getStoredRebookingSelection,
-  type RebookingSelection,
-} from "@/features/reservation/backend/booking-selection";
+import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getBookedSelection } from "@/features/reservation/booked-selection";
-import type { ReservationSelection } from "@/features/reservation/selection-path";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
@@ -36,30 +33,7 @@ export type {
   CheckoutStatusReturnOutcome,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
 
-type BookedSelectionSource = typeof bookedSelectionSourceSchema.Type;
-
-type WithBookedSelections<Status> = Status extends {
-  readonly status: "not_found";
-}
-  ? Status
-  : Omit<Status, "retrySelectionSource" | "bookedSelectionSource"> & {
-      /** The booked selection a retry status reopens on the reservation page. */
-      readonly retrySelection?: ReservationSelection;
-      /**
-       * What booking the order's reservation again sends, read from the same
-       * stored details and Dotypos reservation as the summary.
-       */
-      readonly bookedSelection?: RebookingSelection;
-      /**
-       * Marks a review account's sample or simulated hold, which nothing was
-       * reserved or charged for and which has no access code.
-       */
-      readonly reviewSandbox?: true;
-    };
-
-/** An order's checkout status as its pages show it, with reservation links. */
-export type CheckoutStatusViewModel =
-  WithBookedSelections<CheckoutStatusSnapshot>;
+export type { CheckoutStatusViewModel } from "@/features/checkout/checkout-status-view-model";
 
 type CheckoutStatusLookup = Parameters<
   IReservationCheckoutStatus["getStatus"]

@@ -1,4 +1,7 @@
-import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
@@ -9,11 +12,13 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { accountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
+import { rpcCurrentCustomerAccount } from "../account/backend/rpc-current-customer-account";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
@@ -24,6 +29,8 @@ import {
   readAccountUnlimitedPassHoldings,
 } from "./backend/account-pass-holdings";
 import { resolveEntryPackGiftInvitation } from "./backend/entry-pack-gift";
+import { queueCurrentBuyerGiftResend } from "./backend/entry-pack-gift-resend";
+import { cancelSessionUnlimitedAutoRenewal } from "./backend/unlimited-auto-renewal-management";
 import { readUnlimitedPassStartDates } from "./backend/unlimited-pass-start-dates";
 
 const accountDependencies = Layer.mergeAll(
@@ -61,6 +68,11 @@ const inventory = Layer.merge(
   )
 );
 
+const sections = CustomerAccountSections.Default.pipe(
+  Layer.provide(CustomerAccountLinkRepository.Default),
+  Layer.provide(checkoutAccountAuthentication)
+);
+
 const passesUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError(() => new PassesUnavailable()));
 
@@ -69,11 +81,25 @@ const resolveGiftInvitationFromLedger = (secret: string) =>
     Effect.provide(SealedStateKeys.Default)
   );
 
-/** Tests replace how a gift link's invitation resolves. */
+const resendForCaller = (orderId: OrderId) =>
+  queueCurrentBuyerGiftResend(orderId).pipe(
+    Effect.provide(Layer.merge(rpcCurrentCustomerAccount, sections))
+  );
+
+const cancelForCaller = (orderId: OrderId) =>
+  cancelSessionUnlimitedAutoRenewal(orderId).pipe(
+    Effect.provide(Layer.merge(checkoutAccountAuthentication, sections))
+  );
+
+/** Tests replace the ledger reads and writes behind the caller's session. */
 export const makePassesRpcHandlers = ({
   resolveGiftInvitation = resolveGiftInvitationFromLedger,
+  resendGiftInvitation = resendForCaller,
+  cancelAutoRenewal = cancelForCaller,
 }: {
   readonly resolveGiftInvitation?: typeof resolveGiftInvitationFromLedger;
+  readonly resendGiftInvitation?: typeof resendForCaller;
+  readonly cancelAutoRenewal?: typeof cancelForCaller;
 } = {}) =>
   PassesRpcs.toLayer(
     PassesRpcs.of({
@@ -143,6 +169,12 @@ export const makePassesRpcHandlers = ({
                 : null
             )
           )
+        ),
+      "Passes.resendEntryPackInvitation": ({ orderId }) =>
+        passesUnavailable(resendGiftInvitation(orderIdSchema.make(orderId))),
+      "Passes.cancelUnlimitedAutoRenewal": ({ orderId }) =>
+        cancelAutoRenewal(orderIdSchema.make(orderId)).pipe(
+          Effect.mapError(accountAccessRefused)
         ),
     })
   );

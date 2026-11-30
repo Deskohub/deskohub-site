@@ -958,6 +958,8 @@ const successValues = {
       holderAccountId: "synthetic-account",
     },
   ],
+  "Passes.resendEntryPackInvitation": ["queued", "unavailable"],
+  "Passes.cancelUnlimitedAutoRenewal": ["cancelled", "unavailable"],
   "PassesCheckout.beginEntryPack": [
     {
       result: {
@@ -2139,6 +2141,16 @@ const getCallSample = (tag: string) => {
       return {
         request: { secret: "synthetic-gift-secret" },
         rejected: new PassesUnavailable(),
+      };
+    case "Passes.resendEntryPackInvitation":
+      return {
+        request: { orderId: passOrderId },
+        rejected: new PassesUnavailable(),
+      };
+    case "Passes.cancelUnlimitedAutoRenewal":
+      return {
+        request: { orderId: passOrderId },
+        rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
       };
     case "PassesCheckout.beginEntryPack":
       return {

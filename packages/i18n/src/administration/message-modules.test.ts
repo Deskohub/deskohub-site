@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { m } from ".";
+import * as m from "./paraglide/messages/_index.js";
 import { baseLocale, locales } from "./paraglide/runtime.js";
 
 const messagesDirectory = join(import.meta.dir, "paraglide", "messages");
@@ -11,7 +11,7 @@ const messagesDirectory = join(import.meta.dir, "paraglide", "messages");
 const readCatalog = (locale: string): Partial<Record<string, string>> => {
   const catalogPath = join(
     import.meta.dir,
-    "messages",
+    "../../administration/messages",
     "shell",
     `${locale}.json`
   );
@@ -33,7 +33,7 @@ describe("administration message modules", () => {
     const baseText = readCatalog(baseLocale).shellSkipToMainContent;
     expect(baseText).toBeString();
     for (const locale of locales) {
-      expect(m.shellSkipToMainContent({}, { locale })).toBe(
+      expect<string | undefined>(m.shellSkipToMainContent({}, { locale })).toBe(
         readCatalog(locale).shellSkipToMainContent ?? baseText
       );
     }

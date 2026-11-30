@@ -15,7 +15,7 @@ import {
   type DatabaseQueryError,
   isDatabaseQueryError,
 } from "@/db/sql-constraint";
-import type { OperationLedgerRequest } from "@/features/administration/administration-operation-port";
+import type { OperationLedgerRequest } from "@/features/administration/operation-port";
 import type { OperationRequestLedger } from "@/features/email-campaigns/backend/operation-request-ledger.service";
 import type { AdministrationRequestLedger } from "./administration-request-ledger.service";
 import { toOperationLedgerFailure } from "./cli-administration-operations.server";

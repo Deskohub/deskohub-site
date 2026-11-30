@@ -174,8 +174,11 @@ export {
   AccountUnlimitedPasses,
   EntryPackGiftInvitation,
   EntryPackGiftInvitationRequest,
+  EntryPackInvitationResend,
   PassesRpcs,
   PassesUnavailable,
+  PassOrderRequest,
+  UnlimitedAutoRenewalCancellation,
   UnlimitedStartDates,
   UnlimitedStartDatesRequest,
 } from "./passes";

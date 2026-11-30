@@ -80,20 +80,8 @@
       "dependsOn": ["build:generate"]
     },
     "i18n:compile": {
-      "dependsOn": [
-        "i18n:compile:administration",
-        "@deskohub/i18n#i18n:compile"
-      ],
+      "dependsOn": ["@deskohub/i18n#i18n:compile"],
       "outputs": []
-    },
-    "i18n:compile:administration": {
-      "env": ["!NEXT_PUBLIC_VERCEL_*"],
-      "inputs": [
-        "features/administration/i18n/messages/**/*.json",
-        "features/administration/i18n/project.inlang/settings.json",
-        "package.json"
-      ],
-      "outputs": ["features/administration/i18n/paraglide/**"]
     },
     "feature-flags:sync": {
       "cache": false,

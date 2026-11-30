@@ -14,7 +14,6 @@ export {
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
   workspaceCoworkCurrentTiers,
-  workspaceCoworkHistoricalTiers,
   workspaceCoworkTiers,
   workspaceMeetingRoomCatalog,
   workspaceProductMonitorOptions,
