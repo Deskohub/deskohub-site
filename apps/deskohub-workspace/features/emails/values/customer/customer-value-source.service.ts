@@ -138,26 +138,18 @@ export const administratorCustomerValueSource = Layer.effect(
 
 /**
  * Reads for server-side recipient preparation of a delivery an administrator
- * already authorized. It has no request actor, so never provide it to a
- * route, action, or other request handler.
+ * already authorized. It has no request actor, so provide it only at queue and
+ * cron entrypoints, never to a page, Server Action, or other request handler.
  */
 export const deliveryCustomerValueSource = Layer.effect(
   CustomerValueSource,
   customerValueLoaders(Effect.void)
 );
 
-const administrationReads = Layer.mergeAll(
-  DiscountAdministration.Live,
-  AdministrationService.Live
-);
-
-export const administratorCustomerValueSourceLive =
-  administratorCustomerValueSource.pipe(
-    Layer.provide(Layer.mergeAll(AccountRoleGrants.Live, administrationReads))
-  );
-
 export const deliveryCustomerValueSourceLive = deliveryCustomerValueSource.pipe(
-  Layer.provide(administrationReads)
+  Layer.provide(
+    Layer.mergeAll(DiscountAdministration.Live, AdministrationService.Live)
+  )
 );
 
 // Match the administration wire boundary, then let its schema discard internal-only fields.

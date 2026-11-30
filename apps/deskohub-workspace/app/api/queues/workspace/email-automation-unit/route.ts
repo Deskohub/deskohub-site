@@ -1,7 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { AutomationUnitProcessor } from "@/features/email-campaigns/automation/backend/automation-unit-processor.service";
 import { automationUnitTopic } from "@/features/email-campaigns/automation/backend/automation-unit-queue.service";
 import { processAutomationUnitMessage } from "@/features/email-campaigns/automation/backend/automation-unit-queue-consumer";
+import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
 import { defineQueueRoute } from "@/shared/backend/queue/queue-route";
 
 export const maxDuration = 300;
@@ -11,7 +12,11 @@ export const POST = defineQueueRoute(
   automationUnitTopic.topic,
   automationUnitTopic.consume((message) =>
     processAutomationUnitMessage(message).pipe(
-      Effect.provide(AutomationUnitProcessor.Live)
+      Effect.provide(
+        AutomationUnitProcessor.Live.pipe(
+          Layer.provide(deliveryCustomerValueSourceLive)
+        )
+      )
     )
   )
 );
