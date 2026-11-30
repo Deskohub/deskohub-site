@@ -64,13 +64,13 @@ type Handler = (
   input: { readonly secret: string },
   context: { readonly locale: SupportedLocale }
 ) => Effect.Effect<unknown, unknown>;
-const handlers: Handler[] = [];
+const workspaceAction = await import("@/shared/backend/workspace-action");
 mock.module("@/shared/backend/workspace-action", () => ({
+  ...workspaceAction,
   defineWorkspaceAction: (
     _options: WorkspaceActionOptions<never>,
     handler: Handler
   ) => {
-    handlers.push(handler);
     return (input: { readonly secret: string }) =>
       Effect.runPromise(handler(input, { locale: "en-US" }));
   },
