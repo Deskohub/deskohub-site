@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { LoggerProvider } from "@opentelemetry/api-logs";
 import type { registerOTel as registerVercelOTel } from "@vercel/otel";
-import { Layer } from "effect";
+import type { CacheTagExpiryAdapter } from "@deskohub/workspace-backend/shared/cache-tag-expiry";
+import { Effect, Layer } from "effect";
 
 // Nothing here reaches a real OpenTelemetry or PostHog endpoint: the OTel
 // registration, the global logger provider and the Workspace telemetry are
@@ -79,6 +80,16 @@ mock.module("./env", () => ({
       key === "WORKSPACE_RUNTIME_HOST" ? runtimeHost : Reflect.get(target, key),
   }),
 }));
+const registerCacheTagExpiry = mock((_adapter: CacheTagExpiryAdapter) => undefined);
+mock.module("@deskohub/workspace-backend/shared/cache-tag-expiry", () => ({
+  registerCacheTagExpiry,
+}));
+const nextCacheTagExpiry: CacheTagExpiryAdapter = {
+  expire: () => Effect.void,
+};
+mock.module("./shared/backend/cache-invalidation", () => ({
+  NextCacheTagExpiry: nextCacheTagExpiry,
+}));
 const { register } = await import("./instrumentation");
 
 const originalRuntime = process.env.NEXT_RUNTIME;
@@ -87,6 +98,7 @@ beforeEach(() => {
   installRuntimeShutdown.mockClear();
   onRuntimeShutdown.mockClear();
   registerOTel.mockClear();
+  registerCacheTagExpiry.mockClear();
   setGlobalLoggerProvider.mockClear();
   setStandaloneWorkspaceObservability.mockClear();
   workspaceLoggerProvider.mockClear();
@@ -105,6 +117,7 @@ describe("register", () => {
     await register();
 
     expect(registerOTel).not.toHaveBeenCalled();
+    expect(registerCacheTagExpiry).not.toHaveBeenCalled();
     expect(workspaceLoggerProvider).not.toHaveBeenCalled();
     expect(setGlobalLoggerProvider).not.toHaveBeenCalled();
   });
@@ -117,6 +130,15 @@ describe("register", () => {
 
     expect(registerOTel).toHaveBeenCalledTimes(1);
     expect(registerOTel).toHaveBeenCalledWith(syntheticRegistration);
+  });
+
+  test("expires backend cache tags through Next's tagged cache", async () => {
+    loggerProviderEnabled = false;
+    process.env.NEXT_RUNTIME = "nodejs";
+
+    await register();
+
+    expect(registerCacheTagExpiry).toHaveBeenCalledWith(nextCacheTagExpiry);
   });
 
   test("keeps the global logger provider without a Workspace logger provider", async () => {

@@ -5,7 +5,7 @@ import {
   dotyposApiTimeoutDefaultMilliseconds,
 } from "@deskohub/dotypos";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
-import { withReservationWriteInvalidation } from "./dotypos-reservation-write-invalidation";
+import { ReservationWriteInvalidation } from "./dotypos-reservation-write-invalidation";
 
 const dotyposRuntime = Layer.effect(
   DotyposRuntimeConfig,
@@ -31,6 +31,5 @@ const dotyposRuntime = Layer.effect(
   })
 );
 
-export const ContainerDotypos = withReservationWriteInvalidation(
-  () => Effect.void
-).pipe(Layer.provide(DotyposService.Live), Layer.provide(dotyposRuntime));
+export const ContainerDotypos = ReservationWriteInvalidation.pipe(
+  Layer.provide(DotyposService.Live), Layer.provide(dotyposRuntime));

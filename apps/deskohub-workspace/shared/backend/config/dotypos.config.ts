@@ -3,10 +3,9 @@ import {
   DotyposRuntimeConfigSchema,
   DotyposService,
 } from "@deskohub/dotypos";
-import { withReservationWriteInvalidation } from "@deskohub/workspace-backend/shared/dotypos-reservation-write-invalidation";
-import { Effect, Layer, Schema } from "effect";
+import { ReservationWriteInvalidation } from "@deskohub/workspace-backend/shared/dotypos-reservation-write-invalidation";
+import { Layer, Schema } from "effect";
 import { env } from "@/env";
-import { expireCacheTag } from "@/shared/backend/cache-invalidation";
 import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 
 export const WorkspaceDotyposRuntimeConfigLayer = Layer.effect(
@@ -24,14 +23,9 @@ export const WorkspaceDotyposRuntimeConfigLayer = Layer.effect(
   })
 );
 
-export const ReservationWritesExpireSharedReads =
-  withReservationWriteInvalidation((tags) =>
-    Effect.forEach(tags, expireCacheTag, { discard: true })
-  );
-
 /** One Dotypos adapter, and its token cache, for the whole process. */
 export const WorkspaceDotyposLayer = shareAcrossRequests(
-  ReservationWritesExpireSharedReads.pipe(
+  ReservationWriteInvalidation.pipe(
     Layer.provide(DotyposService.Live),
     Layer.provide(WorkspaceDotyposRuntimeConfigLayer)
   )

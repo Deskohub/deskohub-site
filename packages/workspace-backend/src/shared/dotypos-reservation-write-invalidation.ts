@@ -6,6 +6,7 @@ import {
 } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer, Option } from "effect";
 import { CacheInvalidation } from "./cache-invalidation";
+import { expireCacheTags } from "./cache-tag-expiry";
 
 /**
  * Every reservation write marks the shared reservation snapshots stale, even
@@ -13,13 +14,9 @@ import { CacheInvalidation } from "./cache-invalidation";
  * Confirming a hold keeps its seats occupied, so it expires only the
  * customer-facing reservation records, not availability. Restoring a
  * cancelled reservation occupies its seats again, so it expires both.
+ * Outside a request's invalidation collector the tags go to `CacheTagExpiry`.
  */
-export const withReservationWriteInvalidation = (
-  invalidateWithoutCollector: (
-    tags: readonly WorkspaceCacheTag[]
-  ) => Effect.Effect<void>
-) =>
-  Layer.effect(
+export const ReservationWriteInvalidation = Layer.effect(
     DotyposService,
     Effect.gen(function* () {
       const dotypos = yield* DotyposService;
@@ -28,7 +25,7 @@ export const withReservationWriteInvalidation = (
         const invalidate = Effect.serviceOption(CacheInvalidation).pipe(
           Effect.flatMap(
             Option.match({
-              onNone: () => invalidateWithoutCollector(validatedTags),
+              onNone: () => expireCacheTags(validatedTags),
               onSome: (cache) => cache.invalidate(validatedTags),
             })
           )
