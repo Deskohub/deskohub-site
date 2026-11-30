@@ -27,11 +27,11 @@ import {
   emailCampaigns,
 } from "@/db/schema";
 import { emails, emailVersions } from "@/db/schema/emails";
-import { sampleEmailValues } from "@/features/emails/body/email-sample-values";
 import {
   type RenderedEmailContent,
   renderEmailContent,
 } from "@/features/emails/body/email-content";
+import { sampleEmailValues } from "@/features/emails/body/email-sample-values";
 import {
   type PassReminderTriggerPayload,
   passReminderTriggerSnapshot,

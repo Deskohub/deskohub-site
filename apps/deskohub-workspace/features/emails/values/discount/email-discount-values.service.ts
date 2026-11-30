@@ -33,8 +33,14 @@ import {
   insertGeneratedDiscountCode,
 } from "@/features/discounts/discount-code-issuance";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
-import { EmailPersistence, type EmailVersionInvalid } from "@/features/emails/backend/email-persistence.service";
-import { EmailPreparationConflict, EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
+import {
+  EmailPersistence,
+  type EmailVersionInvalid,
+} from "@/features/emails/backend/email-persistence.service";
+import {
+  EmailPreparationConflict,
+  EmailRecipientPersistence,
+} from "@/features/emails/backend/email-recipient-persistence.service";
 import {
   type EmailDiscountValue,
   emailDiscountIssuanceParameters,

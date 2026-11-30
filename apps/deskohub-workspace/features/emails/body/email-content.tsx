@@ -26,7 +26,10 @@ import { Array as Arr, Match, Option, Predicate, Result, Schema } from "effect";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { Column, Row, Section } from "react-email";
 import { DiscountCodeEmailVoucher } from "@/emails/_components/discount-code-email-voucher";
-import { compareSortKeys, valueAtPath } from "@/features/emails/values/customer/customer-values.service";
+import {
+  compareSortKeys,
+  valueAtPath,
+} from "@/features/emails/values/customer/customer-values.service";
 import { isLocale, type Locale, m } from "@/features/i18n";
 import { formatInstantDate } from "@/shared/utils/date-time-format";
 import {

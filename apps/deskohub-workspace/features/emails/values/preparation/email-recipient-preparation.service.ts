@@ -19,8 +19,15 @@ import {
   isDatabaseQueryError,
 } from "@/db/sql-constraint";
 import type { CampaignSendId } from "@/features/email-campaigns/campaign-identifiers";
-import { EmailPersistence, EmailVersionInvalid } from "@/features/emails/backend/email-persistence.service";
-import { type EmailPreparationConflict, type EmailPreparationOutcome, EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
+import {
+  EmailPersistence,
+  EmailVersionInvalid,
+} from "@/features/emails/backend/email-persistence.service";
+import {
+  type EmailPreparationConflict,
+  type EmailPreparationOutcome,
+  EmailRecipientPersistence,
+} from "@/features/emails/backend/email-recipient-persistence.service";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import { CustomerValues } from "../customer/customer-values.service";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";

@@ -33,7 +33,6 @@ type EmailSampleRecipient = Data.TaggedEnum<{
   Synthetic: Record<never, never>;
   Customer: { readonly customerId: DotyposCustomerId };
 }>;
-const EmailSampleRecipient = Data.taggedEnum<EmailSampleRecipient>();
 
 /** Values for a preview, test send, or dry run. Nothing is stored or issued. */
 type EmailValueSample = Data.TaggedEnum<{

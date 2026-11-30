@@ -12,16 +12,19 @@ import { FormProvider, useForm } from "react-hook-form";
 import { isLocale, type Locale } from "@/features/i18n";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { ReusableEmailForm } from "../library/email-library-forms";
+// The harness composes the editor as a host page does: through its concrete modules.
+import type { EmailDraftFormValues } from "./email-draft-form";
+import { EmailEditor, type EmailEditorProps } from "./email-editor";
 import {
   fixtureDiscount,
   fixtureDraft,
   fixtureImageCloudName,
 } from "./email-editor.fixtures.test-utils";
-// The harness composes the editor as a host page does: through its concrete modules.
-import { type EmailDraftFormValues } from "./email-draft-form";
-import { EmailEditor, type EmailEditorProps } from "./email-editor";
-import { type EmailEditorDiscount } from "./email-values-section";
-import { type EmailPreviewRenderer, type EmailPreviewValues } from "./email-preview-panel";
+import type {
+  EmailPreviewRenderer,
+  EmailPreviewValues,
+} from "./email-preview-panel";
+import type { EmailEditorDiscount } from "./email-values-section";
 
 const mountPoint = document.getElementById("editor-root");
 if (!mountPoint) throw new Error("The editor harness root is missing.");
