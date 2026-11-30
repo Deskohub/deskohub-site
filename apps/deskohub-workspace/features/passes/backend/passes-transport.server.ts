@@ -14,8 +14,10 @@ import { after } from "next/server";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
+import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -23,6 +25,7 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
+import { resolveEntryPackGiftInvitation } from "./entry-pack-gift";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
 const orderId = (value: string) => orderIdSchema.make(value);
@@ -208,5 +211,38 @@ export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
         },
       },
     };
+  }
+);
+
+/** The invitation a gift link prefills sign-in with; never authenticates. */
+export const entryPackGiftInvitationWithTransport = Effect.fnUntraced(
+  function* (input: {
+    readonly locale: SupportedLocale;
+    readonly secret: string;
+  }) {
+    const { transport, preview } = yield* passesBackend;
+    if (transport === "local") {
+      return yield* resolveEntryPackGiftInvitation(input.secret).pipe(
+        Effect.provide(
+          Layer.merge(WorkspaceDatabase.Default, SealedStateKeys.Default)
+        )
+      );
+    }
+
+    const invitation = yield* withWorkspaceRpcClient(
+      RequestCaller.public(input.locale),
+      preview,
+      (client) =>
+        client.resolveEntryPackGiftInvitation({ secret: input.secret })
+    );
+    return invitation
+      ? {
+          orderId: orderId(invitation.orderId),
+          email: invitation.email,
+          holderAccountId: customerAccountIdSchema.make(
+            invitation.holderAccountId
+          ),
+        }
+      : undefined;
   }
 );

@@ -140,6 +140,16 @@ const schemasByTag: Readonly<
     }),
     success: startDates,
   },
+  "Passes.resolveEntryPackGiftInvitation": {
+    request: Schema.Struct({ secret: Schema.String }),
+    success: Schema.NullOr(
+      Schema.Struct({
+        orderId: Schema.String,
+        email: Schema.String,
+        holderAccountId: Schema.String,
+      })
+    ),
+  },
 };
 
 export const readPassesReadsBaseline = Effect.runSync(
