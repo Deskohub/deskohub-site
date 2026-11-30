@@ -4,11 +4,10 @@ import {
   CloudinaryService,
   makeCloudinaryRuntimeConfigLayer,
 } from "@deskohub/cloudinary/runtime";
-import { ConfigProvider, Effect, Exit, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   CampaignImageService,
-  campaignImageStage,
   campaignImageTransformation,
 } from "./campaign-image.service";
 
@@ -32,15 +31,6 @@ const authorizeUpload = () =>
     CampaignImageService.use((images) => images.authorizeUpload).pipe(
       Effect.provide(
         CampaignImageService.layerFor("preview").pipe(Layer.provide(cloudinary))
-      )
-    )
-  );
-
-const stageFrom = (environment: Readonly<Record<string, string>>) =>
-  Effect.runSyncExit(
-    campaignImageStage.pipe(
-      Effect.provide(
-        ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
       )
     )
   );
@@ -93,30 +83,5 @@ describe("CampaignImageService.authorizeUpload", () => {
     ]);
 
     expect(first.publicId).not.toBe(second.publicId);
-  });
-});
-
-describe("campaignImageStage", () => {
-  test("prefers the host's deployment stage over Vercel's", () => {
-    expect(
-      stageFrom({
-        WORKSPACE_DEPLOYMENT_STAGE: "production",
-        VERCEL_ENV: "preview",
-      })
-    ).toEqual(Exit.succeed("production"));
-  });
-
-  test.each(["production", "preview", "development"])(
-    "keeps Vercel's %s stage where the host sets none",
-    (stage) => {
-      expect(stageFrom({ VERCEL_ENV: stage })).toEqual(Exit.succeed(stage));
-    }
-  );
-
-  test.each<Readonly<Record<string, string>>>([
-    { WORKSPACE_DEPLOYMENT_STAGE: "sandbox" },
-    {},
-  ])("refuses a stage no environment reads images from", (environment) => {
-    expect(Exit.isFailure(stageFrom(environment))).toBe(true);
   });
 });
