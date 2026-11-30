@@ -10,7 +10,7 @@ import { supportsUnlimitedAutoRenewalTerms } from "./unlimited-auto-renewal-term
 
 const unlimitedAutoRenewalDocuments = { "cs-CZ": czech, "en-US": english };
 
-export function getPreviewLegalDocument(
+function getPreviewLegalDocument(
   locale: Locale,
   documentKey: LegalDocumentKey
 ): LegalDocumentContent | undefined {

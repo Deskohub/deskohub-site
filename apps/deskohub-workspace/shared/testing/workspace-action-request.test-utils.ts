@@ -2,6 +2,8 @@ import { type Mock, mock } from "bun:test";
 import type { checkBotId as realCheckBotId } from "botid/server";
 import type { TestAdministratorAccessControl } from "@/features/administrators/server/administrator-access.test-utils";
 
+const nextHeaders = await import("next/headers");
+
 type BotIdVerification = Awaited<ReturnType<typeof realCheckBotId>>;
 
 /** A cookie the action code set or deleted through `cookies()`. */
@@ -116,6 +118,7 @@ export const mockWorkspaceActionRequest = async (
   };
 
   mock.module("next/headers", () => ({
+    ...nextHeaders,
     cookies: async () => cookieStore,
     headers: async () =>
       new Headers(referer === null ? undefined : { referer }),

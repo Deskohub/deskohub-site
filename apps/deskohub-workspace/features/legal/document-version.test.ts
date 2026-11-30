@@ -2,8 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import type { Locale } from "@/features/i18n";
+import { hashLegalDocument } from "./canonical-document";
 import { getLegalDocument } from "./content";
-import { getLegalDocumentVersion, hashLegalDocument } from "./document-version";
+import { getLegalDocumentVersion } from "./document-version";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 
 // Versions of the published documents. Stored consents and legal evidence

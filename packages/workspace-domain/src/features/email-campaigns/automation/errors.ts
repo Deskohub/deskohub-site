@@ -179,3 +179,16 @@ export class AutomationConditionAudienceMissing extends Data.TaggedError(
   /** Stable across transports, so clients can tell this failure apart. */
   static readonly code = "audience-missing";
 }
+
+/**
+ * A failure that proves nothing about the subject, such as a Dotypos 429,
+ * 5xx, timeout or network error. The unit returns to `enqueued`, keeps its
+ * slot and is redelivered by the queue.
+ */
+export class AutomationUnitFetchFailure extends Data.TaggedError(
+  "AutomationUnitFetchFailure"
+)<{
+  /** Stored as `last_error_code`; stable and low-cardinality. */
+  readonly code: string;
+  readonly cause?: unknown;
+}> {}

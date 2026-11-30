@@ -1,6 +1,7 @@
 import "server-only";
 
 import { type EmailMessage, EmailServiceTag } from "@deskohub/email";
+import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { NodeCrypto } from "@effect/platform-node";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -18,7 +19,6 @@ import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { CampaignAudienceRow, CampaignRow } from "@/db/schema";
 import type { Locale } from "@/features/i18n";
-import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import type { WorkspaceUrlConfigError } from "@/shared/backend/config/workspace-url.config";
@@ -212,7 +212,7 @@ export class CampaignSendService extends Context.Service<
       /** The admin inbox first, then each typed address once. */
       const testRecipients = (extraRecipients: readonly string[]) =>
         Effect.forEach(extraRecipients, (address) =>
-          Schema.decodeUnknownEffect(reservationCustomerEmailSchema)(
+          Schema.decodeUnknownEffect(reservationContactEmailSchema)(
             address
           ).pipe(
             Effect.mapError(

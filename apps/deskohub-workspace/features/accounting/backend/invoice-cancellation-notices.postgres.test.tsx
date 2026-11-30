@@ -12,9 +12,9 @@ import {
   EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Effect, Layer, Schema } from "effect";
 import type { InvoiceEmailDeliveryAudience } from "@/features/accounting/invoice-email-delivery";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import { workspaceDefaultFromAddress } from "@/shared/backend/config/email.config";
 import {
   createWorkspacePostgresSuiteDatabase,

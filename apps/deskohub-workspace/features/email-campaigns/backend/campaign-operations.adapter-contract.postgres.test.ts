@@ -36,6 +36,7 @@ import {
   campaignIdSchema,
 } from "@/features/email-campaigns/campaign-identifiers";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { decodeJson } from "@/shared/testing/json-file.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -50,6 +51,12 @@ import { richCampaignBodies } from "../body/campaign-body-document.test-utils";
  * Every run empties the campaign tables, so the suite runs on a database of
  * its own.
  */
+/** Campaign operations here never read desk labels. */
+const UnusedAvailabilityInventory = Layer.mock(
+  AdvisoryAvailabilityInventory,
+  {}
+);
+
 const testDatabase = await createWorkspacePostgresSuiteDatabase(
   "campaign_operations_contract"
 );
@@ -86,7 +93,9 @@ mock.module("next/server", () => ({
   after: () => undefined,
   connection: async () => undefined,
 }));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
   headers: async () => new Headers({ referer: "https://deskohub.test/en-US" }),
 }));
@@ -783,7 +792,9 @@ const handleCliRequest = await (async () => {
           }),
           CliClientCompatibilityLive,
           UnrecordedAdministrationActions,
-          CampaignOperations.Live,
+          CampaignOperations.Live.pipe(
+            Layer.provide(UnusedAvailabilityInventory)
+          ),
           AdministrationRequestLedger.Default.pipe(
             Layer.provide(testDatabase.layer)
           )
@@ -1078,7 +1089,9 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
         Effect.provide(
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
-            CampaignOperations.Live
+            CampaignOperations.Live.pipe(
+              Layer.provide(UnusedAvailabilityInventory)
+            )
           )
         ),
         Effect.runPromise

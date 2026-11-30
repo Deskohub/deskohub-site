@@ -17,7 +17,9 @@ let revalidationFailure: Error | undefined;
 let refreshFailure: Error | undefined;
 
 mock.module("server-only", () => ({}));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
   headers: async () =>
     new Headers({ referer: "https://deskohub.test/en-US/admin" }),
