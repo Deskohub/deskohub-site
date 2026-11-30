@@ -27,7 +27,8 @@ const revalidateTag = mock(
   (_tag: string, _profile: { readonly expire: number }) => undefined
 );
 
-mock.module("next/cache", () => ({ revalidateTag }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
 
 const { ReservationWriteInvalidation } = await import(
   "@deskohub/workspace-backend/shared/dotypos-reservation-write-invalidation"

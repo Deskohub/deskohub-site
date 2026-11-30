@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { CacheTagExpiryAdapter } from "@deskohub/workspace-backend/shared/cache-tag-expiry";
 import type { LoggerProvider } from "@opentelemetry/api-logs";
 import type { registerOTel as registerVercelOTel } from "@vercel/otel";
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 
 // Nothing here reaches a real OpenTelemetry or PostHog endpoint: the OTel
 // registration, the global logger provider and the Workspace telemetry are
@@ -80,18 +79,14 @@ mock.module("./env", () => ({
       key === "WORKSPACE_RUNTIME_HOST" ? runtimeHost : Reflect.get(target, key),
   }),
 }));
-const registerCacheTagExpiry = mock(
-  (_adapter: CacheTagExpiryAdapter) => undefined
+const { NextCacheTagExpiry } = await import(
+  "./shared/backend/cache-invalidation"
 );
-mock.module("@deskohub/workspace-backend/shared/cache-tag-expiry", () => ({
-  registerCacheTagExpiry,
-}));
-const nextCacheTagExpiry: CacheTagExpiryAdapter = {
-  expire: () => Effect.void,
-};
-mock.module("./shared/backend/cache-invalidation", () => ({
-  NextCacheTagExpiry: nextCacheTagExpiry,
-}));
+// The adapter `registerCacheTagExpiry` installs for the process.
+const cacheTagExpiryKey = Symbol.for("@deskohub-workspace/CacheTagExpiry");
+const registeredCacheTagExpiry = () =>
+  Reflect.get(globalThis, cacheTagExpiryKey);
+const originalCacheTagExpiry = registeredCacheTagExpiry();
 const { register } = await import("./instrumentation");
 
 const originalRuntime = process.env.NEXT_RUNTIME;
@@ -100,7 +95,7 @@ beforeEach(() => {
   installRuntimeShutdown.mockClear();
   onRuntimeShutdown.mockClear();
   registerOTel.mockClear();
-  registerCacheTagExpiry.mockClear();
+  Reflect.deleteProperty(globalThis, cacheTagExpiryKey);
   setGlobalLoggerProvider.mockClear();
   setStandaloneWorkspaceObservability.mockClear();
   workspaceLoggerProvider.mockClear();
@@ -109,6 +104,9 @@ beforeEach(() => {
 afterEach(() => {
   if (originalRuntime === undefined) delete process.env.NEXT_RUNTIME;
   else process.env.NEXT_RUNTIME = originalRuntime;
+  if (originalCacheTagExpiry === undefined)
+    Reflect.deleteProperty(globalThis, cacheTagExpiryKey);
+  else Reflect.set(globalThis, cacheTagExpiryKey, originalCacheTagExpiry);
 });
 
 describe("register", () => {
@@ -119,7 +117,7 @@ describe("register", () => {
     await register();
 
     expect(registerOTel).not.toHaveBeenCalled();
-    expect(registerCacheTagExpiry).not.toHaveBeenCalled();
+    expect(registeredCacheTagExpiry()).toBeUndefined();
     expect(workspaceLoggerProvider).not.toHaveBeenCalled();
     expect(setGlobalLoggerProvider).not.toHaveBeenCalled();
   });
@@ -140,7 +138,7 @@ describe("register", () => {
 
     await register();
 
-    expect(registerCacheTagExpiry).toHaveBeenCalledWith(nextCacheTagExpiry);
+    expect(registeredCacheTagExpiry()).toBe(NextCacheTagExpiry);
   });
 
   test("keeps the global logger provider without a Workspace logger provider", async () => {
