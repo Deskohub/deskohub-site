@@ -4,7 +4,7 @@ import { Node } from "@tiptap/pm/model";
 import type {
   EmailDraftInlinePart,
   EmailDraftInlineParts,
-} from "./email-draft-form";
+} from "./email-inline-parts";
 import {
   emailInlinePartsEqual,
   emailInlinePartsToTipTap,
