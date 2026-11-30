@@ -13,6 +13,13 @@ const account = (name: string) =>
     "@"
   );
 
+/**
+ * The services that run backend work against the database: the API and both
+ * workers, whose queue and schedule handlers read the same store and send
+ * the same email.
+ */
+const backendWorkloads = ["api", "tasks-worker", "scheduler-worker"] as const;
+
 class CapabilitySigningReferenceMissing extends Data.TaggedError(
   "CapabilitySigningReferenceMissing"
 )<Record<never, never>> {}
@@ -75,7 +82,7 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
                 environmentVariable: "EMAIL_API_KEY",
                 secretId: "workspace-email-api-key",
                 version: inputs.emailApiKeyVersion,
-                consumers: ["api"],
+                consumers: backendWorkloads,
               },
             ]
           : []),
@@ -93,7 +100,7 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
           environmentVariable: "DATABASE_URL",
           secretId: "workspace-database-url",
           version: inputs.databaseVersion,
-          consumers: ["api"],
+          consumers: backendWorkloads,
         },
         {
           environmentVariable: "BETTER_AUTH_SECRETS",
