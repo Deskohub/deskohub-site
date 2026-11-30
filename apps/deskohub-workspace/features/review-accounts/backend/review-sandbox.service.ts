@@ -9,6 +9,7 @@ import { makeReviewSandboxOwnership } from "@deskohub/workspace-backend/features
 
 export type { ReviewSandboxHoldRequest } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-holds";
 
+import type { CheckoutStatusReturnOutcome } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
 import { and, eq, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -19,10 +20,7 @@ import {
 } from "@/db/schema";
 import type { CustomerReservationHistory } from "@/features/account/contracts";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import type {
-  CheckoutStatusReturnOutcome,
-  CheckoutStatusViewModel,
-} from "@/features/checkout/backend/checkout/checkout-status.service";
+import type { CheckoutStatusViewModel } from "@/features/checkout/checkout-status-view-model";
 import {
   StoredReservationDetails,
   type WithStoredReservationDetails,
