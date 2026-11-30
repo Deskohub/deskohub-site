@@ -5,6 +5,7 @@ import {
   type CampaignEmailSourceType,
   DatePeriod as DatePeriodSchema,
 } from "@deskohub/workspace-admin-api";
+import type { AudienceFilterUses } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-uses";
 import { Effect, Match, Schema } from "effect";
 import {
   type AudienceFilter,
@@ -28,12 +29,7 @@ export type AudienceFilterUsage = {
   readonly specificCampaignIds: readonly CampaignId[];
 };
 
-/** Attributes, period kinds, and campaign sources, as plain lists. */
-export type AudienceFilterUses = {
-  readonly attributes: readonly AudienceAttribute[];
-  readonly periods: readonly DatePeriod["_tag"][];
-  readonly campaignSources: readonly CampaignEmailSource["_tag"][];
-};
+export type { AudienceFilterUses } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-uses";
 
 type ConditionUsage = {
   readonly periods: readonly DatePeriod[];

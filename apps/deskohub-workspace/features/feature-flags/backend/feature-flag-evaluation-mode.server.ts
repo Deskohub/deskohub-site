@@ -12,6 +12,7 @@ import {
   type ConstantFeatureFlagValues,
   makeFeatureFlagClassifier,
 } from "./feature-flag-classification";
+import type { WorkspaceFeatureFlagConstancy } from "./workspace-feature-flag.service";
 
 /** Returns the requested values only when every requested flag is constant. */
 export async function getGlobalWorkspaceFeatureFlagValues(
@@ -29,15 +30,7 @@ export async function getGlobalWorkspaceFeatureFlagValue(
   return (await classifyWorkspaceFeatureFlags()).values[key];
 }
 
-/**
- * How a flag is decided: one value for every request, per request, or not at
- * all, because no classification could be read (`none`), so a flag that
- * isn't overridden can't be told apart from a constant one.
- */
-export type WorkspaceFeatureFlagConstancy =
-  | { readonly kind: "constant"; readonly value: boolean }
-  | { readonly kind: "per-request" }
-  | { readonly kind: "unclassified" };
+export type { WorkspaceFeatureFlagConstancy } from "./workspace-feature-flag.service";
 
 export async function getWorkspaceFeatureFlagConstancy(
   key: PostHogFeatureFlagKey

@@ -9,7 +9,7 @@ import {
   CampaignImageServiceLive,
 } from "@/features/email-campaigns/backend/campaign-image.service";
 import type { Locale } from "@/features/i18n";
-import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { emailsEditorActionFailureCopy } from "./editor-action-failure-copy";
 
 const refusedAdministrator = () =>
@@ -27,7 +27,7 @@ const authorizeEmailImageUploadWorkflow = (
   _input: undefined,
   { locale }: { readonly locale: Locale }
 ) =>
-  withAdminAccessTransport(
+  withAdministrationTransport(
     locale,
     Effect.flatMap(
       CampaignImageService,

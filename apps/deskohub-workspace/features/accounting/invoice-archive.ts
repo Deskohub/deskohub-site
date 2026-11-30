@@ -1,6 +1,6 @@
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Data } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import type { AdministrationSource } from "@/features/administrators/administration-source";
 
 /**

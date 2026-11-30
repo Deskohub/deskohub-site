@@ -30,7 +30,6 @@ import {
   PassReminderReads,
   passReminderPageSize,
 } from "@/features/passes/backend/pass-reminder-reads.service";
-import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
   nextStart,
@@ -857,14 +856,7 @@ export class AutomationDryRun extends Context.Service<
         AutomationEvaluationFacts.Live,
         CampaignCandidateRepository.Live,
         WorkspaceDotyposLayer,
-        PassReminderReads.Default.pipe(
-          Layer.provide(
-            Layer.merge(
-              WorkspaceDatabase.Default,
-              SharedAvailabilityInventoryLive
-            )
-          )
-        )
+        PassReminderReads.Default.pipe(Layer.provide(WorkspaceDatabase.Default))
       )
     )
   );

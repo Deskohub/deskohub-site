@@ -33,7 +33,11 @@ let answer: Effect.Effect<unknown, { readonly _tag: string }> = Effect.fail(
 );
 const remote = mock(() => answer);
 // The legal page reads the request's own headers.
-mock.module("next/headers", () => ({ headers: async () => new Headers() }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: async () => new Headers(),
+}));
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: remote,

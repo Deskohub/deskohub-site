@@ -124,7 +124,7 @@ export const legalBackend = resolveBackend(
 export const checkoutBackend = resolveBackend(
   resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
 );
-export const adminAccessBackend = resolveBackend(
+export const administrationBackend = resolveBackend(
   resolveTransport("WORKSPACE_ADMIN_TRANSPORT")
 );
 export const mobileBackend = resolveBackend(
