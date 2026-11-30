@@ -1,5 +1,4 @@
 export {
-  asReservationInvoice,
   isChainTail,
   makeInvoiceReads,
   sealedInvoiceDocuments,

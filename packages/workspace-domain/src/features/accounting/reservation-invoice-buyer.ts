@@ -1,10 +1,7 @@
 import { Match } from "effect";
-import type { makeBillingIdentitySchemas } from "./billing-identity-schema";
+import type { InvoiceBuyer } from "./billing-identity-schema";
 import type { makeReservationBillingSelectionSchema } from "./reservation-billing-selection-schema";
 
-type InvoiceBuyer = ReturnType<
-  typeof makeBillingIdentitySchemas
->["invoiceBuyerSchema"]["Type"];
 type ReservationBillingSelection = ReturnType<
   typeof makeReservationBillingSelectionSchema
 >["Type"];
