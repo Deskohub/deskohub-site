@@ -2,8 +2,6 @@ import "server-only";
 
 import { Effect, Predicate } from "effect";
 import { type CacheLifeProfiles, cacheLife, cacheTag } from "next/cache";
-import type { ReservationReadsBackend } from "@/shared/rpc/reservation-reads-backend";
-import { ReservationReadsBackendLive } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   runWorkspaceEffect,
   runWorkspaceEffectOrElse,
@@ -49,12 +47,6 @@ export interface SharedSnapshotPolicy<A, F> {
 }
 
 /**
- * The ports a shared snapshot's load may read; this cache boundary binds them
- * from the deployment, so the services behind a load stay free of it.
- */
-export type SharedSnapshotServices = ReservationReadsBackend;
-
-/**
  * Runs a `"use cache"` function's load and shares its outcome under
  * `policy`, in the calling function's cache scope: call it from the
  * function that holds the directive. A load that rejects, whether a failure
@@ -64,11 +56,10 @@ export type SharedSnapshotServices = ReservationReadsBackend;
  */
 export function readSharedSnapshot<A, E, F = never>(
   operation: string,
-  load: Effect.Effect<A, E, SharedSnapshotServices>,
+  load: Effect.Effect<A, E>,
   { boundary, complete, incomplete, failure }: SharedSnapshotPolicy<A, F>
 ): Promise<A | F> {
   const shared = load.pipe(
-    Effect.provide(ReservationReadsBackendLive),
     Effect.map(
       (value): SharedRead<A | F> => ({
         value,
