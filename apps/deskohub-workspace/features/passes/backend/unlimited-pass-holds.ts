@@ -5,6 +5,7 @@ import {
   ambiguousPassDayHoldCode,
   rejectedPassDayHoldCode,
 } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { Data, Effect, Array as EffectArray, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -14,7 +15,6 @@ import {
   workspaceReservations,
 } from "@/db/schema";
 import type { OrderId } from "@/features/order";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { currentInstant, type PlainDate } from "@/shared/utils/temporal";
 import { type PassTier, unlimitedPassDays } from "../pass-offer";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";

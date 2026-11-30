@@ -6,6 +6,7 @@ import type {
   OperationInput,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer } from "effect";
+import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { CampaignOperations } from "../backend/campaign-operations.service";
 import { OperationRequestLedger } from "../backend/operation-request-ledger.service";
 
@@ -14,7 +15,7 @@ import { OperationRequestLedger } from "../backend/operation-request-ledger.serv
  * administrator it authorized.
  */
 export const campaignOperationCapabilities = Layer.mergeAll(
-  CampaignOperations.Live,
+  CampaignOperations.Live.pipe(Layer.provide(SharedAvailabilityInventoryLive)),
   OperationRequestLedger.unscoped
 );
 

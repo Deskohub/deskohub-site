@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cached } from "@deskohub/next-effect/cached";
+import { cached } from "@deskohub/workspace-backend/shared/cached";
 import { Effect, Layer, Result } from "effect";
 import { connection } from "next/server";
 import { cache } from "react";

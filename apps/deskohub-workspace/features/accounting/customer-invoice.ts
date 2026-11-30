@@ -1,3 +1,4 @@
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Match } from "effect";
 import type { Invoice } from "@/features/accounting/backend/invoice.repository";
 import type { CorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
@@ -13,7 +14,6 @@ import {
   type InvoicePaymentStatus,
   type InvoiceTotal,
 } from "@/features/accounting/invoice-settlement";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import type { WorkspaceCoworkProductTier } from "@/features/checkout/product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import {

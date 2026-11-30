@@ -3,7 +3,7 @@ import "server-only";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { Effect } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import type { AccountRoleGrant } from "./account-role-grants.service";
 import {
   AdministratorAccountNotFoundError,
@@ -15,7 +15,7 @@ import { CurrentAdministrator } from "./current-administrator";
 
 /** Who holds the administrator role, read where the transport places it. */
 export const listAdministrators = (locale: SupportedLocale) =>
-  withAdminAccessTransport(
+  withAdministrationTransport(
     locale,
     Effect.flatMap(AdministratorRoster, (roster) => roster.list),
     (client) =>
@@ -36,7 +36,7 @@ export const listAdministrators = (locale: SupportedLocale) =>
  * the roster's own errors, so the action's failure copy reads them alike.
  */
 export const grantAdministrator = (locale: SupportedLocale, email: string) =>
-  withAdminAccessTransport(
+  withAdministrationTransport(
     locale,
     Effect.gen(function* () {
       const actor = yield* CurrentAdministrator;
@@ -68,7 +68,7 @@ export const revokeAdministrator = (
   locale: SupportedLocale,
   accountId: CustomerAccountId
 ) =>
-  withAdminAccessTransport(
+  withAdministrationTransport(
     locale,
     Effect.gen(function* () {
       const actor = yield* CurrentAdministrator;

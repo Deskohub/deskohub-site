@@ -8,9 +8,9 @@ import {
   decodeCustomerAccountSession as decodeSession,
 } from "@deskohub/workspace-backend/features/account/auth/customer-account-session";
 import { CustomerAuthentication as Capability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
+import type { RequestHeadersError } from "@deskohub/workspace-backend/shared/request-headers";
 import { Data, Effect, Layer } from "effect";
 import { env } from "@/env";
-import type { RequestHeadersError } from "@/shared/backend/utils/request-headers";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import {
   CustomerAccountAccessError,

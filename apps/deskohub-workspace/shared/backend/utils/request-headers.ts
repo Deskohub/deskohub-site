@@ -1,16 +1,19 @@
 import "server-only";
 
-import { Data, Effect } from "effect";
+import {
+  RequestHeaderReader,
+  RequestHeadersError,
+} from "@deskohub/workspace-backend/shared/request-headers";
+import { Effect, Layer } from "effect";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 
-export class RequestHeadersError extends Data.TaggedError(
-  "RequestHeadersError"
-)<{
-  readonly cause: unknown;
-  readonly message: string;
-}> {}
+export { RequestHeadersError } from "@deskohub/workspace-backend/shared/request-headers";
 
+/**
+ * Next's request headers. Next.js control flow, such as a prerender bailout,
+ * propagates unchanged.
+ */
 export const getRequestHeaders = Effect.tryPromise({
   try: () => headers(),
   catch: (cause) => {
@@ -21,3 +24,9 @@ export const getRequestHeaders = Effect.tryPromise({
     });
   },
 }).pipe(Effect.withSpan("getRequestHeaders"));
+
+/** Lets backend code read Next's request headers through `RequestHeaderReader`. */
+export const NextRequestHeaderReaderLive = Layer.succeed(
+  RequestHeaderReader,
+  getRequestHeaders
+);

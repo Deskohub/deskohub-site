@@ -1,5 +1,6 @@
 import "server-only";
 
+import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { and, eq, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -45,7 +46,6 @@ import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
 } from "@/features/reservation/reservation-billing";
-import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { moneyWithValue } from "@/shared/money/money";
@@ -208,7 +208,7 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
     const holderEmail =
       input.holderEmail === undefined
         ? null
-        : yield* Schema.decodeUnknownEffect(reservationCustomerEmailSchema)(
+        : yield* Schema.decodeUnknownEffect(reservationContactEmailSchema)(
             input.holderEmail
           );
     const giftEmail =

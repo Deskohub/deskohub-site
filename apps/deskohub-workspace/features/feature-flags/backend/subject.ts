@@ -2,12 +2,12 @@ import "server-only";
 
 import type { PostHogFeatureFlagSubject } from "@deskohub/analytics-posthog/feature-flags/node";
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
+import { readRequestHeaders } from "@deskohub/workspace-backend/shared/request-headers";
 import { Effect, Option } from "effect";
 import {
   readVisitorIdentity,
   type VisitorIdentity,
 } from "@/shared/backend/analytics/visitor-identity";
-import { getRequestHeaders } from "@/shared/backend/utils/request-headers";
 import {
   CurrentVisitorIdentity,
   CurrentWorkspaceRequestHeaders,
@@ -50,7 +50,7 @@ export const getCurrentFeatureFlagAudience = Effect.fn(
         // A boundary that captured no request, such as a task's.
         return audienceOf(resolvedVisitor.value, undefined);
       }
-      const headers = yield* getRequestHeaders;
+      const headers = yield* readRequestHeaders;
       return audienceOf(yield* readVisitorIdentity(headers), headers);
     }
     const visitor = Option.isSome(resolvedVisitor)
@@ -58,7 +58,7 @@ export const getCurrentFeatureFlagAudience = Effect.fn(
       : yield* readVisitorIdentity(capturedHeaders);
     // A route boundary captures its `Request`'s own headers, a different
     // object from Next's, which the request's other runs read.
-    const request = yield* getRequestHeaders.pipe(
+    const request = yield* readRequestHeaders.pipe(
       Effect.orElseSucceed(() => capturedHeaders)
     );
     return audienceOf(visitor, request);
