@@ -2,8 +2,8 @@ import {
   getLocaleDefinition,
   mapSupportedLocales,
 } from "@deskohub/i18n/locale-registry";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type { CSSProperties } from "react";
-import type { Locale } from "./paraglide/runtime.js";
 
 /**
  * Each locale's language named in itself, as a language picker shows it, so

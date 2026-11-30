@@ -1,8 +1,8 @@
-import { createRequestLocaleScope } from "@deskohub/i18n/request-locale";
 import {
   type Locale,
   overwriteServerAsyncLocalStorage,
-} from "../paraglide/runtime.js";
+} from "@deskohub/i18n/paraglide/runtime";
+import { createRequestLocaleScope } from "@deskohub/i18n/request-locale";
 
 export const requestLocaleScope = createRequestLocaleScope<Locale>({
   overwriteServerAsyncLocalStorage,

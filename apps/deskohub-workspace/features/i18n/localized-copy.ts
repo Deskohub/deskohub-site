@@ -1,4 +1,4 @@
-import type { Locale } from "./paraglide/runtime.js";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 
 /**
  * Copy in a locale, called like an `m.*` message without inputs, so a

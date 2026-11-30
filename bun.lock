@@ -595,6 +595,7 @@
         "effect": "4.1.4",
       },
       "devDependencies": {
+        "@inlang/paraglide-js": "^2.26.0",
         "@types/react": "^19.3.0",
         "react": "19.3.0",
       },

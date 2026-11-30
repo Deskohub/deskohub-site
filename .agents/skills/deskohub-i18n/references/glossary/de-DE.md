@@ -265,7 +265,7 @@ Never guess `{name}`'s gender. Legal defined terms are the exception described u
 
 ## Watch keys
 
-Customer catalog (`features/i18n/messages/cs-CZ.json`) unless an area is named.
+Customer catalog (`packages/i18n/messages/workspace/cs-CZ.json`) unless an area is named.
 
 | Key(s) | Risk | Rule |
 |---|---|---|
