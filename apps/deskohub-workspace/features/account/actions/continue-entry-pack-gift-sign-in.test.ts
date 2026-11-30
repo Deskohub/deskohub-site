@@ -9,6 +9,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { getAccountSectionPath } from "@/features/account/routes";
 import type { SupportedLocale } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
+import type { WorkspaceActionOptions } from "@/shared/backend/workspace-action";
 
 mock.module("server-only", () => ({}));
 
@@ -65,7 +66,10 @@ type Handler = (
 ) => Effect.Effect<unknown, unknown>;
 const handlers: Handler[] = [];
 mock.module("@/shared/backend/workspace-action", () => ({
-  defineWorkspaceAction: (_options: object, handler: Handler) => {
+  defineWorkspaceAction: (
+    _options: WorkspaceActionOptions<never>,
+    handler: Handler
+  ) => {
     handlers.push(handler);
     return (input: { readonly secret: string }) =>
       Effect.runPromise(handler(input, { locale: "en-US" }));
