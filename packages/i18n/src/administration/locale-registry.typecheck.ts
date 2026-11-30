@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import type { SupportedLocale } from "../locale-registry";
 import type { Locale } from "./paraglide/runtime.js";
 
 /**
