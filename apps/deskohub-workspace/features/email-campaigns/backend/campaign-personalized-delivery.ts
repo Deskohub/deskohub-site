@@ -14,14 +14,12 @@ import {
   emailDiscountIssuances,
   emailPreparations,
 } from "@/db/schema/emails";
-import {
-  EmailPersistence,
-  EmailRecipientPersistence,
-} from "@/features/emails/backend";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
+import { EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
 import { renderEmailContent } from "@/features/emails/body/email-content";
-import type { CustomerValues } from "@/features/emails/values/customer";
-import { EmailDiscountValues } from "@/features/emails/values/discount";
-import { EmailRecipientPreparation } from "@/features/emails/values/preparation";
+import type { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
+import { EmailDiscountValues } from "@/features/emails/values/discount/email-discount-values.service";
+import { EmailRecipientPreparation } from "@/features/emails/values/preparation/email-recipient-preparation.service";
 import type { Locale } from "@/features/i18n";
 import { marketingConsentState } from "@/features/legal/backend/marketing-consent-ledger";
 import type { CampaignTemplateKey } from "../body/campaign-content";

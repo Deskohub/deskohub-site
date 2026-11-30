@@ -29,7 +29,7 @@ import { DiscountCodeEmailVoucher } from "@/emails/_components/discount-code-ema
 import {
   compareSortKeys,
   valueAtPath,
-} from "@/features/emails/values/customer";
+} from "@/features/emails/values/customer/customer-values.service";
 import { isLocale, type Locale, m } from "@/features/i18n";
 import { formatInstantDate } from "@/shared/utils/date-time-format";
 import {

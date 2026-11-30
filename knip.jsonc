@@ -21,14 +21,6 @@
         "env.ts",
         // Server Action for the Team Table status page's Phase 3 invite form.
         "features/reservation/actions/add-reservation-invitees.ts",
-        // Public reusable-email service API during the additive rollout, before delivery switches.
-        "features/emails/backend/index.ts",
-        // Public customer-value resolver consumed by recipient preparation.
-        "features/emails/values/customer/index.ts",
-        // Public discount-value issuance consumed by recipient preparation and delivery cleanup.
-        "features/emails/values/discount/index.ts",
-        // Public recipient preparation and samples consumed by delivery and previews.
-        "features/emails/values/preparation/index.ts",
         // Command-line scripts run by path from package.json, CI, or the skills.
         "scripts/*.ts",
         "scripts/account-sticky/run.ts",

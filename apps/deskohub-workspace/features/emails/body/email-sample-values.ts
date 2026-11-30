@@ -7,7 +7,7 @@ import {
   selectedEmailCustomerShape as selectedEmailCustomerFields,
 } from "@deskohub/workspace-admin-api";
 import { Match, type Schema } from "effect";
-import { sampleEmailDiscountValue } from "@/features/emails/values/discount";
+import { sampleEmailDiscountValue } from "@/features/emails/values/discount/email-discount-value";
 import { sampleEmailTriggerValue } from "./pass-reminder-trigger-values";
 
 const [ResolvedSnapshot, FallbackSnapshot] = EmailValueSnapshot.members;
