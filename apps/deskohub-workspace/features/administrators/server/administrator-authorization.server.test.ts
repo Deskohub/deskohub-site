@@ -33,11 +33,15 @@ let granted = true;
 let requestHeaders = new Headers();
 
 mock.module("server-only", () => ({}));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined }),
   headers: async () => requestHeaders,
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => {},
   connection: () => Promise.resolve(),
 }));

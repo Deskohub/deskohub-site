@@ -1,51 +1,49 @@
 import "server-only";
 
-import { Effect, Option, Schema } from "effect";
+import { Layer, Option, Schema } from "effect";
 import { cache } from "react";
 import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
-import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
+import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { orderIdSchema } from "@/features/order/order";
-import { administrationFioSettlements } from "./fio-settlement-layer.server";
+import {
+  type FioStaffQueue,
+  listFioOrderMovements,
+  listFioSettlementQueue,
+} from "./fio-settlement-transport.server";
+
+export type { FioStaffQueue };
 
 const decodeOrderId = Schema.decodeUnknownOption(orderIdSchema);
 
 export const loadAdministrationFioMovements = cache(async (id: string) => {
   const orderId = decodeOrderId(id);
   if (Option.isNone(orderId)) return [];
+  const locale = await getRequestLocale();
   return runAdministrationPage(
     "administration.fio-order-movements",
-    Effect.gen(function* () {
-      const settlements = yield* FioPaymentSettlementRepository;
-      return yield* settlements.listForOrder(orderId.value);
-    }),
-    administrationFioSettlements
+    listFioOrderMovements(locale, orderId.value),
+    Layer.empty
   );
 });
-
-export type FioStaffQueue = "unmatched" | "refund_required";
 
 const decodeCursor = Schema.decodeUnknownOption(
   Schema.String.check(Schema.isUUID())
 );
 
-export const loadAdministrationFioQueue = (
+export const loadAdministrationFioQueue = async (
   kind: FioStaffQueue,
   cursor: string | undefined
-) =>
-  runAdministrationPage(
+) => {
+  const beforeId = Option.getOrUndefined(decodeCursor(cursor));
+  const locale = await getRequestLocale();
+  const movements = await runAdministrationPage(
     "administration.fio-settlement-queue",
-    Effect.gen(function* () {
-      const settlements = yield* FioPaymentSettlementRepository;
-      const beforeId = Option.getOrUndefined(decodeCursor(cursor));
-      const movements = yield* settlements.listForStaff({
-        kind,
-        ...(beforeId && { beforeId }),
-      });
-      return {
-        movements,
-        beforeId,
-        nextCursor: movements.length === 100 ? movements.at(-1)?.id : undefined,
-      };
-    }),
-    administrationFioSettlements
+    listFioSettlementQueue(locale, { kind, ...(beforeId && { beforeId }) }),
+    Layer.empty
   );
+  return {
+    movements,
+    beforeId,
+    nextCursor: movements.length === 100 ? movements.at(-1)?.id : undefined,
+  };
+};

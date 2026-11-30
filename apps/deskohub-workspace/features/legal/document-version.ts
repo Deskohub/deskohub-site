@@ -1,34 +1,40 @@
+import {
+  type LegalDocumentKey,
+  publishedLegalDocumentVersions,
+  unlimitedAutoRenewalPreviewDocumentVersions,
+} from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { Locale } from "@/features/i18n";
-import { hashLegalDocument } from "./canonical-document";
-import { getLegalDocument } from "./content";
-import { getPreviewLegalDocument } from "./content.server";
-import { getLegalDocumentPath } from "./legal-document-path";
-import type { LegalDocumentKey } from "./legal-document-summaries";
+import { isUnlimitedAutoRenewalPreviewEnabled } from "@/features/passes/backend/unlimited-auto-renewal-preview.server";
+import { supportsUnlimitedAutoRenewalTerms } from "./unlimited-auto-renewal-terms";
 
-export {
-  hashLegalDocument,
-  legalDocumentHashAlgorithm,
-} from "./canonical-document";
+// Checkout, account and administration services load this module, so it reads
+// the recorded versions and never the document text or its rendering.
 
-const documentVersions = new Map<string, string>();
+export { legalDocumentHashAlgorithm } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 
-/** The version of the served document. Published versions are cached by path. */
+const previewVersionOf = (
+  locale: Locale,
+  documentKey: LegalDocumentKey
+): string | undefined => {
+  if (
+    !supportsUnlimitedAutoRenewalTerms(locale) ||
+    !isUnlimitedAutoRenewalPreviewEnabled() ||
+    documentKey === "cookie-policy" ||
+    documentKey === "marketing-communications"
+  ) {
+    return undefined;
+  }
+
+  return unlimitedAutoRenewalPreviewDocumentVersions[locale][documentKey];
+};
+
+/** The version of the served document: the hash of its canonical text. */
 export function getLegalDocumentVersion(
   locale: Locale,
   documentKey: LegalDocumentKey
 ): string {
-  const preview = getPreviewLegalDocument(locale, documentKey);
-  if (preview !== undefined) {
-    return hashLegalDocument(preview);
-  }
-
-  const path = getLegalDocumentPath(locale, documentKey);
-  const cached = documentVersions.get(path);
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  const version = hashLegalDocument(getLegalDocument(locale, documentKey));
-  documentVersions.set(path, version);
-  return version;
+  return (
+    previewVersionOf(locale, documentKey) ??
+    publishedLegalDocumentVersions[locale][documentKey]
+  );
 }

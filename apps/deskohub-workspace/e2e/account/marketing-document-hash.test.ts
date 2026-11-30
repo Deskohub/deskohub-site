@@ -16,8 +16,11 @@ mock.module("@/features/legal/content", () => ({
 const { getWorkspaceE2EMarketingDocumentHash } = await import(
   "./marketing-document-hash"
 );
-const { getLegalDocumentVersion, hashLegalDocument } = await import(
+const { getLegalDocumentVersion } = await import(
   "@/features/legal/document-version"
+);
+const { hashLegalDocument } = await import(
+  "@/features/legal/canonical-document"
 );
 
 // Installs a synthetic runtime body on an already typed document, so stub

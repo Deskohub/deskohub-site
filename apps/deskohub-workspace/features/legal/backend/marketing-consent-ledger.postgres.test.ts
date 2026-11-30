@@ -19,8 +19,8 @@ import {
 } from "@/db/migration-scratch-database.test-utils";
 import { customerMarketingConsents } from "@/db/schema";
 import type { Locale } from "@/features/i18n";
+import { hashLegalDocument } from "@/features/legal/canonical-document";
 import { getLegalDocument } from "@/features/legal/content";
-import { hashLegalDocument } from "@/features/legal/document-version";
 import type { MarketingConsentGrantSource } from "@/features/legal/marketing-consent-grant-source";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {

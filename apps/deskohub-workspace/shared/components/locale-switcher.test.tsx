@@ -34,7 +34,9 @@ let currentSearch = "";
 // Set while a test renders the prerendered shell, which cannot read the query.
 let pendingSearch: Promise<never> | undefined;
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => currentPathname,
   useSearchParams: () => {
     if (pendingSearch) throw pendingSearch;

@@ -1,0 +1,36 @@
+import "server-only";
+
+import { Effect } from "effect";
+import * as evaluationMode from "./feature-flag-evaluation-mode.server";
+import * as requestEvaluation from "./request-flag-evaluation.server";
+import {
+  unclassifiedFlag,
+  type WorkspaceFeatureFlagSources,
+} from "./workspace-feature-flag.service";
+
+/**
+ * The Next.js server's flag sources: classifications through a `"use cache"`
+ * function, evaluations shared across the request.
+ */
+export const nextServerFeatureFlagSources: WorkspaceFeatureFlagSources = {
+  globalValues: (keys) =>
+    evaluationMode.getGlobalWorkspaceFeatureFlagValues(keys),
+  globalValue: (key) => evaluationMode.getGlobalWorkspaceFeatureFlagValue(key),
+  constancy: (key) => evaluationMode.getWorkspaceFeatureFlagConstancy(key),
+  liveConstantValue: (key) =>
+    evaluationMode
+      .readLiveWorkspaceFeatureFlagConstantValue(key)
+      .pipe(Effect.mapError(unclassifiedFlag)),
+  makeRequestFlags: () => {
+    const evaluate = requestEvaluation.evaluateRequestFlags(
+      requestEvaluation.makeRunEvaluations()
+    );
+    return {
+      evaluate,
+      isEnabled: (key) =>
+        evaluate.pipe(
+          Effect.flatMap((flags) => requestEvaluation.isFlagEnabled(flags, key))
+        ),
+    };
+  },
+};

@@ -14,6 +14,7 @@ export {
 } from "@deskohub/workspace-backend/features/accounting/corrective-document-schema";
 
 import type { CorrectiveDocument } from "@deskohub/workspace-backend/features/accounting/corrective-document-schema";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { InvoiceDocument } from "@/features/accounting/invoice";
 import type { InvoiceCancellationCause } from "@/features/accounting/invoice-cancellation";
 import { getInvoiceStatedLines } from "@/features/accounting/invoice-presentation";
@@ -21,7 +22,6 @@ import {
   getInvoiceSettlement,
   getInvoiceTotal,
 } from "@/features/accounting/invoice-settlement";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@/features/administrators/administration-source";
 import {
   instantStringSchema,
