@@ -98,8 +98,9 @@ const { remoteEvaluationPolicyFor } = await import(
 );
 mock.module("./remote-evaluation-policy.server", () => ({
   remoteEvaluationPolicyFor,
-  readRemoteEvaluationPolicy: () =>
-    remoteEvaluationPolicyFor(deploymentEnvironment),
+  remoteEvaluationPolicy: Effect.sync(() =>
+    remoteEvaluationPolicyFor(deploymentEnvironment)
+  ),
 }));
 // The real global release reads the classification through `"use cache"`.
 mock.module("next/cache", () => recordNextCache().module);
