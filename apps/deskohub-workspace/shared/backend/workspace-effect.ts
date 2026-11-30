@@ -21,6 +21,7 @@ import {
   workspaceLoggerProvider,
 } from "./observability/workspace-telemetry";
 import { runStandaloneWorkspaceEffect } from "./standalone-workspace-effect";
+import { NextRequestHeaderReaderLive } from "./utils/request-headers";
 import { withAnonymousVisitor } from "./workspace-request-context";
 
 export type WorkspaceEffectBoundary =
@@ -86,6 +87,7 @@ const runWorkspaceExit = <A, E>(
   const exit = workspaceRuntime.runExit(
     effect.pipe(
       Effect.provideService(ControlFlowPassthrough, findNextControlFlowError),
+      Effect.provide(NextRequestHeaderReaderLive),
       flushTiming === "before-settling"
         ? Effect.ensuring(flushTelemetry)
         : identity,
@@ -436,7 +438,8 @@ export const toWorkspaceWebHandler = <A, E>(
       Layer.mergeAll(
         api,
         SharedWorkspaceObservabilityLive,
-        NextControlFlowPassthroughLive
+        NextControlFlowPassthroughLive,
+        NextRequestHeaderReaderLive
       ).pipe(Layer.provide(NodeHttpServer.layerHttpServices)),
       { disableLogger: true, memoMap }
     ).handler;

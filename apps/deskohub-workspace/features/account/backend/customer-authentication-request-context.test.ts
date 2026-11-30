@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { Cause, Effect, Exit, Logger } from "effect";
 import { notFound } from "next/navigation";
+import { NextRequestHeaderReaderLive } from "@/shared/backend/utils/request-headers";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 
 const ambientHeaders = mock(() => {
@@ -73,6 +74,7 @@ test("an RSC read without captured headers fails closed when the request store i
       (authentication) => authentication.currentUser
     ).pipe(
       Effect.provide(CustomerAuthentication.Default),
+      Effect.provide(NextRequestHeaderReaderLive),
       Effect.provide(
         Logger.layer([
           Logger.make((options) => {
@@ -124,6 +126,7 @@ test("an RSC read lets Next.js control flow from the request store propagate", a
       (authentication) => authentication.currentUser
     ).pipe(
       Effect.provide(CustomerAuthentication.Default),
+      Effect.provide(NextRequestHeaderReaderLive),
       Effect.provide(
         Logger.layer([
           Logger.make((options) => {
