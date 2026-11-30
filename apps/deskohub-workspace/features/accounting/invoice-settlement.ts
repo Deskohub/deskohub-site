@@ -1,10 +1,10 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
+import type { InvoiceVariableSymbol } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { BigDecimal, Data, Match } from "effect";
 import {
   type InvoiceDocument,
   isLineItemInvoiceDocument,
 } from "@/features/accounting/invoice";
-import type { InvoiceVariableSymbol } from "@/features/accounting/manual-invoice";
 import type { Locale } from "@/features/i18n";
 import { findWorkspaceCurrencyDefinition } from "@/shared/money/currencies";
 import {

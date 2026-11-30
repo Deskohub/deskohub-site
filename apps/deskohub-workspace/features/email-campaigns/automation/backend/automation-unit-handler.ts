@@ -3,6 +3,7 @@ import {
   type DotyposReadFailure,
   dotyposFailureCode,
 } from "@deskohub/dotypos";
+import { AutomationUnitFetchFailure as DomainAutomationUnitFetchFailure } from "@deskohub/workspace-domain/features/email-campaigns/automation/errors";
 import { Data, Effect, Match, Option, Schema } from "effect";
 import type { WorkspaceTransaction } from "@/db/database.service";
 import type { DatabaseQueryError } from "@/db/sql-constraint";
@@ -78,17 +79,10 @@ export type PlannedAutomationUnit = {
 };
 
 /**
- * A failure that proves nothing about the subject, such as a Dotypos 429,
- * 5xx, timeout or network error. The unit returns to `enqueued`, keeps its
- * slot and is redelivered by the queue.
+ * The domain {@link DomainAutomationUnitFetchFailure} with the factories that
+ * read Dotypos failure codes, which the domain package can't import.
  */
-export class AutomationUnitFetchFailure extends Data.TaggedError(
-  "AutomationUnitFetchFailure"
-)<{
-  /** Stored as `last_error_code`; stable and low-cardinality. */
-  readonly code: string;
-  readonly cause?: unknown;
-}> {
+export class AutomationUnitFetchFailure extends DomainAutomationUnitFetchFailure {
   static readonly fromDotypos = (cause: DotyposReadFailure) =>
     new AutomationUnitFetchFailure({ code: dotyposFailureCode(cause), cause });
 

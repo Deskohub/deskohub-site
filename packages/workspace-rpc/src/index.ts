@@ -58,6 +58,15 @@ export {
   EmailImageUploadAuthorization,
 } from "./admin-emails";
 export {
+  AdminPaymentsRpcs,
+  AdminPaymentsUnavailable,
+  FioManualRefundRequest,
+  FioOrderMovementsRequest,
+  FioRefundUnavailable,
+  FioSettlementQueueRequest,
+  FioStaffSettlement,
+} from "./admin-payments";
+export {
   AvatarCommitRequest,
   AvatarReleaseRequest,
   AvatarRpcs,

@@ -7,7 +7,7 @@ import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
 import type { Locale } from "@/features/i18n";
-import { withAdminAccessTransport } from "@/shared/rpc/admin-access-transport.server";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import {
   type CreateStandaloneAccessCodeInput,
   createStandaloneAccessCodeInputSchema,
@@ -67,7 +67,7 @@ const createStandaloneAccessCodeWorkflow = (
   input: CreateStandaloneAccessCodeInput,
   { locale }: { readonly locale: Locale }
 ) =>
-  withAdminAccessTransport(
+  withAdministrationTransport(
     locale,
     createStandaloneAccessCodeLocally(input).pipe(
       Effect.provide(StandaloneAccessCodeAdministration.Live)

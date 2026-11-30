@@ -1,7 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { PassReminderReads } from "@/features/passes/backend/pass-reminder-reads.service";
-import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { ReservationActivitySweep } from "@/features/reservation/backend/reservation-activity-sweep.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { CampaignBatchDelivery } from "../../backend/campaign-batch-delivery.service";
@@ -86,14 +85,7 @@ export class AutomationUnitHandlers extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         CoworkPassesReleaseGateForReminders,
-        PassReminderReads.Default.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              WorkspaceDatabase.Default,
-              SharedAvailabilityInventoryLive
-            )
-          )
-        )
+        PassReminderReads.Default.pipe(Layer.provide(WorkspaceDatabase.Default))
       )
     )
   );
