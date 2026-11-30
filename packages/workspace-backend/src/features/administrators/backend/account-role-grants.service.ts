@@ -158,4 +158,6 @@ export class AccountRoleGrants extends Context.Service<
       } satisfies IAccountRoleGrants;
     })
   );
+
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
