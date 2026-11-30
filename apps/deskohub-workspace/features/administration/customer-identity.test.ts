@@ -4,15 +4,15 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import {
   describeAdministrationCustomer,
   nameAdministrationCustomer,
-} from "./customer-identity";
+} from "@deskohub/workspace-backend/features/administration/customer-identity";
 import {
   inactiveCustomerDisplayNames,
   unnamedCustomerDisplayName,
-} from "./customer-name";
+} from "@deskohub/workspace-backend/features/administration/customer-name";
+import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 
 const email = testEmailAddress("customer-identity");
 const phone = "+420000000001";
