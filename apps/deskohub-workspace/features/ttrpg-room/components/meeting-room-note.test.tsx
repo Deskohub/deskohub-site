@@ -12,7 +12,8 @@ const unavailable = () =>
     message: "PostHog couldn't decide the release gate.",
   });
 
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection: () => Promise.resolve() }));
 mock.module(
   "@/features/meeting-room/backend/meeting-room-release-gate.server",
   () => ({

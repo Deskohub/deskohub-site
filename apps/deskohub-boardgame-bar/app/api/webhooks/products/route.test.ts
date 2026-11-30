@@ -6,7 +6,9 @@ const webhookSecret = "00000000-0000-4000-8000-000000000000";
 
 const revalidateTag = mock(() => undefined);
 
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidateTag,
 }));
 

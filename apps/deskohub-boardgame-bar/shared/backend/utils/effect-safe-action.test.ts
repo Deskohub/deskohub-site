@@ -5,7 +5,9 @@ import { setBoardgameTestEnv } from "@/shared/testing/boardgame-test-env";
 
 setBoardgameTestEnv();
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: mock(async () => ({ get: () => undefined })),
   headers: mock(async () => new Headers({ cookie: "PARAGLIDE_LOCALE=en-US" })),
 }));

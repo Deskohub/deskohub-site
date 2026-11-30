@@ -18,7 +18,8 @@ import { formatAdministrationDateTime } from "./formatters";
 import { m } from "./i18n";
 
 mock.module("server-only", () => ({}));
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection: () => Promise.resolve() }));
 let locale: Locale = "cs-CZ";
 
 mock.module("@/features/passes/admin/pass-page-data.server", () => ({

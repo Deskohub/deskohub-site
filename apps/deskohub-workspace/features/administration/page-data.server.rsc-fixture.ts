@@ -22,7 +22,9 @@ import type {
 mock.module("server-only", () => ({}));
 class NotFoundSignal extends Error {}
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   notFound: () => {
     throw new NotFoundSignal();
   },
@@ -31,7 +33,9 @@ mock.module("next/navigation", () => ({
   },
   unstable_rethrow: () => {},
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));

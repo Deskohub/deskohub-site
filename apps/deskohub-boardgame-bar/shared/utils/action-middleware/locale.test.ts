@@ -4,7 +4,9 @@ import { setBoardgameTestEnv } from "@/shared/testing/boardgame-test-env";
 
 const requestHeaders = new AsyncLocalStorage<Headers>();
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => requestHeaders.getStore() ?? new Headers(),
 }));
 

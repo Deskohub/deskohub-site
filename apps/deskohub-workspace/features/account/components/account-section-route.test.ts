@@ -40,11 +40,14 @@ const loadCustomerInvoiceHistory = mock((_locale: string) =>
 const AccountPage = mock(() => null);
 const AccountContentLoading = mock(() => null);
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   notFound,
   unstable_rethrow: () => undefined,
 }));
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("@/features/i18n/server/request-locale", () => ({
   getRequestLocale: async () => "en-US",
   runWithRequestLocale: async (work: (locale: "en-US") => unknown) =>

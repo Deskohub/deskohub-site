@@ -27,7 +27,8 @@ mock.module("@deskohub/cloudinary/server", () => ({
   verifyCloudinaryWebhookRequest,
 }));
 
-mock.module("next/cache", () => ({ revalidateTag }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
 
 mock.module("next/server", () => ({
   NextResponse,

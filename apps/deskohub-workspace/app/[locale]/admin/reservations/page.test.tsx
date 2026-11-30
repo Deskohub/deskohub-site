@@ -20,7 +20,8 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 
 mock.module("server-only", () => ({}));
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection: () => Promise.resolve() }));
 mock.module("@/features/passes/admin/pass-page-data.server", () => ({
   loadReservationPassLinks: () => Promise.resolve(undefined),
 }));

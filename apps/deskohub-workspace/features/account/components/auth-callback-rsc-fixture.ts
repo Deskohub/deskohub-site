@@ -64,12 +64,15 @@ const connection = mock(() => {
   return connectionGate.promise;
 });
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("next/root-params", () => ({
   locale: () => locale,
 }));
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   notFound: () => {
     throw new Error("unexpected notFound in auth callback RSC fixture");
   },
