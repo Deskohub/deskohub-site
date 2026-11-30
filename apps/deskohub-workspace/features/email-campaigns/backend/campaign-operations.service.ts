@@ -20,8 +20,12 @@ import {
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import type { Locale } from "@/features/i18n";
+import { calendarExpressionPhrasingLayer } from "../admin/calendar-expression-phrasing";
 import { type AudienceFilter, audienceFilterSchema } from "../audience-filter";
-import { previewCalendarExpression } from "../automation/automation-calendar-preview";
+import {
+  CalendarExpressionPhrasing,
+  previewCalendarExpression,
+} from "../automation/automation-calendar-preview";
 import {
   AutomationDryRun,
   type AutomationDryRunWithLifecycle,
@@ -110,7 +114,7 @@ export class CampaignOperations extends Context.Service<
         toOperationError,
       });
     })
-  );
+  ).pipe(Layer.provide(calendarExpressionPhrasingLayer));
 
   static Live = this.Default.pipe(
     Layer.provide(
@@ -155,6 +159,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
   const dryRuns = yield* AutomationDryRun;
   const runLog = yield* AutomationRunLog;
   const engineHealth = yield* AutomationEngineHealth;
+  const phrasing = yield* CalendarExpressionPhrasing;
 
   /**
    * The previewed locale of unsaved texts, texts still being written, or a
@@ -436,7 +441,10 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     getAutomationRunStats: (input) => runLog.getRunStats(input),
     listAutomationRuns: (input) => runLog.listRuns(input),
     getAutomationRun: (input) => runLog.getRun(input),
-    previewCalendarExpression: (input) => previewCalendarExpression(input),
+    previewCalendarExpression: (input) =>
+      previewCalendarExpression(input).pipe(
+        Effect.provideService(CalendarExpressionPhrasing, phrasing)
+      ),
     getAutomationEngineHealth: () => engineHealth.get,
   };
 

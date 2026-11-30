@@ -3,18 +3,28 @@ import type {
   CalendarPreviewType as CalendarPreview,
   CalendarPreviewInputType as CalendarPreviewInput,
 } from "@deskohub/workspace-admin-api";
-import { Effect, Option } from "effect";
+import { Context, Effect, Option } from "effect";
 import {
   calendarFrequency,
   nextStart,
   nextStartWithinHorizon,
 } from "@/shared/utils/calendar-expression";
 import { currentInstant } from "@/shared/utils/temporal";
-import {
-  type CalendarExpressionUsage,
-  describeCalendarExpression,
-} from "../admin/calendar-expression-phrases";
 import { ensureScheduleOnTicks } from "./automation-flow";
+
+/**
+ * Phrases a calendar expression as a sentence for an administrator. The
+ * phrase table is admin copy that stays with the app, so the preview asks
+ * for it through this port instead of importing it.
+ */
+export class CalendarExpressionPhrasing extends Context.Service<
+  CalendarExpressionPhrasing,
+  {
+    readonly describe: (
+      input: CalendarPreviewInput
+    ) => CalendarPreview["description"];
+  }
+>()("@deskohub-workspace/email-campaigns/CalendarExpressionPhrasing") {}
 
 /** Period starts a preview lists. */
 const previewedStarts = 5;
@@ -29,18 +39,16 @@ const previewedStarts = 5;
  */
 export const previewCalendarExpression = Effect.fn(
   "AutomationCalendar.preview"
-)(function* ({ expression, usage, locale }: CalendarPreviewInput) {
+)(function* (input: CalendarPreviewInput) {
+  const { expression, usage } = input;
   if (usage === "trigger") {
     yield* ensureScheduleOnTicks(expression);
   }
+  const phrasing = yield* CalendarExpressionPhrasing;
   const now = yield* currentInstant;
   const first = yield* nextStart(expression, now);
   const preview: CalendarPreview = {
-    description: describeCalendarExpression(
-      expression,
-      phrasedUsage[usage],
-      locale
-    ),
+    description: phrasing.describe(input),
     nextStarts: successiveStarts(expression, first).map((start) =>
       start.toString()
     ),
@@ -48,15 +56,6 @@ export const previewCalendarExpression = Effect.fn(
   };
   return preview;
 });
-
-/** A trigger reads as a schedule: it names when each period starts. */
-const phrasedUsage = {
-  trigger: "schedule",
-  wait: "wait",
-} as const satisfies Record<
-  CalendarPreviewInput["usage"],
-  CalendarExpressionUsage
->;
 
 /**
  * `first` and the starts that follow it, up to the preview's count; fewer
