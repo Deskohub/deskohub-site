@@ -84,7 +84,9 @@ mock.module("next/cache", () => ({
   revalidatePath: () => undefined,
   revalidateTag: () => undefined,
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: async () => undefined,
 }));

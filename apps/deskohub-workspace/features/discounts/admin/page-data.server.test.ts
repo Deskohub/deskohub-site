@@ -14,7 +14,9 @@ import { adminCustomerCode } from "./customer-admin-fixtures.test-utils";
 const access = mockAdministratorAccess("discount-administration-pages");
 
 mock.module("server-only", () => ({}));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));
