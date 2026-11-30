@@ -12,6 +12,7 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import { formatTeamTableDuration } from "../team-table-duration";
 
 registerWorkspaceComponentTestEnv();
 afterEach(cleanup);
@@ -84,7 +85,10 @@ describe("Team Table checkout summary", () => {
     ).toBe(czk(32_000));
     expect(
       view.queryByText(
-        m.reservationTableAdditionalTimeLine({ minutes: 0 }, { locale })
+        m.reservationTableAdditionalTimeLine(
+          { duration: formatTeamTableDuration(0, locale) },
+          { locale }
+        )
       )
     ).toBeNull();
   });
@@ -97,7 +101,10 @@ describe("Team Table checkout summary", () => {
     expect(
       amountBeside(
         view,
-        m.reservationTableAdditionalTimeLine({ minutes: 30 }, { locale })
+        m.reservationTableAdditionalTimeLine(
+          { duration: formatTeamTableDuration(30, locale) },
+          { locale }
+        )
       )
     ).toBe(czk(4_000));
   });
@@ -107,7 +114,10 @@ describe("Team Table checkout summary", () => {
     expect(
       amountBeside(
         view,
-        m.reservationTableShortBookingLine({ minutes: 45 }, { locale })
+        m.reservationTableShortBookingLine(
+          { duration: formatTeamTableDuration(45, locale) },
+          { locale }
+        )
       )
     ).toBe(czk(30_000));
     expect(
@@ -118,6 +128,26 @@ describe("Team Table checkout summary", () => {
     ).toBeNull();
   });
 
+  test("spells additional time in hours, with minutes only for a remainder", () => {
+    const hours = (count: number) =>
+      m.reservationTableDurationHours({ count }, { locale });
+    const minutes = (count: number) =>
+      m.reservationTableDurationMinutes({ count }, { locale });
+    for (const [booked, duration] of [
+      [120, hours(1)],
+      [150, `${hours(1)} ${minutes(30)}`],
+      [180, hours(2)],
+    ] as const) {
+      const view = renderSummary(booked);
+      expect(
+        view.getByText(
+          m.reservationTableAdditionalTimeLine({ duration }, { locale })
+        )
+      ).toBeDefined();
+      cleanup();
+    }
+  });
+
   test("keeps the regular lines and subtracts the discount", () => {
     const view = renderSummary(120, { percent: 50 });
     expect(
@@ -126,7 +156,10 @@ describe("Team Table checkout summary", () => {
     expect(
       amountBeside(
         view,
-        m.reservationTableAdditionalTimeLine({ minutes: 60 }, { locale })
+        m.reservationTableAdditionalTimeLine(
+          { duration: formatTeamTableDuration(60, locale) },
+          { locale }
+        )
       )
     ).toBe(czk(8_000));
     expect(

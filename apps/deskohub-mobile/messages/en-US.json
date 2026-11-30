@@ -1099,8 +1099,19 @@
   "booking_team_table_following_hour_rate": "+ {price} for every following hour",
   "booking_team_table_billing_note": "Billed in 15-minute steps. Bookings under 1 hour cost less.",
   "booking_team_table_first_hour_line": "First hour",
-  "booking_team_table_additional_time_line": "Additional time · {minutes} min",
-  "booking_team_table_short_booking_line": "Team Table · {minutes} min",
+  "booking_team_table_additional_time_line": "Additional time · {duration}",
+  "booking_team_table_short_booking_line": "Team Table · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hr",
+        "countPlural=other": "{count} hrs"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} min",
   "booking_team_table_start": "Start time",
   "booking_team_table_end": "End time",
   "booking_team_table_next_day": "{time} next day",

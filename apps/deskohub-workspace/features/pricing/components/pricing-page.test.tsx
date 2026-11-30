@@ -195,8 +195,19 @@ describe("PricingPage", () => {
       (script) => JSON.parse(script.textContent ?? "null")
     ).find((data) => data.name === "Team Table");
 
-    expect(text).toContain(
-      `${m.reservationTableFirstHourPrice({ price: "CZK 320" }, { locale: "en-US" })}`
+    const firstHourLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableFirstHourLabel({}, { locale: "en-US" })
+    );
+    expect(firstHourLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(32_000), "en-US")
+    );
+    expect(firstHourLabel?.parentElement?.nextElementSibling?.textContent).toBe(
+      m.reservationTableFollowingHourPrice(
+        { price: formatMoney(currencyCZK(8_000), "en-US") },
+        { locale: "en-US" }
+      )
     );
     expect(text).toContain(
       m.reservationTableFollowingHourPrice(
@@ -205,7 +216,7 @@ describe("PricingPage", () => {
       )
     );
     expect(text).toContain(
-      `${m.reservationTableFirstHourPrice({ price: "CZK 480" }, { locale: "en-US" })}`
+      `CZK 480${m.reservationTableFirstHourLabel({}, { locale: "en-US" })}`
     );
     expect(text).toContain(
       m.reservationTableFollowingHourPrice(
@@ -260,8 +271,19 @@ describe("PricingPage", () => {
     ).filter((data) => data.name === "Team Table");
 
     const text = (document.body.textContent ?? "").replace(/\s+/g, " ");
-    expect(text).toContain(
-      `${m.reservationTableFirstHourPrice({ price: "CZK 320" }, { locale: "en-US" })}`
+    const firstHourLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableFirstHourLabel({}, { locale: "en-US" })
+    );
+    expect(firstHourLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(32_000), "en-US")
+    );
+    expect(firstHourLabel?.parentElement?.nextElementSibling?.textContent).toBe(
+      m.reservationTableFollowingHourPrice(
+        { price: formatMoney(currencyCZK(8_000), "en-US") },
+        { locale: "en-US" }
+      )
     );
     expect(text).toContain(
       m.reservationTableFollowingHourPrice(

@@ -16,6 +16,7 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import { formatTeamTableDuration } from "../team-table-duration";
 
 registerWorkspaceComponentTestEnv();
 mockCheckoutEmailVerification();
@@ -158,7 +159,10 @@ test("offers live starts and only the ends for the selected start, and reprices 
   expect(within(end).getByRole("option", { name: "9:15 AM" })).toBeDefined();
   expect(within(end).queryByRole("option", { name: "9:45 AM" })).toBeNull();
   const usage = await screen.findByText(
-    m.reservationTableShortBookingLine({ minutes: 30 }, { locale })
+    m.reservationTableShortBookingLine(
+      { duration: formatTeamTableDuration(30, locale) },
+      { locale }
+    )
   );
   expect(usage.nextElementSibling?.textContent).toBe(
     formatMoney(currencyCZK(28_000), locale)
@@ -169,7 +173,10 @@ test("offers live starts and only the ends for the selected start, and reprices 
   expect(within(end).getByRole("option", { name: "9:45 AM" })).toBeDefined();
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
-    m.reservationTableShortBookingLine({ minutes: 15 }, { locale })
+    m.reservationTableShortBookingLine(
+      { duration: formatTeamTableDuration(15, locale) },
+      { locale }
+    )
   );
   expect(updatedUsage.nextElementSibling?.textContent).toBe(
     formatMoney(currencyCZK(26_000), locale)

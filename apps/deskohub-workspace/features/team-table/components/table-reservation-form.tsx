@@ -60,6 +60,7 @@ import {
   getTableBookingSelection,
   getTableBookingTimes,
 } from "../table-booking-selection";
+import { formatTeamTableDuration } from "../team-table-duration";
 import {
   getTableFirstHourAmount,
   getTableFollowingHourAmount,
@@ -495,7 +496,7 @@ function TableHourlyBreakdownLines({
       <>
         <dt>
           {m.reservationTableShortBookingLine(
-            { minutes: breakdown.minutes },
+            { duration: formatTeamTableDuration(breakdown.minutes, locale) },
             { locale }
           )}
         </dt>
@@ -514,7 +515,12 @@ function TableHourlyBreakdownLines({
         <>
           <dt>
             {m.reservationTableAdditionalTimeLine(
-              { minutes: breakdown.additional.minutes },
+              {
+                duration: formatTeamTableDuration(
+                  breakdown.additional.minutes,
+                  locale
+                ),
+              },
               { locale }
             )}
           </dt>

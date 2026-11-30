@@ -7,6 +7,7 @@ import {
 import { m } from "@/features/i18n";
 import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
 import { getTableReservationDurationMinutes } from "@/features/reservation/table-reservation-time";
+import { formatTeamTableDuration } from "@/features/team-table/team-table-duration";
 import { getTableHourlyBreakdown } from "@/features/team-table/team-table-hourly-price";
 import { formatMoney, moneyWithValue } from "@/shared/money/money";
 import type { WorkspaceE2EDateAllocation } from "../allocation";
@@ -260,7 +261,12 @@ const assertTablePayPage = (
       breakdown.kind === "under-hour"
         ? [
             m.reservationTableShortBookingLine(
-              { minutes: breakdown.minutes },
+              {
+                duration: formatTeamTableDuration(
+                  breakdown.minutes,
+                  data.locale
+                ),
+              },
               locale
             ),
             formatMoney(breakdown.amount, data.locale),
@@ -271,7 +277,12 @@ const assertTablePayPage = (
             ...(breakdown.additional
               ? [
                   m.reservationTableAdditionalTimeLine(
-                    { minutes: breakdown.additional.minutes },
+                    {
+                      duration: formatTeamTableDuration(
+                        breakdown.additional.minutes,
+                        data.locale
+                      ),
+                    },
                     locale
                   ),
                   formatMoney(breakdown.additional.amount, data.locale),

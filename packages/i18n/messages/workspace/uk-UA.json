@@ -690,10 +690,24 @@
   "reservationTableSize": "Розмір стола",
   "reservationTableSizeOption": "Стіл на {seats}",
   "reservationTableFirstHourPrice": "{price} за першу годину",
+  "reservationTableFirstHourLabel": "за першу годину",
   "reservationTableFollowingHourPrice": "+ {price} за кожну наступну годину",
   "reservationTableFirstHourLine": "Перша година",
-  "reservationTableAdditionalTimeLine": "Додатковий час · {minutes} хв",
-  "reservationTableShortBookingLine": "Командний стіл · {minutes} хв",
+  "reservationTableAdditionalTimeLine": "Додатковий час · {duration}",
+  "reservationTableShortBookingLine": "Командний стіл · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} год",
+        "countPlural=few": "{count} год",
+        "countPlural=many": "{count} год",
+        "countPlural=other": "{count} год"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} хв",
   "reservationTableShortBookingNote": "Бронювання до години коштує менше за ціну першої години.",
   "reservationTableChooseDate": "Виберіть дату бронювання.",
   "reservationTableChooseStart": "Час початку",

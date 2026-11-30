@@ -19,12 +19,18 @@ export const getTeamTablePriceCopy = (
   locale: Locale
 ) => {
   const sale = getOfferingSale(price, locale);
+  const firstHourAmount = formatMoney(
+    getTeamTableFirstHourAmount(price),
+    locale
+  );
   return {
     title: m.reservationTableSizeOption({ seats: price.seats }, { locale }),
     firstHour: m.reservationTableFirstHourPrice(
-      { price: formatMoney(getTeamTableFirstHourAmount(price), locale) },
+      { price: firstHourAmount },
       { locale }
     ),
+    firstHourAmount,
+    firstHourLabel: m.reservationTableFirstHourLabel({}, { locale }),
     followingHour: m.reservationTableFollowingHourPrice(
       { price: formatMoney(price.hourly, locale) },
       { locale }

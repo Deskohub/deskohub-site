@@ -1,3 +1,4 @@
+import { formatHoursAndMinutes } from "@deskohub/i18n/duration";
 import type {
   CustomerDiscountAdjustment,
   CustomerMonitorOption,
@@ -119,14 +120,14 @@ const chargeDescription = (
     case "TeamTableAdditionalTime":
       return {
         label: m.booking_team_table_additional_time_line(
-          { minutes: subject.minutes },
+          { duration: formatTeamTableDuration(subject.minutes, locale) },
           { locale }
         ),
       };
     case "TeamTableShortBooking":
       return {
         label: m.booking_team_table_short_booking_line(
-          { minutes: subject.minutes },
+          { duration: formatTeamTableDuration(subject.minutes, locale) },
           { locale }
         ),
       };
@@ -212,3 +213,12 @@ export const describeOfficePriceLine =
     line._tag === "Reduction"
       ? reductionDescription(line, locale)
       : chargeDescription(line.subject, () => undefined, locale, productName);
+
+/** A Team Table booking length in hours, with minutes only for a remainder. */
+const formatTeamTableDuration = (minutes: number, locale: AppLocale) =>
+  formatHoursAndMinutes(minutes, {
+    hours: (count) =>
+      m.booking_team_table_duration_hours({ count }, { locale }),
+    minutes: (count) =>
+      m.booking_team_table_duration_minutes({ count }, { locale }),
+  });

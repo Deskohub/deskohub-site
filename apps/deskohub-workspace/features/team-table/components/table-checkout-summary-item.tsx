@@ -4,6 +4,7 @@ import { CheckoutSummaryLine } from "@/features/checkout/components/checkout-sum
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
 import { moneyWithValue } from "@/shared/money/money";
+import { formatTeamTableDuration } from "../team-table-duration";
 import {
   getTableHourlyBreakdown,
   type TableHourlyBreakdown,
@@ -70,7 +71,7 @@ function TableHourlyBreakdownSummaryLines({
         amount={breakdown.amount}
         changed={changed}
         label={m.reservationTableShortBookingLine(
-          { minutes: breakdown.minutes },
+          { duration: formatTeamTableDuration(breakdown.minutes, locale) },
           { locale }
         )}
         detail={m.reservationTableShortBookingNote({}, { locale })}
@@ -91,7 +92,12 @@ function TableHourlyBreakdownSummaryLines({
           amount={breakdown.additional.amount}
           changed={changed}
           label={m.reservationTableAdditionalTimeLine(
-            { minutes: breakdown.additional.minutes },
+            {
+              duration: formatTeamTableDuration(
+                breakdown.additional.minutes,
+                locale
+              ),
+            },
             { locale }
           )}
           locale={locale}

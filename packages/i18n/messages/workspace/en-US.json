@@ -684,10 +684,22 @@
   "reservationTableSize": "Table size",
   "reservationTableSizeOption": "Table for {seats}",
   "reservationTableFirstHourPrice": "{price} for first hour",
+  "reservationTableFirstHourLabel": "for first hour",
   "reservationTableFollowingHourPrice": "+ {price} for every following hour",
   "reservationTableFirstHourLine": "First hour",
-  "reservationTableAdditionalTimeLine": "Additional time · {minutes} min",
-  "reservationTableShortBookingLine": "Team Table · {minutes} min",
+  "reservationTableAdditionalTimeLine": "Additional time · {duration}",
+  "reservationTableShortBookingLine": "Team Table · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hr",
+        "countPlural=other": "{count} hrs"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} min",
   "reservationTableShortBookingNote": "Bookings under 1 hour cost less than the first-hour rate.",
   "reservationTableChooseDate": "Choose the reservation date.",
   "reservationTableChooseStart": "Start time",

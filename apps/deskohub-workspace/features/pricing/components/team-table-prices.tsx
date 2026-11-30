@@ -24,16 +24,24 @@ export function TeamTablePrices({
       </h2>
       <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {prices.map((price) => {
-          const { title, firstHour, followingHour, sale } =
-            getTeamTablePriceCopy(price, locale);
+          const {
+            title,
+            firstHourAmount,
+            firstHourLabel,
+            followingHour,
+            sale,
+          } = getTeamTablePriceCopy(price, locale);
           return (
             <li
               key={price.seats}
               className="flex flex-col rounded-2xl border border-white/14 bg-white/6 p-5"
             >
               <h3 className="text-base font-semibold text-white/86">{title}</h3>
-              <p className="mt-3 text-2xl font-semibold text-sunset-yellow">
-                {firstHour}
+              <p className="mt-3 flex flex-col">
+                <span className="text-2xl font-semibold text-sunset-yellow">
+                  {firstHourAmount}
+                </span>
+                <span className="text-sm text-white/72">{firstHourLabel}</span>
               </p>
               <p className="mt-3 self-start rounded-full bg-burned-orange/20 px-3 py-1 text-sm font-medium text-sunset-yellow">
                 {followingHour}

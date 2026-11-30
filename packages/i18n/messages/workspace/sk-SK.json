@@ -690,10 +690,24 @@
   "reservationTableSize": "Veľkosť stola",
   "reservationTableSizeOption": "Stôl pre {seats}",
   "reservationTableFirstHourPrice": "{price} za prvú hodinu",
+  "reservationTableFirstHourLabel": "za prvú hodinu",
   "reservationTableFollowingHourPrice": "+ {price} za každú ďalšiu hodinu",
   "reservationTableFirstHourLine": "Prvá hodina",
-  "reservationTableAdditionalTimeLine": "Ďalší čas · {minutes} min",
-  "reservationTableShortBookingLine": "Tímový stôl · {minutes} min",
+  "reservationTableAdditionalTimeLine": "Ďalší čas · {duration}",
+  "reservationTableShortBookingLine": "Tímový stôl · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} h",
+        "countPlural=few": "{count} h",
+        "countPlural=many": "{count} h",
+        "countPlural=other": "{count} h"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} min",
   "reservationTableShortBookingNote": "Rezervácia kratšia ako hodina stojí menej ako prvá hodina.",
   "reservationTableChooseDate": "Vyber dátum rezervácie.",
   "reservationTableChooseStart": "Čas začiatku",

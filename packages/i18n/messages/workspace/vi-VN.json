@@ -681,10 +681,21 @@
   "reservationTableSize": "Kích cỡ bàn",
   "reservationTableSizeOption": "Bàn cho {seats} người",
   "reservationTableFirstHourPrice": "{price} cho giờ đầu tiên",
+  "reservationTableFirstHourLabel": "cho giờ đầu tiên",
   "reservationTableFollowingHourPrice": "+ {price} cho mỗi giờ tiếp theo",
   "reservationTableFirstHourLine": "Giờ đầu tiên",
-  "reservationTableAdditionalTimeLine": "Thời gian thêm · {minutes} phút",
-  "reservationTableShortBookingLine": "Bàn nhóm · {minutes} phút",
+  "reservationTableAdditionalTimeLine": "Thời gian thêm · {duration}",
+  "reservationTableShortBookingLine": "Bàn nhóm · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{count} giờ"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} phút",
   "reservationTableShortBookingNote": "Đặt bàn dưới 1 giờ có giá thấp hơn giá giờ đầu tiên.",
   "reservationTableChooseDate": "Hãy chọn ngày đặt bàn.",
   "reservationTableChooseStart": "Giờ bắt đầu",

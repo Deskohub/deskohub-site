@@ -1117,8 +1117,21 @@
   "booking_team_table_following_hour_rate": "+ {price} za každú ďalšiu hodinu",
   "booking_team_table_billing_note": "Účtujeme po 15 minútach. Rezervácia kratšia ako 1 hodina vyjde lacnejšie.",
   "booking_team_table_first_hour_line": "Prvá hodina",
-  "booking_team_table_additional_time_line": "Ďalší čas · {minutes} min",
-  "booking_team_table_short_booking_line": "Tímový stôl · {minutes} min",
+  "booking_team_table_additional_time_line": "Ďalší čas · {duration}",
+  "booking_team_table_short_booking_line": "Tímový stôl · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} h",
+        "countPlural=few": "{count} h",
+        "countPlural=many": "{count} h",
+        "countPlural=other": "{count} h"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} min",
   "booking_team_table_start": "Čas začiatku",
   "booking_team_table_end": "Čas konca",
   "booking_team_table_next_day": "{time} nasledujúci deň",

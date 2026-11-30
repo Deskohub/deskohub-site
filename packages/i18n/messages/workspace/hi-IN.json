@@ -684,10 +684,22 @@
   "reservationTableSize": "टेबल का आकार",
   "reservationTableSizeOption": "{seats} लोगों की टेबल",
   "reservationTableFirstHourPrice": "पहले घंटे के लिए {price}",
+  "reservationTableFirstHourLabel": "पहले घंटे के लिए",
   "reservationTableFollowingHourPrice": "+ हर अगले घंटे के लिए {price}",
   "reservationTableFirstHourLine": "पहला घंटा",
-  "reservationTableAdditionalTimeLine": "अतिरिक्त समय · {minutes} मिनट",
-  "reservationTableShortBookingLine": "टीम टेबल · {minutes} मिनट",
+  "reservationTableAdditionalTimeLine": "अतिरिक्त समय · {duration}",
+  "reservationTableShortBookingLine": "टीम टेबल · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} घंटा",
+        "countPlural=other": "{count} घंटे"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} मिनट",
   "reservationTableShortBookingNote": "1 घंटे से कम की बुकिंग पहले घंटे की दर से कम पड़ती है।",
   "reservationTableChooseDate": "बुकिंग की तारीख चुनें।",
   "reservationTableChooseStart": "शुरू होने का समय",

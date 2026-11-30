@@ -1099,8 +1099,19 @@
   "booking_team_table_following_hour_rate": "+ हर अगले घंटे के लिए {price}",
   "booking_team_table_billing_note": "बिलिंग 15 मिनट के हिसाब से होती है। 1 घंटे से कम की बुकिंग सस्ती पड़ती है।",
   "booking_team_table_first_hour_line": "पहला घंटा",
-  "booking_team_table_additional_time_line": "अतिरिक्त समय · {minutes} मिनट",
-  "booking_team_table_short_booking_line": "टीम टेबल · {minutes} मिनट",
+  "booking_team_table_additional_time_line": "अतिरिक्त समय · {duration}",
+  "booking_team_table_short_booking_line": "टीम टेबल · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} घंटा",
+        "countPlural=other": "{count} घंटे"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} मिनट",
   "booking_team_table_start": "शुरू होने का समय",
   "booking_team_table_end": "खत्म होने का समय",
   "booking_team_table_next_day": "अगले दिन {time}",
