@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { and, eq, isNull, lte } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { manualInvoiceCreationRequests } from "@/db/schema";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import {
   type AccountingSnapshotKeyError,
   AccountingSnapshotKeyService,

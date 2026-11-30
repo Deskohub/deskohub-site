@@ -42,7 +42,9 @@ let reply: object = {};
 mock.module("server-only", () => ({}));
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, updateTag }));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({
     get: () => ({ value: "SYNTHETIC-REF" }),
     set: setCookie,
@@ -97,7 +99,11 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   RequestCaller: { protectedReservation: () => ({}) },
   withWorkspaceRpcClient: () => Effect.sync(() => reply),
 }));
+const workspaceBackendPreview = await import(
+  "@/shared/rpc/workspace-backend-preview.server"
+);
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...workspaceBackendPreview,
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 

@@ -7,7 +7,11 @@ import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-
 const ambientHeaders = mock(() => {
   throw new Error("Request context is no longer available");
 });
-mock.module("next/headers", () => ({ headers: ambientHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: ambientHeaders,
+}));
 mock.module("@/env", () => ({
   env: {
     BETTER_AUTH_SECRETS: "1:test-only-strong-secret-value-9f2c7a41b8e6d530417c",

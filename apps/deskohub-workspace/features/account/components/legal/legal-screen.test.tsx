@@ -49,7 +49,9 @@ const routerRefresh = mock(() => undefined);
 type MarketingActionInput = { readonly context: string };
 type MarketingActionResult = { readonly data?: unknown };
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   unstable_rethrow: () => undefined,
   useRouter: () => ({ refresh: routerRefresh }),
 }));

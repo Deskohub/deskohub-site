@@ -42,7 +42,8 @@ const sneakyEmail = testEmailAddress("sneaky");
 const revalidatePath = mock(
   (_path: string, _type?: "layout" | "page") => undefined
 );
-mock.module("next/cache", () => ({ revalidatePath }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, revalidatePath }));
 
 const request = await mockWorkspaceActionRequest();
 
