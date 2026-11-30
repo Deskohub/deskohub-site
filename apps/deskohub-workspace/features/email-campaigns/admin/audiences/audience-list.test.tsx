@@ -8,7 +8,9 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import { campaignAudienceIdSchema } from "../../campaign-identifiers";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale: "cs-CZ" }),
   useRouter: () => ({ push: () => undefined }),
   // The administration's export control runs browser Effects, whose runner

@@ -31,7 +31,9 @@ let granted: AccountRoleGrants["Service"]["has"] = () => Effect.succeed(true);
 let grantChecks = 0;
 
 mock.module("server-only", () => ({}));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => {},
   connection: () => Promise.resolve(),
 }));

@@ -6,7 +6,8 @@ import "@/shared/testing/workspace-test-env";
 import { mock } from "bun:test";
 import sharp from "sharp";
 
-mock.module("next/cache", () => ({ cacheLife: () => undefined }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, cacheLife: () => undefined }));
 
 const tile = await sharp({
   create: { width: 256, height: 256, channels: 3, background: "#aad3df" },

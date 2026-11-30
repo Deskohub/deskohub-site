@@ -17,7 +17,9 @@ let discountGroupsResult: Effect.Effect<
   readonly DotyposDiscountGroup[],
   DotyposReadFailure
 > = Effect.succeed([]);
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));

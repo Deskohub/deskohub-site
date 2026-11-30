@@ -20,7 +20,9 @@ import {
 } from "./account-layout-navigation";
 import { requireHydratedAccountLink } from "./account-link.test-utils";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ refresh: () => undefined }),
 }));
 

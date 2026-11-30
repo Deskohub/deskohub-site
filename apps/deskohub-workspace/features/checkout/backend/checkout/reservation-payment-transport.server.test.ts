@@ -99,7 +99,11 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   RequestCaller: { protectedReservation: () => ({}) },
   withWorkspaceRpcClient: () => Effect.sync(() => reply),
 }));
+const workspaceBackendPreview = await import(
+  "@/shared/rpc/workspace-backend-preview.server"
+);
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...workspaceBackendPreview,
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 
