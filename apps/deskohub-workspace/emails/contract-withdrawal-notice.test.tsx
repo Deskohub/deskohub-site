@@ -4,7 +4,7 @@ import { m } from "@/features/i18n";
 import { staffLocale } from "@/shared/backend/staff-locale";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney } from "@/shared/money/money";
-import { contractWithdrawalNoticePreviewProps } from "./_fixtures/preview-props";
+import { createContractWithdrawalNoticePreviewProps } from "./_fixtures/preview-props";
 import {
   ContractWithdrawalNoticeEmail,
   contractWithdrawalNoticeEmailSubject,
@@ -25,7 +25,7 @@ test.each([
   "a %s notice retains the statement amount and directs staff to the current refund balance",
   async (contractKind, contractLabel, refundBasis) => {
     const { adminUrl: _reservationUrl, ...preview } =
-      contractWithdrawalNoticePreviewProps;
+      createContractWithdrawalNoticePreviewProps();
     const props = {
       ...preview,
       contractKind,

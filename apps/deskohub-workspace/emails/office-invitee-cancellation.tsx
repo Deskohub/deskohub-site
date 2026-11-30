@@ -11,7 +11,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { officeInviteeCancellationPreviewProps } from "./_fixtures/office-invitee-preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createOfficeInviteeCancellationPreviewProps } from "./_fixtures/office-invitee-preview-props";
 
 export type OfficeInviteeCancellationEmailProps = {
   readonly locale: Locale;
@@ -57,7 +58,9 @@ export function OfficeInviteeCancellationEmail(
   );
 }
 
-OfficeInviteeCancellationEmail.PreviewProps =
-  officeInviteeCancellationPreviewProps;
+setLazyPreviewProps(
+  OfficeInviteeCancellationEmail,
+  createOfficeInviteeCancellationPreviewProps
+);
 
 export default OfficeInviteeCancellationEmail;

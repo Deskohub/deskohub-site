@@ -6,13 +6,13 @@ import { staffLocale } from "@/shared/backend/staff-locale";
 import { reservationEmailDetails } from "./_components/reservation-email-details";
 import {
   contactBusinessPreviewProps,
-  customerReservationPreviewProps,
+  createCustomerReservationPreviewProps,
+  createReservationAuthorPreviewProps,
+  createReservationCancellationPreviewProps,
+  createReservationNotificationPreviewProps,
+  createReservationRestorationPreviewProps,
   invoiceCancellationNoticePreviewProps,
   invoiceDeliveryPreviewProps,
-  reservationAuthorPreviewProps,
-  reservationCancellationPreviewProps,
-  reservationNotificationPreviewProps,
-  reservationRestorationPreviewProps,
   workspaceCampaignPreviewProps,
 } from "./_fixtures/preview-props";
 import { ContactBusinessEmail } from "./contact-business";
@@ -49,16 +49,18 @@ describe("Workspace React Email templates", () => {
 
   test("renders the author confirmation with only its status link", async () => {
     const html = await render(
-      <ReservationAuthorEmail {...reservationAuthorPreviewProps} />
+      <ReservationAuthorEmail {...createReservationAuthorPreviewProps()} />
     );
 
-    expect(html).toContain(`href="${reservationAuthorPreviewProps.statusUrl}"`);
     expect(html).toContain(
-      reservationAuthorPreviewProps.reservation.placement.table.name
+      `href="${createReservationAuthorPreviewProps().statusUrl}"`
+    );
+    expect(html).toContain(
+      createReservationAuthorPreviewProps().reservation.placement.table.name
     );
     expect(html).not.toContain("accessToken");
     expect(html).not.toContain(
-      customerReservationPreviewProps.network.password
+      createCustomerReservationPreviewProps().network.password
     );
   });
 });
@@ -264,7 +266,7 @@ describe("reservation emails", () => {
       czechThenEnglish.map((locale) =>
         render(
           <CustomerReservationEmail
-            {...customerReservationPreviewProps}
+            {...createCustomerReservationPreviewProps()}
             locale={locale}
           />
         )
@@ -277,7 +279,7 @@ describe("reservation emails", () => {
 
   test("head an overnight stay's confirmation with its start and end", async () => {
     const overnight = {
-      ...customerReservationPreviewProps.reservation,
+      ...createCustomerReservationPreviewProps().reservation,
       reservationDetails: {
         kind: "cowork",
         entryTier: "reserved-desk",
@@ -294,11 +296,15 @@ describe("reservation emails", () => {
     const [overnightEmail, dayEmail] = await Promise.all([
       render(
         <CustomerReservationEmail
-          {...customerReservationPreviewProps}
+          {...createCustomerReservationPreviewProps()}
           reservation={overnight}
         />
       ),
-      render(<CustomerReservationEmail {...customerReservationPreviewProps} />),
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+        />
+      ),
     ]);
 
     expect(overnightEmail).toContain(stay);
@@ -307,21 +313,26 @@ describe("reservation emails", () => {
 
   test("link the customer confirmation to its access page and invoice", async () => {
     const html = await render(
-      <CustomerReservationEmail {...customerReservationPreviewProps} />
+      <CustomerReservationEmail {...createCustomerReservationPreviewProps()} />
     );
 
     expect(html).toContain(
-      `href="${customerReservationPreviewProps.accessUrl}"`
+      `href="${createCustomerReservationPreviewProps().accessUrl}"`
     );
     expect(html).toContain(
-      `href="${customerReservationPreviewProps.invoiceUrl}"`
+      `href="${createCustomerReservationPreviewProps().invoiceUrl}"`
     );
   });
 
   test("show the Wi-Fi and its QR code only when the customer gets them", async () => {
-    const { network, ...withoutNetwork } = customerReservationPreviewProps;
+    const { network, ...withoutNetwork } =
+      createCustomerReservationPreviewProps();
     const [withNetwork, withoutNetworkHtml] = await Promise.all([
-      render(<CustomerReservationEmail {...customerReservationPreviewProps} />),
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+        />
+      ),
       render(<CustomerReservationEmail {...withoutNetwork} />),
     ]);
 
@@ -334,12 +345,12 @@ describe("reservation emails", () => {
   });
 
   test("show the table only when the reservation has one", async () => {
-    const { reservation } = customerReservationPreviewProps;
+    const { reservation } = createCustomerReservationPreviewProps();
     const tableName = "Window desk A";
     const [assigned, unplaced] = await Promise.all([
       render(
         <CustomerReservationEmail
-          {...customerReservationPreviewProps}
+          {...createCustomerReservationPreviewProps()}
           reservation={{
             ...reservation,
             placement: { table: { mode: "assigned", name: tableName } },
@@ -351,7 +362,7 @@ describe("reservation emails", () => {
       ),
       render(
         <CustomerReservationEmail
-          {...customerReservationPreviewProps}
+          {...createCustomerReservationPreviewProps()}
           reservation={{ ...reservation, placement: {} }}
         />,
         { plainText: true }
@@ -367,7 +378,7 @@ describe("reservation emails", () => {
       czechThenEnglish.map((locale) =>
         render(
           <ReservationAuthorEmail
-            {...reservationAuthorPreviewProps}
+            {...createReservationAuthorPreviewProps()}
             locale={locale}
           />
         )
@@ -380,26 +391,32 @@ describe("reservation emails", () => {
 
   test("write the staff notification in the staff locale", async () => {
     const html = await render(
-      <ReservationNotificationEmail {...reservationNotificationPreviewProps} />
+      <ReservationNotificationEmail
+        {...createReservationNotificationPreviewProps()}
+      />
     );
 
     expect(html).toContain(`lang="${staffLocale}"`);
-    expect(html).toContain(reservationNotificationPreviewProps.reservation.id);
-    expect(html).toContain(reservationNotificationPreviewProps.customer.email);
+    expect(html).toContain(
+      createReservationNotificationPreviewProps().reservation.id
+    );
+    expect(html).toContain(
+      createReservationNotificationPreviewProps().customer.email
+    );
   });
 
   test("list the customer's phone only when they gave one", async () => {
-    const { customer } = reservationNotificationPreviewProps;
+    const { customer } = createReservationNotificationPreviewProps();
     const [withPhone, withoutPhone] = await Promise.all([
       render(
         <ReservationNotificationEmail
-          {...reservationNotificationPreviewProps}
+          {...createReservationNotificationPreviewProps()}
         />,
         { plainText: true }
       ),
       render(
         <ReservationNotificationEmail
-          {...reservationNotificationPreviewProps}
+          {...createReservationNotificationPreviewProps()}
           customer={{ ...customer, phone: " " }}
         />,
         { plainText: true }
@@ -415,7 +432,7 @@ describe("reservation emails", () => {
       czechThenEnglish.map((locale) =>
         render(
           <ReservationCancellationEmail
-            {...reservationCancellationPreviewProps}
+            {...createReservationCancellationPreviewProps()}
             locale={locale}
           />
         )
@@ -425,7 +442,7 @@ describe("reservation emails", () => {
     expect(czech).toContain('lang="cs-CZ"');
     expect(english).toContain('lang="en-US"');
     expect(english).toContain(
-      reservationCancellationPreviewProps.reservation.id
+      createReservationCancellationPreviewProps().reservation.id
     );
   });
 });
@@ -438,7 +455,7 @@ describe("reservation restoration email", () => {
   test.each(locales)(
     "renders in %s with the booking details and the access link",
     async (locale) => {
-      const props = { ...reservationRestorationPreviewProps, locale };
+      const props = { ...createReservationRestorationPreviewProps(), locale };
       const [html, text] = await Promise.all([
         render(<ReservationRestorationEmail {...props} />),
         render(<ReservationRestorationEmail {...props} />, { plainText: true }),
@@ -460,7 +477,7 @@ describe("reservation restoration email", () => {
   );
 
   test("shows the reservation ID even when no access link was issued", async () => {
-    const { locale, reservation } = reservationRestorationPreviewProps;
+    const { locale, reservation } = createReservationRestorationPreviewProps();
     const html = await render(
       <ReservationRestorationEmail locale={locale} reservation={reservation} />
     );
