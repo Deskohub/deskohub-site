@@ -2,7 +2,10 @@ import "server-only";
 
 import type { EmailDeliveryObserver } from "@deskohub/email";
 import { Effect } from "effect";
-import { unclassifiedTraffic } from "@/shared/agent-traffic/agent-traffic";
+import {
+  agentTrafficProperties,
+  unclassifiedTraffic,
+} from "@/shared/agent-traffic/agent-traffic";
 import { ServerAnalytics } from "./server-analytics.service";
 
 /**
@@ -20,7 +23,10 @@ export const makeEmailFallbackAnalyticsObserver = Effect.map(
         Effect.andThen(
           analytics.capture({
             name: "email provider fallback",
-            subject: { kind: "anonymous", traffic: unclassifiedTraffic },
+            subject: {
+              kind: "anonymous",
+              agentTraffic: agentTrafficProperties(unclassifiedTraffic),
+            },
             properties: {
               stream: fallback.stream,
               category: fallback.category,
