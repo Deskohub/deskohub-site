@@ -139,6 +139,7 @@ const nextConfig = {
     "@deskohub/workspace-backend",
     "@deskohub/workspace-customer-api",
     "@deskohub/workspace-domain",
+    "@deskohub/workspace-email-body",
     "@deskohub/workspace-rpc",
     "@deskohub/workspace-telemetry",
   ],
