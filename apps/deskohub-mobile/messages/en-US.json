@@ -1095,7 +1095,7 @@
   "booking_checkout_line_team_table": "Team Table",
   "booking_team_table_for_seats": "Table for {seats}",
   "booking_team_table_size": "Table size",
-  "booking_team_table_first_hour_rate": "{price} for the first hour",
+  "booking_team_table_first_hour_rate": "{price} for first hour",
   "booking_team_table_following_hour_rate": "+ {price} for every following hour",
   "booking_team_table_billing_note": "Billed in 15-minute steps. Bookings under 1 hour cost less.",
   "booking_team_table_first_hour_line": "First hour",
