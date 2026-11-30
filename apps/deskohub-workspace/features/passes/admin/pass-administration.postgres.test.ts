@@ -6,11 +6,11 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { Effect, Layer, Result, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { ReservationRestorationService } from "@/features/administration/reservation-restoration.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
@@ -84,7 +84,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
                 listLimitations: () => Effect.succeed([]),
               }),
-              Layer.mock(ReservationAdministrationService, {})
+              Layer.mock(PassReservationCanceller, {})
             )
           )
         )
@@ -299,9 +299,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         run(
           applyPackAdjustment(request).pipe(
             Effect.flatMap(completePassChange),
-            Effect.provide(
-              Layer.mock(ReservationAdministrationService, { cancel })
-            )
+            Effect.provide(Layer.mock(PassReservationCanceller, { cancel }))
           )
         );
       const completed = await complete();
