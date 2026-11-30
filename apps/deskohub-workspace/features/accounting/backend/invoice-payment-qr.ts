@@ -1,4 +1,5 @@
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
+import { findInvoicePaymentAccount } from "@deskohub/workspace-backend/features/accounting/manual-invoice";
 import { BigDecimal, Data, Effect } from "effect";
 import type { InvoiceDocument } from "@/features/accounting/invoice";
 import {
@@ -6,7 +7,6 @@ import {
   getInvoiceTotal,
   InvoiceSettlement,
 } from "@/features/accounting/invoice-settlement";
-import { findInvoicePaymentAccount } from "@/features/accounting/manual-invoice";
 import {
   findWorkspaceCurrencyDefinition,
   type WorkspaceCurrencyCode,
