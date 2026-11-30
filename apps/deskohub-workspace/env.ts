@@ -1,10 +1,14 @@
+import {
+  type WorkspaceRuntimeEnv,
+  workspaceEnvValidationOptions,
+} from "@deskohub/workspace-backend/shared/env/workspace-env";
 import { createEnv } from "@t3-oss/env-nextjs";
-import { Predicate } from "effect";
 import { workspaceClientEnvSchema } from "./client-env.schema";
 import {
   createEnvironmentSchema,
   workspaceServerEnvSchema,
 } from "./env.schema";
+import type { PostHogFeatureFlagKey } from "./features/feature-flags/generated/contract";
 import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
 
 // Next only transforms statically named environment accesses. Key rotation is
@@ -19,94 +23,20 @@ const accountingDocumentSnapshotSecrets: Readonly<
 // The Vercel stage identifies its host even when Workspace sets another stage.
 export const vercelHostStage = process.env.VERCEL_ENV;
 
-type WorkspaceRuntimeEnv = Readonly<
-  Record<
-    | keyof typeof workspaceServerEnvSchema.fields
-    | keyof typeof workspaceClientEnvSchema.fields,
-    string | undefined
-  >
->;
-
 /**
  * Validates a runtime environment, reporting failures without echoing
  * configured values. `env` below supplies the statically named
  * `process.env` reads that Next requires.
  */
-export const createWorkspaceEnv = (runtimeEnv: WorkspaceRuntimeEnv) =>
+export const createWorkspaceEnv = (
+  runtimeEnv: WorkspaceRuntimeEnv<PostHogFeatureFlagKey>
+) =>
   createEnv({
     server: workspaceServerEnvSchema.fields,
     client: workspaceClientEnvSchema.fields,
     runtimeEnv: { ...runtimeEnv },
     createFinalSchema: createEnvironmentSchema,
-    emptyStringAsUndefined: true,
-    onValidationError: (error) => {
-      const sanitizedError = error.map((issue) => {
-        const hasPath = (key: string) =>
-          issue.path?.some((segment) =>
-            Predicate.isObject(segment) ? segment.key === key : segment === key
-          );
-
-        if (hasPath("POSTHOG_FEATURE_FLAG_OVERRIDES")) {
-          return {
-            ...issue,
-            message: "Invalid PostHog feature flag override configuration.",
-          };
-        }
-
-        if (hasPath("BETTER_AUTH_SECRETS")) {
-          return {
-            ...issue,
-            message: "Invalid Better Auth secret configuration.",
-          };
-        }
-
-        if (hasPath("REVIEW_ACCOUNT_CREDENTIALS")) {
-          return {
-            ...issue,
-            message: "Invalid review account credential configuration.",
-          };
-        }
-
-        if (hasPath("IGLOOHOME_CLIENT_SECRET")) {
-          return {
-            ...issue,
-            message: "Invalid Igloohome client credential configuration.",
-          };
-        }
-
-        if (hasPath("EMAIL_API_KEY")) {
-          return {
-            ...issue,
-            message: "Invalid email delivery configuration.",
-          };
-        }
-
-        if (hasPath("ANALYTICS_WAREHOUSE_SOURCE_TOKEN")) {
-          return {
-            ...issue,
-            message: "Invalid analytics warehouse source token configuration.",
-          };
-        }
-
-        if (hasPath("CRON_SECRET")) {
-          return {
-            ...issue,
-            message: "Invalid production cron authentication configuration.",
-          };
-        }
-
-        return issue;
-      });
-
-      throw new Error(
-        `Invalid workspace environment variables: ${JSON.stringify(sanitizedError, null, 2)}`
-      );
-    },
-    onInvalidAccess: (variable) => {
-      throw new Error(
-        `Attempted to access server-side workspace environment variable '${variable}' on the client`
-      );
-    },
+    ...workspaceEnvValidationOptions,
   });
 
 export const env = createWorkspaceEnv({
