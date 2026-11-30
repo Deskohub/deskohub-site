@@ -10,7 +10,7 @@ import {
   type ReservationDeliveryReportError,
   ReservationFulfillment,
 } from "./reservation-fulfillment.service";
-import { customerAccessEmailKind } from "./workspace-reservation-email.service";
+import { customerAccessEmailKind } from "./customer-access-email-kind";
 
 /** Keeps the webhook's error code and message for each unapplied report. */
 const unappliedReportError = (

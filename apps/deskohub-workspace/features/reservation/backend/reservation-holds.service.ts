@@ -3,7 +3,7 @@ import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
-import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
+import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { PassDayMoves } from "@/features/passes/backend/unlimited-pass-day-moves";
