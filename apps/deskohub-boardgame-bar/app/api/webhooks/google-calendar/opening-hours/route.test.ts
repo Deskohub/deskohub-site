@@ -7,8 +7,7 @@ setBoardgameTestEnv();
 const revalidateTag = mock(() => undefined);
 
 mock.module("server-only", () => ({}));
-const nextCache = await import("next/cache");
-mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
+mock.module("next/cache", () => ({ revalidateTag }));
 
 const cronSecret = process.env.CRON_SECRET;
 if (!cronSecret) throw new Error("Test CRON_SECRET is missing");

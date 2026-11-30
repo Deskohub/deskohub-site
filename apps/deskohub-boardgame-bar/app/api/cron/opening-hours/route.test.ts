@@ -10,8 +10,7 @@ setBoardgameTestEnv();
 mock.module("server-only", () => ({}));
 
 const revalidateTag = mock(() => undefined);
-const nextCache = await import("next/cache");
-mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
+mock.module("next/cache", () => ({ revalidateTag }));
 
 type WatchChanges = IOpeningHoursCalendarService["watchChanges"];
 

@@ -2,9 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 let requestHeaders = new Headers();
 
-const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
-  ...nextHeaders,
   headers: mock(async () => requestHeaders),
 }));
 
