@@ -16,6 +16,7 @@ import {
   campaignIdSchema,
 } from "../campaign-identifiers";
 import { CampaignConfirmationRejected, CampaignReadOnly } from "../errors";
+import { calendarExpressionPhrasingLayer } from "./calendar-expression-phrasing";
 
 const { access } = await mockAdministrationActionRequest({
   administrator: "campaign-operations-actions",
@@ -343,7 +344,9 @@ describe("composer preview", () => {
         Effect.provide(
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
-            StubbedCampaignOperations.Live
+            StubbedCampaignOperations.Live.pipe(
+              Layer.provide(calendarExpressionPhrasingLayer)
+            )
           )
         )
       )
