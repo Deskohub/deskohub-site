@@ -1,9 +1,9 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { stripLocaleFromPathname } from "@deskohub/i18n/pathname";
 import {
   getWorkspaceCanonicalUrl,
   workspaceSiteOrigin,
 } from "@/shared/utils/site-constants";
-import { locales } from "./routing";
 
 /**
  * A page's locale-agnostic URL: absolute, on the production origin, with no

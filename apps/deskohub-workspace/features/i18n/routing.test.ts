@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import {
+  localeConfig,
+  localeCookieName as registryLocaleCookieName,
+} from "@deskohub/i18n/locale-routing";
+import { cookieName, locales } from "./paraglide/runtime.js";
 import { getLocalizedPagePath, getUnprefixedPagePath } from "./routing";
+
+describe("locale routing", () => {
+  test("matches the locales and cookie Paraglide compiles", () => {
+    expect(registryLocaleCookieName).toBe(cookieName);
+    expect([...localeConfig.locales]).toEqual([...locales]);
+  });
+});
 
 describe("page paths", () => {
   test("drops the locale segment for a locale-agnostic path", () => {

@@ -1,10 +1,10 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import {
   parseLocalizedPathname,
   prefixPathnameWithLocale,
 } from "@deskohub/i18n/pathname";
 import { preferredMediaType } from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
 import type { Locale } from "@/features/i18n";
-import { locales } from "@/features/i18n/routing";
 import { isPublicPagePathname, type PublicPagePathname } from "./public-pages";
 
 // The proxy imports this module, so it stays clear of the message catalogs

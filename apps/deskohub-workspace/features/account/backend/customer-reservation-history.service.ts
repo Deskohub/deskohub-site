@@ -4,6 +4,7 @@ import {
   DotyposService,
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
+import { defaultLocale } from "@deskohub/i18n/locale-routing";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
   and,
@@ -26,7 +27,7 @@ import {
   unlimitedPassDayMoves,
   workspaceReservations,
 } from "@/db/schema";
-import { defaultLocale, type Locale } from "@/features/i18n";
+import type { Locale } from "@/features/i18n";
 import { isEndedUnpaidPaymentState } from "@/features/order";
 import {
   type BookedInterval,

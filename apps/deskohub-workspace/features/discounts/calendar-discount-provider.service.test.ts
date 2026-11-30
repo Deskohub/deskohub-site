@@ -6,6 +6,7 @@ import type {
   IGoogleCalendarService,
 } from "@deskohub/google-calendar";
 import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -14,7 +15,6 @@ import {
   salesCalendarIdSchema,
   workspaceLimitationsCalendarIdSchema,
 } from "@/shared/backend/config/calendar-resource.config";
-import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 import {
   CalendarDiscountProvider,
   type ICalendarDiscountProvider,

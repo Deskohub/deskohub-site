@@ -4,10 +4,10 @@ import {
   DotyposService,
 } from "@deskohub/dotypos";
 import { withReservationWriteInvalidation } from "@deskohub/workspace-backend/shared/dotypos-reservation-write-invalidation";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { Effect, Layer, Schema } from "effect";
 import { env } from "@/env";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
-import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 
 export const WorkspaceDotyposRuntimeConfigLayer = Layer.effect(
   DotyposRuntimeConfig,

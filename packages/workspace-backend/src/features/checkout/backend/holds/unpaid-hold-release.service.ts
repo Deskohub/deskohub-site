@@ -194,7 +194,7 @@ const releasableReservationStates: ReadonlySet<string> = new Set([
  * indefinitely. A fresher claim belongs to a run that is still going, whatever
  * its reason: only its claimant records the outcome.
  */
-const staleHoldCancellationAfter = Temporal.Duration.from({ minutes: 10 });
+const staleHoldCancellationAfter = { minutes: 10 } as const;
 
 /** The other run's claim, while it is fresh; nothing once it is stale. */
 const freshClaimInProgress = (

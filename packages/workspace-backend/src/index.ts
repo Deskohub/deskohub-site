@@ -15,6 +15,7 @@ export { ReferralRpcHandlers } from "./features/referrals/referral-rpc-handlers"
 export { ReservationAccessRpcHandlers } from "./features/reservation/access-rpc-handlers";
 export { ReservationAvailabilityRpcHandlers } from "./features/reservation/availability-rpc-handlers";
 export { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rpc-handlers";
+export { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-handlers";
 export { WorkspaceBackendLive } from "./workspace-backend";
 export {
   CallerContextLive,

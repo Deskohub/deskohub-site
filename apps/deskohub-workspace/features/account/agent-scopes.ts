@@ -3,7 +3,6 @@ export {
   administrationAgentScope,
   agentScopes,
   type CustomerAgentScope,
-  customerAgentScopes,
   customerPassesAgentScope,
   isAgentScope,
   offlineAccessAgentScope,

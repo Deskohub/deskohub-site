@@ -8,8 +8,9 @@ import {
   type EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
+import { InvoiceEmailDeliveryError } from "@deskohub/workspace-backend/features/accounting/invoice-email-delivery-error";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Data, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { env } from "@/env";
 import { isLineItemInvoiceDocument } from "@/features/accounting/invoice";
 import type { InvoiceEmailDeliveryFailureCode } from "@/features/accounting/invoice-email-delivery";
@@ -23,22 +24,7 @@ import type { CorrectiveDocumentPdfRenderingError } from "./corrective-document-
 import type { Invoice } from "./invoice.repository";
 import type { InvoicePdfRenderingError } from "./invoice-pdf";
 
-export class InvoiceEmailDeliveryError extends Data.TaggedError(
-  "InvoiceEmailDeliveryError"
-)<{
-  readonly code:
-    | "delivery_recipient_unavailable"
-    | "delivery_in_progress"
-    | "email_delivery_failed"
-    | "invoice_cancelled"
-    | "invoice_load_failed"
-    | "pdf_render_failed"
-    | "persistence_failed";
-  readonly paymentAttemptId: string;
-  readonly message: string;
-  readonly customerDelivered?: boolean;
-  readonly cause?: unknown;
-}> {}
+export { InvoiceEmailDeliveryError };
 
 export const deliveryError = (
   input: Omit<

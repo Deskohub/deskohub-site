@@ -3,6 +3,10 @@ import {
   EmailConfigTag,
   EmailServiceError,
 } from "@deskohub/email/backend/service";
+import {
+  isSupportedLocale as isLocale,
+  type SupportedLocale as Locale,
+} from "@deskohub/i18n/locale-registry";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type {
@@ -24,7 +28,6 @@ import {
   officeInviteeRestorationEmailSubject,
 } from "@/emails/office-invitee-restoration";
 import { env } from "@/env";
-import { isLocale, type Locale } from "@/features/i18n";
 import type { InviteeEmail } from "@/features/office/office-people";
 import { getReservationInvitationPath } from "@/features/reservation/backend/protected-reservation-path";
 import {

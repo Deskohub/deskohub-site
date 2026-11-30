@@ -6,6 +6,12 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
+import {
+  type BookedWorkspaceReservation,
+  ReservationBookingDetails,
+  ReservationBookingDetailsError,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-booking-details";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -98,17 +104,76 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       )
     )
   );
+  // What Dotypos holds for each booking comes from the synthetic provider map.
+  const bookingDetails = Layer.effect(
+    ReservationBookingDetails,
+    Effect.gen(function* () {
+      const reservations = yield* WorkspaceReservationRepository;
+      const read = (reservation: BookedWorkspaceReservation) => {
+        const provider = providerReservations.get(reservation.id);
+        if (!provider?.reservedFrom || !provider.reservedUntil) {
+          return Effect.fail(
+            new ReservationBookingDetailsError({
+              reservationId: reservation.id,
+              errorCode: "dotypos_reservation_load_failed",
+              message: "Synthetic provider reservation is missing.",
+            })
+          );
+        }
+        return Effect.succeed({
+          dotyposReservationId: provider.dotyposReservationId,
+          reservationDetails: reservation.reservationDetails,
+          reservedFrom: provider.reservedFrom,
+          reservedUntil: provider.reservedUntil,
+          seats: 1,
+        });
+      };
+      return {
+        read,
+        get: (id) =>
+          reservations.findById(id).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ReservationBookingDetailsError({
+                  reservationId: id,
+                  errorCode: "reservation_load_failed",
+                  message: "Workspace reservation could not be loaded.",
+                  cause,
+                })
+            ),
+            Effect.flatMap((reservation) =>
+              reservation
+                ? read(reservation)
+                : Effect.fail(
+                    new ReservationBookingDetailsError({
+                      reservationId: id,
+                      errorCode: "reservation_load_failed",
+                      message: "Workspace reservation was not found.",
+                    })
+                  )
+            )
+          ),
+      };
+    })
+  );
   const snapshots = new Map<string, unknown>();
+  const snapshotLayer = Layer.mock(AccountingDocumentSnapshots, {
+    findPassPurchase: (id) => Effect.succeed(snapshots.get(id)),
+  });
   const layer = EntryPackWithdrawals.Default.pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        storage,
-        cancellation,
-        reservationDetails,
-        Layer.mock(AccountingDocumentSnapshots, {
-          findPassPurchase: (id) => Effect.succeed(snapshots.get(id)),
-        })
+    Layer.provide(
+      EntryPackWithdrawalContracts.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            bookingDetails.pipe(Layer.provide(storage)),
+            storage,
+            snapshotLayer
+          )
+        )
       )
+    ),
+    Layer.provideMerge(
+      Layer.mergeAll(storage, cancellation, reservationDetails, snapshotLayer)
     )
   );
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
