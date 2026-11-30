@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import { makeCheckoutCallbackUrls } from "./checkout-callback-urls";
 
 const origin = "https://workspace.example.test";
@@ -40,4 +41,14 @@ test("omits the bypass and an unknown outcome outside preview", () => {
       outcome: "unknown",
     })
   ).toBe("/cs-CZ/reservation/status/order-1");
+});
+
+test("returns an app checkout's pass purchase to its status screen", () => {
+  const urls = makeCheckoutCallbackUrls({ origin, bypassSecret: "synthetic" });
+  expect(urls.passPurchaseReturnDestination("native-app", "order-1")).toBe(
+    `${nativeApp.scheme}://passes/purchases/order-1?after=payment`
+  );
+  expect(urls.passPurchaseReturnDestination("web-app", "order-1")).toBe(
+    `${origin}/app/passes/purchases/order-1?after=payment&x-vercel-protection-bypass=synthetic&x-vercel-set-bypass-cookie=true`
+  );
 });

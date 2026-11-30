@@ -17,6 +17,8 @@ import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/b
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
+import { CoworkPassesReleaseGateForRun } from "./cowork-passes-release-gate";
+import { PassCheckoutPaymentLive } from "./pass-checkout-runtime.server";
 
 const passPricing = DiscountService.Live.pipe(
   Layer.provide(ReferralReleaseGateForRun)
@@ -27,7 +29,8 @@ const buyerCheckout = Layer.mergeAll(
   WorkspaceFeatureFlagService.Default,
   CustomerAccountContactService.ForProvidedAuthentication,
   CustomerAccountSections.ForProvidedAuthentication,
-  passPricing
+  passPricing,
+  PassCheckoutPaymentLive
 );
 
 const availability = Layer.mergeAll(
@@ -47,7 +50,11 @@ const begin = Layer.mergeAll(buyerCheckout, availability);
 export const customerPassPurchaseLayers = {
   begin,
   reprice: buyerCheckout,
-  agentStart: Layer.mergeAll(begin, SealedStateKeys.Default),
+  agentStart: Layer.mergeAll(
+    begin,
+    SealedStateKeys.Default,
+    CoworkPassesReleaseGateForRun
+  ),
   availability,
   payment: Layer.mergeAll(
     buyerCheckout,
@@ -66,6 +73,7 @@ export const customerPassPurchaseLayers = {
     AccountingStorage.Live,
     WorkspaceFeatureFlagService.Default,
     ProviderPaymentFinalizationService.Live,
-    LatePaymentVerificationService.Live
+    LatePaymentVerificationService.Live,
+    PassCheckoutPaymentLive
   ),
 };

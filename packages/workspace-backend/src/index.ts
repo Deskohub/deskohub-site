@@ -12,6 +12,7 @@ export { AdminEmailsRpcHandlers } from "./features/email-campaigns/admin-emails-
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
 export { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";
 export { MobileRpcHandlers } from "./features/mobile/mobile-rpc-handlers";
+export { PassesCheckoutRpcHandlers } from "./features/passes/passes-checkout-rpc-handlers";
 export { PassesRpcHandlers } from "./features/passes/passes-rpc-handlers";
 export { ReferralRpcHandlers } from "./features/referrals/referral-rpc-handlers";
 export { ReservationAccessRpcHandlers } from "./features/reservation/access-rpc-handlers";

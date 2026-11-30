@@ -64,7 +64,6 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { DiscountService } from "@/features/discounts/discount.service";
-import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { m } from "@/features/i18n";
 import {
   getPaymentSubmitLegalDocuments,
@@ -101,6 +100,7 @@ import {
   canConfirmUnlimitedPass,
   settlePassPurchase,
 } from "./entry-pack-settlement";
+import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import {
   reconcilePassPurchases,
   reconcileUnlimitedPassReleases,
@@ -355,9 +355,7 @@ for (const { boundary, daysAhead } of [
                 withActiveAccount: (_id, work) =>
                   Effect.provideService(work, HeldCustomerAccount, session),
               }),
-              Layer.mock(WorkspaceFeatureFlagService, {
-                isEnabled: () => Effect.succeed(true),
-              }),
+              passCheckoutTestServices(Effect.succeed(true)),
               Layer.succeed(
                 OrderPaymentHandlers,
                 OrderPaymentHandlers.make({ "pass-purchase": handler }, () =>
@@ -546,9 +544,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           Layer.mock(CurrentCustomerAccount, {
             requireActive: Effect.succeed(session),
           }),
-          Layer.mock(WorkspaceFeatureFlagService, {
-            isEnabled: () => Effect.succeed(true),
-          }),
+          passCheckoutTestServices(Effect.succeed(true)),
           Layer.succeed(
             OrderPaymentHandlers,
             OrderPaymentHandlers.make({ "pass-purchase": handler }, () =>

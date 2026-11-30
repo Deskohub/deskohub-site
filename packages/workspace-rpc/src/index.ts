@@ -178,6 +178,12 @@ export {
   UnlimitedStartDatesRequest,
 } from "./passes";
 export {
+  PassCheckoutRefused,
+  PassCheckoutRequests,
+  PassCheckoutResults,
+  PassesCheckoutRpcs,
+} from "./passes-checkout";
+export {
   ReferralNoticeAccessRefused,
   ReferralsRpcs,
   ReferralsUnavailable,

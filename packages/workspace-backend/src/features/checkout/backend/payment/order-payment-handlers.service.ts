@@ -38,7 +38,7 @@ interface PaymentAdmissionDetails {
 export type PaymentAdmissionDetailsFor<Kind extends OrderKind> =
   PaymentAdmissionDetails[Kind];
 
-type HandlersByKind = {
+export type HandlersByKind = {
   readonly [Kind in OrderKind]?: AdmittingOrderPaymentHandler<
     PaymentAdmissionDetailsFor<Kind>
   >;

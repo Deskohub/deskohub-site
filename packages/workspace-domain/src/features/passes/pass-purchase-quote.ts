@@ -28,5 +28,6 @@ export const withPassPurchaseCoffee = (
 
 export type PassPurchaseQuote = typeof passPurchaseQuoteCodec.Type;
 
+/** The coffee add-on the catalog charges, or none when it was not chosen. */
 export const catalogCoffeeAmountMinor = (unlimitedCoffee?: boolean | null) =>
   unlimitedCoffee ? unlimitedPassCoffeePrice.value : null;
