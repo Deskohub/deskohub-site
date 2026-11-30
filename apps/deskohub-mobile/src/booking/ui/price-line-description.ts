@@ -114,10 +114,22 @@ const chargeDescription = (
       };
     case "Coffee":
       return { label: m.booking_checkout_line_coffee({}, { locale }) };
-    case "TeamTableBase":
-      return { label: m.booking_team_table_base_fee({}, { locale }) };
-    case "TeamTableUsage":
-      return { label: m.booking_team_table_usage_fee({}, { locale }) };
+    case "TeamTableFirstHour":
+      return { label: m.booking_team_table_first_hour_line({}, { locale }) };
+    case "TeamTableAdditionalTime":
+      return {
+        label: m.booking_team_table_additional_time_line(
+          { minutes: subject.minutes },
+          { locale }
+        ),
+      };
+    case "TeamTableShortBooking":
+      return {
+        label: m.booking_team_table_short_booking_line(
+          { minutes: subject.minutes },
+          { locale }
+        ),
+      };
     case "Workstation":
       return {
         label: m.booking_checkout_line_workstation({}, { locale }),

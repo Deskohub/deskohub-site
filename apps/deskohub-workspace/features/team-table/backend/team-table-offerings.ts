@@ -5,6 +5,7 @@ import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { getPublicOfferingAdvertisedPrice } from "@/features/checkout/public-offerings";
+import { getTableUsageAmount } from "@/features/checkout/table-product-catalog";
 import type { Locale } from "@/features/i18n";
 import {
   getTableAdvertisedPriceReservation,
@@ -48,6 +49,7 @@ export const loadTeamTableOfferings = Effect.fn("teamTable.loadOfferings")(
               name,
               price: payment.undiscountedPrice,
               advertisedPrice: getPublicOfferingAdvertisedPrice(payment),
+              followingHourPrice: getTableUsageAmount(seats, 60),
               discountsComplete,
             }))
           );

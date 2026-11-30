@@ -94,7 +94,7 @@ describe("Team Table space", () => {
     }
   });
 
-  test("opens Team Table from one link that shows distinct per-size base and hourly rates", () => {
+  test("opens Team Table from one link that shows distinct per-size first-hour and following-hour rates", () => {
     const { links, onOpen } = renderChooser(
       AsyncResult.success({
         ...teamTableCatalog,
@@ -112,16 +112,19 @@ describe("Team Table space", () => {
     (table.props.onPress as () => void)();
     expect(onOpen).toHaveBeenCalledWith("table");
     const prices = findAll(table, "Text").map(textOf);
-    for (const [base, hourly] of [
-      [120, 40],
-      [240, 80],
+    for (const [firstHour, followingHour] of [
+      [160, 40],
+      [320, 80],
     ] as const) {
       expect(prices).toContain(
-        m.booking_team_table_rate(
-          {
-            base: formatMoney(czk(base), locale),
-            hourly: formatMoney(czk(hourly), locale),
-          },
+        m.booking_team_table_first_hour_rate(
+          { price: formatMoney(czk(firstHour), locale) },
+          { locale }
+        )
+      );
+      expect(prices).toContain(
+        m.booking_team_table_following_hour_rate(
+          { price: formatMoney(czk(followingHour), locale) },
           { locale }
         )
       );

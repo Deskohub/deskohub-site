@@ -14,6 +14,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { ChoiceList } from "../../ui/choice-list";
 import { Notice } from "../../ui/notice";
+import { Text } from "../../ui/text";
 import { space } from "../../ui/tokens";
 import {
   teamTableDatePreselectionOf,
@@ -64,7 +65,7 @@ import { selectionBar } from "./selection-bar";
 import {
   teamTableCapacities,
   teamTableCapacityLabel,
-  teamTableRateLabel,
+  teamTableRateLines,
 } from "./team-table-offerings";
 import { TeamTableTimeField } from "./team-table-time-field";
 
@@ -342,11 +343,18 @@ function TeamTableSelectionStep({
             <BookingSectionHeading first title={sizeLabel} />
             <ChoiceList
               label={sizeLabel}
-              choices={capacities.map((capacity) => ({
-                value: String(capacity.product.seats),
-                label: teamTableCapacityLabel(capacity.product.seats, locale),
-                description: teamTableRateLabel(capacity, locale),
-              }))}
+              choices={capacities.map((capacity) => {
+                const { firstHour, followingHour } = teamTableRateLines(
+                  capacity,
+                  locale
+                );
+                return {
+                  value: String(capacity.product.seats),
+                  label: teamTableCapacityLabel(capacity.product.seats, locale),
+                  description: firstHour,
+                  detail: followingHour,
+                };
+              })}
               selected={String(draft.seats)}
               onSelect={(value) => {
                 const seats = Number(value);
@@ -362,6 +370,9 @@ function TeamTableSelectionStep({
                 );
               }}
             />
+            <Text variant="hint" style={styles.billingNote}>
+              {m.booking_team_table_billing_note({}, { locale })}
+            </Text>
             {offering === undefined ? (
               <Notice
                 tone="warning"
@@ -538,5 +549,6 @@ function TeamTableRestartNotice({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   details: { paddingTop: space.lg },
+  billingNote: { paddingTop: space.sm },
   times: { gap: space.md },
 });

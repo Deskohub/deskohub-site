@@ -61,6 +61,11 @@ export const CustomerTeamTableOfferings = Schema.Struct({
       name: Schema.String,
       price: Money,
       advertisedPrice: CustomerAdvertisedPrice,
+      /**
+       * Regular price of each hour after the first. Older servers omit it;
+       * clients then derive it from `price`.
+       */
+      followingHourPrice: Schema.optionalKey(Money),
     })
   ),
 }).annotate({ identifier: "CustomerTeamTableOfferings" });
