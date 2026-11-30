@@ -1,21 +1,20 @@
-import "server-only";
-
-import {
-  ownedUnlimitedAutoRenewals,
-  unlimitedRenewalIntentOpen,
-} from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   unlimitedAutoRenewalAuthorizations as authorizations,
   orders,
   passPurchases,
-} from "@/db/schema";
-import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import type { OrderId } from "@/features/order";
-import { currentInstant } from "@/shared/utils/temporal";
+} from "../../../db/schema";
+import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
+import { requireVerifiedSession } from "../../account/backend/verified-customer-session";
+import {
+  ownedUnlimitedAutoRenewals,
+  unlimitedRenewalIntentOpen,
+} from "./unlimited-auto-renewals";
 
 export const cancelUnlimitedAutoRenewal = Effect.fn(
   "cancelUnlimitedAutoRenewal"
@@ -62,3 +61,12 @@ export const cancelUnlimitedAutoRenewal = Effect.fn(
     { passPurchaseOrderId: orderId }
   );
 });
+
+/**
+ * Stops the verified session's own Unlimited Pass renewal. A pending
+ * deletion is refused by the section's recheck under the account lock.
+ */
+export const cancelSessionUnlimitedAutoRenewal = (orderId: OrderId) =>
+  Effect.flatMap(requireVerifiedSession, ({ accountId }) =>
+    cancelUnlimitedAutoRenewal(accountId, orderId)
+  );

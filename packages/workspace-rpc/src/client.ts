@@ -72,6 +72,7 @@ import type {
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type {
   EntryPackGiftInvitationRequest,
+  PassOrderRequest,
   UnlimitedStartDatesRequest,
 } from "./passes";
 import type { PassCheckoutRequests } from "./passes-checkout";
@@ -362,6 +363,14 @@ export const makeWorkspaceRpcClient = () =>
       ) =>
         withBackendFailures(
           client("Passes.resolveEntryPackGiftInvitation", payload)
+        ),
+      resendEntryPackInvitation: (payload: typeof PassOrderRequest.Type) =>
+        withBackendFailures(
+          client("Passes.resendEntryPackInvitation", payload)
+        ),
+      cancelUnlimitedAutoRenewal: (payload: typeof PassOrderRequest.Type) =>
+        withBackendFailures(
+          client("Passes.cancelUnlimitedAutoRenewal", payload)
         ),
       beginEntryPackCheckout: (
         payload: typeof PassCheckoutRequests.beginEntryPack.Type
