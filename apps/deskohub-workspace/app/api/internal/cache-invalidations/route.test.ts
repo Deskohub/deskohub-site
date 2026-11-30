@@ -23,7 +23,8 @@ mock.module("@/env", () => ({
   },
 }));
 mock.module("@/shared/backend/service-route", () => ({ requireGoogleInvoker }));
-mock.module("next/cache", () => ({ revalidateTag }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
 
 const { POST } = await import("./route");
 
