@@ -2,7 +2,11 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { NexiOperationIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
-import { AdminPaymentsUnavailable } from "@deskohub/workspace-rpc";
+import {
+  AdminPaymentsUnavailable,
+  StaffOperationListRequest,
+  StaffOrderListRequest,
+} from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -55,9 +59,13 @@ const remote = mock(
     run: (client: PaymentsClient) => Effect.Effect<unknown, unknown>
   ) =>
     run({
-      listStaffOrders: answer("listStaffOrders"),
+      // The real client builds the payload with the request schema, which
+      // refuses a key set to undefined.
+      listStaffOrders: (payload: typeof StaffOrderListRequest.Type) =>
+        answer("listStaffOrders")(StaffOrderListRequest.make(payload)),
       loadStaffOrder: answer("loadStaffOrder"),
-      listStaffOperations: answer("listStaffOperations"),
+      listStaffOperations: (payload: typeof StaffOperationListRequest.Type) =>
+        answer("listStaffOperations")(StaffOperationListRequest.make(payload)),
       loadStaffOperation: answer("loadStaffOperation"),
     })
 );
@@ -202,6 +210,30 @@ describe("payment administration transport", () => {
       { name: "listStaffOperations", payload: filters },
       { name: "loadStaffOperation", payload: { operationId } },
     ]);
+  });
+
+  test("sends an unfiltered window without the absent keys", async () => {
+    remoteResult = Effect.succeed({
+      items: [],
+      providerAvailable: true,
+      truncated: false,
+    });
+    const unfiltered = {
+      fromTime: undefined,
+      toTime: undefined,
+      maxRecords: 100,
+      channel: undefined,
+      operationType: undefined,
+    };
+
+    await run(listPaymentOrders("en-US", unfiltered));
+    await run(listPaymentOperations("en-US", unfiltered));
+    expect(remoteCalls).toEqual([
+      { name: "listStaffOrders", payload: { maxRecords: 100 } },
+      { name: "listStaffOperations", payload: { maxRecords: 100 } },
+    ]);
+    for (const call of remoteCalls)
+      expect(Object.keys(Object(call).payload)).toEqual(["maxRecords"]);
   });
 
   test("passes a backend refusal through", async () => {

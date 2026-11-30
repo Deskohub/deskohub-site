@@ -76,10 +76,41 @@ const operationFromWire = (
   linkedReservationId: optionalReservationId(operation.linkedReservationId),
 });
 
+type PaymentListInput = {
+  readonly fromTime?: string | undefined;
+  readonly toTime?: string | undefined;
+  readonly maxRecords?: number | undefined;
+};
+
+type OperationListInput = PaymentListInput & {
+  readonly channel?: string | undefined;
+  readonly operationType?: string | undefined;
+};
+
+/** The order window as the wire carries it: an absent bound has no key. */
+const orderListRequest = (
+  input: PaymentListInput
+): typeof StaffOrderListRequest.Type => ({
+  ...(input.fromTime !== undefined && { fromTime: input.fromTime }),
+  ...(input.toTime !== undefined && { toTime: input.toTime }),
+  ...(input.maxRecords !== undefined && { maxRecords: input.maxRecords }),
+});
+
+/** The operation window as the wire carries it: an absent filter has no key. */
+const operationListRequest = (
+  input: OperationListInput
+): typeof StaffOperationListRequest.Type => ({
+  ...orderListRequest(input),
+  ...(input.channel !== undefined && { channel: input.channel }),
+  ...(input.operationType !== undefined && {
+    operationType: input.operationType,
+  }),
+});
+
 /** One window of Nexi orders with their local payment links. */
 export const listPaymentOrders = (
   locale: SupportedLocale,
-  input: typeof StaffOrderListRequest.Type
+  input: PaymentListInput
 ) =>
   withAdministrationTransport(
     locale,
@@ -87,7 +118,7 @@ export const listPaymentOrders = (
       administration.listOrders(input)
     ),
     (client) =>
-      client.listStaffOrders(input).pipe(
+      client.listStaffOrders(orderListRequest(input)).pipe(
         Effect.map((page) => ({
           ...page,
           items: page.items.map(orderFromWire),
@@ -112,7 +143,7 @@ export const loadPaymentOrder = (
 /** One window of Nexi operations, filtered as the caller asked. */
 export const listPaymentOperations = (
   locale: SupportedLocale,
-  input: typeof StaffOperationListRequest.Type
+  input: OperationListInput
 ) =>
   withAdministrationTransport(
     locale,
@@ -120,7 +151,7 @@ export const listPaymentOperations = (
       administration.listOperations(input)
     ),
     (client) =>
-      client.listStaffOperations(input).pipe(
+      client.listStaffOperations(operationListRequest(input)).pipe(
         Effect.map((page) => ({
           ...page,
           items: page.items.map(operationFromWire),
