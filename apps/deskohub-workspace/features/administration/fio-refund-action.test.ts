@@ -5,7 +5,7 @@ import { Context, Effect, Layer } from "effect";
 import type { FioPaymentSettlement } from "@/db/schema/fio-payment-settlements";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { fioDiscrepancy, fioPendingRefund } from "./fio-settlement.fixtures";
-import type { FioStaffQueue } from "./fio-settlement-page-data.server";
+import type { FioStaffQueue } from "./fio-settlement-transport.server";
 
 const request = await mockAdministrationActionRequest({
   administrator: "fio-operator",
@@ -39,7 +39,7 @@ class SettlementRepository extends Context.Service<
 >()("@test/FioPaymentSettlementRepository") {}
 
 mock.module(
-  "@/features/checkout/backend/repositories/fio-payment-settlement.repository",
+  "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.repository",
   () => ({
     FioPaymentSettlementRepository: Object.assign(SettlementRepository, {
       Default: Layer.succeed(SettlementRepository, {
