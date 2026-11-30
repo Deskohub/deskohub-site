@@ -62,6 +62,7 @@ const {
   catchRecoverableCause,
   defineWorkspaceTask,
   findNextControlFlow,
+  NextControlFlowPassthroughLive,
   runWorkspaceEffect,
   runWorkspaceEffectAfterResponse,
   runWorkspaceEffectOrElse,
@@ -591,7 +592,11 @@ describe("catchRecoverableCause", () => {
       Effect.try({ try: () => redirect("/target"), catch: (thrown) => thrown })
     )
   );
-  const recover = catchRecoverableCause(() => Effect.succeed("fallback"));
+  const recover = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      catchRecoverableCause(() => Effect.succeed("fallback")),
+      Effect.provide(NextControlFlowPassthroughLive)
+    );
 
   test("answers typed failures and defects", async () => {
     for (const cause of [

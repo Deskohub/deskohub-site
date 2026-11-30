@@ -2,6 +2,7 @@ import { CheckoutAnalytics as CheckoutAnalyticsCapability } from "@deskohub/work
 
 export type { ICheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Cache, Duration, Effect, Exit, Layer, Option } from "effect";
 import type { WorkspaceReservationRow } from "@/db/schema";
 import type { PaymentAttempt } from "@/features/checkout/backend/repositories/payment-attempt.repository";
@@ -11,7 +12,6 @@ import {
   ServerAnalytics,
   type ServerEventProperties,
 } from "@/shared/backend/analytics/server-analytics.service";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { moneyMajorAmount } from "@/shared/money/money";
 import { ReservationAnalyticsPerson } from "./reservation-analytics-person";
 
