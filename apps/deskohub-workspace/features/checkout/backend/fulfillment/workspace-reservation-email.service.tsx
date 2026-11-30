@@ -16,7 +16,7 @@ import {
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { env } from "@/env";
 import {
   CustomerEmailLocaleService,
