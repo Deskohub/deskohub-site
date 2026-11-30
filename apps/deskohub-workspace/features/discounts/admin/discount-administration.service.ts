@@ -31,7 +31,10 @@ import {
   isDatabaseQueryError,
 } from "@/db/sql-constraint";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
-import type { AdministrationCustomer } from "@/features/administration/customer-identity";
+import type { AdminDotyposCustomer } from "@/features/administration/customer-identity";
+
+export type { AdminDotyposCustomer };
+
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import type { DiscountGroupListing } from "@/features/discounts/discount-groups";
 import {
@@ -130,10 +133,6 @@ export type AdminVoucher = {
   readonly releasedUses: number;
   readonly createdAt: Temporal.Instant;
   readonly updatedAt: Temporal.Instant;
-};
-
-export type AdminDotyposCustomer = AdministrationCustomer & {
-  readonly discountGroupId: DotyposDiscountGroupId | null;
 };
 
 export type AdminDiscountGroup = {

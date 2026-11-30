@@ -1,4 +1,4 @@
-import { type DotyposCustomer, DotyposService } from "@deskohub/dotypos";
+import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { DateTime, Effect, Option } from "effect";
 import {
@@ -16,7 +16,10 @@ import type {
   VoucherRedemption,
 } from "@/db/schema";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
-import { describeAdministrationCustomer } from "@/features/administration/customer-identity";
+import { toAdminDotyposCustomer } from "@/features/administration/customer-identity";
+
+export { toAdminDotyposCustomer };
+
 import { degradeProviderRead } from "@/features/administration/provider-read-policy";
 import { listDiscountGroups } from "@/features/discounts/discount-groups";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
@@ -38,7 +41,6 @@ import type {
   AdminDiscount,
   AdminDiscountCode,
   AdminDiscountCodeClaim,
-  AdminDotyposCustomer,
   AdminVoucher,
   AdminVoucherClaim,
 } from "./discount-administration.service";
@@ -565,15 +567,6 @@ export const getAdminDiscountCodeUsage = (input: {
         : Math.max(0, input.maxUses - reservedUses - redeemedUses),
   };
 };
-
-/** A Dotypos customer as discount administration shows it, named at `now`, the time it was read. */
-export const toAdminDotyposCustomer = (
-  customer: DotyposCustomer,
-  now: Date
-): AdminDotyposCustomer => ({
-  ...describeAdministrationCustomer(customer, now),
-  discountGroupId: customer._discountGroupId ?? null,
-});
 
 const toAdminDiscountCodeClaim = (
   row: DiscountCodeRedemption & {
