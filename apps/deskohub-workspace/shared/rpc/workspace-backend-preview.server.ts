@@ -9,8 +9,17 @@ import {
   previewRuntimeGeneration,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import { Config, Data, type Duration, Effect, Redacted, Schema } from "effect";
+import {
+  Config,
+  Data,
+  type Duration,
+  Effect,
+  Layer,
+  Redacted,
+  Schema,
+} from "effect";
 import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting";
+import { ReservationReadsBackend } from "./reservation-reads-backend";
 
 export class PreviewBackendUnavailable extends Data.TaggedError(
   "PreviewBackendUnavailable"
@@ -193,3 +202,9 @@ export const withPreviewBackendDeadline = <A, E, R>(
       orElse: () => Effect.fail(new PreviewBackendUnavailable()),
     })
   );
+
+/** Binds public reservation reads to this deployment's transport settings. */
+export const ReservationReadsBackendLive = Layer.succeed(
+  ReservationReadsBackend,
+  { select: reservationReadsBackend }
+);

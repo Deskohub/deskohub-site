@@ -22,7 +22,7 @@ import {
 } from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import { selectReservationReadsBackend } from "@/shared/rpc/reservation-reads-backend";
 import {
   RequestCaller,
   withWorkspaceRpcClient,
@@ -49,7 +49,7 @@ export async function loadCalendarDiscountSource(
   return await readSharedSnapshot(
     "discounts.calendar-source.load",
     Effect.gen(function* () {
-      const { transport, preview } = yield* reservationReadsBackend;
+      const { transport, preview } = yield* selectReservationReadsBackend;
       if (transport === "local") {
         return yield* Effect.flatMap(
           CalendarResourceConfig,
