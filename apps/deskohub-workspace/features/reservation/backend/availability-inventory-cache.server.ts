@@ -18,7 +18,7 @@ import {
   fromSharedSnapshot,
   readSharedSnapshot,
 } from "@/shared/backend/shared-snapshot";
-import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import { selectReservationReadsBackend } from "@/shared/rpc/reservation-reads-backend";
 import {
   RequestCaller,
   withWorkspaceRpcClient,
@@ -63,7 +63,7 @@ export async function loadSharedTables(): Promise<readonly DotyposTable[]> {
   return await readSharedSnapshot(
     "reservation.availability.tables.load",
     Effect.gen(function* () {
-      const { transport, preview } = yield* reservationReadsBackend;
+      const { transport, preview } = yield* selectReservationReadsBackend;
       if (transport === "local") {
         return yield* Effect.flatMap(DotyposService, (dotypos) =>
           dotypos.getTables()
@@ -99,7 +99,7 @@ export async function loadSharedActiveReservations(interval: {
   return await readSharedSnapshot(
     "reservation.availability.reservations.load",
     Effect.gen(function* () {
-      const { transport, preview } = yield* reservationReadsBackend;
+      const { transport, preview } = yield* selectReservationReadsBackend;
       if (transport === "local") {
         return yield* Effect.flatMap(DotyposService, (dotypos) =>
           dotypos.listActiveReservationsOverlapping({
@@ -138,7 +138,7 @@ export async function loadSharedLimitations(
   return await readSharedSnapshot(
     "reservation.availability.limitations.load",
     Effect.gen(function* () {
-      const { transport, preview } = yield* reservationReadsBackend;
+      const { transport, preview } = yield* selectReservationReadsBackend;
       if (transport === "local") {
         return yield* Effect.flatMap(
           GoogleCalendarWorkspaceLimitationsService,
