@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Fiber, Layer } from "effect";
+import { Data, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { pagePreload, pagePreloadDeadline } from "./page-preload";
+
+class PreloadFailure extends Data.TaggedError("PreloadFailure") {}
 
 const run = <A>(effect: Effect.Effect<A>) =>
   Effect.runPromise(
@@ -11,7 +13,7 @@ const run = <A>(effect: Effect.Effect<A>) =>
 describe("pagePreload", () => {
   test("leaves a failed preload to the client", async () => {
     expect(
-      await run(Effect.fail(new Error("provider")).pipe(pagePreload("numbers")))
+      await run(Effect.fail(new PreloadFailure()).pipe(pagePreload("numbers")))
     ).toEqual([]);
   });
 

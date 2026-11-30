@@ -1,5 +1,3 @@
-import "@/shared/testing/workspace-test-env";
-
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Effect, Redacted } from "effect";
 import { verifyStandardWebhookRequest } from "./standard-webhook-signature";
