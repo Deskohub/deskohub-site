@@ -13,6 +13,7 @@ import type { CampaignAudienceId } from "../campaign-identifiers";
 import type { invokeCampaignOperation } from "./campaign-operation-query.server";
 
 const nextHeaders = await import("next/headers");
+const nextServer = await import("next/server");
 
 class StubCampaignOperations extends Context.Service<
   StubCampaignOperations,
@@ -94,6 +95,7 @@ export const stubCampaignPageQueries = () => {
       new Headers({ referer: "https://deskohub.test/en-US/admin" }),
   }));
   mock.module("next/server", () => ({
+    ...nextServer,
     after: () => undefined,
     connection: () => Promise.resolve(),
   }));

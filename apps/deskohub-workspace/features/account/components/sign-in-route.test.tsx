@@ -7,7 +7,8 @@ const arePasskeysEnabled = mock(() => Promise.resolve(false));
 const connection = mock(() => Promise.resolve());
 const continueEntryPackGiftSignIn = mock(() => Promise.resolve({}));
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module(
   "@/features/account/actions/continue-entry-pack-gift-sign-in",
   () => ({

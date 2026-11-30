@@ -24,7 +24,9 @@ import { invoiceAdministrationDetail } from "./invoice-detail.test-utils";
 const revalidatedPaths: string[] = [];
 
 mock.module("server-only", () => ({}));
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   cacheLife: () => undefined,
   cacheTag: () => undefined,
   revalidatePath: () => undefined,
