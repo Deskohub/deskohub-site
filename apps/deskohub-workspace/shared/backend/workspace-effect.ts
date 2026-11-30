@@ -239,15 +239,8 @@ export const findNextControlFlow = (cause: Cause.Cause<unknown>) =>
  * Whether a fallback may answer `cause`: it is neither only interruption nor
  * carries Next.js control flow, both of which must propagate unchanged.
  */
-export const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
+const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
   !Cause.hasInterruptsOnly(cause) && findNextControlFlow(cause) === undefined;
-
-// Backend recovery reads `ControlFlowPassthrough`, which every Workspace run
-// and web handler provides, so it passes Next.js control flow through.
-export {
-  catchRecoverableCause,
-  failuresAsDefects,
-} from "@deskohub/workspace-backend/shared/recoverable-cause";
 
 export const defineWorkspaceTask =
   <Args extends readonly unknown[], A, E>(

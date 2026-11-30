@@ -1,3 +1,8 @@
+import {
+  canRecoverFrom,
+  catchRecoverableCause,
+  failuresAsDefects,
+} from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Cause, Context, Effect, Result } from "effect";
 import type { LazyArg } from "effect/Function";
 import {
@@ -42,11 +47,6 @@ import type { ReferralCode } from "@/features/referrals/client";
 import type { ReferralAccountOverview } from "@/features/referrals/contracts";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import {
-  catchRecoverableCause,
-  failuresAsDefects,
-  isRecoverableCause,
-} from "@/shared/backend/workspace-effect";
 import { avatarUploadsDirectly } from "./avatar-transport.server";
 import { accountReferralOverview } from "./current-referral-overview";
 
@@ -259,8 +259,8 @@ const loadAccount: Effect.Effect<
     // Interruption and Next.js control flow reach the caller, with any typed
     // failure beside them as a defect.
     Effect.catchCause((cause) =>
-      Effect.failCause(
-        isRecoverableCause(cause) ? cause : failuresAsDefects(cause)
+      Effect.flatMap(canRecoverFrom(cause), (recoverable) =>
+        Effect.failCause(recoverable ? cause : failuresAsDefects(cause))
       )
     ),
     Effect.tapError((error) =>

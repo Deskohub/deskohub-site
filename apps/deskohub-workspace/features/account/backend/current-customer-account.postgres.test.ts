@@ -14,7 +14,10 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewAccounts } from "@/features/review-accounts";
 import { ReviewAccountsMock } from "@/features/review-accounts/backend/review-accounts.repository.mock";
-import { findNextControlFlow } from "@/shared/backend/workspace-effect";
+import {
+  findNextControlFlow,
+  NextControlFlowPassthroughLive,
+} from "@/shared/backend/workspace-effect";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
@@ -583,7 +586,8 @@ describe.skipIf(!suiteDatabase)(
         const exit = await Effect.runPromiseExit(
           currentAccount.pipe(
             Effect.flatMap((service) => service.resolve),
-            Effect.provide(layer)
+            Effect.provide(layer),
+            Effect.provide(NextControlFlowPassthroughLive)
           )
         );
         expect(Exit.isFailure(exit) && findNextControlFlow(exit.cause)).toBe(

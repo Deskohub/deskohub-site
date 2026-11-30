@@ -105,7 +105,9 @@ mock.module("@/features/account/components/account-layout-shell", () => ({
 mock.module("@/features/i18n/server/request-locale", () => ({
   runWithRequestLocale,
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect: () => (effect: Effect.Effect<unknown, unknown, never>) =>
     Effect.runPromise(effect),
 }));

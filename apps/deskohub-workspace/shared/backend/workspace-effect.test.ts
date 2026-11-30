@@ -1,4 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import { Cause, Clock, Context, Deferred, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -63,7 +64,6 @@ mock.module("./analytics/analytics-event-delivery.service", () => ({
 }));
 
 const {
-  catchRecoverableCause,
   defineWorkspaceTask,
   findNextControlFlow,
   NextControlFlowPassthroughLive,

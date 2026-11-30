@@ -1,3 +1,7 @@
+import {
+  canRecoverFrom,
+  failuresAsDefects,
+} from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -32,10 +36,6 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import {
-  failuresAsDefects,
-  isRecoverableCause,
-} from "@/shared/backend/workspace-effect";
 import { CustomerReferralUpdates } from "./customer-referral-updates";
 
 /** An operation's Effect without its requirements, which the service provides. */
@@ -67,9 +67,11 @@ export class CheckoutServicesUnavailable extends Data.TaggedError(
   ): Layer.Layer<A, CheckoutServicesUnavailable, R> =>
     Layer.catchCause(layer, (cause) =>
       Layer.unwrap(
-        isRecoverableCause(cause)
-          ? Effect.fail(new CheckoutServicesUnavailable({ cause }))
-          : Effect.failCause(failuresAsDefects(cause))
+        Effect.flatMap(canRecoverFrom(cause), (recoverable) =>
+          recoverable
+            ? Effect.fail(new CheckoutServicesUnavailable({ cause }))
+            : Effect.failCause(failuresAsDefects(cause))
+        )
       )
     );
 }
