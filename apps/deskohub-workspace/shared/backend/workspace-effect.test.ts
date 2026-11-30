@@ -6,6 +6,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { redirect } from "next/navigation";
 import * as nextServer from "next/server";
 import { installRuntimeShutdown } from "@/shared/deployment/runtime-lifecycle";
+import { registerVercelRuntimeHost } from "@/shared/deployment/vercel-runtime-host";
 import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 import { CENSORED_LOG_VALUE } from "@/shared/utils/log-classification";
@@ -14,6 +15,10 @@ import {
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
 import * as serverAnalyticsDelivery from "./analytics/analytics-event-delivery.service";
+
+// Instrumentation registers the Vercel host at boot; these runs need it to
+// hand post-response work to `waitUntil`.
+registerVercelRuntimeHost();
 
 const workspaceLogs = captureWorkspaceLogs();
 const logFlushes = spyOn(workspaceLogs.loggerProvider, "forceFlush");
