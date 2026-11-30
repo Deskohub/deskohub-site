@@ -1,4 +1,1 @@
-export {
-  type CustomerDiscountApplicationRecord,
-  DiscountApplicationRepository,
-} from "@deskohub/workspace-backend/features/checkout/backend/repositories/discount-application.repository";
+export { DiscountApplicationRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/discount-application.repository";

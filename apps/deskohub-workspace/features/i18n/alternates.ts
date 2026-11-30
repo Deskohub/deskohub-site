@@ -1,8 +1,8 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { prefixPathnameWithLocale } from "@deskohub/i18n/pathname";
 import { getWorkspaceCanonicalUrl } from "@/shared/utils/site-constants";
 import { getWorkspacePageUrl } from "./page-url";
 import type { Locale } from "./paraglide/runtime.js";
-import { locales } from "./routing";
 
 /**
  * Canonical and hreflang alternates for a page served under every locale

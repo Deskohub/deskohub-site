@@ -1,5 +1,6 @@
 import "server-only";
 
+import { defaultLocale } from "@deskohub/i18n/locale-routing";
 import {
   CustomerInvoiceNotFoundError,
   CustomerInvoiceRecords,
@@ -19,7 +20,6 @@ import {
   CustomerAccountAccessError,
   isCustomerAccountAccessDenial,
 } from "@/features/account/customer-account";
-import { defaultLocale } from "@/features/i18n";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { accountBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {

@@ -430,6 +430,7 @@ function ProfileEditLayout({
             avatarPresentation.kind === "available" ? (
               <AvatarControl
                 avatar={avatarPresentation.avatar}
+                directUpload={avatarPresentation.directUpload === true}
                 firstName={savedIdentity.firstName}
                 lastName={savedIdentity.lastName}
                 locale={locale}

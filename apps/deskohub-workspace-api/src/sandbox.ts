@@ -1,6 +1,11 @@
 import "./temporal";
 import {
+  AccountDataExportRpcHandlers,
   AccountRpcHandlers,
+  AdminAccessRpcHandlers,
+  AdminEmailsRpcHandlers,
+  AdminPaymentsRpcHandlers,
+  AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
@@ -17,6 +22,7 @@ import {
   ReservationAvailabilityRpcHandlers,
   ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
+  WithdrawalRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -73,6 +79,11 @@ const rpcRoutes = RpcServer.layerHttp({
     Layer.mergeAll(
       WorkspaceRpcHandlers,
       AccountRpcHandlers,
+      AccountDataExportRpcHandlers,
+      AdminAccessRpcHandlers,
+      AdminEmailsRpcHandlers,
+      AdminPaymentsRpcHandlers,
+      AvatarRpcHandlers,
       CustomerInvoicesRpcHandlers,
       CapabilityRpcHandlers,
       CheckoutRpcHandlers,
@@ -82,6 +93,7 @@ const rpcRoutes = RpcServer.layerHttp({
       MobileRpcHandlers,
       PassesCheckoutRpcHandlers,
       PassesRpcHandlers,
+      WithdrawalRpcHandlers,
       ReferralRpcHandlers,
       RequireCustomerLive,
       ReservationAccessRpcHandlers,

@@ -1,22 +1,18 @@
 "use server";
 
-import { Data, Effect, Layer, Match, Schema } from "effect";
+import { Data, Effect, Match, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
 import {
   completeProfileWithTransport,
+  deleteAccountWithTransport,
   lookupAresBusinessWithTransport,
   saveLocalePreferenceWithTransport,
   updateProfileWithTransport,
 } from "@/features/account/backend/account-transport.server";
 import type { AresBusinessBillingDraft } from "@/features/account/backend/ares-business-draft";
-import { CustomerAccountDeletionEndpoint } from "@/features/account/backend/auth/delete-account-endpoint";
 import type { CompanyLookupOutcome } from "@/features/account/backend/company-lookup.service";
-import {
-  type CustomerAccountDeletionResult,
-  requestCurrentAccountDeletion,
-} from "@/features/account/backend/current-account-deletion";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
+import type { CustomerAccountDeletionResult } from "@/features/account/backend/current-account-deletion";
 import { acknowledgeReferralNoticeWithTransport } from "@/features/account/backend/referrals-transport.server";
 import {
   completeCustomerProfileStandardSchema,
@@ -123,7 +119,7 @@ const deleteCustomerAccountAction = defineWorkspaceAction(
     logInput: false,
   },
   (_input, { locale }) =>
-    requestCurrentAccountDeletion.pipe(
+    deleteAccountWithTransport(locale).pipe(
       Effect.tap((result) =>
         result.status === "deleted"
           ? Effect.tryPromise({
@@ -149,12 +145,6 @@ const deleteCustomerAccountAction = defineWorkspaceAction(
         Effect.sync(() => {
           revalidatePath(getAccountPath(locale), "layout");
         })
-      ),
-      Effect.provide(
-        Layer.mergeAll(
-          CustomerAuthentication.Default,
-          CustomerAccountDeletionEndpoint.Default
-        )
       )
     )
 );

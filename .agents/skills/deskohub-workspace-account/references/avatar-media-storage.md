@@ -1,15 +1,19 @@
 # Avatar media storage
 
 The business policy is `apps/deskohub-workspace/docs/customer-account-avatars.md`.
-The Workspace side lives in `features/account/backend/customer-avatar.service.ts`
-and `customer-avatar-normalization.ts`.
+Provider storage lives in
+`packages/workspace-backend/src/features/account/backend/customer-avatar-storage.ts`
+and the Avatar RPC handlers in `avatar-rpc-handlers.ts` beside it. The
+Workspace app keeps `features/account/backend/customer-avatar-normalization.ts`
+for the server-action upload path.
 
 ## Package boundary
 
 - Make every provider call through `CloudinaryService` in
   `@deskohub/cloudinary`. Avatar code uses only the executors that log fixed,
   identifier-free messages: `getByPublicId`, `listFolderAssets`, `uploadImage`,
-  `destroyAsset`, `deleteResourcesByPublicIdPrefix`, and `renameAsset`.
+  `destroyAsset`, `deleteResourcesByPublicIdPrefix`, `renameAsset`, and
+  `signImageUpload`.
 - Errors: `CloudinaryUploadError`, `CloudinaryDestroyError` and
   `CloudinaryPrefixDeleteError` (outcome `uncertain` or `failed`), and
   `CloudinaryRenameError` (reason `target-exists`, `source-missing`, or
@@ -19,8 +23,15 @@ and `customer-avatar-normalization.ts`.
 - `deleteResourcesByPublicIdPrefix` deletes image uploads under a prefix,
   follows `next_cursor`, rejects repeated cursors, and fails after 25 pages.
   Prefixes never enter logs or errors.
-- The package only transports bytes. Normalization (sharp, WebP, at most
-  512x512, metadata stripped, pixel-bomb cap) belongs to the Workspace app.
+- The package only transports bytes. On the server-action path,
+  normalization (sharp, WebP, at most 512x512, metadata stripped, pixel-bomb
+  cap) belongs to the Workspace app. In rpc mode the browser uploads directly
+  with signed parameters and Cloudinary normalizes: `transformation`
+  `c_limit,w_512,h_512`, `allowed_formats` `webp`, and fallback `format`
+  `webp`. Cloudinary stores a listed format as-is and converts any other
+  input to the fallback, so `allowed_formats` does not restrict input; the
+  browser pre-check enforces JPEG/PNG/WebP and 2 MiB, and commit refuses any
+  staged asset that isn't WebP.
 - Derive the delivery URL from the asset with `buildVersionedDeliveryUrl`,
   never from a stored URL or a separate provider call.
 

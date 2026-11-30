@@ -1,5 +1,6 @@
 import "@/shared/polyfills/temporal";
 
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { eq, inArray } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
@@ -10,7 +11,6 @@ import {
   type InvoiceArchive,
   InvoiceArchiveError,
 } from "@/features/accounting/invoice-archive";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@/features/administrators/administration-source";
 
 interface InvoiceArchiving {

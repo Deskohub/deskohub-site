@@ -12,7 +12,7 @@ import {
   AdministrationRecordNotFound,
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
-import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { getLocalizedPagePath } from "@/features/i18n/page-path";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import { describeAudienceFilter } from "../audience-filter-summary";

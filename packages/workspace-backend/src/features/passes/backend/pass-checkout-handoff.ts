@@ -1,19 +1,16 @@
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { makeReservationContactSchemas } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
-import { Effect, Schema } from "effect";
-import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
-import { canonicalPromotionCodeSchema } from "../../discounts/contracts";
-
-const reservationCustomerEmailSchema = makeReservationContactSchemas().email;
-
 import {
   passCheckoutHandoffTokenMaxLength,
   unlimitedCheckoutPredecessorLimit,
 } from "@deskohub/workspace-domain/features/passes/pass-checkout";
 import { entryPackProductSchema } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { unlimitedPassSelectionSchema } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
+import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
+import { Effect, Schema } from "effect";
 import { makeSealedState } from "../../../shared/sealed-state";
+import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
+import { canonicalPromotionCodeSchema } from "../../discounts/contracts";
 import { readOwnedPassPurchaseStatusPath } from "./entry-pack-order";
 
 const productSchema = Schema.Union([
@@ -34,7 +31,7 @@ const checkoutHandoff = makeSealedState({
     buyerAccountId: customerAccountIdSchema,
     orderId: orderIdSchema,
     product: productSchema,
-    holderEmail: Schema.optionalKey(reservationCustomerEmailSchema),
+    holderEmail: Schema.optionalKey(reservationContactEmailSchema),
     referralCode: Schema.optionalKey(canonicalPromotionCodeSchema),
     predecessorOrderIds: Schema.optionalKey(
       Schema.Array(orderIdSchema).check(

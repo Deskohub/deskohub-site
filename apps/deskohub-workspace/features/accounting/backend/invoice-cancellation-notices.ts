@@ -1,6 +1,9 @@
-import { Context, Effect, Layer } from "effect";
-import type { InvoiceNoticeSummary } from "@/features/accounting/invoice-cancellation";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
+import {
+  type IInvoiceCancellationNotices,
+  InvoiceCancellationNotices as InvoiceCancellationNoticesService,
+} from "@deskohub/workspace-backend/features/accounting/invoice-cancellation-notices";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { Effect, Layer } from "effect";
 import { internalWorkspaceEmailRecipientFor } from "@/shared/backend/email/workspace-email-recipients";
 import { censorLogValue } from "@/shared/backend/logging/censorship";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
@@ -20,40 +23,15 @@ import {
   settleDelivery,
 } from "./invoice-email-sending";
 
-export interface IInvoiceCancellationNotices {
-  /**
-   * Sends the cancellation notices claimed for the invoice, each with the
-   * corrective document attached, and records each outcome on the notice
-   * ledger. A failed notice stays retryable; it never undoes the
-   * cancellation.
-   */
-  readonly deliver: (input: {
-    readonly invoiceId: InvoiceId;
-    readonly claims: readonly InvoiceNoticeClaim[];
-  }) => Effect.Effect<
-    { readonly changed: boolean; readonly notices: InvoiceNoticeSummary },
-    InvoiceEmailDeliveryError
-  >;
-  /**
-   * Claims and sends the customer's notice when the invoice is cancelled and
-   * its original customer email was accepted after the cancellation was
-   * recorded. Does nothing otherwise.
-   */
-  readonly ensureOwed: (
-    invoiceId: InvoiceId
-  ) => Effect.Effect<void, InvoiceEmailDeliveryError>;
-}
+export type { IInvoiceCancellationNotices } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation-notices";
 
 /**
  * Cancellation notice delivery over the notice ledger: each claimed notice
  * goes through the email service with the corrective document attached.
  */
-export class InvoiceCancellationNotices extends Context.Service<
-  InvoiceCancellationNotices,
-  IInvoiceCancellationNotices
->()("@deskohub-workspace/accounting/InvoiceCancellationNotices") {
+export class InvoiceCancellationNotices extends InvoiceCancellationNoticesService {
   static Default = Layer.effect(
-    this,
+    InvoiceCancellationNoticesService,
     Effect.gen(function* () {
       const cancellations = yield* InvoiceCancellationRepository;
       const invoices = yield* InvoiceRepository;

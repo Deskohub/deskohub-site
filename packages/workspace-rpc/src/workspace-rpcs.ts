@@ -1,4 +1,9 @@
 import { AccountRpcs } from "./account";
+import { AccountDataExportRpcs } from "./account-data-export";
+import { AdminAccessRpcs } from "./admin-access";
+import { AdminEmailsRpcs } from "./admin-emails";
+import { AdminPaymentsRpcs } from "./admin-payments";
+import { AvatarRpcs } from "./avatar";
 import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
 import { CustomerInvoicesRpcs } from "./customer-invoices";
@@ -14,9 +19,15 @@ import { ReservationAccessRpcs } from "./reservation-access";
 import { ReservationAvailabilityRpcs } from "./reservation-availability";
 import { ReservationInvoiceRpcs } from "./reservation-invoice";
 import { ReservationPricingRpcs } from "./reservation-pricing";
+import { WithdrawalRpcs } from "./withdrawals";
 
 export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   AccountRpcs,
+  AccountDataExportRpcs,
+  AdminAccessRpcs,
+  AdminEmailsRpcs,
+  AdminPaymentsRpcs,
+  AvatarRpcs,
   CapabilitiesRpcs,
   CheckoutRpcs,
   CustomerInvoicesRpcs,
@@ -30,5 +41,6 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   ReservationAvailabilityRpcs,
   ReservationPricingRpcs,
   ReservationAccessRpcs,
-  ReservationInvoiceRpcs
+  ReservationInvoiceRpcs,
+  WithdrawalRpcs
 );

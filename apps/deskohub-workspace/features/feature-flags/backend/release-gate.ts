@@ -8,7 +8,7 @@ export {
   ReleaseGateUnavailableError,
 } from "@deskohub/workspace-backend/features/feature-flags/backend/release-gate";
 
-import { cached } from "@deskohub/next-effect/cached";
+import { cached } from "@deskohub/workspace-backend/shared/cached";
 import { Context, Effect, Layer } from "effect";
 import type { PostHogFeatureFlagKey } from "../generated/contract";
 import { type GlobalRelease, globalRelease } from "./global-release";

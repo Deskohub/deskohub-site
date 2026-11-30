@@ -5,7 +5,11 @@ import {
   type PostHogPersonsWriteFailure,
   postHogPersonsFailureLogFields,
 } from "@deskohub/analytics-posthog/persons";
-import { Context, Effect, Layer, Match, Option } from "effect";
+import {
+  AnalyticsPersonAnonymisation as Anonymisation,
+  type IAnalyticsPersonAnonymisation,
+} from "@deskohub/workspace-backend/features/account/backend/analytics-person-anonymisation";
+import { Effect, Layer, Match, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import {
@@ -16,24 +20,6 @@ import { runWorkspaceEffectAfterResponse } from "@/shared/backend/workspace-effe
 import type { CustomerAccountId } from "../customer-account";
 import { getPostHogAccountDistinctId } from "../posthog-account-distinct-id";
 
-interface IAnalyticsPersonAnonymisation {
-  /**
-   * Schedules, after the response, deletion of a deleted account's PostHog
-   * person; events stay. Never fails.
-   */
-  readonly anonymiseDeletedAccount: (
-    accountId: CustomerAccountId
-  ) => Effect.Effect<void>;
-  /**
-   * Schedules, after the response, deletion of the account's PostHog person,
-   * skipped at dispatch once the account's current analytics decision is no
-   * longer a withdrawal; events stay. Never fails.
-   */
-  readonly anonymiseWithdrawnAccount: (
-    accountId: CustomerAccountId
-  ) => Effect.Effect<void>;
-}
-
 /**
  * Deletes an account's PostHog person profile, with its person properties,
  * and keeps its events, which stay queryable as pseudonymous records. Best
@@ -41,10 +27,7 @@ interface IAnalyticsPersonAnonymisation {
  * with a stable code and no identifiers, never raising one. Without the
  * person privacy key it sends nothing and logs that it is unavailable.
  */
-export class AnalyticsPersonAnonymisation extends Context.Service<
-  AnalyticsPersonAnonymisation,
-  IAnalyticsPersonAnonymisation
->()("@deskohub-workspace/account/AnalyticsPersonAnonymisation") {
+export class AnalyticsPersonAnonymisation extends Anonymisation {
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {

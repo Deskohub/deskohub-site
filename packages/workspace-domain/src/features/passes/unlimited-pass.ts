@@ -3,10 +3,10 @@ import { currencyCZK } from "../../shared/money/currencies";
 import { type Money, sameMoneyUnit } from "../../shared/money/money";
 import type { PlainDate } from "../../shared/utils/temporal";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
-import type { ReservationBillingSelection } from "../accounting/reservation-billing-selection";
 import { workspaceProductMonitorOptions } from "../checkout/product-catalog";
 import { getLastConsumerWithdrawalDate } from "../legal/early-performance";
 import { getCurrentWorkspaceDate } from "../reservation/reservation-date";
+import type { ReservationPurpose } from "../reservation/reservation-purpose";
 import { getWorkspaceAvailabilityRange } from "../reservation/workspace-availability";
 import type { PassStatus } from "./pass";
 import { unlimitedPassDays } from "./pass-offer";
@@ -49,28 +49,12 @@ export function isUnlimitedPassRenewalEligible(
   );
 }
 
-export type UnlimitedPassSelection = typeof unlimitedPassSelectionSchema.Type;
-
 export const getUnlimitedPassEndDate = (startDate: PlainDate): PlainDate =>
   plainDateStringSchema.make(
     Temporal.PlainDate.from(startDate)
       .add({ days: unlimitedPassDays })
       .toString()
   );
-
-export function unlimitedPassRequiresEarlyStart(
-  startDate: PlainDate,
-  agreedOn: Temporal.PlainDate,
-  purpose: ReservationBillingSelection["purpose"] = "personal"
-) {
-  return (
-    purpose === "personal" &&
-    Temporal.PlainDate.compare(
-      startDate,
-      getLastConsumerWithdrawalDate(agreedOn)
-    ) <= 0
-  );
-}
 
 /** Withdrawal includes the current service date and releases later dates. */
 export function getUnlimitedPassWithdrawal(input: {
@@ -102,4 +86,20 @@ export function getUnlimitedPassWithdrawal(input: {
     ),
     refund: currencyCZK(Number(wholeKoruna * 100n)),
   };
+}
+
+export type UnlimitedPassSelection = typeof unlimitedPassSelectionSchema.Type;
+
+export function unlimitedPassRequiresEarlyStart(
+  startDate: PlainDate,
+  agreedOn: Temporal.PlainDate,
+  purpose: ReservationPurpose = "personal"
+) {
+  return (
+    purpose === "personal" &&
+    Temporal.PlainDate.compare(
+      startDate,
+      getLastConsumerWithdrawalDate(agreedOn)
+    ) <= 0
+  );
 }

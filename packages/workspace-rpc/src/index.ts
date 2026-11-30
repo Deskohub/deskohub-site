@@ -7,6 +7,73 @@ export {
   AccountRpcs,
 } from "./account";
 export {
+  AccountDataExportLoadFailed,
+  AccountDataExportRpcs,
+  AccountDataExportSectionContents,
+  AccountDataExportSnapshot,
+  AccountDataExportUnavailable,
+} from "./account-data-export";
+export {
+  AdminAccessRpcs,
+  AdminCliSessionRpcs,
+  AdministratorRosterRpcs,
+  StandaloneAccessCodeRpcs,
+} from "./admin-access";
+export {
+  AdministratorAccountNotFound,
+  AdministratorReviewAccount,
+  AdministratorRosterEntry,
+  AdministratorRosterUnavailable,
+  AdministratorSelfRevocation,
+  GrantAdministratorRequest,
+  RevokeAdministratorRequest,
+} from "./admin-access/administrator-roster";
+export {
+  type CliSessionLifetime,
+  cliSessionLifetimeAmountLimits,
+  cliSessionLifetimeAmountSchema,
+  cliSessionLifetimeSchema,
+  cliSessionLifetimeUnitSchema,
+  cliSessionLifetimeUnits,
+} from "./admin-access/cli-session-lifetime";
+export {
+  AdminCliUnavailable,
+  ApproveCliAuthenticationRequest,
+  CliApprovalRequest,
+  CliApprovalUnavailable,
+  CliSessionAdministrationItem,
+  DescribeCliApprovalRequest,
+  RenameCliSessionRequest,
+  RevokeCliSessionRequest,
+} from "./admin-access/cli-sessions";
+export {
+  CreateStandaloneAccessCodeRequest,
+  CreateStandaloneAccessCodeResponse,
+  StandaloneAccessCodeCreationFailure,
+  StandaloneAccessCodeUnavailable,
+} from "./admin-access/standalone-access-codes";
+export {
+  AdminEmailImageUploadUnavailable,
+  AdminEmailsRpcs,
+  EmailImageUploadAuthorization,
+} from "./admin-emails";
+export {
+  AdminPaymentsRpcs,
+  AdminPaymentsUnavailable,
+  FioManualRefundRequest,
+  FioOrderMovementsRequest,
+  FioRefundUnavailable,
+  FioSettlementQueueRequest,
+  FioStaffSettlement,
+} from "./admin-payments";
+export {
+  AvatarCommitRequest,
+  AvatarReleaseRequest,
+  AvatarRpcs,
+  AvatarUnavailable,
+} from "./avatar";
+
+export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
   cloudinarySearchTag,
@@ -72,6 +139,7 @@ export {
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,
+  HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
 } from "./edge-gateway";
@@ -84,6 +152,15 @@ export {
   MarketingManagementAccessToken,
 } from "./email-preferences";
 export { BackendUnavailable } from "./errors";
+export {
+  forwardedExchangeRequestHeaders,
+  forwardedExchangeResponseHeaders,
+  type HttpExchangeMethod,
+  type HttpExchangeSurface,
+  type HttpExchangeSurfacePolicy,
+  httpExchangePolicies,
+  interruptsOnDisconnect,
+} from "./http-exchange-policy";
 export {
   DeviceAnalyticsChoice,
   LegalRpcs,
@@ -141,4 +218,13 @@ export {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 export { WorkspaceRpcSerialization } from "./serialization";
+export {
+  WithdrawalContract,
+  WithdrawalQuoteOutcome,
+  WithdrawalQuoteRequest,
+  WithdrawalRecordOutcome,
+  WithdrawalRecordRequest,
+  WithdrawalRpcs,
+  WithdrawalUnavailable,
+} from "./withdrawals";
 export { WorkspaceRpcs } from "./workspace-rpcs";

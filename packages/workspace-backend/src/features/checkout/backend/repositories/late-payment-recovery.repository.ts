@@ -45,9 +45,9 @@ import { FioPaymentSettlementRepository } from "./fio-payment-settlement.reposit
  * check on another instance from observing the hold as expired before the
  * recovery transaction marks it paid.
  */
-export const reusableHoldMinimumRemaining = Temporal.Duration.from({
+export const reusableHoldMinimumRemaining = {
   minutes: 1,
-});
+} as const;
 
 export class LatePaymentRecoveryStateError extends Data.TaggedError(
   "LatePaymentRecoveryStateError"

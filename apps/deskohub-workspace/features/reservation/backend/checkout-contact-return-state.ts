@@ -1,21 +1,21 @@
 import "server-only";
 
-import { formatPhoneNumber, parsePhoneNumber } from "@deskohub/phone-number";
-import { Effect, Option, Schema } from "effect";
-import { makeAuthReturnState } from "@/features/account/backend/auth-return-state";
 import {
   baseLocale,
-  defaultPhoneRegion,
-  type Locale,
-  locales,
-} from "@/features/i18n";
+  type SupportedLocale as Locale,
+  supportedLocales as locales,
+} from "@deskohub/i18n/locale-registry";
+import { formatPhoneNumber, parsePhoneNumber } from "@deskohub/phone-number";
+import { normalizedReservationContactSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
+import { Effect, Option, Schema } from "effect";
+import { makeAuthReturnState } from "@/features/account/backend/auth-return-state";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import {
   checkoutOfficeSelectionSchema,
   type ReservationCheckoutContact,
   reservationCheckoutContactSchema,
 } from "@/features/reservation/reservation-checkout-contact";
-import { normalizedReservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { makeSealedState } from "@/shared/backend/sealed-state";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 
@@ -27,7 +27,7 @@ const officeSelectionIdSchema = Schema.String.check(Schema.isUUID(4));
  * phone was read in the base locale's region.
  */
 const sealedCheckoutContactSchema = Schema.Struct({
-  ...normalizedReservationCustomerSchema.fields,
+  ...normalizedReservationContactSchema.fields,
   billing: reservationBillingSelectionSchema,
   marketingConsent: Schema.Boolean,
   locale: Schema.optionalKey(Schema.Literals(locales)),

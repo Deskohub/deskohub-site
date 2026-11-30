@@ -5,7 +5,7 @@ import {
   CliSessionId,
 } from "@deskohub/workspace-admin-api";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { Effect, Predicate, Schema, SchemaGetter } from "effect";
+import { Effect, Layer, Predicate, Schema, SchemaGetter } from "effect";
 import { redirect } from "next/navigation";
 import {
   administrationHref,
@@ -16,6 +16,7 @@ import { CurrentAdministrator } from "@/features/administrators/backend/current-
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { resolveActionLocale } from "@/features/i18n/server/action-locale";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 import { CliAuthentication } from "./cli-authentication.service";
 import {
@@ -73,12 +74,22 @@ const approveCliAuthenticationAction = defineAdministrationAction(
     schema: approvalSchema,
     // The code authenticates the waiting CLI.
     logInput: false,
-    capabilities: CliAuthentication.Live,
+    capabilities: Layer.empty,
   },
-  Effect.fn(function* (input) {
-    const approvedBy = yield* CurrentAdministrator;
-    const authentication = yield* CliAuthentication;
-    return yield* authentication.approve({ ...input, approvedBy });
+  // The code travels to the backend only in the request body.
+  Effect.fn(function* (input, { locale }) {
+    return yield* withAdministrationTransport(
+      locale,
+      Effect.gen(function* () {
+        const approvedBy = yield* CurrentAdministrator;
+        const authentication = yield* CliAuthentication;
+        return yield* authentication.approve({ ...input, approvedBy });
+      }).pipe(Effect.provide(CliAuthentication.Live)),
+      (client) =>
+        client
+          .approveCliAuthentication(input)
+          .pipe(Effect.map(({ result }) => result))
+    );
   })
 );
 
@@ -113,18 +124,25 @@ const revokeCliSessionAction = defineAdministrationAction(
     operation: "cli-authentication.revoke",
     failureCopy,
     schema: revocationSchema,
-    capabilities: CliAuthentication.Live,
+    capabilities: Layer.empty,
     revalidates: sessionsPath,
   },
-  Effect.fn(function* (input) {
-    const administrator = yield* CurrentAdministrator;
-    const authentication = yield* CliAuthentication;
-    return {
-      revoked: yield* authentication.revoke({
-        owner: administrator.accountId,
-        sessionId: input.sessionId,
-      }),
-    };
+  Effect.fn(function* (input, { locale }) {
+    return yield* withAdministrationTransport(
+      locale,
+      Effect.gen(function* () {
+        const administrator = yield* CurrentAdministrator;
+        const authentication = yield* CliAuthentication;
+        return {
+          revoked: yield* authentication.revoke({
+            owner: administrator.accountId,
+            sessionId: input.sessionId,
+          }),
+        };
+      }).pipe(Effect.provide(CliAuthentication.Live)),
+      (client) =>
+        client.revokeCliSession(input).pipe(Effect.map(({ result }) => result))
+    );
   })
 );
 
@@ -151,17 +169,26 @@ const renameCliSessionAction = defineAdministrationAction(
     schema: renameCliSessionStandardSchema,
     failureCopy,
     fallback: m.adminCliRenameFailed,
-    capabilities: CliAuthentication.Live,
+    capabilities: Layer.empty,
     revalidates: sessionsPath,
   },
   Effect.fn(function* (input, { locale }) {
-    const administrator = yield* CurrentAdministrator;
-    const authentication = yield* CliAuthentication;
-    const renamed = yield* authentication.renameSession({
-      owner: administrator.accountId,
-      sessionId: input.sessionId,
-      clientName: input.clientName,
-    });
+    const renamed = yield* withAdministrationTransport(
+      locale,
+      Effect.gen(function* () {
+        const administrator = yield* CurrentAdministrator;
+        const authentication = yield* CliAuthentication;
+        return yield* authentication.renameSession({
+          owner: administrator.accountId,
+          sessionId: input.sessionId,
+          clientName: input.clientName,
+        });
+      }).pipe(Effect.provide(CliAuthentication.Live)),
+      (client) =>
+        client
+          .renameCliSession(input)
+          .pipe(Effect.map(({ result }) => result.renamed))
+    );
     if (!renamed) {
       return yield* new PublicSafeActionError({
         message: m.adminCliRenameSessionMissing({}, { locale }),

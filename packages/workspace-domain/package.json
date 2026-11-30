@@ -9,9 +9,11 @@
   },
   "scripts": {
     "lint": "biome check .",
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "bun test"
   },
   "dependencies": {
+    "@deskohub/analytics-posthog": "workspace:*",
     "@deskohub/i18n": "workspace:*",
     "@deskohub/standard-schema": "workspace:*",
     "@deskohub/workspace-admin-api": "workspace:*",
@@ -19,7 +21,9 @@
     "effect": "4.1.4",
     "semver": "^7.7.4",
     "validator": "^13.15.35",
-    "negotiator": "^1.1.0"
+    "negotiator": "^1.1.0",
+    "@deskohub/email": "workspace:*",
+    "@standard-schema/spec": "^1.1.0"
   },
   "devDependencies": {
     "@types/country-list": "^2.1.4",

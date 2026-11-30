@@ -1,3 +1,4 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import {
   getLocaleFromPathname,
   stripLocaleFromPathname,
@@ -5,7 +6,6 @@ import {
 import { Effect, Schema } from "effect";
 import { payStateTokenQueryParam } from "@/features/checkout/pay-state-token-query";
 import type { Locale } from "@/features/i18n";
-import { locales } from "@/features/i18n/routing";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { entryPackCheckoutPath } from "@/features/passes/routes";
 import { reservationAccessTokenQueryParam } from "@/features/reservation/reservation-access-token";

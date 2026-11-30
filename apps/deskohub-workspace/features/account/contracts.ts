@@ -1,3 +1,4 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
   type CustomerReservationSettlement,
   customerInputParseOptions,
@@ -7,7 +8,7 @@ import { Option, Schema } from "effect";
 import type { CorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
 import type { CustomerInvoiceSummary } from "@/features/accounting/customer-invoice";
 import type { WorkspaceCoworkProductTier } from "@/features/checkout/product-catalog";
-import { defaultPhoneRegion, type Locale } from "@/features/i18n";
+import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import type { RebookingSelection } from "@/features/reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "@/features/reservation/backend/reservation-on-site-details";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
@@ -20,13 +21,13 @@ import type { WithdrawalAvailability } from "@/features/withdrawal/withdrawal-re
  * submit the phone number they read in the page's locale, so an action whose
  * locale has since moved to a saved preference still saves that number.
  */
-export {
-  type CustomerProfile,
-  type CustomerProfileCompletionInput,
-  type CustomerProfileCompletionSave,
-  type CustomerProfileInput,
-  type CustomerProfileSave,
-  type ProfileCompletionReferralOutcome,
+export type {
+  CustomerProfile,
+  CustomerProfileCompletionInput,
+  CustomerProfileCompletionSave,
+  CustomerProfileInput,
+  CustomerProfileSave,
+  ProfileCompletionReferralOutcome,
 } from "@deskohub/workspace-customer-api";
 
 const customerProfileContracts = (locale: Locale) =>
@@ -202,6 +203,11 @@ export type CustomerAvatarPresentation =
         readonly url: string;
         readonly version?: number;
       } | null;
+      /**
+       * The browser uploads the image straight to the media provider with
+       * signed parameters instead of sending it through the Server Action.
+       */
+      readonly directUpload?: true;
     };
 
 /**

@@ -1,5 +1,9 @@
 import type { EmailDraft } from "@deskohub/workspace-admin-api";
+import type { EmailTranslationField } from "@deskohub/workspace-domain/features/emails/admin/editor/email-editor-field-ids";
+import type { EmailDraftValueDefinition } from "@deskohub/workspace-domain/features/emails/admin/editor/email-value-options";
 import { useFormContext } from "react-hook-form";
+
+export type { EmailDraftValueDefinition, EmailTranslationField };
 
 /**
  * The values of the host's draft form: the encoded `EmailDraft`. The host
@@ -31,11 +35,6 @@ export type EmailDraftInlineParts = NonNullable<
 /** One inline part of a translated text. */
 export type EmailDraftInlinePart = EmailDraftInlineParts[number];
 
-/** One named value definition, as the draft holds it. */
-export type EmailDraftValueDefinition = NonNullable<
-  EmailDraftFormValues["values"]
->[number];
-
 /** A value definition's source settings. */
 export type EmailDraftValueSource = NonNullable<
   EmailDraftValueDefinition["source"]
@@ -43,12 +42,6 @@ export type EmailDraftValueSource = NonNullable<
 
 /** One level of a text list. */
 export type EmailDraftTextListItems = NonNullable<EmailDraftComponent["items"]>;
-
-/** The translated fields every language has besides block texts. */
-export type EmailTranslationField =
-  | "subject"
-  | "preheader"
-  | "operationalReason";
 
 /** The host's draft form, typed for the editor's field components. */
 export const useEmailDraftForm = () =>

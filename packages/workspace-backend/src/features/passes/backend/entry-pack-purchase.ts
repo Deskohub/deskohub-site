@@ -14,7 +14,29 @@ import {
   isEndedUnpaidPaymentState,
   type OrderId,
 } from "@deskohub/workspace-domain/features/order/order";
-import { makeReservationContactSchemas } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
+import type { EntryPackCheckoutPrice } from "@deskohub/workspace-domain/features/passes/pass-checkout";
+import { getPassPurchaseStatusPath } from "@deskohub/workspace-domain/features/passes/pass-checkout";
+import {
+  type EntryPackProduct,
+  getEntryPackPrice,
+  getUnlimitedPassPrice,
+  isEntryPackQuoteExpired,
+} from "@deskohub/workspace-domain/features/passes/pass-offer";
+import {
+  catalogCoffeeAmountMinor,
+  type PassPurchaseQuote,
+  passPurchaseQuoteCodec,
+  withPassPurchaseCoffee,
+} from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import type {
+  UnlimitedAutoRenewalAuthorization,
+  UnlimitedAutoRenewalDisclosure,
+} from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
+import { unlimitedPassRequiresEarlyStart } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
+import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
@@ -51,31 +73,6 @@ import {
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
-
-const reservationCustomerEmailSchema = makeReservationContactSchemas().email;
-
-import type { EntryPackCheckoutPrice } from "@deskohub/workspace-domain/features/passes/pass-checkout";
-import { getPassPurchaseStatusPath } from "@deskohub/workspace-domain/features/passes/pass-checkout";
-import {
-  type EntryPackProduct,
-  getEntryPackPrice,
-  getUnlimitedPassPrice,
-  isEntryPackQuoteExpired,
-} from "@deskohub/workspace-domain/features/passes/pass-offer";
-import {
-  catalogCoffeeAmountMinor,
-  type PassPurchaseQuote,
-  passPurchaseQuoteCodec,
-  withPassPurchaseCoffee,
-} from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
-import type {
-  UnlimitedAutoRenewalAuthorization,
-  UnlimitedAutoRenewalDisclosure,
-} from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
-import { unlimitedPassRequiresEarlyStart } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
-import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
-import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
-import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   findOwnedEntryPackOrder,
   findOwnedPassPurchaseOrder,
@@ -216,7 +213,7 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
     const holderEmail =
       input.holderEmail === undefined
         ? null
-        : yield* Schema.decodeUnknownEffect(reservationCustomerEmailSchema)(
+        : yield* Schema.decodeUnknownEffect(reservationContactEmailSchema)(
             input.holderEmail
           );
     const giftEmail =
