@@ -1,5 +1,5 @@
 import {
-  allowlistCallerCookies,
+  forwardedExchangeRequestHeaders,
   GatewaySurfaceRejected,
   type HttpExchangeMethod,
   type HttpExchangeRequest,
@@ -48,6 +48,8 @@ const bodylessMethods = new Set<HttpExchangeMethod>(["GET", "HEAD"]);
 /**
  * Replays an edge exchange against a backend web handler for one surface,
  * enforcing its path, method, header and body policy, and buffers the reply.
+ * The reply keeps every handler header, as Better Auth forwarding always did;
+ * streamed surfaces filter theirs through `forwardedExchangeResponseHeaders`.
  */
 export const forwardExchange = Effect.fn("EdgeGateway.forwardExchange")(
   function* (
@@ -100,23 +102,16 @@ export const forwardExchange = Effect.fn("EdgeGateway.forwardExchange")(
     const result: typeof HttpExchangeResponse.Type = yield* Effect.promise(
       async (signal) => {
         const headers = new Headers();
+        for (const [name, value] of forwardedExchangeRequestHeaders(
+          surface,
+          exchange.headers
+        )) {
+          if (name === "cookie") headers.set(name, value);
+          else headers.append(name, value);
+        }
         for (const [name, value] of exchange.headers) {
           const key = name.toLowerCase();
-          if (key === "cookie") {
-            const cookie =
-              policy.cookieScope === "none"
-                ? undefined
-                : allowlistCallerCookies(value, policy.cookieScope);
-            if (cookie !== undefined) headers.set("cookie", cookie);
-          } else if (
-            policy.requestHeaders.has(key) ||
-            gatewayHeaders?.has(key) ||
-            policy.requestHeaderPrefixes.some((prefix) =>
-              key.startsWith(prefix)
-            )
-          ) {
-            headers.append(key, value);
-          }
+          if (gatewayHeaders?.has(key)) headers.append(key, value);
         }
         if (Option.isSome(clientAddress)) {
           headers.set("x-vercel-forwarded-for", clientAddress.value);
