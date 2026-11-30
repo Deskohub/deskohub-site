@@ -2,6 +2,7 @@ import {
   type PaymentReturnTarget,
   passPaymentReturnTargetParam,
 } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
+import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
 import type { PaymentProvider } from "./payment-provider";
 
 /**
@@ -16,12 +17,8 @@ export const makeCheckoutCallbackUrls = ({
   readonly origin: string | URL;
   readonly bypassSecret?: string | undefined;
 }) => {
-  const appendBypass = (url: URL, setBypassCookie = false) => {
-    if (!bypassSecret) return;
-    url.searchParams.set("x-vercel-protection-bypass", bypassSecret);
-    if (setBypassCookie)
-      url.searchParams.set("x-vercel-set-bypass-cookie", "true");
-  };
+  const appendBypass = (url: URL, setBypassCookie = false) =>
+    appendVercelPreviewProtectionBypass(url, bypassSecret, { setBypassCookie });
   return {
     notificationUrl: (provider: PaymentProvider) => {
       const url = new URL(
