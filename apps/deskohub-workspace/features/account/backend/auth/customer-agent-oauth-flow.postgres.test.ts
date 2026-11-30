@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { customerAgentRefreshTokenReuseSeconds } from "@deskohub/workspace-backend/features/account/auth/customer-agent-authorization-server";
+import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -18,7 +19,6 @@ import {
   resolveCustomerAgentConnectStep,
 } from "../../customer-agent-routes";
 import { customerAgentTestClientMetadata } from "../../customer-agent-test-client";
-import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 import {
   buildDatabaseAdapter,
   type CapturedMagicLink,

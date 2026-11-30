@@ -15,8 +15,8 @@ const invokerSettings = Config.all({
  * The daily auth-schema sweep, invoked by the `workspace-auth-cleanup`
  * Cloud Scheduler job with a Google ID token for the scheduler invoker.
  * The invoker settings and Google key set are resolved when the route is
- * mounted. The cleanup layer is built per run, so the worker holds no
- * database pool between daily invocations.
+ * mounted. The cleanup layer is provided per run; its database pool is the
+ * process-wide shared Workspace pool.
  */
 export const authCleanupRoute = (
   cleanup: Layer.Layer<AuthCleanupService> = AuthCleanupService.Live
