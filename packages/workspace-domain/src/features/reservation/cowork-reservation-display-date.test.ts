@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import "@/shared/polyfills/temporal";
 import { formatCoworkReservationDisplayDate } from "./cowork-reservation-display-date";
 import {
   formatReservationDisplayDate,

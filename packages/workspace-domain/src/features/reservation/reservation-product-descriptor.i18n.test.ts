@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import {
   workspaceCoworkHistoricalTiers,
   workspaceCoworkTiers,
   workspaceMeetingRoomCatalog,
   workspaceProductMonitorOptions,
-} from "@/features/checkout/product-catalog";
-import { locales } from "@/features/i18n";
+} from "../checkout/product-catalog";
 import { getMeetingRoomReservationDurationKey } from "./meeting-room-reservation-duration";
 import { workspaceReservationKindSchema } from "./reservation-kind";
 import {
   type ReservationProductProperty,
   reservationProductFamilies,
-} from "./reservation-product-descriptor";
+} from "./reservation-product-descriptor.i18n";
 
 const enumProperty = (
   family: keyof typeof reservationProductFamilies,
