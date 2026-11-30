@@ -4,7 +4,6 @@ export {
   type AutomationRunOutcome,
   type AutomationRunPhase,
   type AutomationRunSkipReason,
-  type AutomationRunState,
   type AutomationSendDeferralCause,
   type AutomationTriggerDisposition,
   type AutomationTriggerKind,
