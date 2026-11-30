@@ -1,6 +1,7 @@
+import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { parseLocalizedPathname } from "@deskohub/i18n/pathname";
 import type { Locale } from "@/features/i18n";
-import { getLocalizedPagePath, locales } from "@/features/i18n/routing";
+import { getLocalizedPagePath } from "@/features/i18n/page-path";
 
 // The proxy imports this module, so it stays clear of the documents and the
 // message catalogs.

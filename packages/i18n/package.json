@@ -20,6 +20,7 @@
     "./search-text": "./src/search-text.ts",
     "./request-locale": "./src/request-locale.ts",
     "./locale-registry": "./src/locale-registry.ts",
+    "./locale-routing": "./src/locale-routing.ts",
     "./messages/reservations/*": "./messages/reservations/*",
     "./messages/workspace-auth/*": "./messages/workspace-auth/*"
   },
