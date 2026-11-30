@@ -1,3 +1,4 @@
+import { readRequestHeaders } from "@deskohub/workspace-backend/shared/request-headers";
 import { Context, Effect, Option } from "effect";
 import {
   type AgentTraffic,
@@ -9,7 +10,6 @@ import {
   readVisitorIdentity,
   type VisitorIdentity,
 } from "./analytics/visitor-identity";
-import { getRequestHeaders } from "./utils/request-headers";
 
 export const CurrentWorkspaceRequestHeaders = Context.Reference(
   "@deskohub-workspace/CurrentWorkspaceRequestHeaders",
@@ -18,7 +18,8 @@ export const CurrentWorkspaceRequestHeaders = Context.Reference(
 
 /**
  * The headers of the request being served: those its action, route, or proxy
- * boundary captured, else Next's request store, read only when asked so a
+ * boundary captured, else the host's `RequestHeaderReader`, such as Next's
+ * request store, read only when asked so a
  * cacheable page stays static until something needs the request. Next.js
  * control flow, such as a prerender bailout, propagates unchanged; a run
  * outside any request, such as a task or cron run, fails with
@@ -26,7 +27,7 @@ export const CurrentWorkspaceRequestHeaders = Context.Reference(
  */
 export const currentRequestHeaders = Effect.flatMap(
   CurrentWorkspaceRequestHeaders,
-  (captured) => (captured ? Effect.succeed(captured) : getRequestHeaders)
+  (captured) => (captured ? Effect.succeed(captured) : readRequestHeaders)
 );
 
 /**

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Layer, Ref } from "effect";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
@@ -24,7 +25,6 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { tableReservationPath } from "@/features/reservation/routes";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import {
   type MarkdownBlocks,
   serializeMarkdown,

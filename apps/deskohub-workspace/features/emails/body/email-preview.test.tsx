@@ -4,11 +4,9 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { EmailDocument, type EmailDraft } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Result, Schema } from "effect";
 import { renderCampaignEmailPreview } from "@/features/email-campaigns/campaign-email";
-import { CustomerValues } from "@/features/emails/values/customer";
-import {
-  EmailDiscountValues,
-  emailDiscountSampleCode,
-} from "@/features/emails/values/discount";
+import { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
+import { emailDiscountSampleCode } from "@/features/emails/values/discount/email-discount-value";
+import { EmailDiscountValues } from "@/features/emails/values/discount/email-discount-values.service";
 import { renderEmailContent } from "./email-content";
 import {
   cloudinaryImage,

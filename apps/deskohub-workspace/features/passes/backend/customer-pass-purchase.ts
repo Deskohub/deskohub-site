@@ -1,5 +1,6 @@
 import "server-only";
 
+import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { Effect, Option, Schema } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import type { CustomerAccountSession } from "@/features/account/backend/customer-authentication.service";
@@ -11,7 +12,6 @@ import type { Locale } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { findOrderKind } from "@/features/order/backend/order-kind";
 import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
-import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { currentInstant, type PlainDate } from "@/shared/utils/temporal";
 import { getEntryPackPayPath } from "../entry-pack-checkout";
@@ -108,7 +108,7 @@ const beginUnlimitedOrder = Effect.fn("passes.beginUnlimitedOrder")(function* (
   const holderEmail =
     input.holderEmail === undefined
       ? undefined
-      : yield* Schema.decodeEffect(reservationCustomerEmailSchema)(
+      : yield* Schema.decodeEffect(reservationContactEmailSchema)(
           input.holderEmail
         );
   const recipientName =

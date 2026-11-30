@@ -27,7 +27,11 @@ const ambientHeaders = mock(async () => {
     cookie: `cc_cookie=${consent}; ${POSTHOG_DISTINCT_ID_COOKIE}=ambient-visitor; ${POSTHOG_SESSION_ID_COOKIE}=ambient-session`,
   });
 });
-mock.module("next/headers", () => ({ headers: ambientHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: ambientHeaders,
+}));
 
 // Callbacks Next.js would run after the response. Outside a request scope,
 // Next's `after` throws instead.
@@ -62,6 +66,7 @@ const {
   catchRecoverableCause,
   defineWorkspaceTask,
   findNextControlFlow,
+  NextControlFlowPassthroughLive,
   runWorkspaceEffect,
   runWorkspaceEffectAfterResponse,
   runWorkspaceEffectOrElse,
@@ -591,7 +596,11 @@ describe("catchRecoverableCause", () => {
       Effect.try({ try: () => redirect("/target"), catch: (thrown) => thrown })
     )
   );
-  const recover = catchRecoverableCause(() => Effect.succeed("fallback"));
+  const recover = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      catchRecoverableCause(() => Effect.succeed("fallback")),
+      Effect.provide(NextControlFlowPassthroughLive)
+    );
 
   test("answers typed failures and defects", async () => {
     for (const cause of [

@@ -9,7 +9,7 @@ import type {
   PostHogFeatureFlagKey,
 } from "../generated/contract";
 import { postHogFeatureFlags } from "../generated/contract";
-import type { WorkspaceFeatureFlagConstancy } from "./feature-flag-evaluation-mode.server";
+import type { ConstantFeatureFlagValues } from "./feature-flag-classification";
 
 type WorkspaceFeatureFlagSnapshot = Pick<
   TypedPostHogFeatureFlagEvaluationSnapshot<PostHogFeatureFlagDefinitions>,
@@ -51,7 +51,68 @@ export interface IWorkspaceFeatureFlagService {
   ) => Effect.Effect<Option.Option<boolean>, PostHogFeatureFlagEvaluationError>;
 }
 
-const unclassifiedFlag = () =>
+/**
+ * How a flag is decided: one value for every request, per request, or not at
+ * all, because no classification could be read, so a flag that isn't
+ * overridden can't be told apart from a constant one.
+ */
+export type WorkspaceFeatureFlagConstancy =
+  | { readonly kind: "constant"; readonly value: boolean }
+  | { readonly kind: "per-request" }
+  | { readonly kind: "unclassified" };
+
+/** One build's evaluation of the request's (or run's) flags. */
+interface WorkspaceRequestFlags {
+  readonly evaluate: Effect.Effect<
+    WorkspaceFeatureFlagSnapshot,
+    PostHogFeatureFlagEvaluationError
+  >;
+  /** Only `true` is enabled; a flag PostHog omitted fails. */
+  readonly isEnabled: (
+    key: PostHogFeatureFlagKey
+  ) => Effect.Effect<boolean, PostHogFeatureFlagEvaluationError>;
+}
+
+/**
+ * Where the service reads flag classifications and evaluations. The runtime
+ * owns how classifications are cached: on Vercel a Next.js `"use cache"`
+ * function, elsewhere whatever the runtime provides.
+ */
+export interface WorkspaceFeatureFlagSources {
+  /** The requested values only when every requested flag is constant. */
+  readonly globalValues: (
+    keys: readonly PostHogFeatureFlagKey[]
+  ) => Promise<ConstantFeatureFlagValues | undefined>;
+  readonly globalValue: (
+    key: PostHogFeatureFlagKey
+  ) => Promise<boolean | undefined>;
+  readonly constancy: (
+    key: PostHogFeatureFlagKey
+  ) => Promise<WorkspaceFeatureFlagConstancy>;
+  /** A live constant for an unattended side effect, without snapshot fallback. */
+  readonly liveConstantValue: (
+    key: PostHogFeatureFlagKey
+  ) => Effect.Effect<Option.Option<boolean>, PostHogFeatureFlagEvaluationError>;
+  /** One remote evaluation per request, or per call outside any request. */
+  readonly makeRequestFlags: () => WorkspaceRequestFlags;
+}
+
+/**
+ * The runtime's flag sources, loaded on the service's first build. Defaults
+ * to the Next.js server's sources; a runtime outside Next.js provides its
+ * own.
+ */
+export class WorkspaceFeatureFlagSourcesLoader extends Context.Reference<
+  () => Promise<WorkspaceFeatureFlagSources>
+>("@deskohub-workspace/feature-flags/WorkspaceFeatureFlagSourcesLoader", {
+  // Lazy so Context and test mocks do not initialize server-only modules.
+  defaultValue: () => () =>
+    import("./workspace-feature-flag-sources.server").then(
+      ({ nextServerFeatureFlagSources }) => nextServerFeatureFlagSources
+    ),
+}) {}
+
+export const unclassifiedFlag = () =>
   new PostHogFeatureFlagEvaluationError({
     message: "PostHog feature flag definitions are unavailable.",
     cause: undefined,
@@ -64,94 +125,76 @@ export class WorkspaceFeatureFlagService extends Context.Service<
   static from = (implementation: IWorkspaceFeatureFlagService) =>
     Layer.succeed(this, implementation);
 
-  // Keep providers lazy so Context and test mocks do not initialize server-only modules.
-  static Default = Layer.unwrap(
-    Effect.promise(async () => {
-      const [
-        {
-          getGlobalWorkspaceFeatureFlagValue,
-          getGlobalWorkspaceFeatureFlagValues,
-          getWorkspaceFeatureFlagConstancy,
-          readLiveWorkspaceFeatureFlagConstantValue,
-        },
-        { evaluateRequestFlags, isFlagEnabled, makeRunEvaluations },
-      ] = await Promise.all([
-        import("./feature-flag-evaluation-mode.server"),
-        import("./request-flag-evaluation.server"),
-      ]);
-      // One remote evaluation per request, or per build outside any request.
-      const requestFlags = evaluateRequestFlags(makeRunEvaluations());
-      const constancyOf = (key: PostHogFeatureFlagKey) =>
-        Effect.promise(() => getWorkspaceFeatureFlagConstancy(key));
+  static make = (sources: WorkspaceFeatureFlagSources) => {
+    const requestFlags = sources.makeRequestFlags();
+    const constancyOf = (key: PostHogFeatureFlagKey) =>
+      Effect.promise(() => sources.constancy(key));
 
-      return WorkspaceFeatureFlagService.from({
-        evaluateFlags: Effect.fn("WorkspaceFeatureFlagService.evaluateFlags")(
-          (options) =>
-            Effect.promise(() =>
-              getGlobalWorkspaceFeatureFlagValues(
-                options?.flagKeys ?? postHogFeatureFlags.keys
-              )
-            ).pipe(
-              Effect.flatMap(
-                (
-                  globalValues
-                ): ReturnType<IWorkspaceFeatureFlagService["evaluateFlags"]> =>
-                  globalValues === undefined
-                    ? requestFlags
-                    : Effect.succeed({ getFlag: (key) => globalValues[key] })
-              )
-            )
-        ),
-        isEnabled: Effect.fn("WorkspaceFeatureFlagService.isEnabled")((key) =>
-          Effect.promise(() => getGlobalWorkspaceFeatureFlagValue(key)).pipe(
-            Effect.flatMap((globalValue) =>
-              globalValue === undefined
-                ? requestFlags.pipe(
-                    Effect.flatMap((flags) => isFlagEnabled(flags, key))
-                  )
-                : Effect.succeed(globalValue)
-            )
-          )
-        ),
-        decision: Effect.fn("WorkspaceFeatureFlagService.decision")((key) =>
-          constancyOf(key).pipe(
+    return WorkspaceFeatureFlagService.from({
+      evaluateFlags: Effect.fn("WorkspaceFeatureFlagService.evaluateFlags")(
+        (options) =>
+          Effect.promise(() =>
+            sources.globalValues(options?.flagKeys ?? postHogFeatureFlags.keys)
+          ).pipe(
             Effect.flatMap(
-              Match.type<WorkspaceFeatureFlagConstancy>().pipe(
-                Match.discriminatorsExhaustive("kind")({
-                  constant: ({ value }) => Effect.succeed<boolean>(value),
-                  "per-request": () =>
-                    requestFlags.pipe(
-                      Effect.flatMap((flags) => isFlagEnabled(flags, key))
-                    ),
-                  unclassified: () => Effect.fail(unclassifiedFlag()),
-                })
-              )
+              (
+                globalValues
+              ): ReturnType<IWorkspaceFeatureFlagService["evaluateFlags"]> =>
+                globalValues === undefined
+                  ? requestFlags.evaluate
+                  : Effect.succeed({ getFlag: (key) => globalValues[key] })
             )
           )
-        ),
-        constantValue: Effect.fn("WorkspaceFeatureFlagService.constantValue")(
-          (key, options) =>
-            options?.requireLiveDefinition
-              ? readLiveWorkspaceFeatureFlagConstantValue(key).pipe(
-                  Effect.mapError(unclassifiedFlag)
-                )
-              : constancyOf(key).pipe(
-                  Effect.flatMap(
-                    Match.type<WorkspaceFeatureFlagConstancy>().pipe(
-                      Match.discriminatorsExhaustive("kind")({
-                        constant: ({ value }) =>
-                          Effect.succeed<Option.Option<boolean>>(
-                            Option.some(value)
-                          ),
-                        "per-request": () =>
-                          Effect.succeed<Option.Option<boolean>>(Option.none()),
-                        unclassified: () => Effect.fail(unclassifiedFlag()),
-                      })
-                    )
+      ),
+      isEnabled: Effect.fn("WorkspaceFeatureFlagService.isEnabled")((key) =>
+        Effect.promise(() => sources.globalValue(key)).pipe(
+          Effect.flatMap((globalValue) =>
+            globalValue === undefined
+              ? requestFlags.isEnabled(key)
+              : Effect.succeed(globalValue)
+          )
+        )
+      ),
+      decision: Effect.fn("WorkspaceFeatureFlagService.decision")((key) =>
+        constancyOf(key).pipe(
+          Effect.flatMap(
+            Match.type<WorkspaceFeatureFlagConstancy>().pipe(
+              Match.discriminatorsExhaustive("kind")({
+                constant: ({ value }) => Effect.succeed<boolean>(value),
+                "per-request": () => requestFlags.isEnabled(key),
+                unclassified: () => Effect.fail(unclassifiedFlag()),
+              })
+            )
+          )
+        )
+      ),
+      constantValue: Effect.fn("WorkspaceFeatureFlagService.constantValue")(
+        (key, options) =>
+          options?.requireLiveDefinition
+            ? sources.liveConstantValue(key)
+            : constancyOf(key).pipe(
+                Effect.flatMap(
+                  Match.type<WorkspaceFeatureFlagConstancy>().pipe(
+                    Match.discriminatorsExhaustive("kind")({
+                      constant: ({ value }) =>
+                        Effect.succeed<Option.Option<boolean>>(
+                          Option.some(value)
+                        ),
+                      "per-request": () =>
+                        Effect.succeed<Option.Option<boolean>>(Option.none()),
+                      unclassified: () => Effect.fail(unclassifiedFlag()),
+                    })
                   )
                 )
-        ),
-      });
-    })
+              )
+      ),
+    });
+  };
+
+  static Default = Layer.unwrap(
+    WorkspaceFeatureFlagSourcesLoader.pipe(
+      Effect.flatMap((load) => Effect.promise(load)),
+      Effect.map(WorkspaceFeatureFlagService.make)
+    )
   );
 }

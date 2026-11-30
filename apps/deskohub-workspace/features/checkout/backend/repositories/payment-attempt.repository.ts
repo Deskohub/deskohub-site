@@ -1,5 +1,4 @@
 export {
-  type CustomerPaymentAttemptRecord,
   type IPaymentAttemptRepository,
   isProviderPaymentAttempt,
   type PaymentAttempt,

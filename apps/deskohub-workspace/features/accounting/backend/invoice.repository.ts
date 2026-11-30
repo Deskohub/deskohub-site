@@ -5,7 +5,6 @@ import { PassPurchaseInvoiceDocumentsLive } from "./accounting-document-factorie
 export type {
   IInvoiceRepository,
   Invoice,
-  InvoiceMetadata,
   InvoiceRepositoryError,
   ManualInvoiceIssuance,
   ReservationInvoice,

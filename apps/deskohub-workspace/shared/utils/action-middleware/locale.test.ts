@@ -9,7 +9,9 @@ import { workspaceReservationIdSchema } from "@/features/reservation/persistence
 const requestHeaders = new AsyncLocalStorage<Headers>();
 const currentHeaders = () => requestHeaders.getStore() ?? new Headers();
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => currentHeaders(),
   cookies: async () => ({
     get: (name: string) => {

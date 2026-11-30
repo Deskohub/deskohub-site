@@ -4,19 +4,17 @@ import {
   DotyposCustomerIdSchema,
   DotyposService,
 } from "@deskohub/dotypos";
+import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/features/accounting/billing-identity";
 import {
   getPostOrderContext as loadPostOrderInvoiceContext,
   type PostOrderInvoiceAccess,
   type PostOrderInvoiceState,
 } from "@deskohub/workspace-backend/features/accounting/post-order-invoice-context";
+import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer } from "effect";
-import {
-  type InvoiceBuyerAddress,
-  toDotyposCustomerBillingDetails,
-} from "@/features/accounting/billing-identity";
 import type { InvoiceBuyer } from "@/features/accounting/invoice";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";

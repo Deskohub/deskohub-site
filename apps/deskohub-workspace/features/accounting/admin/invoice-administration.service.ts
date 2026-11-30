@@ -20,6 +20,22 @@ import {
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api";
+import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/features/accounting/billing-identity";
+import {
+  invoiceEnabledCurrencyDefinitions,
+  isInvoiceCurrencyPayable,
+  normalizeManualInvoiceInput,
+  normalizeManualInvoiceLines,
+} from "@deskohub/workspace-backend/features/accounting/manual-invoice";
+import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import {
+  type InvoiceId,
+  invoiceIdSchema,
+  invoiceVariableSymbolSchema,
+  type ManualInvoiceIssuer,
+  type ManualInvoiceProvenance,
+  toManualInvoiceProvenance,
+} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
   BigDecimal,
   Context,
@@ -33,10 +49,8 @@ import {
 } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceLocks } from "@/db/workspace-locks";
-import { toDotyposCustomerBillingDetails } from "@/features/accounting/billing-identity";
 import {
   type InvoiceBuyer,
-  invoiceBuyerSchema,
   invoiceNumberSchema,
   isEntryPackInvoiceDocument,
   isLineItemInvoiceDocument,
@@ -61,18 +75,6 @@ import {
   getInvoiceTotal,
   type InvoiceSettlement,
 } from "@/features/accounting/invoice-settlement";
-import {
-  type InvoiceId,
-  invoiceEnabledCurrencyDefinitions,
-  invoiceIdSchema,
-  invoiceVariableSymbolSchema,
-  isInvoiceCurrencyPayable,
-  type ManualInvoiceIssuer,
-  type ManualInvoiceProvenance,
-  normalizeManualInvoiceInput,
-  normalizeManualInvoiceLines,
-  toManualInvoiceProvenance,
-} from "@/features/accounting/manual-invoice";
 import {
   type AdministrationHref,
   administrationHref,

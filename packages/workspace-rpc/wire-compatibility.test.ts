@@ -6,6 +6,10 @@ import { readAccountBaseline } from "./fixtures/account-baseline";
 import accountRecorded from "./fixtures/account-baseline.json" with {
   type: "json",
 };
+import { readAccountDataExportBaseline } from "./fixtures/account-data-export-baseline";
+import accountDataExportRecorded from "./fixtures/account-data-export-baseline.json" with {
+  type: "json",
+};
 import { readAccountDeletionBaseline } from "./fixtures/account-deletion-baseline";
 import accountDeletionRecorded from "./fixtures/account-deletion-baseline.json" with {
   type: "json",
@@ -16,6 +20,10 @@ import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
 };
 import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
+  type: "json",
+};
+import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
+import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with {
   type: "json",
 };
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
@@ -107,12 +115,14 @@ import {
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPaymentsUnavailable,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
   CheckoutStatusUnavailable,
   CliApprovalUnavailable,
   EdgeGatewayRpcs,
+  FioRefundUnavailable,
   GatewaySurfaceRejected,
   HttpExchangeChunk,
   InvalidCallerHeaders,
@@ -129,6 +139,7 @@ import {
   workspaceCacheTags,
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
+import { AccountDataExportUnavailable } from "./src/account-data-export";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
@@ -154,6 +165,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
+  ...adminPaymentsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -165,6 +177,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...checkoutStatusRecorded,
   ...protectedReservationReadsRecorded,
   ...customerInvoicesRecorded,
+  ...accountDataExportRecorded,
   ...passesReadsRecorded,
   ...withdrawalsRecorded,
 };
@@ -467,6 +480,24 @@ const statusPeople = {
   ],
 };
 
+const fioSettlementId = "0199a6f0-0000-7000-8000-000000000001";
+const fioSettlement = {
+  id: fioSettlementId,
+  orderId: "synthetic-reservation",
+  paymentAttemptId: "synthetic-payment-attempt",
+  accountKey: "synthetic-account",
+  movementId: "synthetic-movement",
+  variableSymbol: "1234567890",
+  amountValue: 125_000,
+  currency: "CZK",
+  decimalAmount: null,
+  bookingDate: "2026-09-10",
+  observedAt: "2026-09-10T08:00:00.000Z",
+  disposition: "refund_required",
+  discrepancyReason: null,
+  refundedAt: null,
+  refundTargetValue: 125_000,
+} as const;
 const successValues = {
   "Avatar.prepareUpload": [
     {
@@ -920,6 +951,24 @@ const successValues = {
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
   ],
+  "AccountDataExport.availability": [undefined],
+  "AccountDataExport.snapshot": [
+    {
+      generatedAt: "2099-03-04T05:06:07Z",
+      sections: {
+        "identity.json": { accountId: "synthetic-account" },
+        "dotypos-profile.json": null,
+        "reservation-history.json": [],
+        "workspace-reservations.json": [],
+        "payments.json": { payments: [], latePaymentRecoveries: [] },
+        "discount-applications.json": [],
+        "invoices.json": { invoices: [], customerEmailDeliveries: [] },
+        "consents.json": { marketingConsent: null, legalEvidenceEvents: [] },
+        "access-grants.json": { accessGrants: [] },
+        "withdrawals.json": [],
+      },
+    },
+  ],
   "CustomerInvoices.list": [
     [{ id: "synthetic-invoice", invoiceNumber: "WS-2099-000001" }],
     [],
@@ -1330,6 +1379,29 @@ const successValues = {
         signature: "synthetic-signature",
       },
       publicId: `email-campaigns/preview/${avatarToken}`,
+    },
+  ],
+  "AdminPayments.listFioOrderMovements": [[], [fioSettlement]],
+  "AdminPayments.listFioSettlementQueue": [
+    [
+      {
+        ...fioSettlement,
+        orderId: null,
+        paymentAttemptId: null,
+        variableSymbol: null,
+        disposition: "discrepancy",
+        discrepancyReason: "reference_absent",
+        refundTargetValue: null,
+      },
+    ],
+  ],
+  "AdminPayments.recordFioManualRefund": [
+    {
+      result: {
+        orderId: "synthetic-reservation",
+        refundedAt: "2026-09-10T09:00:00.000Z",
+      },
+      invalidated: [],
     },
   ],
   "AdminAccess.listAdministrators": [
@@ -1934,6 +2006,12 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
+    case "AccountDataExport.availability":
+    case "AccountDataExport.snapshot":
+      return {
+        request: undefined,
+        rejected: new AccountDataExportUnavailable(),
+      };
     case "CustomerInvoices.list":
       return {
         request: undefined,
@@ -2006,6 +2084,21 @@ const getCallSample = (tag: string) => {
       return {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
+      };
+    case "AdminPayments.listFioOrderMovements":
+      return {
+        request: { orderId: "synthetic-reservation" },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.listFioSettlementQueue":
+      return {
+        request: { kind: "unmatched", beforeId: fioSettlementId },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.recordFioManualRefund":
+      return {
+        request: { settlementId: fioSettlementId },
+        rejected: new FioRefundUnavailable(),
       };
     case "AdminAccess.listAdministrators":
       return {
@@ -2576,6 +2669,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAccountDeletionBaseline;
       } else if (sample.tag.startsWith("Account.")) {
         reader = readAccountBaseline;
+      } else if (sample.tag.startsWith("AccountDataExport.")) {
+        reader = readAccountDataExportBaseline;
       } else if (sample.tag.startsWith("Avatar.")) {
         reader = readAvatarBaseline;
       } else if (sample.tag.startsWith("CustomerInvoices.")) {
@@ -2600,6 +2695,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminAccessBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
+      } else if (sample.tag.startsWith("AdminPayments.")) {
+        reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {

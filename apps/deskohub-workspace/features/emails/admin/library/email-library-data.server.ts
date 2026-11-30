@@ -11,7 +11,7 @@ import {
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
 import { campaignImageCloudName } from "@/features/email-campaigns/body/campaign-image-account";
-import { EmailPersistence } from "@/features/emails/backend";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
 import { emailImages } from "@/features/emails/body/email-image-policy";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 

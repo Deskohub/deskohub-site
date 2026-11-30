@@ -79,6 +79,14 @@ mock.module("./env", () => ({
       key === "WORKSPACE_RUNTIME_HOST" ? runtimeHost : Reflect.get(target, key),
   }),
 }));
+const { NextCacheTagExpiry } = await import(
+  "./shared/backend/cache-invalidation"
+);
+// The adapter `registerCacheTagExpiry` installs for the process.
+const cacheTagExpiryKey = Symbol.for("@deskohub-workspace/CacheTagExpiry");
+const registeredCacheTagExpiry = () =>
+  Reflect.get(globalThis, cacheTagExpiryKey);
+const originalCacheTagExpiry = registeredCacheTagExpiry();
 const { register } = await import("./instrumentation");
 
 const originalRuntime = process.env.NEXT_RUNTIME;
@@ -87,6 +95,7 @@ beforeEach(() => {
   installRuntimeShutdown.mockClear();
   onRuntimeShutdown.mockClear();
   registerOTel.mockClear();
+  Reflect.deleteProperty(globalThis, cacheTagExpiryKey);
   setGlobalLoggerProvider.mockClear();
   setStandaloneWorkspaceObservability.mockClear();
   workspaceLoggerProvider.mockClear();
@@ -95,6 +104,9 @@ beforeEach(() => {
 afterEach(() => {
   if (originalRuntime === undefined) delete process.env.NEXT_RUNTIME;
   else process.env.NEXT_RUNTIME = originalRuntime;
+  if (originalCacheTagExpiry === undefined)
+    Reflect.deleteProperty(globalThis, cacheTagExpiryKey);
+  else Reflect.set(globalThis, cacheTagExpiryKey, originalCacheTagExpiry);
 });
 
 describe("register", () => {
@@ -105,6 +117,7 @@ describe("register", () => {
     await register();
 
     expect(registerOTel).not.toHaveBeenCalled();
+    expect(registeredCacheTagExpiry()).toBeUndefined();
     expect(workspaceLoggerProvider).not.toHaveBeenCalled();
     expect(setGlobalLoggerProvider).not.toHaveBeenCalled();
   });
@@ -117,6 +130,15 @@ describe("register", () => {
 
     expect(registerOTel).toHaveBeenCalledTimes(1);
     expect(registerOTel).toHaveBeenCalledWith(syntheticRegistration);
+  });
+
+  test("expires backend cache tags through Next's tagged cache", async () => {
+    loggerProviderEnabled = false;
+    process.env.NEXT_RUNTIME = "nodejs";
+
+    await register();
+
+    expect(registeredCacheTagExpiry()).toBe(NextCacheTagExpiry);
   });
 
   test("keeps the global logger provider without a Workspace logger provider", async () => {

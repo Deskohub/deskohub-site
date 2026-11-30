@@ -34,19 +34,17 @@ import { storedDiscountIdSchema } from "@/features/discounts/persistence-contrac
 import { PromotionCodeRepository } from "@/features/discounts/promotion-code.repository";
 import { PromotionCodeProvider } from "@/features/discounts/promotion-code-provider.service";
 import { seedCampaignSend } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
-import {
-  EmailPersistence,
-  EmailRecipientPersistence,
-} from "@/features/emails/backend";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
+import { EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
 import { locales } from "@/features/i18n";
 import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
-  EmailDiscountValues,
   emailDiscountSampleCode,
   sampleEmailDiscountValue,
-} from "./index";
+} from "./email-discount-value";
+import { EmailDiscountValues } from "./email-discount-values.service";
 
 const database = await createWorkspacePostgresSuiteDatabase("email_discounts");
 afterAll(async () => database?.close());
