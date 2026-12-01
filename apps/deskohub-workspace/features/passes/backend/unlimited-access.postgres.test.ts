@@ -303,7 +303,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           Temporal.Instant.from("2030-03-30T22:59:59Z"),
           provider
         )
+        // The fixture books only the first two days, so day 30 asks to retry.
       ).toMatchObject({
+        state: "retry",
         day: 30,
         totalDays: 30,
         validUntil: firstDay,
@@ -872,6 +874,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         [dayIds]
       );
       expect(rows).toHaveLength(2);
+    });
+
+    test("withholds a code when issuance crosses midnight into the next pass day", async () => {
+      const { orderId } = await seedPass("open-space");
+      const access = await load(
+        orderId,
+        "open-space",
+        buyer,
+        nextMidnight.subtract({ seconds: 1 }),
+        {
+          issue: () =>
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
+              Effect.andThen(issue())
+            ),
+        }
+      );
+      expect(access).toMatchObject({ state: "retry" });
+      expect(access).not.toHaveProperty("code");
     });
 
     test("withholds a code when issuance completes across the final midnight", async () => {
