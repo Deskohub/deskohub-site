@@ -21,8 +21,11 @@ import {
 
 const appDirectory = path.resolve(import.meta.dir, "../../..");
 const nextDirectory = path.join(appDirectory, ".next");
-const administrationMessagesDirectory = path.join(import.meta.dir, "messages");
 const i18nPackageDirectory = path.resolve(appDirectory, "../../packages/i18n");
+const administrationMessagesDirectory = path.join(
+  i18nPackageDirectory,
+  "administration/messages"
+);
 const administrationContractDirectory = path.resolve(
   appDirectory,
   "../../packages/workspace-admin-api/src"

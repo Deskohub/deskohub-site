@@ -5,6 +5,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, mock, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
+import { nexiCurrencyOverride } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-currency";
 import { Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -22,7 +23,6 @@ import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-que
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryQueueService } from "../payment/late-payment-recovery-queue.service";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
-import { getNexiCurrencyOverride } from "../payment/nexi-currency";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
@@ -222,7 +222,7 @@ test("renders the stored status within the route limit when Nexi and Dotypos sta
 });
 
 test("defers late-payment verification when a slow lookup loses a race with a terminal transition", async () => {
-  const currency = getNexiCurrencyOverride() ?? "CZK";
+  const currency = (await Effect.runPromise(nexiCurrencyOverride)) ?? "CZK";
   const settledOrder = {
     orderStatus: {
       order: { orderId: "provider-order-id", amount: "35000", currency },

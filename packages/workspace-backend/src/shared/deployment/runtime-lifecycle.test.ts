@@ -1,30 +1,41 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { channel } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { Effect } from "effect";
 
-// Stands in for Vercel's request context: records what reaches `waitUntil`.
-const vercelWaits: Promise<unknown>[] = [];
-const vercelFunctions = await import("@vercel/functions");
-mock.module("@vercel/functions", () => ({
-  ...vercelFunctions,
-  waitUntil: (promise: Promise<unknown>) => {
-    vercelWaits.push(promise);
-  },
-}));
-
-const {
+import {
+  attachRuntimeDatabasePool,
+  type DatabaseReleaseSource,
   installRuntimeShutdown,
   keepRuntimeAliveUntil,
   onRuntimeShutdown,
+  registerRuntimeHost,
   shutdownRuntime,
   trackRuntimeWork,
-} = await import("./runtime-lifecycle");
+} from "./runtime-lifecycle";
+
+// Stands in for Vercel's host: records what reaches `waitUntil` and the
+// pools `attachDatabasePool` receives.
+const vercelWaits: Promise<unknown>[] = [];
+const vercelPools: DatabaseReleaseSource[] = [];
+const vercelHost = {
+  waitUntil: (work: Promise<unknown>) => {
+    vercelWaits.push(work);
+  },
+  attachDatabasePool: (pool: DatabaseReleaseSource) => {
+    vercelPools.push(pool);
+  },
+};
 
 const lifecycleKey = Symbol.for("@deskohub-workspace/runtime-lifecycle");
 
+beforeEach(() => {
+  registerRuntimeHost(vercelHost);
+});
+
 afterEach(() => {
   vercelWaits.length = 0;
+  vercelPools.length = 0;
   Reflect.deleteProperty(globalThis, lifecycleKey);
 });
 
@@ -249,5 +260,48 @@ describe("installRuntimeShutdown", () => {
 
     await shutdown();
     expect(exits).toEqual([0]);
+  });
+});
+
+const releaseSource = (idleTimeoutMillis: number): DatabaseReleaseSource =>
+  Object.assign(new EventEmitter(), { options: { idleTimeoutMillis } });
+
+describe("runtime host registration", () => {
+  beforeEach(() => {
+    Reflect.deleteProperty(globalThis, lifecycleKey);
+  });
+
+  test("a container host without a registered host only tracks work", async () => {
+    keepRuntimeAliveUntil(Promise.resolve());
+    attachRuntimeDatabasePool(releaseSource(100));
+    expect(vercelWaits).toEqual([]);
+    expect(vercelPools).toEqual([]);
+  });
+
+  test("a host registered later receives pools attached before it", () => {
+    const pool = releaseSource(100);
+    attachRuntimeDatabasePool(pool);
+    registerRuntimeHost(vercelHost);
+    expect(vercelPools).toEqual([pool]);
+  });
+
+  test("a registered host receives pools and work at once", () => {
+    registerRuntimeHost(vercelHost);
+    const pool = releaseSource(100);
+    const work = Promise.resolve();
+    attachRuntimeDatabasePool(pool);
+    keepRuntimeAliveUntil(work);
+    expect(vercelPools).toEqual([pool]);
+    expect(vercelWaits).toEqual([work]);
+  });
+
+  test("the host state is shared through globalThis", async () => {
+    registerRuntimeHost(vercelHost);
+    const otherInstance = await import(
+      `./runtime-lifecycle?instance=${Date.now()}`
+    );
+    const work = Promise.resolve();
+    otherInstance.keepRuntimeAliveUntil(work);
+    expect(vercelWaits).toEqual([work]);
   });
 });

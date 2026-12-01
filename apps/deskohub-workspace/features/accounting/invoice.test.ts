@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makePassPurchaseInvoiceDocument } from "@deskohub/workspace-backend/features/accounting/pass-purchase-invoice-document";
 import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
@@ -27,7 +28,6 @@ import {
 } from "./invoice";
 import { makeTestManualInvoiceDocument } from "./invoice.test-utils";
 import { getInvoiceStatedLines } from "./invoice-presentation";
-import { makePassPurchaseInvoiceDocument } from "./pass-purchase-invoice-document";
 
 const coworkOrder = {
   entryTier: "basic",

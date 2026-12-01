@@ -1,10 +1,7 @@
 import "server-only";
 
-import { baseLocale } from "@deskohub/i18n/locale-registry";
-
 import {
   type CalendarSalesSourceResult,
-  CalendarSalesSourceSchema,
   loadCalendarSalesSource,
 } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
 
@@ -14,7 +11,7 @@ export {
 } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
 
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   CalendarResourceConfig,
@@ -22,11 +19,8 @@ import {
 } from "@/shared/backend/config/calendar-resource.config";
 import { WorkspaceGoogleCalendarLayer } from "@/shared/backend/config/google-calendar.config";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import { selectReservationReadsBackend } from "@/shared/rpc/reservation-reads-backend";
-import {
-  RequestCaller,
-  withWorkspaceRpcClient,
-} from "@/shared/rpc/workspace-rpc-client.server";
+import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
+import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
 import { DiscountDefinitionRepository } from "./discount-definition.repository";
 
 export const calendarDiscountSourceTag = workspaceCacheTags.calendarDiscounts;
@@ -49,26 +43,19 @@ export async function loadCalendarDiscountSource(
   return await readSharedSnapshot(
     "discounts.calendar-source.load",
     Effect.gen(function* () {
-      const { transport, preview } = yield* selectReservationReadsBackend;
-      if (transport === "local") {
-        return yield* Effect.flatMap(
-          CalendarResourceConfig,
-          ({ salesCalendarId }) =>
-            loadCalendarSalesSource({
-              calendarId: salesCalendarId,
-              bookingDate,
-            })
-        ).pipe(Effect.provide(CalendarDiscountSourceLive));
+      const remote = yield* remoteReservationReads;
+      if (Option.isSome(remote)) {
+        return yield* remote.value.calendarDiscounts(bookingDate);
       }
-      const source = yield* withWorkspaceRpcClient(
-        RequestCaller.public(baseLocale),
-        preview,
-        (client) => client.calendarDiscounts({ bookingDate })
-      );
-      return yield* Schema.decodeUnknownEffect(CalendarSalesSourceSchema)(
-        source
-      );
-    }),
+      return yield* Effect.flatMap(
+        CalendarResourceConfig,
+        ({ salesCalendarId }) =>
+          loadCalendarSalesSource({
+            calendarId: salesCalendarId,
+            bookingDate,
+          })
+      ).pipe(Effect.provide(CalendarDiscountSourceLive));
+    }).pipe(Effect.provide(ReservationReadsBackendLive)),
     {
       complete: {
         lifetime: "advertisedPricingSources",

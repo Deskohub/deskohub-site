@@ -1310,7 +1310,6 @@ const workspaceExemptProbes = [
   "apps/deskohub-workspace/features/checkout/backend/repositories/generated/probe.ts",
   "apps/deskohub-workspace/features/generated/probe.ts",
   "apps/deskohub-workspace/features/i18n/paraglide/probe.ts",
-  "apps/deskohub-workspace/features/administration/i18n/paraglide/probe.ts",
 ];
 const workspaceE2eAllowedProbes = [
   "apps/deskohub-workspace/e2e/allowed.test.ts",

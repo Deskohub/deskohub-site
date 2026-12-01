@@ -69,6 +69,15 @@ mock.module("./shared/deployment/runtime-lifecycle", () => ({
   onRuntimeShutdown,
 }));
 
+const registerVercelRuntimeHost = mock(() => undefined);
+const vercelRuntimeHost = await import(
+  "./shared/deployment/vercel-runtime-host"
+);
+mock.module("./shared/deployment/vercel-runtime-host", () => ({
+  ...vercelRuntimeHost,
+  registerVercelRuntimeHost,
+}));
+
 // The runtime host this test reads; everything else is the test environment.
 let runtimeHost: string | undefined;
 const workspaceEnv = await import("./env");
@@ -95,6 +104,7 @@ beforeEach(() => {
   installRuntimeShutdown.mockClear();
   onRuntimeShutdown.mockClear();
   registerOTel.mockClear();
+  registerVercelRuntimeHost.mockClear();
   Reflect.deleteProperty(globalThis, cacheTagExpiryKey);
   setGlobalLoggerProvider.mockClear();
   setStandaloneWorkspaceObservability.mockClear();
@@ -110,6 +120,18 @@ afterEach(() => {
 });
 
 describe("register", () => {
+  test.each(["edge", "nodejs"])(
+    "registers Vercel as the runtime host in the %s runtime",
+    async (runtime) => {
+      loggerProviderEnabled = false;
+      process.env.NEXT_RUNTIME = runtime;
+
+      await register();
+
+      expect(registerVercelRuntimeHost).toHaveBeenCalledTimes(1);
+    }
+  );
+
   test("wires nothing outside the Node.js runtime", async () => {
     loggerProviderEnabled = true;
     process.env.NEXT_RUNTIME = "edge";

@@ -10,12 +10,12 @@ import {
   postHogFeatureFlagFailureLogFields,
 } from "@deskohub/analytics-posthog/feature-flags/management";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Schema } from "effect";
-import { postHogFeatureFlags } from "@/features/feature-flags/generated/contract";
 import { runStandaloneWorkspaceEffect } from "@/shared/backend/standalone-workspace-effect";
 
 const outputFile = new URL(
-  "../features/feature-flags/generated/contract.ts",
+  "../../../packages/workspace-domain/src/features/feature-flags/generated/contract.ts",
   import.meta.url
 );
 const snapshotFile = new URL(

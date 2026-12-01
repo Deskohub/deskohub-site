@@ -18,8 +18,11 @@ import {
   installRuntimeShutdown,
   onRuntimeShutdown,
 } from "./shared/deployment/runtime-lifecycle";
+import { registerVercelRuntimeHost } from "./shared/deployment/vercel-runtime-host";
 
 export async function register() {
+  // First, so pools and work from any runtime reach Vercel's hooks.
+  registerVercelRuntimeHost();
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
   registerOTel(workspaceOTelRegistration());

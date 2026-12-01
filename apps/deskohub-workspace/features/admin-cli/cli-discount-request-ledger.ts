@@ -6,10 +6,8 @@ import {
   type LedgerOperationName,
 } from "@deskohub/workspace-admin-api";
 import { Effect } from "effect";
-import {
-  type OperationLedger,
-  startOperationSettlement,
-} from "@/features/administration/administration-operation-port";
+import { startOperationSettlement } from "@/features/administration/administration-operation-settlement";
+import type { OperationLedger } from "@/features/administration/operation-port";
 import {
   type DiscountRequestLedger,
   discountOperationSettlements,

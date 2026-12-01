@@ -1,3 +1,4 @@
+import type { CheckoutStatusReturnOutcome } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
 import { Match, Option } from "effect";
 import type {
   FulfillmentState,
@@ -10,11 +11,8 @@ import {
   type CustomerReservationSummary,
   groupCustomerReservations,
 } from "@/features/account/contracts";
-import type {
-  CheckoutStatusReturnOutcome,
-  CheckoutStatusViewModel,
-} from "@/features/checkout/backend/checkout/checkout-status.service";
 import type { CheckoutStatusKind } from "@/features/checkout/checkout-status-kind";
+import type { CheckoutStatusViewModel } from "@/features/checkout/checkout-status-view-model";
 import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
 import type { ReviewSandboxReservation } from "./review-sandbox-reservation";
 

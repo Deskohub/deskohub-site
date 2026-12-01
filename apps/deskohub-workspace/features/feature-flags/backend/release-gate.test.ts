@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import {
   type Context,
   Effect,
@@ -10,7 +11,6 @@ import {
   Result,
 } from "effect";
 import { countWallClockReads } from "@/shared/testing/workspace-test-clock.test-utils";
-import type { PostHogFeatureFlagKey } from "../generated/contract";
 import {
   closeUnavailableRelease,
   ReleaseGateUnavailableError,

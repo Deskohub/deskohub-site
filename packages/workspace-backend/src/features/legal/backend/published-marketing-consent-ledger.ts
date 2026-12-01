@@ -1,5 +1,7 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { publishedLegalDocumentVersions } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { Context, Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   MarketingConsentLedger,
   type MarketingConsentRecord,
@@ -38,4 +40,12 @@ export class PublishedMarketingConsentLedger extends Context.Service<
         };
       })
     ).pipe(Layer.provide(MarketingConsentLedger.Default));
+
+  /** Records against the published marketing document, which no preview replaces. */
+  static Default = this.forDocument(
+    (locale) =>
+      publishedLegalDocumentVersions[locale]["marketing-communications"]
+  );
+
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

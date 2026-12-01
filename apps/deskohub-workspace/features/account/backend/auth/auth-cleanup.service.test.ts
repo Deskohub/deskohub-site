@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 import { Effect, Layer } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
@@ -10,7 +11,6 @@ import {
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
-import { AuthCleanupService } from "./auth-cleanup.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

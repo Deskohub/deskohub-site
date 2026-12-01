@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "i18n:compile": "bun x @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --output-structure locale-modules",
+    "i18n:compile:administration": "bun x @inlang/paraglide-js compile --project ./administration/project.inlang --outdir ./src/administration/paraglide --output-structure locale-modules",
     "lint": "biome check .",
     "test": "bun test",
     "typecheck": "tsc --project tsconfig.json"
@@ -28,7 +29,9 @@
     "./paraglide/messages": "./src/paraglide/messages/_index.js",
     "./paraglide/runtime": "./src/paraglide/runtime.js",
     "./inlang-settings": "./project.inlang/settings.json",
-    "./messages/workspace/*": "./messages/workspace/*"
+    "./messages/workspace/*": "./messages/workspace/*",
+    "./administration/paraglide/messages": "./src/administration/paraglide/messages/_index.js",
+    "./administration/paraglide/runtime": "./src/administration/paraglide/runtime.js"
   },
   "dependencies": {
     "effect": "4.1.4"
