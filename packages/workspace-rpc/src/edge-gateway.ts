@@ -20,6 +20,7 @@ export const HttpExchangeRequest = Schema.Struct({
     "customer-api",
     "admin-api",
     "agent-tools",
+    "web-mcp",
   ]),
   method: Schema.Literals([
     "GET",
