@@ -22,7 +22,6 @@ import type { Locale } from "@/features/i18n";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import type { WorkspaceUrlConfigError } from "@/shared/backend/config/workspace-url.config";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentInstant } from "@/shared/utils/temporal";
 import type { AudienceFilter } from "../audience-filter";
 import {
@@ -580,9 +579,17 @@ export class CampaignSendService extends Context.Service<
    * with its typed {@link CampaignSendingSetupError}. Layers the runtime
    * already built, such as the database, are reused through its memo map.
    */
-  static perOperation = (
-    layer: Layer.Layer<CampaignSendService, CampaignSendingSetupError>
-  ) => Layer.sync(CampaignSendService, () => provideOnEachOperation(layer));
+  static perOperation = <R = never>(
+    layer: Layer.Layer<CampaignSendService, CampaignSendingSetupError, R>
+  ) =>
+    Layer.effect(
+      CampaignSendService,
+      Effect.map(Effect.context<R>(), (context) =>
+        provideOnEachOperation(
+          layer.pipe(Layer.provide(Layer.succeedContext(context)))
+        )
+      )
+    );
 
   /**
    * Builds the sending capabilities per operation, so a deployment without
@@ -609,9 +616,7 @@ export class CampaignSendService extends Context.Service<
             Layer.provide(NodeCrypto.layer)
           ),
           CampaignEmailConfig.Default,
-          CampaignSendQueueService.Default.pipe(
-            Layer.provide(VercelQueuePublisher)
-          ),
+          CampaignSendQueueService.Default,
           WorkspaceEmailLayer
         )
       ),
