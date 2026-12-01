@@ -16,6 +16,7 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -50,7 +51,6 @@ import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { PassTier } from "../pass-offer";
 import { unlimitedAccessTokenQueryParam } from "../unlimited-access";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
-import { loadUnlimitedAccess } from "./unlimited-access";
 import {
   createUnlimitedAccessUrl,
   exchangeUnlimitedAccessToken,
@@ -177,7 +177,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
 
       return Effect.runPromise(
-        loadUnlimitedAccess(orderId, provider.accessCookie).pipe(
+        loadCurrentCustomerUnlimitedAccess(orderId, provider.accessCookie).pipe(
           Effect.provide(
             Layer.mergeAll(
               database.layer,

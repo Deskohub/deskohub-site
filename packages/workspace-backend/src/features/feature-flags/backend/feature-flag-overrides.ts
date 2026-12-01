@@ -4,10 +4,17 @@ import {
   postHogFeatureFlags,
 } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Schema } from "effect";
-import {
-  type ConfiguredFeatureFlagOverrides,
+import { createFeatureFlagOverridesSchemas } from "../../../shared/env/feature-flag-overrides.schema";
+
+/** Override schemas over the generated contract's flags. */
+export const {
   contractFeatureFlagOverridesSchema,
-} from "./feature-flag-overrides.schema";
+  postHogFeatureFlagOverrideEnvironmentSchema,
+} = createFeatureFlagOverridesSchemas(postHogFeatureFlags.keys);
+
+type ConfiguredFeatureFlagOverrides = NonNullable<
+  (typeof postHogFeatureFlagOverrideEnvironmentSchema.Type)["POSTHOG_FEATURE_FLAG_OVERRIDES"]
+>;
 
 const postHogFeatureFlagKeySet = new Set<string>(postHogFeatureFlags.keys);
 const decodeContractFeatureFlagOverrides = Schema.decodeUnknownSync(

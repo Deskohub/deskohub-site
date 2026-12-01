@@ -3,14 +3,14 @@ import {
   type AnalyticsEventMessage,
 } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import { ServerAnalyticsDeployment } from "@deskohub/workspace-backend/shared/backend/analytics/server-analytics.service";
+import type { PostHogRuntimeConfig } from "@deskohub/workspace-backend/shared/backend/config/posthog.config";
 import { Effect, Layer } from "effect";
-import type { PostHogRuntimeConfigObj } from "@/shared/backend/config/posthog.config";
 import {
   ServerAnalytics,
   WorkspaceServerEventRequestContextLayer,
 } from "./server-analytics.service";
 
-export const serverAnalyticsTestConfig: PostHogRuntimeConfigObj = {
+export const serverAnalyticsTestConfig: PostHogRuntimeConfig = {
   environment: "development",
   ingestHost: "https://ingest.posthog.example",
   serviceName: "workspace-test",
@@ -22,7 +22,7 @@ export const serverAnalyticsTestConfig: PostHogRuntimeConfigObj = {
  * PostHog would receive it, before the SDK's own fields.
  */
 export const recordServerAnalytics = (
-  config: PostHogRuntimeConfigObj = serverAnalyticsTestConfig
+  config: PostHogRuntimeConfig = serverAnalyticsTestConfig
 ) => {
   const messages: AnalyticsEventMessage[] = [];
   const layer = ServerAnalytics.Default.pipe(
