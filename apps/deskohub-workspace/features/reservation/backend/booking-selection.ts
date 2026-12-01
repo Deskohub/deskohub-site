@@ -2,10 +2,7 @@
 import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
 export {
-  type BookingSelectionField,
   type BookingSelectionInput,
-  BookingSelectionRejected,
-  type BookingSelectionRejection,
   ensureCoworkStayOpen,
   ensureOfficeOpen,
   getRebookingSelection,

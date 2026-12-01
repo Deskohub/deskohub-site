@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Match, Schema } from "effect";
 import { currentReservationHistoryAccount } from "@/features/account/backend/current-reservation-history-account";
 import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";
@@ -10,7 +11,6 @@ import { getReservationSummaryStay } from "@/features/account/reservation-summar
 import { workspaceCoworkTiers } from "@/features/checkout/product-catalog";
 import { coworkStaySchema } from "@/features/reservation/cowork-stay";
 import { agentToolLocaleField, defineSignedInAgentTool } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import { CurrentCustomerAgentGrant } from "./customer-agent-caller";
 
 const inputSchema = Schema.Struct({ locale: agentToolLocaleField });

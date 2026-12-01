@@ -21,6 +21,10 @@ import {
   getBookableDates,
 } from "@deskohub/workspace-domain/features/reservation/bookable-dates";
 import {
+  type BookingSelectionField,
+  BookingSelectionRejected,
+} from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
+import {
   getCoworkAdvertisedPriceReservation,
   isCoworkOpenSpaceDayCutoffReached,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
@@ -68,7 +72,7 @@ import {
   type PlainDate,
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Data, Effect, Match, Option, Schema } from "effect";
+import { Effect, Match, Option, Schema } from "effect";
 
 /**
  * What a customer or their agent names when choosing a booking. Fields that
@@ -94,42 +98,6 @@ export type BookingSelectionInput = {
   readonly coffee?: boolean;
   readonly monitorOption?: WorkspaceProductMonitorOption;
 };
-
-export type BookingSelectionField = keyof BookingSelectionInput;
-
-/** Why the booking pages would not accept a selection. */
-export type BookingSelectionRejection =
-  | { readonly kind: "invalid-field"; readonly field: BookingSelectionField }
-  | {
-      /** The dates the selection could take instead, inclusive. */
-      readonly kind: "date-out-of-range";
-      readonly earliest: string;
-      readonly latest: string;
-    }
-  | { readonly kind: "office-closed" }
-  | { readonly kind: "table-closed" };
-
-/**
- * A selection the booking pages would not accept. Provider and capacity
- * lookups that fail along the way keep their own errors instead.
- */
-export class BookingSelectionRejected extends Data.TaggedError(
-  "BookingSelectionRejected"
-)<{ readonly reason: BookingSelectionRejection }> {
-  static invalidField = (field: BookingSelectionField) =>
-    new BookingSelectionRejected({ reason: { kind: "invalid-field", field } });
-
-  static dateOutOfRange = (range: {
-    readonly earliest: string;
-    readonly latest: string;
-  }) =>
-    new BookingSelectionRejected({
-      reason: { kind: "date-out-of-range", ...range },
-    });
-
-  static officeClosed = () =>
-    new BookingSelectionRejected({ reason: { kind: "office-closed" } });
-}
 
 /**
  * The PII-free fields of the reservation order a selection books; a booking

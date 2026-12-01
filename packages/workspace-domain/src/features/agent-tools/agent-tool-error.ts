@@ -1,9 +1,10 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { Data, Match, Schema } from "effect";
-import { type Locale, m } from "@/features/i18n";
 import type {
   BookingSelectionField,
   BookingSelectionRejected,
-} from "@/features/reservation/backend/booking-selection";
+} from "../reservation/booking-selection-rejection";
 
 /** The failures an agent tool reports, as stable codes agents can branch on. */
 export type AgentToolErrorCode =
