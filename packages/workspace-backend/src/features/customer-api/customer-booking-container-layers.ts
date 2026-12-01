@@ -397,7 +397,9 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
         inventory,
         availability: withBackend(
           Layer.mergeAll(availabilityService, payableCheckout).pipe(
-            Layer.provide(releases.coworkPasses)
+            Layer.provide(
+              Layer.merge(releases.coworkPasses, releases.teamTable)
+            )
           )
         ),
         availabilityLoads: localWorkspaceAvailabilityLoads,
