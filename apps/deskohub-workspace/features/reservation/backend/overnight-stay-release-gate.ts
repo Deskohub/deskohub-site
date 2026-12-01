@@ -2,7 +2,7 @@ import type { OvernightStayReleaseGate as CheckoutGate } from "@deskohub/workspa
 import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
 import type { ReleaseGateRunPolicy } from "@/features/feature-flags/backend/release-gate-run";
 
-/** `overnight_stays`: overnight Reserved Desk stays on every booking surface. */
+/** `overnight_stays`: overnight Open Space and Reserved Desk stays on every booking surface. */
 export type OvernightStayReleaseGate = CheckoutGate;
 export const OvernightStayReleaseGate = ReleaseGate<CheckoutGate>()(
   "@deskohub-workspace/reservation/OvernightStayReleaseGate",

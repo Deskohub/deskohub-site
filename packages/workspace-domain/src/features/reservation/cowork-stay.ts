@@ -7,11 +7,11 @@ import {
 } from "./reservation-interval-domain";
 
 /**
- * How long a Reserved Desk reservation holds its desk from the arrival date:
- * `day` is the arrival date's Prague calendar day, `overnight` runs from the
+ * How long a cowork reservation holds its desk from the arrival date:
+ * `day` is the arrival date's Prague service day, `overnight` runs from the
  * overnight changeover time (noon) on the arrival date to the same wall-clock
- * time on the next date. Only Reserved Desk offers an overnight stay; every
- * other cowork tier is a day stay.
+ * time on the next date. Open Space and Reserved Desk offer an overnight
+ * stay; every other cowork tier is a day stay.
  *
  * The stay exists only on booking input and orders. A booked reservation's
  * stay is never stored; read it from its Dotypos bounds with
@@ -26,19 +26,29 @@ export type CoworkStay = typeof coworkStaySchema.Type;
 /** A booking without a stay books a day stay. */
 const defaultCoworkStay = "day" satisfies CoworkStay;
 
-/** The one cowork tier that offers an overnight stay. */
-export const overnightCoworkStayTier =
-  "reserved-desk" satisfies WorkspaceCoworkProductTier;
+/** The cowork tiers that offer an overnight stay. */
+export const overnightCoworkStayTiers = [
+  "open-space",
+  "reserved-desk",
+] as const satisfies readonly WorkspaceCoworkProductTier[];
+
+type OvernightCoworkStayTier = (typeof overnightCoworkStayTiers)[number];
+
+/** Whether a cowork tier offers an overnight stay. */
+export const canCoworkTierHaveOvernightStay = (
+  tier: WorkspaceCoworkProductTier | undefined
+): tier is OvernightCoworkStayTier =>
+  overnightCoworkStayTiers.some((overnightTier) => overnightTier === tier);
 
 /** Whether a tier and stay select an overnight stay's noon-to-noon interval. */
 export const isOvernightCoworkStay = (
   tier: WorkspaceCoworkProductTier | undefined,
   stay: CoworkStay | undefined
-) => tier === overnightCoworkStayTier && stay === "overnight";
+) => canCoworkTierHaveOvernightStay(tier) && stay === "overnight";
 
 /**
  * The stay of a booked cowork reservation, derived from its provider bounds:
- * a Reserved Desk reservation from the changeover time on one Prague date to
+ * an Open Space or Reserved Desk reservation from the changeover time on one Prague date to
  * the changeover time on the next is overnight; anything else is a day stay.
  */
 export const getBookedCoworkStay = (reservation: {
@@ -48,7 +58,7 @@ export const getBookedCoworkStay = (reservation: {
     readonly endsAt: ReservationInterval["endsAt"] | Temporal.Instant;
   };
 }): CoworkStay =>
-  reservation.tier === overnightCoworkStayTier &&
+  canCoworkTierHaveOvernightStay(reservation.tier) &&
   isOvernightStayInterval(reservation.interval)
     ? "overnight"
     : defaultCoworkStay;

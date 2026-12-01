@@ -555,12 +555,28 @@ export const makeInMemoryDotypos = (
           )
         )
       ),
-    updateReservation: Effect.fnUntraced(function* ({ reservationId, note }) {
-      const trimmed = note.trim();
-      if (!trimmed) {
+    updateReservation: Effect.fnUntraced(function* ({
+      reservationId,
+      note,
+      endDate,
+    }) {
+      const trimmed = note?.trim();
+      if (note !== undefined && !trimmed) {
         return yield* dotyposInvalidRequest(
           "updateReservation",
           "Reservation note is required"
+        );
+      }
+      if (endDate !== undefined && !Number.isFinite(endDate.getTime())) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation endDate must be a valid Date"
+        );
+      }
+      if (trimmed === undefined && endDate === undefined) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation update requires at least one field"
         );
       }
       const reservation = yield* readReservationRecord(
@@ -568,7 +584,10 @@ export const makeInMemoryDotypos = (
         "updateReservation",
         "reservation.version"
       );
-      return yield* writeReservation(reservation, { note: trimmed });
+      return yield* writeReservation(reservation, {
+        ...(trimmed !== undefined && { note: trimmed }),
+        ...(endDate !== undefined && { endDate: endDate.toISOString() }),
+      });
     }),
     setCustomerDiscountGroup: Effect.fnUntraced(
       function* (customerId, discountGroupId) {

@@ -80,7 +80,7 @@ import {
   type NormalizedCoworkReservationOrder,
 } from "@/features/reservation/cowork-reservation";
 import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import {
   formatReservationInputDate,
   getCurrentWorkspaceDate,
@@ -242,7 +242,7 @@ export function CoworkReservationForm({
     stay: selectedStay,
   } = selection;
   const offersStayChoice =
-    overnightStayOffered && selectedTier === overnightCoworkStayTier;
+    overnightStayOffered && canCoworkTierHaveOvernightStay(selectedTier);
   const isOvernightStay = offersStayChoice && selectedStay === "overnight";
   useReservationSelectionUrl(coworkSelectionLink, selection);
   const allowedMonitorOptions =
@@ -463,8 +463,8 @@ export function CoworkReservationForm({
                 onChange={(tier) => {
                   const change = () => {
                     field.onChange(tier);
-                    // Only a Reserved Desk offers an overnight stay.
-                    if (tier !== overnightCoworkStayTier) {
+                    // Only Open Space and Reserved Desk offer an overnight stay.
+                    if (!canCoworkTierHaveOvernightStay(tier)) {
                       form.setValue("stay", undefined);
                     }
                     onTierChange(tier);

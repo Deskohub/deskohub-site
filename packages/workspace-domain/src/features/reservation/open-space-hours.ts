@@ -7,6 +7,7 @@ import {
   localDateTimeSchema,
   localDateTimeToInstant,
 } from "../../shared/utils/temporal";
+import type { WorkspaceCoworkProductTier } from "../checkout/product-catalog";
 import { getWorkspaceDate } from "./reservation-date";
 
 type OpenSpaceHours = Pick<WorkspaceOpeningHours, "openSpaceUsableUntil">;
@@ -43,3 +44,15 @@ export const isOpenSpaceDayCutoffReached = (
   });
   return Temporal.Instant.compare(now, cutoff) >= 0;
 };
+
+/**
+ * The Prague `HH:mm` a cowork tier's day stay ends at, when it ends before
+ * the next midnight. An empty result is a whole Prague calendar day (24/7).
+ */
+export const getCoworkDayHours = (
+  tier: WorkspaceCoworkProductTier,
+  { openSpaceUsableUntil }: OpenSpaceHours = configuredHours
+): { readonly endsAt?: string } =>
+  tier === "open-space" && openSpaceUsableUntil != null
+    ? { endsAt: openSpaceUsableUntil }
+    : {};

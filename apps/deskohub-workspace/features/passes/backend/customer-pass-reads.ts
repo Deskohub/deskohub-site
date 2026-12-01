@@ -240,10 +240,7 @@ export const getCustomerPassBookingOptions = Effect.fn(
         )
       : [];
   const usablePacks = booking.packs.filter(
-    (pack) =>
-      entryPackCoversDate(pack, date) &&
-      !coveredTiers.has(pack.tier) &&
-      (selection.stay !== "overnight" || pack.tier !== "open-space")
+    (pack) => entryPackCoversDate(pack, date) && !coveredTiers.has(pack.tier)
   );
   const canUseEntry = date >= today && !booking.claimedDates.includes(date);
   const suggested = canUseEntry

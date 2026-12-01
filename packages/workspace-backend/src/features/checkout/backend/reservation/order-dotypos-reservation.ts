@@ -9,8 +9,8 @@ import { getTableCheckoutDetails } from "@deskohub/workspace-domain/features/che
 import type { CoworkReservationDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-pricing";
 import {
   type CoworkStay,
+  canCoworkTierHaveOvernightStay,
   getBookedCoworkStay,
-  overnightCoworkStayTier,
 } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import { getMeetingRoomEarlySetupField } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";
 import type { MeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
@@ -81,7 +81,7 @@ const isTableSnapshot = (
 export const rebuildAcceptedReservation = (
   row: Pick<WorkspaceReservation, "reservationDetails">,
   snapshot: AccountingDocumentSnapshot,
-  /** The Reserved Desk stay {@link findOrderCoworkStay} read; Workspace stores none. */
+  /** The cowork stay {@link findOrderCoworkStay} read; Workspace stores none. */
   coworkStay: CoworkStay | undefined
 ): RecreatedReservation | null => {
   if (row.reservationDetails.kind !== snapshot.reservation.kind) return null;
@@ -176,7 +176,7 @@ export const findOrderCoworkStay = Effect.fnUntraced(function* (input: {
   const details = input.order.reservationDetails;
   if (
     details.kind !== "cowork" ||
-    details.entryTier !== overnightCoworkStayTier
+    !canCoworkTierHaveOvernightStay(details.entryTier)
   ) {
     return undefined;
   }
@@ -198,7 +198,7 @@ export const getOrderCoworkStay = (
   details: StoredWorkspaceReservationDetails,
   interval: Parameters<typeof getBookedCoworkStay>[0]["interval"]
 ): CoworkStay | undefined =>
-  details.kind === "cowork" && details.entryTier === overnightCoworkStayTier
+  details.kind === "cowork" && canCoworkTierHaveOvernightStay(details.entryTier)
     ? getBookedCoworkStay({ tier: details.entryTier, interval })
     : undefined;
 
