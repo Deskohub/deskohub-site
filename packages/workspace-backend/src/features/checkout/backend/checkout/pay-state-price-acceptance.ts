@@ -1,6 +1,6 @@
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import { buildCheckoutPayPath } from "@deskohub/workspace-domain/features/checkout/checkout-pay-url";
 import { Effect } from "effect";
-import type { Locale } from "@/features/i18n";
-import { buildCheckoutPayPath } from "./checkout-pay-url";
 import { type IssuedPayState, PayState } from "./pay-state";
 import { loadPayStateHoldExpiry } from "./pay-state-hold";
 
