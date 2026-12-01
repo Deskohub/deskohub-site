@@ -1,7 +1,7 @@
 import "server-only";
 
 import { DotyposService } from "@deskohub/dotypos";
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import "@/shared/polyfills/temporal";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
@@ -19,6 +19,13 @@ const loadFaqOccupancy = Effect.fn("FaqOccupancy.load")(function* () {
 
   return yield* getFaqOccupancyStats({ now, reservations, tables });
 });
+
+/**
+ * How long the Dotypos load may run before the FAQ falls back to unknown
+ * stats: well under Next's 50-second "use cache" prerender abort, since a
+ * month of reservations pages through Dotypos with only a per-page timeout.
+ */
+const occupancyLoadDeadline = Duration.seconds(15);
 
 /**
  * The life of the stats a Dotypos outage left unknown: refreshed within a
@@ -46,6 +53,7 @@ export async function loadFaqOccupancyStats(): Promise<
           coworkSeatCapacity: stats.coworkSeatCapacity,
         })
       ),
+      Effect.timeout(occupancyLoadDeadline),
       Effect.provide(WorkspaceDotyposLayer)
     ),
     {
