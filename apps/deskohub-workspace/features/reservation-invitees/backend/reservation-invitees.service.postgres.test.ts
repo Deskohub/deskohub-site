@@ -11,6 +11,7 @@ import {
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import {
@@ -53,7 +54,6 @@ import {
 } from "@/features/reservation/backend/workspace-reservation.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import type { StoredTableReservationDetails } from "@/features/reservation/table-reservation";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";

@@ -23,6 +23,14 @@ import {
 } from "@deskohub/dotypos";
 import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type NormalizedCoworkReservationOrder,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
+import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   ConfigProvider,
@@ -72,18 +80,11 @@ import {
   dotyposHoldFixture,
   payableReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
 import {
   getStoredWorkspaceReservationDetails,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { getNexiRequestTimeoutMilliseconds } from "@/shared/backend/config/nexi.config";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
@@ -109,7 +110,6 @@ import {
   paymentPricingFrom,
   type RepricedPayment,
 } from "./checkout-pricing.service.mock";
-import { getCheckoutSubmitDeadline } from "./checkout-submit-deadline";
 import {
   CheckoutUnavailableError,
   type CheckoutUnavailableReason,
@@ -1947,7 +1947,12 @@ describe("CheckoutService", () => {
         "@/shared/backend/workspace-action"
       );
       return await effect.pipe(
-        withActionDeadline(getCheckoutSubmitDeadline(deploymentEnvironment)),
+        withActionDeadline(
+          getCheckoutSubmitDeadline(
+            deploymentEnvironment,
+            dotyposApiTimeoutDefaultMilliseconds
+          )
+        ),
         Effect.exit,
         withInstantSleeps,
         Effect.runPromise
@@ -2046,7 +2051,10 @@ describe("CheckoutService", () => {
         return await effect.pipe(
           withActionDeadline(
             includeCalendarBudget
-              ? getCheckoutSubmitDeadline(deploymentEnvironment)
+              ? getCheckoutSubmitDeadline(
+                  deploymentEnvironment,
+                  dotyposApiTimeoutDefaultMilliseconds
+                )
               : // The deadline before Calendar retries: one Dotypos request,
                 // one Nexi request, and 10 seconds of other work.
                 Duration.sum(
@@ -4212,7 +4220,9 @@ describe("a Pay state whose entered code was removed", () => {
       { WorkspaceReservationRepository },
     ] = await Promise.all([
       import("./pay-state-discount-code"),
-      import("./pay-state-price-acceptance"),
+      import(
+        "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance"
+      ),
       import("./payable-checkout.service.mock"),
       import("@/features/reservation/backend/workspace-reservation.repository"),
     ]);

@@ -20,4 +20,4 @@ export { accountingSnapshotKeyIdSchema } from "@deskohub/workspace-domain/featur
 export {
   companyRegistrationIdSchema,
   vatRegistrationIdSchema,
-} from "./billing-identity";
+} from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";

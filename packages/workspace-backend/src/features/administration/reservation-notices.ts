@@ -3,7 +3,7 @@ import type {
   LatePaymentRecoveryState,
   ReservationState,
 } from "@deskohub/workspace-backend/db/schema";
-import type { AdministrationReservationStatusNote } from "./reservation-status";
+import type { AdministrationReservationStatusNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 
 /** The notice a reservation detail shows operators above its lifecycle. */
 export type AdministrationReservationOperatorNotice = {

@@ -71,4 +71,18 @@ export class CustomerAccountReservationOwnership extends Context.Service<
       } satisfies ICustomerAccountReservationOwnership;
     })
   );
+
+  /**
+   * The service reading the customer through the `CustomerAuthentication`
+   * the caller provides, over the same standing `CurrentCustomerAccount`
+   * builds.
+   */
+  static ForProvidedAuthentication = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CurrentCustomerAccount.ForProvidedAuthentication,
+        CustomerAccountLinkRepository.Live
+      )
+    )
+  );
 }

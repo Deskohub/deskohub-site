@@ -1,11 +1,11 @@
 import { makePaymentSubmitLegalEvidence } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-evidence";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import type { Locale } from "@/features/i18n";
 import {
   getLegalDocumentVersion,
   type LegalDocumentVersionOptions,
   legalDocumentHashAlgorithm,
 } from "./document-version";
-import { getLegalDocumentPath } from "./legal-document-path";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 
 /** The documents a customer accepts when they submit a payment. */
