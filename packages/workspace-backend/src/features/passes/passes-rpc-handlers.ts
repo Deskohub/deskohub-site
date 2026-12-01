@@ -5,6 +5,7 @@ import {
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { ServerAnalytics } from "../../shared/backend/analytics/server-analytics.service";
 import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
@@ -93,7 +94,11 @@ const cancelForCaller = (orderId: OrderId) =>
       Layer.mergeAll(
         checkoutAccountAuthentication,
         sections,
-        WorkspaceEmailLayer
+        WorkspaceEmailLayer.pipe(
+          Layer.provide(
+            Layer.succeed(ServerAnalytics, { capture: () => Effect.void })
+          )
+        )
       )
     )
   );
