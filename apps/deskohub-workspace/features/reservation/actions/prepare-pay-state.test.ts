@@ -20,6 +20,10 @@ import {
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
+import {
+  type ReservationBillingSelectionInput,
+  reservationBillingSelectionSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -132,10 +136,6 @@ import {
   officeAdvertisedPriceReservationSchema,
 } from "@/features/reservation/office-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import {
-  type ReservationBillingSelectionInput,
-  reservationBillingSelectionSchema,
-} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { NoReviewAccounts } from "@/features/review-accounts/backend/review-accounts.repository.mock";

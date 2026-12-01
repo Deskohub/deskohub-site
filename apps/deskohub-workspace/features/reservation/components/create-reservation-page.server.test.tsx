@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
@@ -25,7 +26,6 @@ import {
   type NormalizedCoworkReservationOrder,
   normalizedCoworkReservationOrderSchema,
 } from "@/features/reservation/cowork-reservation";
-import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type {
   CustomerLastReservationForKind,
   ReservationCheckoutAccount,

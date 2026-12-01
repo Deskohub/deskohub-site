@@ -11,6 +11,7 @@ import {
   repricePassCheckout,
 } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { updateTag } from "next/cache";
@@ -45,7 +46,6 @@ import { ReferralReleaseGateRequest } from "@/features/referrals/referral-releas
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";

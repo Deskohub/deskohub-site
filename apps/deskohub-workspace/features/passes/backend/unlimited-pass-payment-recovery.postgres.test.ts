@@ -20,6 +20,10 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import {
+  defaultReservationBillingSelection,
+  type ReservationBillingSelection,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -74,10 +78,6 @@ import { orderIdSchema } from "@/features/order";
 import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import {
-  defaultReservationBillingSelection,
-  type ReservationBillingSelection,
-} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";

@@ -6,11 +6,11 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Schema } from "effect";
 import {
   companyRegistrationIdSchema,
   vatRegistrationIdSchema,
 } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
+import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
   buildCoworkReservationQuote,

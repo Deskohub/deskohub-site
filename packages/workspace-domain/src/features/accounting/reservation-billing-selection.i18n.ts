@@ -1,9 +1,9 @@
-import { makeReservationBillingSelectionSchema } from "./reservation-billing-selection-schema";
 import { Effect, Schema } from "effect";
 import {
   businessInvoiceBuyerSchema,
   invoiceBuyerAddressSchema,
 } from "./billing-identity.i18n";
+import { makeReservationBillingSelectionSchema } from "./reservation-billing-selection-schema";
 
 export const reservationBillingSelectionSchema =
   makeReservationBillingSelectionSchema({

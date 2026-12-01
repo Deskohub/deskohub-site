@@ -3,15 +3,15 @@ import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/featur
 export { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 
 import {
+  defaultReservationBillingSelection,
+  reservationBillingSelectionInputSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
   getTableReservationProductIdentity,
   type TableReservationDetails,
 } from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
 import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema, SchemaGetter } from "effect";
-import {
-  defaultReservationBillingSelection,
-  reservationBillingSelectionInputSchema,
-} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { isTableReservationInterval } from "./table-reservation-time";
 

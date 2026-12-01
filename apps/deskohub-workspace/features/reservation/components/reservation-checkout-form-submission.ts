@@ -1,3 +1,4 @@
+import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { FormEvent } from "react";
 import type {
   FieldErrors,
@@ -13,7 +14,6 @@ import type {
 import type { CheckoutSummary } from "@/features/checkout/checkout-summary";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
-import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
 import type {
   ReservationCheckoutCustomerForm,

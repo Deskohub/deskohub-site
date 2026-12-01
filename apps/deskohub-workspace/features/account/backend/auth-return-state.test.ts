@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import { Effect, Result, Schema } from "effect";
 import {
   getAuthCallbackPath,
   readAuthCallbackReturnTo,
   signInCallbackReturnParam,
 } from "@/features/account/routes";
-import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import { makeSealedState } from "@/shared/backend/sealed-state";
 import type { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import {

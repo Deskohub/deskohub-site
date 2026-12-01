@@ -1,10 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { parsePhoneNumber } from "@deskohub/phone-number";
 import { testEmailAddress } from "@deskohub/test-email";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Effect, Option, Schema } from "effect";
 import { makeAuthReturnState } from "@/features/account/backend/auth-return-state";
 import { defaultPhoneRegion, type Locale } from "@/features/i18n";
-import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { ReservationCheckoutContact } from "@/features/reservation/reservation-checkout-contact";
 import {
   normalizedReservationCustomerSchema,

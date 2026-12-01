@@ -1,9 +1,9 @@
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Effect, Schema } from "effect";
 import type { CustomerAgentGrant } from "@/features/account";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { preparePayStateInputSchema } from "@/features/reservation/actions/prepare-pay-state.schema";
-import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { BookingAgent, deriveAgentCheckoutIdentifiers } from "./booking-agent";
 import type { SelectedReservation } from "./booking-selection";
 import { prepareWorkspacePayState } from "./reservation-booking.service";

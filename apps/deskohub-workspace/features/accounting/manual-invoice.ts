@@ -13,8 +13,8 @@ export {
   normalizeManualInvoiceInput,
 } from "@deskohub/workspace-backend/features/accounting/manual-invoice";
 
-import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
+import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 
 /** The manual invoice input, validated with the app's localized messages. */
 export const manualInvoiceInputSchema = makeManualInvoiceInputSchema({

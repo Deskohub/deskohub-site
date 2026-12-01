@@ -1,15 +1,15 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type {
+  InvoiceBuyerAddress,
+  InvoiceBuyerAddressInput,
+} from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { CircleCheck, FileText } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { managePostOrderInvoice } from "@/features/accounting/actions/manage-post-order-invoice";
 import type { PostOrderInvoiceState } from "@/features/accounting/backend/reservation-invoice.service";
-import type {
-  InvoiceBuyerAddress,
-  InvoiceBuyerAddressInput,
-} from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { postOrderInvoiceAddressFormSchema } from "@/features/accounting/post-order-invoice";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
 import { type Locale, m } from "@/features/i18n";
