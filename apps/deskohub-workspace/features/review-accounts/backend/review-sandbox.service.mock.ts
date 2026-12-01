@@ -1,4 +1,1 @@
-import { Layer } from "effect";
-import { ReviewSandbox } from "./review-sandbox.service";
-
-export const ReviewSandboxMock = Layer.mock(ReviewSandbox);
+export { ReviewSandboxMock } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox.service.mock";

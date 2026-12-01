@@ -3,6 +3,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, spyOn, test } from "bun:test";
+import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawableContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-readers";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -27,7 +28,6 @@ import {
   withdrawalIdSchema,
 } from "../withdrawal-identifiers";
 import { contractWithdrawalFixture } from "./contract-withdrawal.test-utils";
-import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
 import {
   type ContractWithdrawal,
   WithdrawalRepository,

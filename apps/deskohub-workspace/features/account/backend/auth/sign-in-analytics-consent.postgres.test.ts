@@ -3,7 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { AnalyticsConsentUnavailable } from "@/features/legal/backend/analytics-consent-ledger";
-import { savedConsentCookie } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { getAuthCallbackPath } from "../../routes";

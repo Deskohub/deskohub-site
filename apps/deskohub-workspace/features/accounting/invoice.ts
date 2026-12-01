@@ -7,7 +7,6 @@ export {
   type EntryPackInvoiceDocument,
   type InvoiceDocument,
   invoiceDocumentSchema,
-  isEntryPackInvoiceDocument,
   isLineItemInvoiceDocument,
   isManualInvoiceDocument,
   type ManualInvoiceDocument,

@@ -1,10 +1,15 @@
-import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import {
+  type PlainDate,
+  plainDateStringSchema,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, asc, eq, lte, ne } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
-} from "@/db/database.service";
+} from "../../../db/database.service";
 import {
   contractWithdrawals,
   passEntryClaims,
@@ -12,19 +17,17 @@ import {
   paymentAttempts,
   reservationAccessGrants,
   workspaceReservations,
-} from "@/db/schema";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import type { OrderId } from "@/features/order";
-import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
-import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
+} from "../../../db/schema";
+import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import { ReservationCancellation } from "../../reservation/backend/reservation-cancellation.service";
+import { WorkspaceReservationService } from "../../reservation/backend/workspace-reservation.service";
 import {
   ContractCancellationError,
   type WithdrawableContractFamily,
   type WithdrawalBookingInterval,
-} from "@/features/withdrawal/withdrawable-contract";
-import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
+} from "../../withdrawal/withdrawable-contract";
 import { isEntryPackClaimCancelledByWithdrawal } from "./entry-pack-redemption";
+import { EntryPackWithdrawalContracts } from "./entry-pack-withdrawal-contracts";
 import {
   decodePassWithdrawalOrderId,
   markPassWithdrawalRefund,

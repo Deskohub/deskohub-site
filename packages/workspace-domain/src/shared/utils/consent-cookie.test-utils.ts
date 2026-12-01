@@ -1,5 +1,5 @@
-import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
-import { CONSENT_COOKIE_NAME } from "@/shared/utils/consent-cookie";
+import { getConsentBannerRevision } from "../../features/legal/consent-banner-revision";
+import { CONSENT_COOKIE_NAME } from "./consent-cookie";
 
 /** The fields of a consent cookie as vanilla-cookieconsent saves it. */
 type SavedConsentFields = {

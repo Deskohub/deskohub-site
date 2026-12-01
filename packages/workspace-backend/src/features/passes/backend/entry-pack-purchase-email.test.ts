@@ -11,7 +11,6 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
 import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -41,6 +40,13 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     exponent: 2,
     currency: "CZK",
   });
+  const quote = {
+    product: { kind: "unlimited", tier: "open-space" },
+    discountableSubtotal: subtotal,
+    discounts: [],
+    totalDiscount: { ...subtotal, value: 0 },
+    discountedSubtotal: subtotal,
+  } as const;
   const purchase: typeof passPurchases.$inferSelect = {
     id,
     product: "unlimited",
@@ -56,22 +62,15 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     validUntil: plainDateStringSchema.make("2030-04-30"),
     accessEndsOn: null,
     buyerConfirmationDeliveredAt: null,
-    quote: {
-      product: { kind: "unlimited", tier: "open-space" },
-      discountableSubtotal: subtotal,
-      discounts: [],
-      totalDiscount: { ...subtotal, value: 0 },
-      discountedSubtotal: subtotal,
-    },
+    quote,
     locale: "en-US",
     createdAt: paidAt,
     giftIssuedAt: null,
     giftClaimedAt: null,
-    autoRenew: false,
     holderVersion: 0,
     renewsPassId: null,
+    autoRenew: false,
   };
-  const quote = Schema.decodeSync(passPurchaseQuoteCodec)(purchase.quote);
 
   const renderConfirmation = async (
     holderAccountId: typeof buyerAccountId,

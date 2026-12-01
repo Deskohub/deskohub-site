@@ -3,12 +3,12 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { ServerEvent } from "@deskohub/workspace-backend/shared/backend/analytics/server-analytics.service";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { Effect, Layer } from "effect";
 import { PostHog } from "posthog-node";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { unclassifiedTraffic } from "@/shared/agent-traffic/agent-traffic";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
