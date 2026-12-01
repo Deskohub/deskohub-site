@@ -1,3 +1,4 @@
+import { getUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
@@ -107,7 +108,6 @@ import {
   reconcilePassPurchases,
   reconcileUnlimitedPassReleases,
 } from "./pass-purchase-reconciliation";
-import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
 import {
   confirmUnlimitedPassDays,
@@ -518,7 +518,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           purchase.quote
         );
         const fingerprint = getPassPurchasePriceFingerprint(quote);
-        const renewal = readUnlimitedAutoRenewalDisclosure(
+        const renewal = getUnlimitedAutoRenewalDisclosure(
           purchase,
           renewalPreviewEnabled()
         );
@@ -808,7 +808,7 @@ it.each([
           });
           const paid = (purchase: typeof source) =>
             Effect.gen(function* () {
-              const disclosure = readUnlimitedAutoRenewalDisclosure(
+              const disclosure = getUnlimitedAutoRenewalDisclosure(
                 purchase,
                 renewalPreviewEnabled()
               );
@@ -939,7 +939,7 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
 
         const activateAutoRenewPass = (purchase: typeof recipientPass) =>
           Effect.gen(function* () {
-            const disclosure = readUnlimitedAutoRenewalDisclosure(purchase);
+            const disclosure = getUnlimitedAutoRenewalDisclosure(purchase);
             if (!disclosure) throw new Error("Missing renewal disclosure");
             yield* createUnlimitedPassHolds(purchase);
             const attemptId = yield* recordAttempt(purchase.id, "paid", now);

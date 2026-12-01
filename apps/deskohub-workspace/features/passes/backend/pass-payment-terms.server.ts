@@ -5,11 +5,11 @@ import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/
 import { Effect, Layer } from "effect";
 import { type Locale, locales } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
+import { offersUnlimitedAutoRenewal } from "../unlimited-auto-renewal";
 import {
   CoworkUnlimitedAutoRenewalReleaseGate,
   CoworkUnlimitedAutoRenewalReleaseGateForRun,
 } from "./cowork-unlimited-auto-renewal-release-gate";
-import { offersUnlimitedAutoRenewal } from "./unlimited-auto-renewal";
 
 const document = (
   locale: Locale,
