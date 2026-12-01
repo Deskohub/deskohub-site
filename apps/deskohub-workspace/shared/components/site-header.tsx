@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu, UserRound, X } from "lucide-react";
+import { ChevronDown, Menu, UserRound, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Suspense, use, useState } from "react";
 import type { LocalePreferenceSaving } from "@/features/account/switch-locale";
@@ -15,9 +15,18 @@ import type {
   SiteHeaderAccountEntry,
   SiteHeaderAdministratorEntry,
 } from "@/shared/components/site-header-config";
-import type { SiteHeaderMenuItem } from "@/shared/components/site-header-links";
+import type {
+  SiteHeaderLink,
+  SiteHeaderMenuItem,
+} from "@/shared/components/site-header-links";
 import { SiteHeaderLogo } from "@/shared/components/site-header-logo";
 import { Button } from "@/shared/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
 import { NavItem } from "@/shared/components/ui/nav-item";
 import { cn } from "@/shared/utils";
 
@@ -161,6 +170,80 @@ function CurrentPageNavigationLink(props: Omit<NavigationLinkProps, "active">) {
   );
 }
 
+type NavigationGroupMenuProps = {
+  readonly active?: boolean;
+  readonly activeHref?: string;
+  readonly items: readonly SiteHeaderLink[];
+  readonly label: string;
+};
+
+function NavigationGroupMenu({
+  active = false,
+  activeHref,
+  items,
+  label,
+}: NavigationGroupMenuProps) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-sm uppercase tracking-[0.08em] transition-colors hover:text-sunset-yellow focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sunset-yellow xl:max-2xl:text-xs xl:max-2xl:normal-case xl:max-2xl:tracking-normal",
+            active ? "text-sunset-yellow" : "text-white/76"
+          )}
+        >
+          <span>{label}</span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-75" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        sideOffset={14}
+        className="min-w-48 border-white/12 bg-navy-blue/98 p-1.5 text-white backdrop-blur-md"
+      >
+        {items.map((item) => (
+          <DropdownMenuItem
+            key={item.id}
+            asChild
+            className={cn(
+              "cursor-pointer rounded-md px-3 py-2 text-sm text-white/85 focus:bg-white/10 focus:text-sunset-yellow",
+              activeHref === item.href && "bg-white/8 text-sunset-yellow"
+            )}
+          >
+            <Link
+              href={item.href}
+              aria-current={activeHref === item.href ? "page" : undefined}
+            >
+              {item.label}
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ActiveNavigationGroupMenu(
+  props: Omit<NavigationGroupMenuProps, "active" | "activeHref">
+) {
+  const pathname = usePathname();
+  const active = props.items.some((item) => item.href === pathname);
+  return (
+    <NavigationGroupMenu {...props} active={active} activeHref={pathname} />
+  );
+}
+
+function CurrentPageNavigationGroupMenu(
+  props: Omit<NavigationGroupMenuProps, "active" | "activeHref">
+) {
+  return (
+    <Suspense fallback={<NavigationGroupMenu {...props} />}>
+      <ActiveNavigationGroupMenu {...props} />
+    </Suspense>
+  );
+}
+
 export function SiteHeader({
   account,
   administrator,
@@ -181,7 +264,7 @@ export function SiteHeader({
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md">
-      <div className="mx-auto flex h-full w-full max-w-8xl items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6">
+      <div className="mx-auto flex h-full w-full max-w-[120rem] items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6 min-[1728px]:gap-6 min-[1728px]:px-8">
         <Link
           href={`/${currentLocale}`}
           aria-label="Deskohub Workspace"
@@ -193,15 +276,23 @@ export function SiteHeader({
 
         <nav
           aria-label={primaryNavigationLabel}
-          className="hidden items-center gap-2.5 xl:flex xl:max-2xl:gap-1.5 2xl:gap-3"
+          className="hidden items-center gap-2.5 xl:flex xl:max-2xl:gap-[clamp(0.75rem,calc(0.75rem+(100vw-80rem)*0.06),1.5rem)] 2xl:gap-[clamp(1.25rem,calc(1.25rem+(100vw-96rem)*0.06),2.5rem)]"
         >
-          {links.map((link) => (
-            <CurrentPageNavigationLink
-              key={link.id}
-              href={link.href}
-              label={link.label}
-            />
-          ))}
+          {links.map((link) =>
+            "items" in link ? (
+              <CurrentPageNavigationGroupMenu
+                key={link.id}
+                items={link.items}
+                label={link.label}
+              />
+            ) : (
+              <CurrentPageNavigationLink
+                key={link.id}
+                href={link.href}
+                label={link.label}
+              />
+            )
+          )}
         </nav>
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:gap-2 2xl:gap-3">
@@ -295,15 +386,27 @@ export function SiteHeader({
             {account !== undefined && (
               <AccountEntryLink entry={account} mobile onClick={closeMenu} />
             )}
-            {links.map((link) => (
-              <CurrentPageNavigationLink
-                key={link.id}
-                href={link.href}
-                label={link.label}
-                mobile
-                onClick={closeMenu}
-              />
-            ))}
+            {links.flatMap((link) =>
+              "items" in link
+                ? link.items.map((child) => (
+                    <CurrentPageNavigationLink
+                      key={child.id}
+                      href={child.href}
+                      label={child.label}
+                      mobile
+                      onClick={closeMenu}
+                    />
+                  ))
+                : [
+                    <CurrentPageNavigationLink
+                      key={link.id}
+                      href={link.href}
+                      label={link.label}
+                      mobile
+                      onClick={closeMenu}
+                    />,
+                  ]
+            )}
           </nav>
         </div>
       </div>
