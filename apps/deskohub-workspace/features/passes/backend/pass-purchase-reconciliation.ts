@@ -1,5 +1,6 @@
 import "server-only";
 
+import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import {
   and,
   asc,
@@ -39,7 +40,6 @@ import { providerOrderAbandonmentTimeoutMinutes } from "@/features/checkout/prov
 import { endedUnpaidPaymentStates } from "@/features/order";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
-import { reconcileTeamTableHolds } from "@/features/team-table/backend/reconcile-team-table-holds";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { reconcilePassChanges } from "../admin/complete-pass-change";
