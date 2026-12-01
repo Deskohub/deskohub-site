@@ -3,7 +3,6 @@ export type {
   VerifiedBot,
 } from "@deskohub/workspace-domain/shared/agent-traffic/agent-traffic";
 export {
-  agentTrafficProperties,
   classifyAgentTraffic,
   classifyVerifiedBot,
   unclassifiedTraffic,

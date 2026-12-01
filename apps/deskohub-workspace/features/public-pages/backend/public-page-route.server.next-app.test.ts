@@ -76,12 +76,19 @@ export default {
   webpack: (config) => {
     // A snapshot older than its age limit, so a failed list leaves the
     // flags unclassified.
-    config.resolve.alias[${JSON.stringify(
-      join(appRoot, "features/feature-flags/generated/flag-snapshot.ts")
-    )}] = new URL(
+    const staleSnapshot = new URL(
       "./stale-flag-snapshot.ts",
       import.meta.url
     ).pathname;
+    config.resolve.alias[${JSON.stringify(
+      join(
+        appRoot,
+        "../../packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts"
+      )
+    )}] = staleSnapshot;
+    config.resolve.alias[
+      "@deskohub/workspace-domain/features/feature-flags/generated/flag-snapshot"
+    ] = staleSnapshot;
     return config;
   },
 };
