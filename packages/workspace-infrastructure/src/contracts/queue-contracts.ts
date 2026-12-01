@@ -115,7 +115,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-paid-fulfillment",
-    producers: ["tasks-worker"],
+    producers: ["tasks-worker", "api"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),
