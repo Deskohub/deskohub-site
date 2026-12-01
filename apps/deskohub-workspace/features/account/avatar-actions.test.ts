@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { CloudinaryConfigError } from "@deskohub/cloudinary";
 import { CurrentCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
+import { CustomerAvatarService as CustomerAvatarCapability } from "@deskohub/workspace-backend/features/account/backend/customer-avatar.service";
 import {
   AvatarUnavailable,
   CallerUnauthenticated,
@@ -213,7 +214,7 @@ let removeOutcome: { status: "retryable" } | { status: "removed" } = {
   status: "removed",
 };
 class Avatar extends Context.Service<Avatar, AvatarOperations>()(
-  "@test/AvatarActionsAvatar"
+  CustomerAvatarCapability.key
 ) {}
 
 const AvatarLayer = Layer.succeed(Avatar, {

@@ -1,15 +1,15 @@
+import { groupCustomerReservations } from "@deskohub/workspace-backend/features/account/customer-reservation-history";
 import type { CheckoutStatusReturnOutcome } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
 import { Match, Option } from "effect";
 import type {
   FulfillmentState,
   PaymentState,
 } from "@/db/schema/workspace-reservations";
-import {
-  type CustomerReservationHistory,
-  type CustomerReservationProduct,
-  type CustomerReservationStatus,
-  type CustomerReservationSummary,
-  groupCustomerReservations,
+import type {
+  CustomerReservationHistory,
+  CustomerReservationProduct,
+  CustomerReservationStatus,
+  CustomerReservationSummary,
 } from "@/features/account/contracts";
 import type { CheckoutStatusKind } from "@/features/checkout/checkout-status-kind";
 import type { CheckoutStatusViewModel } from "@/features/checkout/checkout-status-view-model";
