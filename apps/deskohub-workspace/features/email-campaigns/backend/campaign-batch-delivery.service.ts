@@ -89,7 +89,7 @@ import {
 import { CampaignRecipientAnalyticsIdentity } from "./campaign-recipient-analytics-identity.service";
 import type { CampaignDeliveryAttempt } from "./campaign-send-queue.service";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
-import { CampaignUnsubscribeService } from "./campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe-links.service";
 
 /**
  * The attempt has batches left or a batch whose outcome is unknown, or
@@ -420,7 +420,7 @@ export class CampaignBatchDelivery extends Context.Service<
       const dotypos = yield* DotyposService;
       const email = yield* EmailServiceTag;
       const config = yield* CampaignEmailConfig;
-      const unsubscribe = yield* CampaignUnsubscribeService;
+      const unsubscribe = yield* CampaignUnsubscribeLinksService;
       const analyticsIdentity = yield* CampaignRecipientAnalyticsIdentity;
       const preparations = yield* EmailRecipientPreparation;
       const emailPersistence = yield* EmailPersistence;
@@ -2047,7 +2047,7 @@ export class CampaignBatchDelivery extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         CampaignEmailConfig.Default,
-        CampaignUnsubscribeService.Live,
+        CampaignUnsubscribeLinksService.Live,
         campaignOfferPreparationLayers(CustomerValues.Delivery),
         CampaignRecipientAnalyticsIdentity.Default.pipe(
           Layer.provide(AnalyticsConsentLedger.Default)

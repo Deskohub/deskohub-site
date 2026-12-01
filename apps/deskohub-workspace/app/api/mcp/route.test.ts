@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { parseStandardSchema } from "@deskohub/standard-schema";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
 import type { CallToolResult, Resource } from "@modelcontextprotocol/client";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Data, Effect, Layer, Option, Schema } from "effect";
@@ -13,7 +14,6 @@ import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-util
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AgentToolClient } from "@/features/agent-tools/agent-tool-client";
 import { m } from "@/features/i18n";
-import type { AgentTrafficEvent } from "@/shared/backend/agent-traffic/agent-traffic-events";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { makeTestDatabaseClient } from "@/shared/testing/workspace-recording-database.test-utils";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";

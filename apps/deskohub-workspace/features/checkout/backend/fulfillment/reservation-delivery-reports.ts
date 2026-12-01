@@ -5,12 +5,12 @@ import {
   ignoredDeliveryReport,
   processedDeliveryReport,
 } from "@/shared/backend/email/delivery-reports";
+import { customerAccessEmailKind } from "./customer-access-email-kind";
 import {
   type ReservationAccessDeliveryReport,
   type ReservationDeliveryReportError,
   ReservationFulfillment,
 } from "./reservation-fulfillment.service";
-import { customerAccessEmailKind } from "./workspace-reservation-email.service";
 
 /** Keeps the webhook's error code and message for each unapplied report. */
 const unappliedReportError = (
