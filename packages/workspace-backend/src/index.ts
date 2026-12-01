@@ -4,6 +4,7 @@ export { EdgeGatewayRpcHandlers } from "./features/account/auth/edge-gateway-han
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";
 export { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoices-rpc-handlers";
+export { AdminInvoicesRpcHandlers } from "./features/accounting/admin/admin-invoices-rpc-handlers";
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 export { AdminCustomersRpcHandlers } from "./features/administration/admin-customers-rpc-handlers";
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
