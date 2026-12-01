@@ -9,11 +9,33 @@ import {
 } from "@deskohub/dotypos";
 import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
 import type { AdministrationReservationFamily } from "@deskohub/workspace-admin-api";
+import {
+  getRefundAmountDue,
+  needsNexiRefund,
+} from "@deskohub/workspace-domain/features/administration/payment-presentation";
+import {
+  degradeProviderRead,
+  type ProviderReadPolicy,
+  recoverProviderRead,
+} from "@deskohub/workspace-domain/features/administration/provider-read-policy";
+import type { AdministrationReservationDateRange } from "@deskohub/workspace-domain/features/administration/reservation-date-range";
+import {
+  type AdministrationReservationProduct,
+  getAdministrationReservationProduct,
+} from "@deskohub/workspace-domain/features/administration/reservation-product";
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { getWorkspaceProductByTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { equalsAny } from "@/db/equals-any";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { equalsAny } from "../../db/equals-any";
 import {
   contractWithdrawals,
   type LatePaymentRecoveryState,
@@ -24,40 +46,26 @@ import {
   type WorkspaceReservationRow,
   webhookEvents,
   workspaceReservations,
-} from "@/db/schema";
-import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
-import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
-import type { MarketingConsentStatus } from "@/features/legal/marketing-consent-status";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
+} from "../../db/schema";
+import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
   StoredReservationDetails,
   type WithStoredReservationDetails,
-} from "@/features/reservation/backend/stored-reservation-details.server";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
+} from "../reservation/backend/stored-reservation-details";
 import {
   type ContractWithdrawal,
   toContractWithdrawal,
-} from "@/features/withdrawal/backend/withdrawal.repository";
+} from "../withdrawal/backend/withdrawal.repository";
 import {
   getWithdrawalSettlementStatus,
   type WithdrawalSettlementStatus,
-} from "@/features/withdrawal/backend/withdrawal-settlement-status";
-import type { Money } from "@/shared/money/money";
-import { temporalInstantToIsoString } from "@/shared/utils/temporal";
+} from "../withdrawal/backend/withdrawal-settlement-status";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import {
   type AdministrationCustomer,
   describeAdministrationCustomer,
 } from "./customer-identity";
-import { getRefundAmountDue, needsNexiRefund } from "./payment-presentation";
-import {
-  degradeProviderRead,
-  type ProviderReadPolicy,
-  recoverProviderRead,
-} from "./provider-read-policy";
 import {
   getAdministrationReservationHeldRangeBounds,
   getBookedStartsAt,
@@ -65,12 +73,7 @@ import {
   isAdministrationDateInRange,
   isHeldFromPreviousDateWithEarlySetup,
 } from "./reservation-booked-date";
-import type { AdministrationReservationDateRange } from "./reservation-date-range";
 import { getReservationStatusNote } from "./reservation-notices";
-import {
-  type AdministrationReservationProduct,
-  getAdministrationReservationProduct,
-} from "./reservation-product";
 import {
   type AdministrationReservationStatusNote,
   getAdministrationReservationStatus,
