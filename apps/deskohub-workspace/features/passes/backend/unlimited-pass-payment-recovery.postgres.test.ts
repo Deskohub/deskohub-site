@@ -91,6 +91,7 @@ import { beginUnlimitedPassChange } from "../admin/begin-unlimited-pass-change";
 import { completePassChange } from "../admin/complete-pass-change";
 import { unlimitedPassDays } from "../pass-offer";
 import { passPurchaseQuoteCodec } from "../pass-purchase-quote";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "./cowork-unlimited-auto-renewal-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "./entry-pack-order-payment-handler";
 import {
   payForEntryPack,
@@ -128,8 +129,12 @@ afterAll(async () => {
 
 const it = test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL);
 const renewalPreviewEnabled = mock(() => false);
-mock.module("./unlimited-auto-renewal-preview.server", () => ({
-  isUnlimitedAutoRenewalPreviewEnabled: renewalPreviewEnabled,
+mock.module("./cowork-unlimited-auto-renewal-release-gate", () => ({
+  CoworkUnlimitedAutoRenewalReleaseGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun:
+    CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
+      Effect.sync(() => renewalPreviewEnabled())
+    ),
 }));
 const customerId = DotyposCustomerIdSchema.make("123");
 const tableId = DotyposTableIdSchema.make("42");
@@ -513,7 +518,10 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           purchase.quote
         );
         const fingerprint = getPassPurchasePriceFingerprint(quote);
-        const renewal = readUnlimitedAutoRenewalDisclosure(purchase);
+        const renewal = readUnlimitedAutoRenewalDisclosure(
+          purchase,
+          renewalPreviewEnabled()
+        );
         expect(renewal).toMatchObject({
           nextRenewalOn: purchase.validUntil,
           amount: price,
@@ -798,7 +806,10 @@ it.each([
           });
           const paid = (purchase: typeof source) =>
             Effect.gen(function* () {
-              const disclosure = readUnlimitedAutoRenewalDisclosure(purchase);
+              const disclosure = readUnlimitedAutoRenewalDisclosure(
+                purchase,
+                renewalPreviewEnabled()
+              );
               if (!disclosure) throw new Error("Missing renewal disclosure");
               const attemptId = yield* recordAttempt(purchase.id, "paid", now);
               const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(

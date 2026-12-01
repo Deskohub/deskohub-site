@@ -11,6 +11,7 @@ import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
+import { isCoworkUnlimitedAutoRenewalOpenAfterConnection } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
 import { readOwnedPassPurchaseOrderLocale } from "@/features/passes/backend/entry-pack-order";
 import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
 import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
@@ -255,7 +256,11 @@ async function UnlimitedPassPageContent({
   if (query.renew !== undefined && !Schema.is(orderIdSchema)(query.renew))
     notFound();
   const requestedRenewal = query.renew;
-  const offersAutoRenewal = offersUnlimitedAutoRenewal(locale) && !handoffToken;
+  const unlimitedAutoRenewalEnabled =
+    await isCoworkUnlimitedAutoRenewalOpenAfterConnection();
+  const offersAutoRenewal =
+    offersUnlimitedAutoRenewal(locale, unlimitedAutoRenewalEnabled) &&
+    !handoffToken;
   const requestedAutoRenew = offersAutoRenewal && query.autoRenew === "true";
   const orderId = order?.kind === "edit" ? undefined : order?.orderId;
   const isPaymentStep = order?.kind === "resume" && query.step === "pay";
