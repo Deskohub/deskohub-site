@@ -6,6 +6,7 @@
   "exports": {
     "./mobile": "./src/mobile.ts",
     "./gallery": "./src/gallery.ts",
+    "./analytics-warehouse": "./src/analytics-warehouse.ts",
     ".": "./src/index.ts",
     "./cache-tags": "./src/cache-tags.ts",
     "./cli-session-lifetime": "./src/admin-access/cli-session-lifetime.ts",

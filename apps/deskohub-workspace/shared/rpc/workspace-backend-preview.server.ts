@@ -133,6 +133,9 @@ export const mobileBackend = resolveBackend(
 export const passesBackend = resolveBackend(
   resolveTransport("WORKSPACE_PASSES_TRANSPORT")
 );
+export const analyticsWarehouseBackend = resolveBackend(
+  resolveTransport("WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT")
+);
 export const galleryBackend = resolveBackend(
   resolveTransport("WORKSPACE_GALLERY_TRANSPORT")
 );

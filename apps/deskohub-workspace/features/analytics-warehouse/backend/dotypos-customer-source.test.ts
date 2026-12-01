@@ -13,6 +13,11 @@ import {
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
+  dotyposCustomerExportBudget,
+  readDotyposCustomerSource,
+} from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source";
+import { DotyposCustomerSourceAccess } from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source-access";
+import {
   RequestBudget,
   type RequestBudgetPolicy,
   type RequestBudgetSpend,
@@ -29,10 +34,9 @@ import {
   Schema,
 } from "effect";
 import {
-  dotyposCustomerExportBudget,
-  respondWithDotyposCustomerSource,
+  readDotyposCustomerSourceRequest,
+  toDotyposCustomerSourceResponse,
 } from "./dotypos-customer-source";
-import { DotyposCustomerSourceAccess } from "./dotypos-customer-source-access.service";
 
 const sourceToken = "synthetic-source-token-0123456789abcdef";
 const sourceUrl =
@@ -151,8 +155,12 @@ const requestSource = async (input: {
   const token = input.token === undefined ? sourceToken : input.token;
 
   const response = await Effect.runPromise(
-    respondWithDotyposCustomerSource(
-      new Request(input.url ?? sourceUrl, { headers })
+    toDotyposCustomerSourceResponse(
+      readDotyposCustomerSource(
+        readDotyposCustomerSourceRequest(
+          new Request(input.url ?? sourceUrl, { headers })
+        )
+      )
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
