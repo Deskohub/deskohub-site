@@ -5,12 +5,8 @@ export {
   isReservationProductTarget,
   type WorkspaceProductFamily,
   type WorkspaceProductTarget,
-  type WorkspaceProductTargetKey,
-  workspaceCoworkTierProductTargets,
-  workspacePassOfferTargets,
   workspaceProductTargetMatches,
   workspaceProductTargetSchema,
-  workspaceProductTargets,
   workspaceProductTargetsCoverFamily,
   workspaceReservationProductFamilies,
 } from "@deskohub/workspace-domain/features/discounts/product-target";
