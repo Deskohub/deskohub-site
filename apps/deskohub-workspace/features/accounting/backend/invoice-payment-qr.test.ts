@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getInvoicePaymentRequest } from "@deskohub/workspace-backend/features/accounting/backend/invoice-payment-qr";
 import { Effect, Schema } from "effect";
 import {
   formatInvoiceNumber,
@@ -10,7 +11,6 @@ import {
   manualInvoiceInputSchema,
   normalizeManualInvoiceInput,
 } from "@/features/accounting/manual-invoice";
-import { getInvoicePaymentRequest } from "./invoice-payment-qr";
 
 const makeDocument = async (
   price: string,

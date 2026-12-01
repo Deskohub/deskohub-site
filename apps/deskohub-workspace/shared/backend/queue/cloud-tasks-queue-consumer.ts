@@ -1,15 +1,10 @@
 import "server-only";
 
 import {
-  cloudTasksAcknowledgement,
-  cloudTasksDeliveryMetadata,
-  cloudTasksLogAnnotations,
-  cloudTasksResponse,
-  cloudTasksRetryResponse,
-  readJsonBody,
+  deliverCloudTask,
   reservationWriteTopics,
 } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
-import { Effect, Option, type Schema } from "effect";
+import { Effect } from "effect";
 import { env } from "@/env";
 import { cloudTasksInvoker } from "@/shared/backend/google-cloud/google-invokers";
 import {
@@ -40,47 +35,24 @@ export const defineCloudTasksQueueRoute = (
 ) =>
   defineServiceRoute(operation, (request) =>
     requireGoogleInvoker(request, cloudTasksInvoker()).pipe(
+      // Task headers are logged only after the request is authenticated.
       Effect.andThen(
-        // Task headers are logged only after the request is authenticated.
-        readJsonBody(request).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () =>
-                Effect.logWarning(
-                  "Cloud Tasks queue message ignored: body is not JSON"
-                ).pipe(Effect.as(cloudTasksAcknowledgement("invalid"))),
-              onSome: Effect.fnUntraced(function* (payload: Schema.Json) {
-                const metadata = cloudTasksDeliveryMetadata(
-                  request.headers,
-                  topic
-                );
-                const operation = consume(
-                  { payload, ...metadata },
-                  queueDeliveryModeForStage(env.VERCEL_ENV)
-                );
-                if (!env.WORKSPACE_TASKS_PROJECT_ID) {
-                  return yield* operation.pipe(Effect.map(cloudTasksResponse));
-                }
-                return yield* runWithFrontendInvalidation(
+        deliverCloudTask(
+          request,
+          topic,
+          consume,
+          queueDeliveryModeForStage(env.VERCEL_ENV),
+          (operation, metadata) =>
+            env.WORKSPACE_TASKS_PROJECT_ID
+              ? runWithFrontendInvalidation(
                   operation,
                   `${metadata.topic}:${metadata.messageId}:${metadata.deliveryCount}`,
                   metadata.deliveryCount > 1 &&
                     reservationWriteTopics.has(topic)
                     ? reservationInvalidationTags
                     : []
-                ).pipe(
-                  Effect.provide(CloudTasksInvalidationPublisher),
-                  Effect.map(cloudTasksResponse)
-                );
-              }),
-            })
-          ),
-          Effect.catch((error) =>
-            Effect.logWarning("Cloud Tasks queue delivery failed", {
-              cause: error,
-            }).pipe(Effect.as(cloudTasksRetryResponse()))
-          ),
-          Effect.annotateLogs(cloudTasksLogAnnotations(request.headers))
+                ).pipe(Effect.provide(CloudTasksInvalidationPublisher))
+              : operation
         )
       )
     )

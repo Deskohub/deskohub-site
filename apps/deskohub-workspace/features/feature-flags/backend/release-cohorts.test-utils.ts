@@ -1,11 +1,11 @@
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
-import { Effect, type Layer } from "effect";
-import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
-import type { MeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";
 import type {
   PostHogFeatureFlagDefinitions,
   PostHogFeatureFlagKey,
-} from "../generated/contract";
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { Effect, type Layer } from "effect";
+import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
+import type { MeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";
 import type { ReleaseGateClass } from "./release-gate";
 import { releaseGateOverFlags } from "./release-gate.test-utils";
 import { releaseGateForRun } from "./release-gate-run";

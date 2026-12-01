@@ -1,8 +1,8 @@
 import "server-only";
 
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { cacheLife } from "next/cache";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import type { PostHogFeatureFlagKey } from "../generated/contract";
 import {
   classifyWorkspaceFeatureFlags,
   makeWorkspaceFeatureFlagEvaluationMode,

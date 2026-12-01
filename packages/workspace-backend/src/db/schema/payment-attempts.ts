@@ -1,4 +1,12 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  externalPaymentProviders,
+  type PaymentAttemptState,
+  type PaymentRefundState,
+  paymentAttemptStates,
+  paymentProviders,
+  paymentRefundStates,
+} from "@deskohub/workspace-domain/features/checkout/payment-attempt-states";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { sql } from "drizzle-orm";
@@ -17,36 +25,13 @@ import { orders } from "./orders";
 import { quotedSqlList } from "./sql-list";
 import { workspaceReservations } from "./workspace-reservations";
 
-export const paymentAttemptStates = [
-  "created",
-  "pending",
-  "paid",
-  "failed",
-  "cancelled",
-  "expired",
-] as const;
-
-export type PaymentAttemptState = (typeof paymentAttemptStates)[number];
-
-/**
- * `required` marks a paid provider attempt whose money must go back to the
- * customer. `refunded` records that the provider reported a successful refund of the
- * attempt's order, whether full or partial.
- */
-export const paymentRefundStates = [
-  "not_required",
-  "required",
-  "refunded",
-] as const;
-
-export type PaymentRefundState = (typeof paymentRefundStates)[number];
-
-const externalPaymentProviders = ["nexi", "mock", "fio"] as const;
-
-export const paymentProviders = [
-  ...externalPaymentProviders,
-  "internal",
-] as const;
+export {
+  type PaymentAttemptState,
+  type PaymentRefundState,
+  paymentAttemptStates,
+  paymentProviders,
+  paymentRefundStates,
+};
 
 export type PaymentProvider = (typeof paymentProviders)[number];
 

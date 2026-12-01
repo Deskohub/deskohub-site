@@ -57,6 +57,104 @@ export const FioManualRefundRequest = Schema.Struct({
   settlementId: SettlementId,
 });
 
+const Money = Schema.Struct({
+  value: Schema.Number,
+  exponent: Schema.Number,
+  currency: Schema.String,
+});
+
+/** A Nexi payment operation as Nexi reports it. */
+export const NexiStaffOperation = Schema.Struct({
+  orderId: Schema.optional(Schema.String),
+  operationId: Schema.optional(Schema.String),
+  channel: Schema.optional(Schema.String),
+  operationType: Schema.optional(Schema.String),
+  operationResult: Schema.optional(Schema.String),
+  operationTime: Schema.optional(Schema.String),
+  amount: Schema.optional(Schema.String),
+  currency: Schema.optional(Schema.String),
+  cancelledOperationId: Schema.optional(Schema.String),
+});
+
+/** A Nexi order as Nexi reports it. */
+export const NexiStaffOrder = Schema.Struct({
+  orderId: Schema.String,
+  amount: Schema.optional(Schema.String),
+  currency: Schema.optional(Schema.String),
+  authorizedAmount: Schema.optional(Schema.String),
+  capturedAmount: Schema.optional(Schema.String),
+  lastOperationTime: Schema.optional(Schema.String),
+  lastOperationType: Schema.optional(Schema.String),
+  operations: Schema.Array(NexiStaffOperation),
+});
+
+/** The local payment attempt behind a Nexi order, as staff see it. */
+export const StaffOrderLink = Schema.Struct({
+  paymentAttemptId: Schema.String,
+  reservationId: Schema.String,
+  state: Schema.Literals([
+    "created",
+    "pending",
+    "paid",
+    "failed",
+    "cancelled",
+    "expired",
+  ]),
+  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  stateLabel: Schema.String,
+  failureCode: Schema.NullOr(Schema.String),
+  amount: Money,
+  refundTarget: Schema.NullOr(Money),
+  refundedAmount: Schema.NullOr(Money),
+  refundedAt: Schema.NullOr(Schema.String),
+  attemptCreatedAt: Schema.String,
+  providerOrderCreatedAt: Schema.NullOr(Schema.String),
+  providerOrderCreatedAtEstimated: Schema.Boolean,
+  updatedAt: Schema.String,
+});
+
+/** A Nexi order with what Nexi and the local ledger know about it. */
+export const StaffOrder = Schema.Struct({
+  orderId: Schema.String,
+  provider: Schema.NullOr(NexiStaffOrder),
+  providerAvailable: Schema.Boolean,
+  providerStatus: Schema.Literals([
+    "available",
+    "not_found",
+    "not_returned",
+    "unavailable",
+  ]),
+  link: Schema.NullOr(StaffOrderLink),
+});
+
+/** A Nexi operation and the reservation its order belongs to, if any. */
+export const StaffOperation = Schema.Struct({
+  ...NexiStaffOperation.fields,
+  linkedReservationId: Schema.NullOr(Schema.String),
+});
+
+const PaymentListRange = {
+  fromTime: Schema.optionalKey(Schema.String),
+  toTime: Schema.optionalKey(Schema.String),
+  maxRecords: Schema.optionalKey(Schema.Number),
+};
+
+export const StaffOrderListRequest = Schema.Struct(PaymentListRange);
+
+export const StaffOperationListRequest = Schema.Struct({
+  ...PaymentListRange,
+  channel: Schema.optionalKey(Schema.String),
+  operationType: Schema.optionalKey(Schema.String),
+});
+
+export const StaffOrderRequest = Schema.Struct({
+  orderId: Schema.String,
+});
+
+export const StaffOperationRequest = Schema.Struct({
+  operationId: Schema.String,
+});
+
 /** The settlement isn't waiting for a refund, or doesn't exist. */
 export class FioRefundUnavailable extends Schema.TaggedError<FioRefundUnavailable>()(
   "FioRefundUnavailable",
@@ -70,10 +168,48 @@ export class AdminPaymentsUnavailable extends Schema.TaggedError<AdminPaymentsUn
 ) {}
 
 /**
- * Payment administration: the FIO settlement queues and manual refund
- * recording. Every call needs a current administrator grant.
+ * Payment administration: Nexi orders and operations, the FIO settlement
+ * queues, and manual refund recording. Every call needs a current administrator grant.
  */
 export class AdminPaymentsRpcs extends RpcGroup.make(
+  Rpc.make("AdminPayments.listOrders", {
+    payload: StaffOrderListRequest,
+    success: Schema.Struct({
+      items: Schema.Array(StaffOrder),
+      providerAvailable: Schema.Boolean,
+      truncated: Schema.Boolean,
+    }),
+    error: AdminPaymentsUnavailable,
+  }),
+  Rpc.make("AdminPayments.loadOrder", {
+    payload: StaffOrderRequest,
+    success: StaffOrder,
+    error: AdminPaymentsUnavailable,
+  }),
+  Rpc.make("AdminPayments.listOperations", {
+    payload: StaffOperationListRequest,
+    success: Schema.Struct({
+      items: Schema.Array(StaffOperation),
+      providerAvailable: Schema.Boolean,
+      truncated: Schema.Boolean,
+    }),
+    error: AdminPaymentsUnavailable,
+  }),
+  Rpc.make("AdminPayments.loadOperation", {
+    payload: StaffOperationRequest,
+    success: Schema.Struct({
+      operationId: Schema.String,
+      operation: Schema.NullOr(NexiStaffOperation),
+      providerAvailable: Schema.Boolean,
+      providerStatus: Schema.Literals([
+        "available",
+        "not_found",
+        "unavailable",
+      ]),
+      linkedReservationId: Schema.NullOr(Schema.String),
+    }),
+    error: AdminPaymentsUnavailable,
+  }),
   Rpc.make("AdminPayments.listFioOrderMovements", {
     payload: FioOrderMovementsRequest,
     success: Schema.Array(FioStaffSettlement),

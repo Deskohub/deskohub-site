@@ -1,6 +1,6 @@
+import { PassPurchaseInvoiceDocuments } from "@deskohub/workspace-backend/features/accounting/accounting-document-factories";
 import { InvoiceRepository as InvoiceRepositoryService } from "@deskohub/workspace-backend/features/accounting/invoice.repository";
 import { Layer } from "effect";
-import { PassPurchaseInvoiceDocumentsLive } from "./accounting-document-factories";
 
 export type {
   IInvoiceRepository,
@@ -13,6 +13,6 @@ export type {
 
 export class InvoiceRepository extends InvoiceRepositoryService {
   static override Default = InvoiceRepositoryService.Default.pipe(
-    Layer.provide(PassPurchaseInvoiceDocumentsLive)
+    Layer.provide(PassPurchaseInvoiceDocuments.Live)
   );
 }
