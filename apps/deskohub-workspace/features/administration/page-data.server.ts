@@ -9,6 +9,7 @@ import {
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
+import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isAdminPassViewsOpen } from "@/features/passes/admin/pass-admin-access.server";
 import {
   getSearchParamsDecoder,
@@ -28,6 +29,12 @@ import { formatAdministrationDateTime } from "./formatters";
 import { listPageParam } from "./list-query";
 import { operationListQuery } from "./operation-list-query";
 import { orderListQuery } from "./order-list-query";
+import {
+  listPaymentOperations,
+  listPaymentOrders,
+  loadPaymentOperation,
+  loadPaymentOrder,
+} from "./payment-administration-transport.server";
 import { reservationListQuery } from "./reservation-list-query";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import {
@@ -371,15 +378,13 @@ const loadAdministrationOrderList = async (
   range: ReturnType<typeof getAdministrationOrderRange>
 ) => {
   const resolvedRange = await range;
+  const locale = await getRequestLocale();
   return runAdministration(
     "administration.orders",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listOrders({
-        fromTime: resolvedRange.fromTime,
-        toTime: resolvedRange.toTime,
-        maxRecords: 50,
-      });
+    listPaymentOrders(locale, {
+      fromTime: resolvedRange.fromTime,
+      toTime: resolvedRange.toTime,
+      maxRecords: 50,
     })
   );
 };
@@ -391,16 +396,15 @@ export const loadAdministrationOrdersPage = (
   return { range, result: loadAdministrationOrderList(range) };
 };
 
-export const loadAdministrationOrder = cache((orderId: string) =>
-  runAdministration(
+export const loadAdministrationOrder = cache(async (orderId: string) => {
+  const locale = await getRequestLocale();
+  return runAdministration(
     "administration.order",
-    Effect.gen(function* () {
-      const decodedOrderId = yield* decodeNexiOrderRouteId(orderId);
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOrder(decodedOrderId);
-    })
-  )
-);
+    Effect.flatMap(decodeNexiOrderRouteId(orderId), (decodedOrderId) =>
+      loadPaymentOrder(locale, decodedOrderId)
+    )
+  );
+});
 
 const getAdministrationOperationListInput = async (
   searchParams: AdministrationSearchParams
@@ -410,17 +414,15 @@ const loadAdministrationOperationList = async (
   criteria: ReturnType<typeof getAdministrationOperationListInput>
 ) => {
   const query = await criteria;
+  const locale = await getRequestLocale();
   return runAdministration(
     "administration.operations",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listOperations({
-        fromTime: query.fromTime,
-        toTime: query.toTime,
-        maxRecords: 100,
-        channel: query.channel,
-        operationType: query.operationType,
-      });
+    listPaymentOperations(locale, {
+      fromTime: query.fromTime,
+      toTime: query.toTime,
+      maxRecords: 100,
+      channel: query.channel,
+      operationType: query.operationType,
     })
   );
 };
@@ -432,13 +434,15 @@ export const loadAdministrationOperationsPage = (
   return { criteria, result: loadAdministrationOperationList(criteria) };
 };
 
-export const loadAdministrationOperation = cache((operationId: string) =>
-  runAdministration(
-    "administration.operation",
-    Effect.gen(function* () {
-      const decodedOperationId = yield* decodeNexiOperationRouteId(operationId);
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOperation(decodedOperationId);
-    })
-  )
+export const loadAdministrationOperation = cache(
+  async (operationId: string) => {
+    const locale = await getRequestLocale();
+    return runAdministration(
+      "administration.operation",
+      Effect.flatMap(
+        decodeNexiOperationRouteId(operationId),
+        (decodedOperationId) => loadPaymentOperation(locale, decodedOperationId)
+      )
+    );
+  }
 );

@@ -7,12 +7,12 @@ import {
   type TypedPostHogFeatureFlagEvaluationSnapshot,
 } from "@deskohub/analytics-posthog/feature-flags/node";
 import type { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
-import { Cache, Deferred, Effect, Exit } from "effect";
 import {
   type PostHogFeatureFlagDefinitions,
   type PostHogFeatureFlagKey,
   postHogFeatureFlags,
-} from "../generated/contract";
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { Cache, Deferred, Effect, Exit } from "effect";
 import { getGlobalWorkspaceFeatureFlagValue } from "./feature-flag-evaluation-mode.server";
 import { nodeFeatureFlags } from "./node";
 import { readRemoteEvaluationPolicy } from "./remote-evaluation-policy.server";

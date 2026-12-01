@@ -1,8 +1,8 @@
 "use client";
 
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Analytics } from "@vercel/analytics/react";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 import { isEntryPackGiftSignInDocument } from "@/features/passes/entry-pack-gift-sign-in.browser";
 import { useClientReady } from "@/shared/browser/use-client-ready";
 import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";

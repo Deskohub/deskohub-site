@@ -1,13 +1,13 @@
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
+import {
+  type PostHogFeatureFlagDefinitions,
+  postHogFeatureFlags,
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Schema } from "effect";
 import {
   type ConfiguredFeatureFlagOverrides,
   contractFeatureFlagOverridesSchema,
 } from "./feature-flag-overrides.schema";
-import {
-  type PostHogFeatureFlagDefinitions,
-  postHogFeatureFlags,
-} from "./generated/contract";
 
 const postHogFeatureFlagKeySet = new Set<string>(postHogFeatureFlags.keys);
 const decodeContractFeatureFlagOverrides = Schema.decodeUnknownSync(
