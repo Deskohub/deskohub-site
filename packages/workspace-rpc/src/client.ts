@@ -41,6 +41,13 @@ import type {
   AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
+  AdminInvoiceCancellationRequest,
+  AdminInvoiceCreateInput,
+  AdminInvoiceListRequest,
+  AdminInvoicePreviewRequest,
+  AdminInvoiceRequest,
+} from "./admin-invoices";
+import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
@@ -522,6 +529,55 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerExportRequest.Type
       ) =>
         withBackendFailures(client("AdminCustomers.exportCustomers", payload)),
+      getAdministrationInvoiceCreationDefaults: () =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoiceCreationDefaults", undefined)
+        ),
+      listAdministrationInvoices: (
+        payload: typeof AdminInvoiceListRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.listInvoices", payload)),
+      getAdministrationInvoice: (payload: typeof AdminInvoiceRequest.Type) =>
+        withBackendFailures(client("AdminInvoices.getInvoice", payload)),
+      getAdministrationInvoicePdf: (payload: typeof AdminInvoiceRequest.Type) =>
+        withBackendFailures(client("AdminInvoices.getInvoicePdf", payload)),
+      getAdministrationInvoiceCorrectiveDocumentPdf: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoiceCorrectiveDocumentPdf", payload)
+        ),
+      getAdministrationInvoicePreviewPdf: (
+        payload: typeof AdminInvoicePreviewRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoicePreviewPdf", payload)
+        ),
+      previewAdministrationInvoice: (
+        payload: typeof AdminInvoiceCreateInput.Type
+      ) => withBackendFailures(client("AdminInvoices.previewInvoice", payload)),
+      createAdministrationInvoice: (
+        payload: typeof AdminInvoiceCreateInput.Type
+      ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
+      searchAdministrationInvoiceCustomers: (
+        payload: typeof AdminCustomerSearchQuery.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.searchInvoiceCustomers", payload)
+        ),
+      resendAdministrationInvoice: (payload: typeof AdminInvoiceRequest.Type) =>
+        withBackendFailures(client("AdminInvoices.resendInvoice", payload)),
+      previewAdministrationInvoiceCancellation: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.previewInvoiceCancellation", payload)
+        ),
+      cancelAdministrationInvoice: (
+        payload: typeof AdminInvoiceCancellationRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.cancelInvoice", payload)),
+      archiveAdministrationInvoice: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.archiveInvoice", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
