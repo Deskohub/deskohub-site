@@ -1,5 +1,5 @@
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { Effect, Layer } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import type {
   PreloadedWorkspaceAvailability,
   WorkspaceAvailabilityQuery,

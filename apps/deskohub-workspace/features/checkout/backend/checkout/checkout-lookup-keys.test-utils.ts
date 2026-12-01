@@ -1,4 +1,9 @@
 import { createHmac } from "node:crypto";
+import { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { getOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
+import { getTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Match } from "effect";
 import {
   type CheckoutAttemptId,
@@ -8,11 +13,6 @@ import {
   checkoutAttemptKeySchema,
   checkoutSessionKeySchema,
 } from "@/features/checkout/checkout-identifiers";
-import { getCoworkCheckoutAttemptDetails } from "@/features/reservation/cowork-reservation";
-import { getMeetingRoomReservationDetails } from "@/features/reservation/meeting-room-reservation";
-import { getOfficeReservationDetails } from "@/features/reservation/office-reservation";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
-import { getTableReservationDetails } from "@/features/reservation/table-reservation";
 import type { CheckoutLookupKeys } from "./checkout-lookup-keys.server";
 
 // Frozen copy of the derivation every worker used before keyed lookup keys

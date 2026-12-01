@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import { locales, m } from "@/features/i18n";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import {

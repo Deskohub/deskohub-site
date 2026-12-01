@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getOfficeReservationDayCount,
+  getOfficeReservationIntervalInput,
+  getOfficeReservationMaximumEndsOn,
+  officeReservationDetailsSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { reservationCustomerQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
 import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type {
@@ -17,13 +24,6 @@ import {
   getMeetingRoomReservationDate,
   getMeetingRoomReservationInterval,
 } from "@/features/reservation/meeting-room-reservation-time";
-import {
-  getOfficeReservationDayCount,
-  getOfficeReservationIntervalInput,
-  getOfficeReservationMaximumEndsOn,
-  officeReservationDetailsSchema,
-} from "@/features/reservation/office-reservation";
-import { reservationCustomerQueryParam } from "@/features/reservation/reservation-checkout-query";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import type { ReservationInterval } from "@/features/reservation/reservation-interval-domain";
 import {

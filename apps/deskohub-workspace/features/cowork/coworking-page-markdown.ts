@@ -1,5 +1,6 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getShareableSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import {
   getUnprefixedPagePath,
   getWorkspacePageUrl,
@@ -9,7 +10,6 @@ import {
 } from "@/features/i18n";
 import { getOfferingSale } from "@/features/pricing/offering-sale";
 import { getShareableReservationStartPath } from "@/features/reservation/routes";
-import { getShareableSelectionPath } from "@/features/reservation/selection-path";
 import {
   type MarkdownBlocks,
   markdownHeading,

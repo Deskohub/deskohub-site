@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import "@/shared/polyfills/temporal";
-import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
-import { currencyCZK } from "@/shared/money/currencies";
 import {
   findAdvertisedPriceRequestIndex,
   getPreloadedOptionPrices,
-} from "./advertised-option-prices";
+} from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
+import { getCoworkFormAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  getMeetingRoomDurationAdvertisedPriceRequests,
+  meetingRoomDurationOptions,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
+import { currencyCZK } from "@/shared/money/currencies";
 import {
   advertiseCowork,
   advertiseMeetingRoom,
 } from "./advertised-price.test-utils";
-import { getCoworkFormAdvertisedPriceRequests } from "./cowork-advertised-price";
-import {
-  getMeetingRoomDurationAdvertisedPriceRequests,
-  meetingRoomDurationOptions,
-} from "./meeting-room-advertised-price";
 
 const morningRequests = getMeetingRoomDurationAdvertisedPriceRequests({
   locale: "en-US",

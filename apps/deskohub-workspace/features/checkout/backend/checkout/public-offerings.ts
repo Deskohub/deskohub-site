@@ -1,5 +1,4 @@
-import { Effect, Option } from "effect";
-import { workspaceStatementConcurrency } from "@/db/database.service";
+import { loadAdvisoryOfficeSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-advisory-seat-capacity";
 import {
   getPublicOfferingAdvertisedPrice,
   getPublicOfferingListings,
@@ -7,9 +6,10 @@ import {
   type PublicOfferingListing,
   type PublicOfficeOffer,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Effect, Option } from "effect";
+import { workspaceStatementConcurrency } from "@/db/database.service";
 import type { Locale } from "@/features/i18n";
-import { loadAdvisoryOfficeSeatCapacity } from "@/features/office/backend/office-advisory-seat-capacity";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { pagePreloadDeadline } from "@/features/reservation/backend/page-preload";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";

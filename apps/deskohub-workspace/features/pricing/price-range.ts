@@ -1,5 +1,5 @@
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Array as Arr, Order } from "effect";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
 import type { Locale } from "@/features/i18n";
 import { formatMoney, moneyMajorAmount } from "@/shared/money/money";
 

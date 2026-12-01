@@ -2,6 +2,7 @@ import {
   type ICheckoutStatusService as IReservationCheckoutStatus,
   ReservationCheckoutStatus,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
+import { getBookedSelection } from "@deskohub/workspace-backend/features/reservation/booked-selection";
 import type { CheckoutStatusSnapshot } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -14,7 +15,6 @@ import { getStoredRebookingSelection } from "@/features/reservation/backend/book
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getBookedSelection } from "@/features/reservation/booked-selection";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
