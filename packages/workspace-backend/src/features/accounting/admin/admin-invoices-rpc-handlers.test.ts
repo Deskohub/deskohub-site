@@ -5,24 +5,42 @@ import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/acc
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { invoicePreviewIdSchema } from "@deskohub/workspace-domain/features/accounting/admin/invoice-preview-id";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
+import type { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
+  type AdminInvoiceArchiveRejected,
+  type AdminInvoiceCancellationRejected,
+  type AdminInvoiceCustomerRejected,
+  type AdminInvoiceReservationCancellationRejected,
   AdminInvoicesRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
+import {
+  workspaceCacheTag,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
+import { CacheInvalidation } from "../../../shared/cache-invalidation";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../../account/auth/rpc-session";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
-import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
+import {
+  ReservationAdministrationError,
+  type ReservationCancellationFailureReason,
+} from "../../administration/reservation-administration-error";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { adminInvoicesRpcHandlersOver } from "./admin-invoices-rpc-handlers";
-import { InvoiceAdministrationService } from "./invoice-administration.service";
+import {
+  type InvoiceAdministrationCustomerErrorReason,
+  InvoiceAdministrationService,
+} from "./invoice-administration.service";
+import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
 
 const invoiceId = AdministrationInvoiceId.make(
@@ -32,6 +50,29 @@ const previewId = invoicePreviewIdSchema.make(
   "1b0c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
 );
 const actorAccountId = customerAccountIdSchema.make("synthetic-actor");
+const reservationsTag = workspaceCacheTag(workspaceCacheTags.reservations);
+
+// The contract restates the domain's refusal codes, so a code added on
+// either side must be added on the other.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const restatedCodes: readonly true[] = [
+  true satisfies Same<
+    ReservationCancellationFailureReason,
+    AdminInvoiceReservationCancellationRejected["reason"]
+  >,
+  true satisfies Same<
+    InvoiceAdministrationCustomerErrorReason,
+    AdminInvoiceCustomerRejected["reason"]
+  >,
+  true satisfies Same<
+    InvoiceCancellationError["code"],
+    AdminInvoiceCancellationRejected["code"]
+  >,
+  true satisfies Same<
+    InvoiceArchiveError["code"],
+    AdminInvoiceArchiveRejected["code"]
+  >,
+];
 
 type Scenario = {
   readonly caller?: "administrator" | "customer";
@@ -73,18 +114,26 @@ const run = (
       }
     },
     cancel: () =>
-      Effect.fail(
-        new ReservationAdministrationError({
-          code:
-            scenario.cancel === "restoration-refused"
-              ? "not_restorable"
-              : "not_cancellable",
-          reason:
-            scenario.cancel === "restoration-refused"
-              ? "superseded"
-              : "pending_payment",
-          message: "Synthetic refusal",
-        })
+      Effect.flatMap(Effect.serviceOption(CacheInvalidation), (invalidation) =>
+        Option.isSome(invalidation)
+          ? invalidation.value.invalidate([reservationsTag])
+          : Effect.void
+      ).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new ReservationAdministrationError({
+              code:
+                scenario.cancel === "restoration-refused"
+                  ? "not_restorable"
+                  : "not_cancellable",
+              reason:
+                scenario.cancel === "restoration-refused"
+                  ? "superseded"
+                  : "pending_payment",
+              message: "Synthetic refusal",
+            })
+          )
+        )
       ),
   });
   const previews = Layer.mock(InvoicePreviews)({
@@ -94,6 +143,18 @@ const run = (
     },
   });
   const reads = Layer.mock(AdministrationReservationReads)({});
+  const breadcrumbs = Layer.mock(InvoiceBreadcrumbService)({
+    getInvoiceNumber: (id) => {
+      calls.push({ breadcrumb: id });
+      return Effect.succeed("2026000001");
+    },
+  });
+  const publisher = Layer.mock(QueuePublisher)({
+    publish: (publication) => {
+      calls.push({ publish: publication.message });
+      return Effect.succeed("published");
+    },
+  });
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
       user: {
@@ -108,7 +169,9 @@ const run = (
     }),
   });
   const layer = Layer.mergeAll(
-    adminInvoicesRpcHandlersOver(Layer.mergeAll(invoices, previews, reads)),
+    adminInvoicesRpcHandlersOver(
+      Layer.mergeAll(invoices, previews, reads, breadcrumbs, publisher)
+    ),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.mock(AccountRoleGrants)({
@@ -230,4 +293,30 @@ test("refuses a caller without the administrator grant", async () => {
   );
   expect(Result.isFailure(result)).toBe(true);
   expect(calls).toHaveLength(0);
+});
+
+test("queues the cache tags a refused cancellation already invalidated", async () => {
+  const { result, calls } = await run(
+    { cancel: "reservation-refused" },
+    (client) =>
+      client("AdminInvoices.cancelInvoice", {
+        invoiceId,
+        confirmedCustomerNotice: true,
+        reservation: { sendCancellationEmail: false },
+      })
+  );
+  expect(Result.isFailure(result)).toBe(true);
+  expect(calls).toEqual([{ publish: { tags: [reservationsTag] } }]);
+});
+
+test("names an invoice's breadcrumb from its number alone", async () => {
+  const { result, calls } = await run({}, (client) =>
+    client("AdminInvoices.getInvoiceBreadcrumb", { invoiceId })
+  );
+  expect(outcomeOf(result)).toEqual({ invoiceNumber: "2026000001" });
+  expect(calls).toEqual([{ breadcrumb: invoiceId }]);
+});
+
+test("links each restated refusal code to the domain's", () => {
+  expect(restatedCodes).toHaveLength(4);
 });

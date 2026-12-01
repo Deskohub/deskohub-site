@@ -234,13 +234,6 @@ export const previewAdministrationInvoice = (
             Effect.fail(
               new InvoiceAdministrationCustomerError({ reason, message })
             ),
-          AdminInvoiceCreationInProgress: () =>
-            Effect.fail(
-              new InvoiceAdministrationInProgressError({
-                invoiceId: input.invoiceId,
-                message: "The invoice is already being created.",
-              })
-            ),
         })
       )
   );

@@ -31,14 +31,9 @@ export const loadInvoiceAdministrationBreadcrumbLabel = cache(
             (id) =>
               id._tag === "None"
                 ? Effect.succeed(null)
-                : client.getAdministrationInvoice({ invoiceId: id.value }).pipe(
-                    Effect.map(
-                      ({ invoiceNumber }): string | null => invoiceNumber
-                    ),
-                    Effect.catchTag("AdminInvoiceNotFound", () =>
-                      Effect.succeed(null)
-                    )
-                  )
+                : client
+                    .getAdministrationInvoiceBreadcrumb({ invoiceId: id.value })
+                    .pipe(Effect.map(({ invoiceNumber }) => invoiceNumber))
           )
       ),
       Layer.empty

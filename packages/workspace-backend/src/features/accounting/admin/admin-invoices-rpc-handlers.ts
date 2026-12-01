@@ -12,13 +12,16 @@ import {
   AdminInvoicesUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
-import { collectCacheInvalidation } from "../../../shared/cache-invalidation";
+import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
+import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
+import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
 import { RequireAdministratorLive } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { InvoiceAdministrationLive } from "./invoice-administration.live";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
+import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
 
 /** The Admin UI reads hidden invoices as not found. */
@@ -26,8 +29,10 @@ const adminUiScope = { includeArchived: false } as const;
 
 type InvoiceSources =
   | InvoiceAdministrationService
+  | InvoiceBreadcrumbService
   | InvoicePreviews
-  | AdministrationReservationReads;
+  | AdministrationReservationReads
+  | QueuePublisher;
 
 type WireRefusal =
   | AdminInvoiceArchiveRejected
@@ -109,6 +114,13 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
 ) => {
   // A source that can't be built is a defect, which reads as unavailable.
   const sources = Layer.orDie(invoiceSources);
+  /** The invoice service, for a mutation that provides the sources itself. */
+  const usingInvoices = <A, E2, R2>(
+    use: (
+      invoices: InvoiceAdministrationService["Service"]
+    ) => Effect.Effect<A, E2, R2>
+  ) => Effect.flatMap(InvoiceAdministrationService, use);
+
   const withInvoices = <A, E2, R2>(
     use: (
       invoices: InvoiceAdministrationService["Service"]
@@ -127,6 +139,14 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
       "AdminInvoices.getInvoice": ({ invoiceId }) =>
         withInvoices((invoices) => invoices.get(invoiceId, adminUiScope)).pipe(
           Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
+          refusedOrUnavailable
+        ),
+      "AdminInvoices.getInvoiceBreadcrumb": ({ invoiceId }) =>
+        Effect.flatMap(InvoiceBreadcrumbService, (breadcrumbs) =>
+          breadcrumbs.getInvoiceNumber(invoiceId)
+        ).pipe(
+          Effect.map((invoiceNumber) => ({ invoiceNumber })),
+          Effect.provide(sources),
           refusedOrUnavailable
         ),
       "AdminInvoices.getInvoicePdf": ({ invoiceId }) =>
@@ -184,14 +204,15 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
         refusedOrUnavailable
       ),
       "AdminInvoices.createInvoice": (input) =>
-        collectCacheInvalidation(
+        collectCacheInvalidationQueuingFailures(
           Effect.gen(function* () {
             const { actor, source } = yield* currentAdministrationProvenance;
-            return yield* withInvoices((invoices) =>
+            return yield* usingInvoices((invoices) =>
               invoices.create(input, { source, administrator: actor })
             );
           })
         ).pipe(
+          Effect.provide(sources),
           Effect.catchTags({
             InvoiceAdministrationCustomerError: (error) =>
               Effect.fail(
@@ -210,9 +231,10 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           refusedOrUnavailable
         ),
       "AdminInvoices.resendInvoice": ({ invoiceId }) =>
-        collectCacheInvalidation(
-          withInvoices((invoices) => invoices.retry(invoiceId))
+        collectCacheInvalidationQueuingFailures(
+          usingInvoices((invoices) => invoices.retry(invoiceId))
         ).pipe(
+          Effect.provide(sources),
           Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
           refusedOrUnavailable
         ),
@@ -241,10 +263,10 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
         refusedOrUnavailable
       ),
       "AdminInvoices.cancelInvoice": ({ invoiceId, ...confirmation }) =>
-        collectCacheInvalidation(
+        collectCacheInvalidationQueuingFailures(
           Effect.gen(function* () {
             const { actor, source } = yield* currentAdministrationProvenance;
-            return yield* withInvoices((invoices) =>
+            return yield* usingInvoices((invoices) =>
               invoices.cancel({
                 ...confirmation,
                 invoiceId,
@@ -253,6 +275,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             );
           })
         ).pipe(
+          Effect.provide(sources),
           Effect.catchTags({
             InvoiceAdministrationNotFoundError: notFound,
             InvoiceCancellationError: cancellationRefusal,
@@ -271,10 +294,10 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           refusedOrUnavailable
         ),
       "AdminInvoices.archiveInvoice": ({ invoiceId }) =>
-        collectCacheInvalidation(
+        collectCacheInvalidationQueuingFailures(
           Effect.gen(function* () {
             const { actor, source } = yield* currentAdministrationProvenance;
-            return yield* withInvoices((invoices) =>
+            return yield* usingInvoices((invoices) =>
               invoices.archive({
                 invoiceId,
                 actor: { source, administrator: actor },
@@ -282,6 +305,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             );
           })
         ).pipe(
+          Effect.provide(sources),
           Effect.catchTags({
             InvoiceAdministrationNotFoundError: notFound,
             InvoiceArchiveError: (error) =>
@@ -306,8 +330,10 @@ export const AdminInvoicesRpcHandlers = Layer.mergeAll(
   adminInvoicesRpcHandlersOver(
     Layer.mergeAll(
       InvoiceAdministrationLive,
+      InvoiceBreadcrumbService.Live,
       InvoicePreviews.Live,
-      AdministrationReservationReads.Live
+      AdministrationReservationReads.Live,
+      ConfiguredCloudTasksPublisher
     )
   ),
   RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))

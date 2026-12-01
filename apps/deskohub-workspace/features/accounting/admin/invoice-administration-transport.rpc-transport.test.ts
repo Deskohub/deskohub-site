@@ -61,6 +61,7 @@ type InvoicesClient = Pick<
   | "cancelAdministrationInvoice"
   | "createAdministrationInvoice"
   | "getAdministrationInvoice"
+  | "getAdministrationInvoiceBreadcrumb"
   | "getAdministrationInvoicePdf"
   | "getAdministrationInvoicePreviewPdf"
   | "previewAdministrationInvoiceCancellation"
@@ -83,6 +84,7 @@ const remote = mock(
       cancelAdministrationInvoice: answer("cancelInvoice"),
       createAdministrationInvoice: answer("createInvoice"),
       getAdministrationInvoice: answer("getInvoice"),
+      getAdministrationInvoiceBreadcrumb: answer("getInvoiceBreadcrumb"),
       getAdministrationInvoicePdf: answer("getInvoicePdf"),
       getAdministrationInvoicePreviewPdf: answer("getInvoicePreviewPdf"),
       previewAdministrationInvoiceCancellation: answer(
@@ -103,6 +105,10 @@ const {
 } = await import("./actions");
 const { loadInvoiceAdministrationDetail, loadInvoiceAdministrationPdf } =
   await import("./page-data.server");
+
+const { loadInvoiceAdministrationBreadcrumbLabel } = await import(
+  "./invoice-breadcrumb.server"
+);
 
 const invoiceId = "8f1d5a4e-2b7c-4c1e-9a3f-1d2e3f4a5b6c";
 const reservationId = "reservation-1";
@@ -373,5 +379,18 @@ describe("invoice administration over the Workspace backend", () => {
       "serverError"
     );
     expect(remoteCalls).toHaveLength(0);
+  });
+
+  test("names the breadcrumb from the backend's invoice number", async () => {
+    remoteResult = Effect.succeed({ invoiceNumber: "2026000001" });
+
+    expect(
+      await loadInvoiceAdministrationBreadcrumbLabel(invoiceId, locale)
+    ).toBe(
+      m.accountingInvoiceBreadcrumb({ invoiceNumber: "2026000001" }, { locale })
+    );
+    expect(remoteCalls).toEqual([
+      { name: "getInvoiceBreadcrumb", payload: { invoiceId } },
+    ]);
   });
 });
