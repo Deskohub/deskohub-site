@@ -22,12 +22,12 @@ export function ReviewPaymentDisabledPage({
   return (
     <CheckoutFlowLayout activeStepKey="pay" locale={locale}>
       <div
-        className="rounded-[2.25rem] border border-white/55 bg-white/94 p-6 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm sm:p-10"
+        className="rounded-flow-panel border border-white/55 bg-white/94 p-6 text-navy-blue shadow-flow-panel backdrop-blur-sm sm:p-10"
         id="review-payment-disabled"
       >
         <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-navy-blue/8 text-navy-blue/60 ring-8 ring-navy-blue/6">
-            <CreditCard className="h-9 w-9" aria-hidden="true" />
+          <div className="flex size-16 shrink-0 items-center justify-center rounded-full bg-navy-blue/8 text-navy-blue/60 ring-8 ring-navy-blue/6">
+            <CreditCard className="size-9" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-burned-orange">

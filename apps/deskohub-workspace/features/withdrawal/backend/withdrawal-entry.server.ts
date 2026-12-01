@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
 import type { Locale } from "@/features/i18n";

@@ -50,7 +50,7 @@ export function PostOrderInvoicePage({
   return (
     <CheckoutFlowLayout activeStepKey="complete" locale={locale}>
       <section
-        className="overflow-hidden rounded-[2.25rem] border border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm"
+        className="overflow-hidden rounded-flow-panel border border-white/55 bg-white/94 text-navy-blue shadow-flow-panel backdrop-blur-sm"
         data-ph-mask=""
         data-ph-no-capture=""
         data-post-order-invoice={invoice.displayState}
@@ -162,15 +162,15 @@ function PostOrderInvoiceHeading({
 }) {
   return (
     <div className="flex items-start gap-4 sm:items-center sm:gap-6">
-      <div className="mt-1 flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:mt-0 sm:h-16 sm:w-16">
+      <div className="mt-1 flex size-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:mt-0 sm:size-16">
         {displayState === "created" ? (
-          <CircleCheck aria-hidden="true" className="h-8 w-8 sm:h-9 sm:w-9" />
+          <CircleCheck aria-hidden="true" className="size-8 sm:size-9" />
         ) : (
-          <FileText aria-hidden="true" className="h-8 w-8 sm:h-9 sm:w-9" />
+          <FileText aria-hidden="true" className="size-8 sm:size-9" />
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <h1 className="text-balance text-[1.75rem] leading-none sm:text-5xl">
+        <h1 className="text-balance text-flow-title leading-none sm:text-5xl">
           {
             {
               create: m.postOrderInvoiceTitle({}, { locale }),

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../shared/styles/brand-theme.css";
+@import "../shared/styles/tokens-admin.css";
 @import "../shared/styles/glow-border.css";
 
 @theme inline {

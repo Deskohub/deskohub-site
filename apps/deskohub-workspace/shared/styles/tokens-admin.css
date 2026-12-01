@@ -1,0 +1,30 @@
+/* Semantic feedback colours and type steps for administration and customer
+   self-service features. Feedback roles keep the palette steps they replace. */
+@theme inline {
+  --color-danger: var(--color-red-700);
+  --color-danger-strong: var(--color-red-800);
+  --color-danger-subtle: var(--color-red-100);
+  --color-success: var(--color-emerald-800);
+  --color-success-subtle: var(--color-emerald-50);
+  --text-2xs: 0.6875rem;
+
+  /* In-app legal pages match the mobile app's native screens. */
+  --color-in-app-surface: #f8f5ef;
+  --color-in-app-muted: #4a5a72;
+  --text-in-app-title: 1.625rem;
+  --text-in-app-title--line-height: 2rem;
+  --text-in-app-title--letter-spacing: -0.3px;
+  --text-in-app-body: 0.9375rem;
+  --text-in-app-body--line-height: 1.4375rem;
+
+  /* The glass panel of checkout follow-up pages. */
+  --radius-flow-panel: 2.25rem;
+  --shadow-flow-panel: 0 44px 140px -54px rgba(0, 2, 79, 0.62);
+  --text-flow-title: 1.75rem;
+
+  /* A floating card on account pages. */
+  --shadow-account-card: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
+
+  /* Form fields share the Input primitive's corner. */
+  --radius-field: 1.1rem;
+}

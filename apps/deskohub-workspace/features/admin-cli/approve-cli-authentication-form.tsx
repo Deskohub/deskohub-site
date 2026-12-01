@@ -213,7 +213,7 @@ export function ApproveCliAuthenticationForm({
             rules={{ deps: ["lifetimeAmount"] }}
             render={({ field: { onChange, value, ...field } }) => (
               <FormItem>
-                <FormLabel className="flex cursor-pointer items-center gap-3">
+                <FormLabel className="flex items-center gap-3">
                   <FormControl>
                     <Checkbox
                       {...field}
@@ -221,7 +221,7 @@ export function ApproveCliAuthenticationForm({
                       onCheckedChange={(checked) => onChange(checked === true)}
                     />
                   </FormControl>
-                  <span>
+                  <span className="cursor-pointer">
                     {m.adminCliApprovalFormNeverExpire({}, { locale })}
                   </span>
                 </FormLabel>

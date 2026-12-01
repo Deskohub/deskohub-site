@@ -144,7 +144,7 @@ export function WithdrawalConfirmDialog({
             ? undefined
             : "withdrawal-dialog-description"
         }
-        className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col"
         locale={locale}
         // Open on the close button: focusing the name input would select a
         // typed name, one keystroke from erasing it.
@@ -160,15 +160,18 @@ export function WithdrawalConfirmDialog({
           closeButton.focus();
         }}
       >
-        <WithdrawalDialogBody
-          isPass={contractKind !== "reservation"}
-          locale={locale}
-          onClose={close}
-          onConfirm={onConfirm}
-          onRetry={onRetry}
-          reference={reference}
-          view={view}
-        />
+        {/* The body scrolls inside the dialog; the inset keeps focus rings visible. */}
+        <div className="-m-1 min-h-0 overflow-y-auto p-1">
+          <WithdrawalDialogBody
+            isPass={contractKind !== "reservation"}
+            locale={locale}
+            onClose={close}
+            onConfirm={onConfirm}
+            onRetry={onRetry}
+            reference={reference}
+            view={view}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -278,11 +281,24 @@ function WithdrawalLoading({ locale }: { readonly locale: Locale }) {
         </DialogDescription>
       </DialogHeader>
       <div aria-hidden="true" className="grid gap-3">
-        <Skeleton className="h-14 rounded-2xl" />
-        <Skeleton className="h-14 rounded-2xl" />
-        <Skeleton className="h-14 rounded-2xl" />
-        <Skeleton className="h-28 rounded-2xl" />
+        <WithdrawalSkeletonBlock height="row" />
+        <WithdrawalSkeletonBlock height="row" />
+        <WithdrawalSkeletonBlock height="row" />
+        <WithdrawalSkeletonBlock height="summary" />
       </div>
+    </div>
+  );
+}
+
+/** A rounded placeholder block; the frame rounds the skeleton's corners. */
+function WithdrawalSkeletonBlock({
+  height,
+}: {
+  readonly height: "row" | "summary";
+}) {
+  return (
+    <div className="overflow-hidden rounded-2xl">
+      <Skeleton className={height === "row" ? "h-14" : "h-28"} />
     </div>
   );
 }
@@ -305,11 +321,10 @@ function WithdrawalNotice({
     <div className="grid gap-6">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription
-          className="text-base leading-7 text-navy-blue/72"
-          id="withdrawal-dialog-description"
-        >
-          {message}
+        <DialogDescription id="withdrawal-dialog-description">
+          <span className="text-base leading-7 text-navy-blue/72">
+            {message}
+          </span>
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
@@ -411,7 +426,7 @@ function WithdrawalStatementForm({
                 }
                 aria-invalid={nameError || undefined}
                 autoComplete="name"
-                className="aria-invalid:border-red-700"
+                variant={nameError ? "error" : "default"}
                 disabled={pending}
                 id="withdrawal-name"
                 onChange={(event) => setName(event.target.value)}
@@ -419,7 +434,7 @@ function WithdrawalStatementForm({
               />
               {nameError && (
                 <p
-                  className="text-sm font-medium text-red-700"
+                  className="text-sm font-medium text-danger"
                   id="withdrawal-name-error"
                 >
                   {m.withdrawalConfirmNameRequired({}, { locale })}
@@ -492,7 +507,7 @@ function WithdrawalStatementForm({
         </p>
 
         <p
-          className="empty:hidden text-sm font-medium text-red-700"
+          className="empty:hidden text-sm font-medium text-danger"
           role="alert"
         >
           {!pending && submitError}
@@ -543,8 +558,8 @@ function WithdrawalReceived({
   return (
     <div className="grid gap-6">
       <DialogHeader className="items-start gap-5">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8">
-          <CheckCircle2 aria-hidden="true" className="h-9 w-9" />
+        <div className="flex size-16 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8">
+          <CheckCircle2 aria-hidden="true" className="size-9" />
         </div>
         <DialogTitle>{m.withdrawalReceivedTitle({}, { locale })}</DialogTitle>
         <DialogDescription

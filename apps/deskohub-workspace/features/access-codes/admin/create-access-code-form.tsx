@@ -623,7 +623,7 @@ function CleanupConfirmationForm({
           name="providerCredentialRemoved"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="flex items-start gap-3 text-sm leading-6 text-navy-blue">
+              <FormLabel className="flex items-start gap-3">
                 <FormControl>
                   <Checkbox
                     checked={field.value}
@@ -632,7 +632,7 @@ function CleanupConfirmationForm({
                     }
                   />
                 </FormControl>
-                <span>
+                <span className="leading-6 text-navy-blue">
                   {m.accessCodesCleanupConfirmationLabel({}, { locale })}
                 </span>
               </FormLabel>
