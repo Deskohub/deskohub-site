@@ -41,6 +41,12 @@ import type {
   AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
+  CreateReusableEmailRequest,
+  EmailDraftPreviewRequest,
+  ReusableEmailRequest,
+  WriteReusableEmailRequest,
+} from "./admin-emails";
+import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
@@ -469,6 +475,16 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminEmails.authorizeImageUpload", undefined)
         ),
+      listReusableEmails: () =>
+        withBackendFailures(client("AdminEmails.listLibrary", undefined)),
+      getReusableEmail: (payload: typeof ReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.getReusableEmail", payload)),
+      createReusableEmail: (payload: typeof CreateReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.createReusableEmail", payload)),
+      writeReusableEmail: (payload: typeof WriteReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.writeReusableEmail", payload)),
+      previewEmailDraft: (payload: typeof EmailDraftPreviewRequest.Type) =>
+        withBackendFailures(client("AdminEmails.previewDraft", payload)),
       listStaffOrders: (payload: typeof StaffOrderListRequest.Type) =>
         withBackendFailures(client("AdminPayments.listOrders", payload)),
       loadStaffOrder: (payload: typeof StaffOrderRequest.Type) =>

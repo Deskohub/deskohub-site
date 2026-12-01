@@ -71,8 +71,19 @@ export {
 } from "./admin-customers";
 export {
   AdminEmailImageUploadUnavailable,
+  AdminEmailNotFound,
+  AdminEmailPublicationInvalid,
   AdminEmailsRpcs,
+  AdminEmailsUnavailable,
+  CreateReusableEmailRequest,
+  EmailDraftPreview,
+  EmailDraftPreviewRequest,
   EmailImageUploadAuthorization,
+  ReusableEmail,
+  ReusableEmailEntry,
+  ReusableEmailLookup,
+  ReusableEmailRequest,
+  WriteReusableEmailRequest,
 } from "./admin-emails";
 export {
   AdminPaymentsRpcs,

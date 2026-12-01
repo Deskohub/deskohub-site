@@ -122,6 +122,8 @@ import {
   AdminCustomerExportUnavailable,
   AdminCustomersUnavailable,
   AdminEmailImageUploadUnavailable,
+  AdminEmailNotFound,
+  AdminEmailsUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -530,6 +532,11 @@ const accessCodeResult = {
   issuedAt: "2026-09-10T09:00:00.000Z",
 } as const;
 const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
+const reusableEmailId = "019a7c1e-5b2d-7f3a-9c4e-2d8b6a1f0e37";
+const reusableEmailDraft = {
+  purpose: "marketing",
+  templateKey: "workspace",
+} as const;
 
 const statusTimes = {
   reservedFrom: "2026-06-10T08:00:00Z",
@@ -1803,6 +1810,59 @@ const successValues = {
       publicId: `email-campaigns/preview/${avatarToken}`,
     },
   ],
+  "AdminEmails.listLibrary": [
+    [
+      {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        publishedVersion: 2,
+      },
+      {
+        emailId: avatarToken,
+        title: "Synthetic draft",
+        publishedVersion: null,
+      },
+    ],
+    [],
+  ],
+  "AdminEmails.getReusableEmail": [
+    {
+      kind: "found",
+      email: {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        draft: reusableEmailDraft,
+        publishedVersion: 2,
+        publishedImageSources: [
+          "https://res.cloudinary.com/synthetic-cloud/image/upload/email-campaigns/preview/synthetic",
+        ],
+        discounts: [{ id: avatarToken, label: "Synthetic discount" }],
+        imageCloudName: "synthetic-cloud",
+      },
+    },
+    {
+      kind: "found",
+      email: {
+        emailId: reusableEmailId,
+        title: "Synthetic draft",
+        draft: {},
+        publishedVersion: null,
+        publishedImageSources: [],
+        discounts: [],
+      },
+    },
+    { kind: "missing" },
+  ],
+  "AdminEmails.createReusableEmail": [
+    { result: { emailId: reusableEmailId }, invalidated: [] },
+  ],
+  "AdminEmails.writeReusableEmail": [
+    { result: { publishedVersion: 3 }, invalidated: [] },
+    { result: { publishedVersion: null }, invalidated: [] },
+  ],
+  "AdminEmails.previewDraft": [
+    { subject: "Synthetic subject", html: "<p>Synthetic body</p>" },
+  ],
   "AdminPayments.listOrders": [
     { items: [], providerAvailable: false, truncated: false },
     { items: [staffOrder], providerAvailable: true, truncated: true },
@@ -2630,6 +2690,40 @@ const getCallSample = (tag: string) => {
       return {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
+      };
+    case "AdminEmails.listLibrary":
+      return { request: undefined, rejected: new AdminEmailsUnavailable() };
+    case "AdminEmails.getReusableEmail":
+      return {
+        request: { emailId: reusableEmailId, locale: "cs-CZ" },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminEmails.createReusableEmail":
+      return {
+        request: { title: "Synthetic newsletter" },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminEmails.writeReusableEmail":
+      return {
+        request: {
+          emailId: reusableEmailId,
+          draft: reusableEmailDraft,
+          publish: true,
+        },
+        rejected: new AdminEmailNotFound(),
+      };
+    case "AdminEmails.previewDraft":
+      return {
+        request: {
+          draft: reusableEmailDraft,
+          locale: "en-US",
+          values: {
+            customer: { _tag: "Resolved", value: { firstName: "Synthetic" } },
+            discount: { _tag: "Fallback", text: "Synthetic fallback" },
+          },
+          omittedFields: ["customer.lastName"],
+        },
+        rejected: new AdminEmailsUnavailable(),
       };
     case "AdminCustomers.listCustomers":
       return {

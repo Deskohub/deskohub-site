@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   AdminCustomersRpcHandlers,
+  AdminEmailsRpcHandlers,
   WorkspaceBackendLive,
 } from "@deskohub/workspace-backend";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
@@ -19,6 +20,23 @@ test("customer administration starts without Dotypos configuration", async () =>
     Effect.scoped(
       Layer.build(
         AdminCustomersRpcHandlers.pipe(Layer.provide(WorkspaceBackendLive))
+      )
+    ).pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown(proofEnvironment)
+      )
+    )
+  );
+
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("email administration starts without Cloudinary or email configuration", async () => {
+  const exit = await Effect.runPromiseExit(
+    Effect.scoped(
+      Layer.build(
+        AdminEmailsRpcHandlers.pipe(Layer.provide(WorkspaceBackendLive))
       )
     ).pipe(
       Effect.provideService(
