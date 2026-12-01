@@ -1,5 +1,4 @@
 export {
-  addCalendarDuration,
   ceilToWholeHour,
   currentInstant,
   currentPlainDate,

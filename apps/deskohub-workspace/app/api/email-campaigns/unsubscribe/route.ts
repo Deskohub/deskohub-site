@@ -6,7 +6,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Match, Schema } from "effect";
 import { NextResponse } from "next/server";
-import { CampaignUnsubscribeService } from "@/features/email-campaigns/backend/campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "@/features/email-campaigns/backend/campaign-unsubscribe.service";
 import { hasSignedClaimsEncoding } from "@/shared/backend/signed-claims";
 import {
   defineWorkspaceRoute,
@@ -53,9 +53,9 @@ const unsubscribe = Effect.fn("emailPreferences.unsubscribe")(function* (
   const token = linkToken(request);
   const { transport, preview } = yield* emailPreferencesBackend;
   if (transport === "local") {
-    const outcome = yield* CampaignUnsubscribeService.pipe(
+    const outcome = yield* CampaignUnsubscribeLinksService.pipe(
       Effect.flatMap((service) => service.unsubscribe(token)),
-      Effect.provide(CampaignUnsubscribeService.Live)
+      Effect.provide(CampaignUnsubscribeLinksService.Live)
     );
     return { outcome, backendRevision: undefined };
   }
@@ -75,9 +75,9 @@ const preferencesUrl = Effect.fn("emailPreferences.preferencesUrl")(function* (
   const token = linkToken(request);
   const { transport, preview } = yield* emailPreferencesBackend;
   if (transport === "local") {
-    const url = yield* CampaignUnsubscribeService.pipe(
+    const url = yield* CampaignUnsubscribeLinksService.pipe(
       Effect.flatMap((service) => service.preferencesUrl(token)),
-      Effect.provide(CampaignUnsubscribeService.Live)
+      Effect.provide(CampaignUnsubscribeLinksService.Live)
     );
     return { url, backendRevision: undefined };
   }

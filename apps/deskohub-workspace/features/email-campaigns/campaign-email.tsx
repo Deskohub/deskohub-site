@@ -1,7 +1,7 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { EmailMessage, EmailRecipient } from "@deskohub/email";
-import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
+import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { Data, Effect, Match } from "effect";
 import { isValidElement } from "react";
 import { Text } from "react-email";

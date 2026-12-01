@@ -12,6 +12,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@deskohub/i18n": "workspace:*",
     "@deskohub/workspace-admin-api": "workspace:*",
     "@deskohub/workspace-domain": "workspace:*",
     "@tiptap/core": "3.32.0",

@@ -9,7 +9,7 @@ import type { CampaignPurpose } from "../body/campaign-content";
 import type { CampaignId } from "../campaign-identifiers";
 import { signCampaignUnsubscribeToken } from "../campaign-unsubscribe-token";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
-import { CampaignUnsubscribeService } from "./campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe.service";
 import {
   deleteAutomatedCampaigns,
   seedAutomatedCampaign,
@@ -25,7 +25,7 @@ const signingKeys = await Effect.runPromise(
 );
 
 describe.skipIf(!testDatabase)(
-  "CampaignUnsubscribeService on disposable Postgres",
+  "CampaignUnsubscribeLinksService on disposable Postgres",
   () => {
     if (!testDatabase) return;
     const { db } = testDatabase;
@@ -82,10 +82,10 @@ describe.skipIf(!testDatabase)(
 
     const unsubscribe = (token: string) =>
       Effect.runPromiseExit(
-        CampaignUnsubscribeService.pipe(
+        CampaignUnsubscribeLinksService.pipe(
           Effect.flatMap((service) => service.unsubscribe(token)),
           Effect.provide(
-            CampaignUnsubscribeService.Default.pipe(
+            CampaignUnsubscribeLinksService.Default.pipe(
               Layer.provide(testDatabase.layer)
             )
           )
