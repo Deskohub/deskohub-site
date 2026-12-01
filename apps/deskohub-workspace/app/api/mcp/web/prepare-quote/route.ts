@@ -1,12 +1,12 @@
+import {
+  AgentToolError,
+  toAgentToolErrorResult,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Schema } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { getRequestedAgentToolLocale } from "@/features/agent-tools/agent-tool";
 import { AgentToolAdmission } from "@/features/agent-tools/agent-tool-admission.service";
 import { spendBrowserCallBudget } from "@/features/agent-tools/agent-tool-call-budget";
-import {
-  AgentToolError,
-  toAgentToolErrorResult,
-} from "@/features/agent-tools/agent-tool-error";
 import { serveBrowserPassRequest } from "@/features/agent-tools/browser-pass-request";
 import { getBrowserPassPreparationQuote } from "@/features/agent-tools/get-quote.tool";
 import {

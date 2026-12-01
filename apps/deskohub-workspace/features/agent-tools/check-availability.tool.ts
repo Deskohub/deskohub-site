@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Match, Option, Schema } from "effect";
 import {
   type WorkspaceCoworkCurrentTier,
@@ -45,7 +46,6 @@ import {
   defineAgentTool,
   getAgentToolLocale,
 } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import {
   type CheckAvailabilityResult,
   checkAvailabilityResultSchema,
