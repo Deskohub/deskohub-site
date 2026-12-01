@@ -20,7 +20,7 @@ import {
 } from "../account/auth/rpc-session";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import { AdminCustomersRpcHandlersOver } from "./admin-customers-rpc-handlers";
+import { adminCustomersRpcHandlersOver } from "./admin-customers-rpc-handlers";
 import { AdministrationCustomerReads } from "./administration-customer-reads.service";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 
@@ -106,9 +106,7 @@ const run = (
     }),
   });
   const layer = Layer.mergeAll(
-    AdminCustomersRpcHandlersOver.pipe(
-      Layer.provide(Layer.merge(directory, reads))
-    ),
+    adminCustomersRpcHandlersOver(Layer.merge(directory, reads)),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.mock(AccountRoleGrants)({
