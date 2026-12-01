@@ -10,6 +10,10 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type ReservationBillingSelection,
+  reservationBillingSelectionSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Effect, Layer, Match, Schema } from "effect";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import {
@@ -37,10 +41,6 @@ import {
 import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import {
-  type ReservationBillingSelection,
-  reservationBillingSelectionSchema,
-} from "@/features/reservation/reservation-billing";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";

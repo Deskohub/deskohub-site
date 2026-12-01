@@ -1,9 +1,9 @@
+import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type {
   WorkspaceCoworkCurrentTier,
   WorkspaceProductMonitorOption,
 } from "@/features/checkout/product-catalog";
 import type { MeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import type { ReservationBillingSelectionInput } from "@/features/reservation/reservation-billing";
 import type { ReservationCheckoutContact } from "@/features/reservation/reservation-checkout-contact";
 import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 

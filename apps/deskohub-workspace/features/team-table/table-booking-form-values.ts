@@ -1,3 +1,7 @@
+import {
+  defaultReservationBillingSelection,
+  reservationBillingSelectionInputSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { tableSeatsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Match, Result, Schema } from "effect";
 import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
@@ -7,10 +11,6 @@ import {
   officePeopleSchema,
   validateOfficePeople,
 } from "@/features/office/office-people";
-import {
-  defaultReservationBillingSelection,
-  reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import {
   getTableAdvertisedPriceReservation,

@@ -1,12 +1,12 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Schema } from "effect";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { workspaceRouterRefresh } from "@/shared/testing/workspace-component-module-mocks";

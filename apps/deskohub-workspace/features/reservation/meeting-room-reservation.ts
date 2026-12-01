@@ -1,5 +1,8 @@
+import {
+  defaultReservationBillingSelection,
+  reservationBillingSelectionInputSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
-
 import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
 import { m } from "@/features/i18n";
@@ -16,10 +19,6 @@ import {
   getMeetingRoomReservationInterval,
   getMeetingRoomStartDateTime,
 } from "@/features/reservation/meeting-room-reservation-time";
-import {
-  defaultReservationBillingSelection,
-  reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import {
   getReservationIntervalNormalization,

@@ -6,11 +6,11 @@ import {
   supportedLocales as locales,
 } from "@deskohub/i18n/locale-registry";
 import { formatPhoneNumber, parsePhoneNumber } from "@deskohub/phone-number";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { normalizedReservationContactSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { Effect, Option, Schema } from "effect";
 import { makeAuthReturnState } from "@/features/account/backend/auth-return-state";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import {
   checkoutOfficeSelectionSchema,
   type ReservationCheckoutContact,

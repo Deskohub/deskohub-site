@@ -29,13 +29,13 @@ export {
   workspaceOfficeProductIdentitySchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 
-import { Schema, SchemaGetter } from "effect";
-import { m } from "@/features/i18n";
 import {
   defaultReservationBillingSelection,
   normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { Schema, SchemaGetter } from "effect";
+import { m } from "@/features/i18n";
 import {
   normalizedReservationCustomerSchema,
   reservationCustomerSchema,
