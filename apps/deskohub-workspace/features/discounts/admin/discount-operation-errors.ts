@@ -4,12 +4,12 @@ import {
   OperationNotFound,
   OperationUnavailable,
 } from "@deskohub/workspace-admin-api";
+import type { DiscountAdminConflictReason } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
+import type { executeDiscountAdminMutation } from "@deskohub/workspace-backend/features/discounts/admin/execute-discount-admin-mutation";
 import type { Effect } from "effect";
 import { Match } from "effect";
 import type { AdministratorGrantReadFailure } from "@/features/administration/operation-port";
-import type { DiscountAdminConflictReason } from "./discount-administration.service";
 import type { DiscountAdminMissingResource } from "./discount-administration-errors";
-import type { executeDiscountAdminMutation } from "./execute-discount-admin-mutation";
 
 const notFoundCodes = {
   discount: "discount-not-found",

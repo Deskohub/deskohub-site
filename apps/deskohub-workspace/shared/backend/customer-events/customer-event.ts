@@ -1,6 +1,5 @@
-export {
-  type CustomerEventId,
-  type CustomerEventKind,
-  type CustomerEventSweepSource,
-  customerEventIdSchema,
+export type {
+  CustomerEventId,
+  CustomerEventKind,
+  CustomerEventSweepSource,
 } from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";

@@ -1,6 +1,5 @@
 export {
   type CampaignAudienceId,
-  type CampaignConfirmationCode,
   type CampaignId,
   type CampaignSendId,
   campaignAudienceIdSchema,

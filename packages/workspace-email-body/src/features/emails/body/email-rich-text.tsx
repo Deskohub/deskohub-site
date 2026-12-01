@@ -145,6 +145,9 @@ export const EmailCtaButton = ({
   </Section>
 );
 
+/** One node of rich email text, as the editor stores it. */
+export type EmailRichTextContent = JSONContent;
+
 /**
  * Renders email body rich text, a TipTap document of the campaign body
  * content set, as React Email components, in the email's `locale`. Legacy
@@ -152,7 +155,7 @@ export const EmailCtaButton = ({
  * one mapping.
  */
 export const renderEmailRichText = (
-  doc: JSONContent | CampaignBodyNode,
+  doc: EmailRichTextContent | CampaignBodyNode,
   { locale }: { readonly locale: Locale }
 ): ReactNode =>
   renderToReactElement({

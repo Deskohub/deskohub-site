@@ -1,1 +1,1 @@
-export { sampleEmailValues } from "@deskohub/workspace-backend/features/emails/body/email-sample-values";
+export { sampleEmailValues } from "@deskohub/workspace-domain/features/emails/body/email-sample-values";
