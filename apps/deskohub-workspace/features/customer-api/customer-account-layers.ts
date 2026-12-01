@@ -1,4 +1,7 @@
-import { CustomerAccountLayers as Layers } from "@deskohub/workspace-backend/features/customer-api/customer-account-layers";
+import {
+  type CustomerAccountHost,
+  CustomerAccountLayers as Layers,
+} from "@deskohub/workspace-backend/features/customer-api/customer-account-layers";
 import { Layer } from "effect";
 import { AccountDataExportService } from "@/features/account/backend/account-data-export.service";
 import {
@@ -7,14 +10,22 @@ import {
 } from "@/features/account/backend/account-state-capabilities";
 import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analytics-person-anonymisation";
 import { CustomerAccountDeletionEndpoint } from "@/features/account/backend/auth/delete-account-endpoint";
+import { avatarUploadsDirectly } from "@/features/account/backend/avatar-transport.server";
 import { CompanyLookupService } from "@/features/account/backend/company-lookup.service";
 import { CustomerInvoiceService } from "@/features/account/backend/customer-invoice.service";
 import { CustomerLocalePreference } from "@/features/account/backend/customer-locale-preference.service";
 import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { MarketingPreferences } from "@/features/legal/backend/marketing-preferences.service";
+import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 
 export type { CustomerAccountServiceLayers } from "@deskohub/workspace-backend/features/customer-api/customer-account-layers";
+
+/** The website's own avatar transport and referral link origin. */
+export const websiteAccountHost: CustomerAccountHost = {
+  avatarUploadsDirectly,
+  callbackOrigin: getWorkspaceRuntimeCallbackOrigin,
+};
 
 /**
  * The website's account Layers for the customer API, over its live services
@@ -35,5 +46,6 @@ export class CustomerAccountLayers extends Layers {
       companyLookup: CompanyLookupService.ForCurrentAccount,
     },
     releases: runAccountReleaseLayers,
+    host: websiteAccountHost,
   });
 }

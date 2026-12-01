@@ -3,6 +3,7 @@ import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
 import { ContainerAccountDataExportSources } from "../account/account-data-export-container-sources";
 import { ContainerAccountDeletionEndpoint } from "../account/auth/container-account-deletion-endpoint";
 import { AccountDataExportService } from "../account/backend/account-data-export.service";
@@ -184,6 +185,11 @@ export const CustomerAccountContainerLayers = Layer.effect(
           ),
           Layer.provide(container)
         ),
+      },
+      // The container is the backend: avatar bytes come through it.
+      host: {
+        avatarUploadsDirectly: Effect.succeed(false),
+        callbackOrigin: workspaceCallbackOriginConfig,
       },
       releases: {
         referralRelease: ReferralReleaseGateForRun.pipe(

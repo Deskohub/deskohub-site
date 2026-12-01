@@ -88,6 +88,7 @@ import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recor
 import {
   CustomerAccountLayers,
   type CustomerAccountServiceLayers,
+  websiteAccountHost,
 } from "./customer-account-layers";
 import { makeWorkspaceCustomerApiLayer } from "./customer-api.server";
 import {
@@ -204,6 +205,7 @@ export const makeCustomerApiTestServer = (
     Layer.succeed(CustomerAccountLayers, {
       services: { ...unusedAccountServices, ...options.services },
       releases: { ...closedReleases, ...options.releases },
+      host: websiteAccountHost,
     }),
     Layer.succeed(CustomerBookingCatalogLayers, {
       ...unusedBookingCatalog,

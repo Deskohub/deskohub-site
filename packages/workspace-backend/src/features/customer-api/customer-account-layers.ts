@@ -1,5 +1,12 @@
 import type { CloudinaryConfigError } from "@deskohub/cloudinary/errors";
-import { type Config, Context, type Layer, type Schema } from "effect";
+import type { WorkspaceUrlConfigError } from "@deskohub/workspace-domain/shared/deployment/workspace-url";
+import {
+  type Config,
+  Context,
+  type Effect,
+  type Layer,
+  type Schema,
+} from "effect";
 import type { CustomerAccountDeletionEndpoint } from "../account/auth/delete-account-endpoint";
 import type { AccountDataExportService } from "../account/backend/account-data-export.service";
 import type {
@@ -67,8 +74,20 @@ export type CustomerAccountServiceLayers = Omit<
   >;
 };
 
+/** What the account endpoints read from the deployment that serves them. */
+export type CustomerAccountHost = {
+  /**
+   * Whether this deployment's clients upload avatars straight to the media
+   * provider.
+   */
+  readonly avatarUploadsDirectly: Effect.Effect<boolean>;
+  /** The origin the account's referral links point at. */
+  readonly callbackOrigin: Effect.Effect<URL, WorkspaceUrlConfigError>;
+};
+
 interface ICustomerAccountLayers {
   readonly services: CustomerAccountServiceLayers;
+  readonly host: CustomerAccountHost;
   /**
    * The release gates, each decided once per build, so an endpoint that
    * reads one builds it per request.
