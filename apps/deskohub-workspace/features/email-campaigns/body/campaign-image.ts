@@ -1,7 +1,6 @@
 export {
   type CampaignImageAlignment,
   campaignBodyColumnWidth,
-  campaignBodyImageSources,
   campaignImageMaxWidth,
   defaultCampaignImageAlignment,
   isCampaignImageAlignment,
