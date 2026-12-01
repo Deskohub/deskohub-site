@@ -11,7 +11,6 @@ import {
 } from "@/features/administration/page-data.server";
 import { requireDotyposCustomerRouteId } from "@/features/administration/route-identifiers.server";
 import { renderCustomerDiscountSlots } from "@/features/discounts/admin/customer-admin-components";
-import { toAdminDotyposCustomer } from "@/features/discounts/admin/discount-administration-reads";
 import {
   type DiscountAdminSearchParams,
   loadDiscountCustomerSections,
@@ -62,9 +61,9 @@ export async function AdministrationCustomerDetailContent({
   // The full layout needs both the customer and the discount sections.
   const profile = Match.value(lookup).pipe(
     Match.discriminatorsExhaustive("kind")({
-      found: ({ customer, readAt }) =>
+      found: ({ customer }) =>
         discounts.sections && {
-          customer: toAdminDotyposCustomer(customer, readAt),
+          customer,
           ...discounts.sections,
         },
       absent: () => null,

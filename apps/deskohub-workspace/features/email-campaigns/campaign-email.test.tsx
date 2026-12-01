@@ -1,15 +1,10 @@
-import "@/shared/testing/deployment-config.test-utils";
 import { describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect } from "effect";
+import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
+import { ConfigProvider, Effect } from "effect";
 import { m } from "@/features/i18n";
 import { getWorkspacePageUrl } from "@/features/i18n/page-url";
-import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@/features/legal/marketing-preferences-access-url";
-import {
-  resetDeploymentConfig,
-  setDeploymentConfig,
-} from "@/shared/testing/deployment-config.test-utils";
 import type { CampaignBodyNode } from "./body/campaign-body-document";
 import type {
   CampaignLocaleContent,
@@ -100,19 +95,20 @@ const content: CampaignLocaleContent = {
   },
 };
 
-const render = (
+const renderPreview = (
   purpose: CampaignPurpose = "operational",
   locale = "cs-CZ" as const,
   localeContent: CampaignLocaleContent = content
 ) =>
-  Effect.runPromise(
-    renderCampaignEmailPreview({
-      templateKey: "workspace",
-      purpose,
-      locale,
-      content: localeContent,
-    })
-  );
+  renderCampaignEmailPreview({
+    templateKey: "workspace",
+    purpose,
+    locale,
+    content: localeContent,
+  });
+
+const render = (...args: Parameters<typeof renderPreview>) =>
+  Effect.runPromise(renderPreview(...args));
 
 const sender = {
   from: { email: testEmailAddress("campaigns"), name: "Deskohub Workspace" },
@@ -124,7 +120,7 @@ const recipient = {
 };
 const code = campaignConfirmationCodeSchema.make("ABCD-EFGH");
 
-const message = (
+const buildMessage = (
   occasion: CampaignEmailOccasion,
   options: {
     readonly locale?: "cs-CZ" | "en-US";
@@ -132,16 +128,17 @@ const message = (
     readonly deploymentEnvironment?: string;
   } = {}
 ) =>
-  Effect.runPromise(
-    campaignEmailMessage({
-      templateKey: "workspace",
-      locale: options.locale ?? "cs-CZ",
-      content: options.localeContent ?? content,
-      occasion,
-      sender,
-      deploymentEnvironment: options.deploymentEnvironment ?? "preview",
-    })
-  );
+  campaignEmailMessage({
+    templateKey: "workspace",
+    locale: options.locale ?? "cs-CZ",
+    content: options.localeContent ?? content,
+    occasion,
+    sender,
+    deploymentEnvironment: options.deploymentEnvironment ?? "preview",
+  });
+
+const message = (...args: Parameters<typeof buildMessage>) =>
+  Effect.runPromise(buildMessage(...args));
 
 const delivery = (audience: CampaignDeliveryAudience) =>
   CampaignEmailOccasion.Delivery({
@@ -157,17 +154,26 @@ const placeholderPreferencesUrl = () =>
 
 const syntheticBypassSecret = "synthetic-campaign-bypass-secret";
 
-/** Runs `run` on a preview deployment that has an automation bypass secret. */
-const withPreviewBypassSecret = async <A,>(run: () => Promise<A>) => {
-  setDeploymentConfig({
+/**
+ * Runs `effect` on a preview deployment that has an automation bypass secret
+ * in the configuration backend modules read.
+ */
+const withPreviewBypassSecret = <A, E>(effect: Effect.Effect<A, E>) => {
+  const preview = {
     VERCEL_ENV: "preview",
     VERCEL_AUTOMATION_BYPASS_SECRET: syntheticBypassSecret,
-  });
-  try {
-    return await run();
-  } finally {
-    resetDeploymentConfig();
-  }
+  } as const;
+  const { WORKSPACE_DEPLOYMENT_STAGE: _hostStage, ...processEnvironment } =
+    process.env;
+  return Effect.runPromise(
+    effect.pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ ...processEnvironment, ...preview })
+        )
+      )
+    )
+  );
 };
 
 const operationalReason = "Píšeme vám kvůli změně provozní doby.";
@@ -236,7 +242,7 @@ describe("campaign email preview", () => {
   });
 
   test("keeps the preview protection bypass out of a marketing preview", async () => {
-    const email = await withPreviewBypassSecret(() => render("marketing"));
+    const email = await withPreviewBypassSecret(renderPreview("marketing"));
 
     for (const body of [email.html, email.text]) {
       expect(body).not.toContain(syntheticBypassSecret);
@@ -331,8 +337,8 @@ describe("campaign test email", () => {
   });
 
   test("keeps the preview protection bypass out of a marketing test email whose body providers log", async () => {
-    const email = await withPreviewBypassSecret(() =>
-      message(testOccasion("marketing"))
+    const email = await withPreviewBypassSecret(
+      buildMessage(testOccasion("marketing"))
     );
 
     expect(email.sensitiveContent).toBe(false);

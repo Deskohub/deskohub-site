@@ -4,10 +4,10 @@ import {
   CampaignUnsubscribeService as CampaignUnsubscribe,
   type ICampaignUnsubscribeService as CampaignUnsubscribeOperations,
 } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-unsubscribe.service";
+import { getRuntimeMarketingPreferencesAccessUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { withVercelPreviewProtectionBypass } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
-import { getRuntimeMarketingPreferencesAccessUrl } from "@/features/legal/marketing-preferences-access-url";
+import { withVercelPreviewProtectionBypass } from "@deskohub/workspace-backend/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import {
   getWorkspaceRuntimeCallbackOrigin,
   type WorkspaceUrlConfigError,

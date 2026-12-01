@@ -1382,7 +1382,7 @@
     }
   ],
   "accountDeletionTitle": "Smazat účet",
-  "accountDeletionDescription": "Smazáním účtu odebereš přihlašování a všechny relace a deaktivuješ svůj zákaznický profil. Rezervace, platby a faktury zůstávají zachovány tam, kde je vyžadují provoz, účetnictví a právní předpisy.",
+  "accountDeletionDescription": "Smazáním účtu odebereš přihlašování a všechny relace, zrušíš aktivní automatické obnovování neomezeného členství a deaktivuješ svůj zákaznický profil. Rezervace, platby a faktury zůstávají zachovány tam, kde je vyžadují provoz, účetnictví a právní předpisy.",
   "accountDeletionPendingTitle": "Smazání účtu čeká na dokončení",
   "accountDeletionPendingDescription": "Účet se nepodařilo zcela smazat, protože neodpovídal náš rezervační systém. Můžeš se odhlásit, nebo zkusit smazání znovu.",
   "accountDeletionButton": "Smazat můj účet",

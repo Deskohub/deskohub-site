@@ -1,1 +1,1 @@
-export { PassOfferEmailCard } from "@deskohub/workspace-backend/emails/_components/pass-offer-email-card";
+export { PassOfferEmailCard } from "@deskohub/workspace-email-body/features/emails/components/pass-offer-email-card";

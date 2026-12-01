@@ -1,1 +1,1 @@
-export { EmailArrowBadge } from "@deskohub/workspace-backend/emails/_components/email-arrow-badge";
+export { EmailArrowBadge } from "@deskohub/workspace-email-body/features/emails/components/email-arrow-badge";

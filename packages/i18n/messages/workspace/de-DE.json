@@ -1369,7 +1369,7 @@
     }
   ],
   "accountDeletionTitle": "Konto löschen",
-  "accountDeletionDescription": "Wenn du dein Konto löschst, entfernst du die Anmeldung und alle Sitzungen und deaktivierst dein Kundenprofil. Reservierungen, Zahlungen und Rechnungen bleiben erhalten, wo Betrieb, Buchhaltung und gesetzliche Vorschriften es verlangen.",
+  "accountDeletionDescription": "Wenn du dein Konto löschst, entfernst du die Anmeldung und alle Sitzungen, beendest jede aktive automatische Verlängerung von Unlimited und deaktivierst dein Kundenprofil. Reservierungen, Zahlungen und Rechnungen bleiben erhalten, wo Betrieb, Buchhaltung und gesetzliche Vorschriften es verlangen.",
   "accountDeletionPendingTitle": "Die Kontolöschung ist noch nicht abgeschlossen",
   "accountDeletionPendingDescription": "Das Konto konnte nicht vollständig gelöscht werden, weil unser Reservierungssystem nicht geantwortet hat. Du kannst dich abmelden oder die Löschung erneut versuchen.",
   "accountDeletionButton": "Mein Konto löschen",
