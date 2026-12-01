@@ -1,12 +1,12 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { EmailMessage, EmailRecipient } from "@deskohub/email";
+import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { Data, Effect, Match } from "effect";
 import { isValidElement } from "react";
 import { Text } from "react-email";
 import { WorkspaceCampaignFooter } from "@/emails/_components/workspace-campaign-footer";
 import type { RenderedEmailContent } from "@/features/emails/body/email-content";
 import { type Locale, m } from "@/features/i18n";
-import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { emailKindTags } from "@/shared/backend/email/email-kind";
 import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
 import { CampaignBodyContent } from "./body/campaign-body-content";

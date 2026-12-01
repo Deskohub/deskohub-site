@@ -13,18 +13,16 @@ import {
  * The link that opens a customer's marketing preferences on the running
  * deployment's origin, carrying its preview protection bypass.
  */
-export const getRuntimeMarketingPreferencesAccessUrl = (
-  token: string,
-  locale?: SupportedLocale
-) =>
-  Effect.gen(function* () {
-    const origin = yield* workspaceCallbackOriginConfig;
-    const bypassSecret = yield* vercelPreviewProtectionBypassSecretConfig;
-    return getMarketingPreferencesAccessUrl(token, origin, {
-      locale,
-      bypassSecret,
-    });
+export const getRuntimeMarketingPreferencesAccessUrl = Effect.fn(
+  "getRuntimeMarketingPreferencesAccessUrl"
+)(function* (token: string, locale?: SupportedLocale) {
+  const origin = yield* workspaceCallbackOriginConfig;
+  const bypassSecret = yield* vercelPreviewProtectionBypassSecretConfig;
+  return getMarketingPreferencesAccessUrl(token, origin, {
+    locale,
+    bypassSecret,
   });
+});
 
 /** The marketing preferences placeholder link on the running deployment's origin. */
 export const getRuntimeMarketingPreferencesPlaceholderUrl =
