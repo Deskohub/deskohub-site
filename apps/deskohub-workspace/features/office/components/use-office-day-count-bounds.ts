@@ -1,15 +1,15 @@
 "use client";
 
+import {
+  getOfficeReservationMaximumDayCount,
+  type OfficeReservationInput,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
 import { Predicate } from "effect";
 import { useEffect, useMemo } from "react";
 import type { Locale } from "@/features/i18n";
 import type { useReservationAvailability } from "@/features/reservation/components/use-reservation-availability";
 import { useReservationSelectionUrl } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  getOfficeReservationMaximumDayCount,
-  type OfficeReservationInput,
-} from "@/features/reservation/office-reservation";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
 import { getReservationCheckoutAvailability } from "@/features/reservation/reservation.i18n";
 
 type OfficeSelection = Pick<

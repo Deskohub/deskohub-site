@@ -3,6 +3,12 @@ import "@/shared/testing/workspace-test-env";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type CreateWorkspaceReservationDraftInput,
+  type IWorkspaceReservationRepository,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { type ReservationState, workspaceReservations } from "@/db/schema";
@@ -28,7 +34,6 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import {
   fixtureReservationAuthorId,
@@ -40,11 +45,6 @@ import {
   requireTestDatabase,
   withHeldTransaction,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  type CreateWorkspaceReservationDraftInput,
-  type IWorkspaceReservationRepository,
-  WorkspaceReservationRepository,
-} from "./workspace-reservation.repository";
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();
 

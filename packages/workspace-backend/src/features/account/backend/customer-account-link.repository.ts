@@ -199,6 +199,9 @@ export class CustomerAccountLinkRepository extends Context.Service<
       } satisfies ICustomerAccountLinkRepository;
     })
   );
+
+  /** The repository over the Workspace database. */
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
 
 /** The claimed customer is already another account's. */

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { coworkReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Result, Schema, SchemaAST } from "effect";
 import {
   type WorkspaceCoworkProductTier,
@@ -6,7 +7,6 @@ import {
   workspaceCoworkTiers,
   workspaceProductMonitorOptions,
 } from "@/features/checkout/product-catalog";
-import { coworkReservationDetailsSchema } from "./cowork-reservation";
 import {
   coworkReservationProductSchema,
   getWorkspaceCoworkProductKey,

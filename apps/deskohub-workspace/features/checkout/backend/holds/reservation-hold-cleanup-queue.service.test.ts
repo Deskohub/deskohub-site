@@ -8,12 +8,12 @@ import {
   type DotyposService as DotyposServiceTag,
 } from "@deskohub/dotypos";
 import { decodeStandardSchema } from "@deskohub/standard-schema";
-import { Effect, Layer, Logger } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import type {
   IWorkspaceReservationRepository,
   WorkspaceReservation,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Effect, Layer, Logger } from "effect";
+import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
@@ -67,7 +67,7 @@ const decodePublishedCleanup = (
 
 const runProcessMessage = async (
   message: Parameters<
-    typeof import("./reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
+    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
   >[0],
   input: {
     readonly findById?: IWorkspaceReservationRepository["findById"];
@@ -79,10 +79,10 @@ const runProcessMessage = async (
     "./reservation-hold-cleanup.service"
   );
   const { processReservationHoldCleanupScheduleMessage } = await import(
-    "./reservation-hold-cleanup-queue.service"
+    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const findById =
     input.findById ?? mock(() => Effect.succeed(makeReservation()));
@@ -126,7 +126,7 @@ const runProcessMessage = async (
  */
 const deliverToCleanup = async (
   payload: Parameters<
-    typeof import("./reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
+    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
   >[0],
   reservation: WorkspaceReservation,
   deliveredAt: Temporal.Instant
@@ -142,10 +142,10 @@ const deliverToCleanup = async (
     "../repositories/payment-lifecycle.repository"
   );
   const { processReservationHoldCleanupScheduleMessage } = await import(
-    "./reservation-hold-cleanup-queue.service"
+    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { silentCheckoutAnalytics } = await import(
     "../analytics/checkout-analytics.service.mock"
@@ -263,7 +263,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
 
   test("treats duplicate queue messages as already enqueued", async () => {
     const { ReservationHoldCleanupScheduleService } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { makeMemoryQueue } = await import(
       "@/shared/backend/queue/memory-queue.test-utils"
@@ -379,7 +379,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
 
   test("acknowledges a late delivery before building its cleanup dependencies", async () => {
     const { reservationHoldCleanupConsumer } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { ReservationHoldCleanupService } = await import(
       "./reservation-hold-cleanup.service"
@@ -420,7 +420,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
 
   test("checks a delivered hold once its cleanup dependencies are built", async () => {
     const { reservationHoldCleanupConsumer } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { ReservationHoldCleanupService } = await import(
       "./reservation-hold-cleanup.service"
@@ -471,7 +471,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
 
   test("cleans up a delivery received by its deadline even when dependencies build past it", async () => {
     const { reservationHoldCleanupConsumer } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { ReservationHoldCleanupService } = await import(
       "./reservation-hold-cleanup.service"
@@ -675,7 +675,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { reservationHoldCleanupRedelivery } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { QueueRedelivery } = await import(
       "@/shared/backend/queue/queue-consumer"
@@ -713,7 +713,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       "./unpaid-hold-release.service"
     );
     const { reservationHoldCleanupRedelivery } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { QueueRedelivery } = await import(
       "@/shared/backend/queue/queue-consumer"
@@ -749,9 +749,11 @@ describe("ReservationHoldCleanupScheduleService", () => {
     const {
       processReservationHoldCleanupScheduleMessage,
       reservationHoldCleanupRedelivery,
-    } = await import("./reservation-hold-cleanup-queue.service");
+    } = await import(
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+    );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { silentCheckoutAnalytics } = await import(
       "../analytics/checkout-analytics.service.mock"

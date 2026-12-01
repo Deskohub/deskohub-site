@@ -25,13 +25,13 @@ import type {
   EmailService,
 } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getQueriesForElement } from "@testing-library/react";
 import { Effect, Layer, Logger, Option, Schema } from "effect";
 import type { ReservationAuthor } from "@/features/account/backend/reservation-author-directory.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { isLocale, type Locale, m } from "@/features/i18n";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,

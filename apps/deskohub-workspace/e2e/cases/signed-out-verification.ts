@@ -1,4 +1,5 @@
 import { parsePhoneNumber } from "@deskohub/phone-number";
+import { checkoutContactQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
@@ -9,7 +10,6 @@ import {
 } from "@/features/account/routes";
 import { splitCustomerName } from "@/features/checkout/backend/reservation/dotypos-customer-policy";
 import { baseLocale, defaultPhoneRegion, m } from "@/features/i18n";
-import { checkoutContactQueryParam } from "@/features/reservation/reservation-checkout-contact";
 import {
   findAuthUserIdByEmail,
   findLinkedDotyposCustomerId,

@@ -1,5 +1,6 @@
 "use client";
 
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
@@ -10,7 +11,6 @@ import {
 import { getWorkspaceProductMonitorTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { formatCount } from "@/shared/utils/number";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";

@@ -53,7 +53,7 @@ const { WorkspaceReservationEmailService } = await import(
   "./workspace-reservation-email.service"
 );
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const { FulfillmentLedger } = await import("./fulfillment-ledger.repository");
 const { WorkspaceReservationService, WorkspaceReservationDetailsError } =
