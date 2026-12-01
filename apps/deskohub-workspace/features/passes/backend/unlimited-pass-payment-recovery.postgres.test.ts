@@ -909,8 +909,7 @@ it.each([
 );
 
 it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Unlimited pass covering their renewal date without affecting the buyer's renewal", async () => {
-  const now = Temporal.Instant.from("2027-05-01T08:00:00Z");
-  const giftProvider = makeInMemoryDotypos({ tables: [table] });
+  const now = Temporal.Instant.from("2028-05-01T08:00:00Z");
   renewalPreviewEnabled.mockReturnValue(true);
   try {
     await Effect.runPromise(
@@ -1054,7 +1053,7 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
         });
       }).pipe(
         Effect.provide(
-          Layer.merge(servicesFor(giftProvider.service), TestClock.layer())
+          Layer.merge(servicesFor(provider.service), TestClock.layer())
         )
       )
     );
