@@ -5,7 +5,6 @@ export {
   type ReservationAccessGrant,
   type ReservationAccessGrantId,
   type ReservationAccessGrantState,
-  type RestoredReservationAccess,
   reservationAccessGrantIdSchema,
   reservationAccessGrantStates,
   reservationAccessProvisioningStaleAfterMilliseconds,

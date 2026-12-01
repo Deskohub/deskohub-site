@@ -9,6 +9,8 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import { officeReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import {
   type CheckoutOfficeSelection,
@@ -18,7 +20,6 @@ import type { ReservationCheckoutAccount } from "@deskohub/workspace-domain/feat
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect, Layer, Schema } from "effect";
 import { type ComponentProps, isValidElement } from "react";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import { makeOfficePayRouteFixture } from "@/features/checkout/backend/checkout/office-pay-route.test-utils";
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
@@ -27,7 +28,6 @@ import { m } from "@/features/i18n";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
 import { mockReservationCheckoutStep } from "@/features/reservation/components/reservation-checkout-step.test-utils";
 import { mockCheckoutEmailVerification } from "@/features/reservation/components/use-checkout-email-verification.test-utils";
-import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { formatMoney, moneyWithValue } from "@/shared/money/money";

@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   type CoworkEntryPacks,
   entryPackIsAvailableOn,
@@ -8,6 +9,10 @@ import {
   getOfferedEntryPack,
   type InitialCoworkEntryPack,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
+  getCoworkAddOnAmount,
+  getCoworkTierOptionPrice,
+} from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
 import {
   type CoworkReservationData,
   type CoworkReservationInput,
@@ -32,7 +37,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
 import { preload } from "react-dom";
 import { type Control, useForm } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import {
   getWorkspaceProductCoffeeLinePriceForTier,
@@ -84,10 +88,6 @@ import {
   useReservationSelectionUrl,
   useWatchedSelection,
 } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  getCoworkAddOnAmount,
-  getCoworkTierOptionPrice,
-} from "@/features/reservation/cowork-advertised-price";
 import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
 import {
   formatReservationInputDate,

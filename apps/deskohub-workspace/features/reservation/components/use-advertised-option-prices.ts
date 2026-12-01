@@ -4,12 +4,12 @@ import type {
   AdvertisedPrice,
   AdvertisedPriceRequest,
   PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   type AdvertisedOptionFamily,
   findAdvertisedPriceRequestIndex,
   getAdvertisedOptionPrices,
-} from "@/features/reservation/advertised-option-prices";
+} from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
 import type { ReservationCheckoutAdvertisedPrice } from "@/features/reservation/components/reservation-checkout-form";
 import { getReservationAdvertisedTotal } from "@/features/reservation/components/reservation-selection-summary";
 import { useAdvertisedPrices } from "@/features/reservation/components/use-advertised-price";

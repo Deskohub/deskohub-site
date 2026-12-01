@@ -2,7 +2,6 @@ export {
   type ContractWithdrawal,
   type WithdrawalSettlementStep,
   withdrawalSettlementSteps,
-  withdrawalStepDoneAt,
 } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";
 
 import { WithdrawalRepository as Capability } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";

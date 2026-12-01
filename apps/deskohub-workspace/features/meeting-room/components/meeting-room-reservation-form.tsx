@@ -1,6 +1,12 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  findMeetingRoomDurationAdvertisedPriceRequest,
+  getMeetingRoomDurationAdvertisedPriceRequests,
+  meetingRoomDurationOptions,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
 import {
   getMeetingRoomReservationDefaultValues,
   getMeetingRoomReservationOrder,
@@ -14,7 +20,6 @@ import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/re
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { useMemo } from "react";
 import { useForm } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
 import {
@@ -48,11 +53,6 @@ import {
   useReservationSelectionUrl,
   useWatchedSelection,
 } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  findMeetingRoomDurationAdvertisedPriceRequest,
-  getMeetingRoomDurationAdvertisedPriceRequests,
-  meetingRoomDurationOptions,
-} from "@/features/reservation/meeting-room-advertised-price";
 import {
   getMeetingRoomReservationDuration,
   getMeetingRoomReservationDurationKey,

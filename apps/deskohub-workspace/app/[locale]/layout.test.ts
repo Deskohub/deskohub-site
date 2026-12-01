@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Schema } from "effect";
 import { createElement, type ReactNode } from "react";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
 import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";
 import { publicSiteShareImage } from "@/features/public-pages/page-metadata";
 import { nextFontLocal } from "@/shared/testing/next-font-local.test-utils";

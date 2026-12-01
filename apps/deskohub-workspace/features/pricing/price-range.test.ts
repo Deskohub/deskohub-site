@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { locales } from "@/features/i18n";
 import { formatMoney, moneyMajorAmount } from "@/shared/money/money";
 import { getCatalogPriceRange } from "./price-range";

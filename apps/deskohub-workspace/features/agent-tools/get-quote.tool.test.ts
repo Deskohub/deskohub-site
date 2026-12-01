@@ -2,11 +2,11 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
 import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
 import { Effect, Schema } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import { m } from "@/features/i18n";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -27,10 +27,10 @@ const { getCoworkAdvertisedPriceReservation } = await import(
   "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n"
 );
 const { getMeetingRoomDurationAdvertisedPriceRequests } = await import(
-  "@/features/reservation/meeting-room-advertised-price"
+  "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price"
 );
 const { getOfficeAdvertisedPriceRequest } = await import(
-  "@/features/reservation/office-advertised-price"
+  "@deskohub/workspace-domain/features/reservation/office-advertised-price"
 );
 
 const quote = (

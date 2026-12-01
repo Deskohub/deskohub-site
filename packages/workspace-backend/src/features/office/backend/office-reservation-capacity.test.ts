@@ -1,19 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import type { Table } from "@deskohub/dotypos/generated";
+import {
+  DotyposCloudIdSchema,
+  DotyposTableIdSchema,
+  type DotyposTable as Table,
+} from "@deskohub/dotypos";
+import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
 import { Effect } from "effect";
-import { getOfficeReservationSeatCapacity } from "./office-reservation-capacity";
 
 const getSeatCapacity = (tables: readonly Table[]) =>
   Effect.runSync(getOfficeReservationSeatCapacity(tables));
 
-const makeTable = (input: Partial<Table> & Pick<Table, "id">): Table => ({
-  _cloudId: "cloud",
+const makeTable = ({
+  id,
+  ...input
+}: Partial<Omit<Table, "id">> & { readonly id: string }): Table => ({
+  _cloudId: DotyposCloudIdSchema.make("cloud"),
   display: true,
   enabled: true,
-  name: input.id ?? "table",
+  name: id,
   seats: "1",
   tags: ["reservation:office"],
   ...input,
+  id: DotyposTableIdSchema.make(id),
 });
 
 describe("getOfficeReservationSeatCapacity", () => {

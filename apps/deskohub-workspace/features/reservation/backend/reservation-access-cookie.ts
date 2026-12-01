@@ -2,7 +2,6 @@ export {
   createReservationAccessCookieCapability,
   getReservationAccessCookieName,
   openReservationAccessCookie,
-  type ReservationAccessCookieOptions,
   readReservationAccessCookie,
   reservationAccessCookieMaxAgeMilliseconds,
   reservationAccessCookieMaxAgeSeconds,

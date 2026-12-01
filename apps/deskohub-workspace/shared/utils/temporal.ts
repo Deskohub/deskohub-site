@@ -19,7 +19,6 @@ export {
   type PlainDate,
   parseInstant,
   parsePlainDate,
-  plainDateSpanToInstants,
   plainDateStringSchema,
   temporalInstantToDate,
   temporalInstantToIsoString,

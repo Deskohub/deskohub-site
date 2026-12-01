@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { locales, m } from "@/features/i18n";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import { getPublicOpeningHours } from "./public-offerings";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { locales } from "@deskohub/i18n/paraglide/runtime";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 
 describe("getPublicOpeningHours", () => {
   const { openingHours } = workspaceSiteConstants;

@@ -1,12 +1,12 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { AdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
 import { useId } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import type { AdvertisedPrice } from "@/features/checkout/advertised-price";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
 import { OfficePeopleField } from "@/features/office/components/office-people-field";

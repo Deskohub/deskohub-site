@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import { officeReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import type {
   ReservationCheckoutCustomerForm,
@@ -42,7 +43,6 @@ import {
   preparePayStateInputSchema,
 } from "@/features/reservation/actions/prepare-pay-state.schema";
 import type { CheckoutSubmission } from "@/features/reservation/components/use-reservation-checkout";
-import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { moneyWithValue } from "@/shared/money/money";
