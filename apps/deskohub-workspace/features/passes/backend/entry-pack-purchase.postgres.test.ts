@@ -20,6 +20,7 @@ import {
   NexiService,
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -79,7 +80,6 @@ import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id"
 import type { DiscountCandidate } from "@/features/discounts/provider";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
 import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";

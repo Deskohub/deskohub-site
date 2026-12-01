@@ -1,5 +1,6 @@
 import "server-only";
 
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { Effect, Option, Schema } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -10,7 +11,6 @@ import type { CanonicalPromotionCode } from "@/features/discounts/contracts";
 import { normalizeSubmittedPromotionCode } from "@/features/discounts/promotion-code";
 import type { Locale } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
 import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { currentInstant, type PlainDate } from "@/shared/utils/temporal";
