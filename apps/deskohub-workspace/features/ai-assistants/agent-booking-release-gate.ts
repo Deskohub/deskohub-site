@@ -1,10 +1,4 @@
-import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * `agent_booking`: whether the site offers to hand a reservation to the
- * visitor's AI assistant.
- */
-export class AgentBookingReleaseGate extends ReleaseGate<AgentBookingReleaseGate>()(
-  "@deskohub-workspace/ai-assistants/AgentBookingReleaseGate",
-  "agent_booking"
-) {}
+export { AgentBookingReleaseGate } from "@deskohub/workspace-backend/features/ai-assistants/agent-booking-release-gate";

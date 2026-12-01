@@ -36,8 +36,24 @@ export const WorkspaceCacheTagBatch = Schema.NonEmptyArray(
   WorkspaceCacheTag
 ).check(Schema.isMaxLength(128), Schema.isUnique());
 
+/** A site-relative pathname for `revalidatePath`, such as `/en-US/faq`. */
+const WorkspaceCachePath = Schema.String.check(
+  Schema.isMaxLength(1024),
+  Schema.makeFilter(
+    (path: string) =>
+      /^\/(?!\/)[^\p{Cc}\p{Cs}\s?#\\]*$/u.test(path) ||
+      "Cache path must be a site-relative pathname"
+  )
+);
+
+const WorkspaceCachePathBatch = Schema.NonEmptyArray(WorkspaceCachePath).check(
+  Schema.isMaxLength(64),
+  Schema.isUnique()
+);
+
 export const CacheInvalidationRequest = Schema.Struct({
   tags: WorkspaceCacheTagBatch,
+  paths: Schema.optionalKey(WorkspaceCachePathBatch),
 });
 
 export const workspaceCacheTag = Schema.decodeUnknownSync(WorkspaceCacheTag);

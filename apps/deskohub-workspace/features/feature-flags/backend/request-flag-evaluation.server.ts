@@ -15,7 +15,7 @@ import {
 import { Cache, Deferred, Effect, Exit } from "effect";
 import { getGlobalWorkspaceFeatureFlagValue } from "./feature-flag-evaluation-mode.server";
 import { nodeFeatureFlags } from "./node";
-import { readRemoteEvaluationPolicy } from "./remote-evaluation-policy.server";
+import { remoteEvaluationPolicy } from "./remote-evaluation-policy.server";
 import {
   type FeatureFlagAudience,
   getCurrentFeatureFlagAudience,
@@ -157,15 +157,15 @@ const evaluateRemotely = (
   keys: ReadonlyArray<PostHogFeatureFlagKey>
 ): Effect.Effect<RequestFlagValues, PostHogFeatureFlagEvaluationError> => {
   if (keys.length === 0) return Effect.succeed(noFlagValues);
-  if (readRemoteEvaluationPolicy() === "disabled") {
-    return closeWithoutRemoteEvaluation(keys);
-  }
-  return subject.distinctId === workspaceReleaseSubject.distinctId
-    ? readGlobalReleaseEvaluation({
-        distinctId: subject.distinctId,
-        flagKeys: [...keys].sort(),
-      })
-    : evaluateSubjectRemotely(subject, keys);
+  return Effect.flatMap(remoteEvaluationPolicy, (policy) => {
+    if (policy === "disabled") return closeWithoutRemoteEvaluation(keys);
+    return subject.distinctId === workspaceReleaseSubject.distinctId
+      ? readGlobalReleaseEvaluation({
+          distinctId: subject.distinctId,
+          flagKeys: [...keys].sort(),
+        })
+      : evaluateSubjectRemotely(subject, keys);
+  });
 };
 
 const evaluateSubjectRemotely = (

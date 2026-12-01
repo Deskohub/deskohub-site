@@ -55,14 +55,10 @@ export const renderReservationAuthorEmail = (
 export const renderReservationNotificationEmail = (
   props: ReservationNotificationEmailProps
 ) =>
-  Effect.map(
+  Effect.zipWith(
     renderWorkspaceEmail(<ReservationNotificationEmail {...props} />),
-    (rendered) => ({
-      subject: internalWorkspaceEmailSubject(
-        reservationNotificationEmailSubject(props)
-      ),
-      ...rendered,
-    })
+    internalWorkspaceEmailSubject(reservationNotificationEmailSubject(props)),
+    (rendered, subject) => ({ subject, ...rendered })
   );
 
 /** Renders the customer's notice that their reservation was cancelled. */

@@ -844,5 +844,149 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       ).toBe(true);
     });
+
+    test("Unlimited auto-renewal syncs nextRenewalOn on extend and stamps cancelledAt on shorten and admin cancel", async () => {
+      const table = Schema.decodeUnknownSync(DotyposTableSchema)({
+        id: "4146",
+        _cloudId: "1",
+        display: true,
+        enabled: true,
+        name: "Synthetic auto-renewal desk",
+        seats: "2",
+        tags: ["cowork:open-space"],
+      });
+      const provider = makeInMemoryDotypos({ tables: [table] });
+      const start = getWorkspaceDate(Temporal.Now.instant()).add({ days: 2 });
+      const originalEnd = date(start.add({ days: 30 }).toString());
+      const extendedEnd = date(start.add({ days: 32 }).toString());
+      const hash = "a".repeat(64);
+
+      const seedPaidAutoRenewingPass = async (passHolder: typeof holder) => {
+        const passId = orderIdSchema.make(crypto.randomUUID());
+        const attemptId = crypto.randomUUID();
+        const granted = await run(
+          grantPass(
+            {
+              passId,
+              requestId: passId,
+              reason: "Fixture auto-renewing pass",
+              change: {
+                _tag: "grant",
+                holderAccountId: passHolder,
+                selection: {
+                  tier: "open-space",
+                  startDate: date(start.toString()),
+                  coffee: false,
+                },
+              },
+            },
+            "en-US"
+          ),
+          provider
+        );
+        expect(
+          (await run(completePassChange(granted), provider)).completedAt
+        ).not.toBeNull();
+        await database.pool.query(
+          `insert into payment_attempts (id, order_id, provider, state, provider_order_id, amount_value, amount_exponent, currency)
+          values ($1, $2, 'nexi', 'paid', $1, 349000, 2, 'CZK')`,
+          [attemptId, passId]
+        );
+        await database.pool.query(
+          `update orders set payment_state = 'paid', paid_at = now(), active_payment_attempt_id = $2 where id = $1`,
+          [passId, attemptId]
+        );
+        await database.pool.query(
+          `update pass_purchases set buyer_account_id = holder_account_id, gift_issued_at = null, auto_renew = true where id = $1`,
+          [passId]
+        );
+        await database.pool.query(
+          `insert into unlimited_auto_renewal_authorizations
+          (payment_attempt_id, holder_version, next_renewal_on, amount_value, amount_exponent, currency, terms_path, terms_hash, quote_fingerprint, accepted_at)
+          values ($1, 1, $2, 349000, 2, 'CZK', '/terms#section-16', $3, $3, now())`,
+          [attemptId, originalEnd, hash]
+        );
+        return { passId, attemptId };
+      };
+
+      const readAuthorization = async (attemptId: string) => {
+        const result = await database.pool.query(
+          `select next_renewal_on::text as next_renewal_on, cancelled_at
+          from unlimited_auto_renewal_authorizations
+          where payment_attempt_id = $1`,
+          [attemptId]
+        );
+        return result.rows[0];
+      };
+
+      const { passId: editedPassId, attemptId: editedAttemptId } =
+        await seedPaidAutoRenewingPass(holder);
+
+      const extension = await run(
+        beginUnlimitedPassChange({
+          passId: editedPassId,
+          requestId: crypto.randomUUID(),
+          reason: "Fixture courtesy extension",
+          change: {
+            _tag: "validity",
+            expectedValidUntil: originalEnd,
+            lastDay: date(start.add({ days: 31 }).toString()),
+            refundValue: 0,
+          },
+        }),
+        provider
+      );
+      expect(
+        (await run(completePassChange(extension), provider)).completedAt
+      ).not.toBeNull();
+      expect(await readAuthorization(editedAttemptId)).toEqual({
+        next_renewal_on: extendedEnd,
+        cancelled_at: null,
+      });
+
+      const shortening = await run(
+        beginUnlimitedPassChange({
+          passId: editedPassId,
+          requestId: crypto.randomUUID(),
+          reason: "Fixture validity shortening",
+          change: {
+            _tag: "validity",
+            expectedValidUntil: extendedEnd,
+            lastDay: date(start.add({ days: 29 }).toString()),
+            refundValue: 0,
+          },
+        }),
+        provider
+      );
+      expect(
+        (await run(completePassChange(shortening), provider)).completedAt
+      ).not.toBeNull();
+      const afterShorten = await readAuthorization(editedAttemptId);
+      expect(afterShorten.next_renewal_on).toBe(extendedEnd);
+      expect(afterShorten.cancelled_at).not.toBeNull();
+
+      const { passId: cancelledPassId, attemptId: cancelledAttemptId } =
+        await seedPaidAutoRenewingPass(recipient);
+      const cancellation = await run(
+        beginUnlimitedPassChange({
+          passId: cancelledPassId,
+          requestId: crypto.randomUUID(),
+          reason: "Fixture admin cancellation",
+          change: {
+            _tag: "cancel",
+            expectedValidUntil: originalEnd,
+            refundValue: 0,
+            sendCancellationEmail: false,
+          },
+        }),
+        provider
+      );
+      expect(
+        (await run(completePassChange(cancellation), provider)).completedAt
+      ).not.toBeNull();
+      const afterCancel = await readAuthorization(cancelledAttemptId);
+      expect(afterCancel.next_renewal_on).toBe(originalEnd);
+      expect(afterCancel.cancelled_at).not.toBeNull();
+    });
   }
 );

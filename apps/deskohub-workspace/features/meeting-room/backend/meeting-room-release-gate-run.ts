@@ -1,14 +1,4 @@
-import { releaseGateForRun } from "@/features/feature-flags/backend/release-gate-run";
-import {
-  MeetingRoomReleaseGate,
-  meetingRoomReleaseRunPolicy,
-} from "./meeting-room-release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * The meeting-room gate decided once per build, for a request served outside
- * Next.js, such as the customer HTTP API. Build it once per request.
- */
-export const MeetingRoomReleaseGateForRun = releaseGateForRun(
-  MeetingRoomReleaseGate,
-  meetingRoomReleaseRunPolicy
-);
+export { MeetingRoomReleaseGateForRun } from "@deskohub/workspace-backend/features/meeting-room/backend/meeting-room-release-gate-run";
