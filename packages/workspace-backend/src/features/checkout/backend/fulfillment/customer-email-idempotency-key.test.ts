@@ -1,8 +1,6 @@
-import "@/shared/testing/workspace-test-env";
-
 import { describe, expect, test } from "bun:test";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   createCustomerEmailInitialIdempotencyKey,
   createCustomerEmailRecoveryIdempotencyKey,
