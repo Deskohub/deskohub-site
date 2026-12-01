@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
-import { audienceEvaluationAt } from "./backend/audience-evaluation-context";
+import { audienceEvaluationAt } from "./audience-evaluation-context";
 import {
   type DatePeriod,
   datePeriodBounds,

@@ -1,7 +1,4 @@
-export {
-  type ReservationProductPropertyIds,
-  reservationProductFilterSchema,
-} from "@deskohub/workspace-domain/features/reservation/reservation-product-descriptor";
+export type { ReservationProductPropertyIds } from "@deskohub/workspace-domain/features/reservation/reservation-product-descriptor";
 export {
   type ReservationProductProperty,
   reservationProductFamilies,
