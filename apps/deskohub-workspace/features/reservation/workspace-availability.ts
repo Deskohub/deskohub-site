@@ -31,6 +31,5 @@ export {
   type WorkspaceAvailability,
   type WorkspaceAvailabilityQuery,
   type WorkspaceAvailabilityState,
-  type WorkspaceAvailabilityUnavailableTarget,
   workspaceAvailabilityKeys,
 } from "@deskohub/workspace-domain/features/reservation/workspace-availability";

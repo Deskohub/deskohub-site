@@ -4212,7 +4212,9 @@ describe("a Pay state whose entered code was removed", () => {
       { WorkspaceReservationRepository },
     ] = await Promise.all([
       import("./pay-state-discount-code"),
-      import("./pay-state-price-acceptance"),
+      import(
+        "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance"
+      ),
       import("./payable-checkout.service.mock"),
       import("@/features/reservation/backend/workspace-reservation.repository"),
     ]);

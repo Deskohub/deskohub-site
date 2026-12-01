@@ -47,6 +47,7 @@ export interface PublicPageMarkdownReleases {
   readonly publishedPathnames: ReadonlyArray<PublicPagePathname>;
   readonly discountReleaseGates: DiscountReleaseGates;
   readonly pricingPasses?: PublicPageMarkdownSources["pricingPasses"];
+  readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
 export const decidePublicPageMarkdownReleases = Effect.all({
@@ -219,6 +220,7 @@ export const renderFromMarkdownSources = <A>(
       ),
       saleBanner: yield* read(loadMarkdownSaleBanner(locale, releases)),
       pricingPasses: releases.pricingPasses,
+      unlimitedAutoRenewalEnabled: releases.unlimitedAutoRenewalEnabled,
     });
     return { value, complete: yield* Ref.get(complete) };
   });

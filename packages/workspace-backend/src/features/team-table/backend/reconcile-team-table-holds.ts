@@ -1,14 +1,14 @@
-import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
-import { Effect } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { teamTableHoldClaims, workspaceReservations } from "@/db/schema";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   getTouchedWorkspaceDateBounds,
   getWorkspaceDate,
-} from "@/features/reservation/reservation-date";
-import { getPlainDatesBetween } from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { getPlainDatesBetween } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { Effect } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { teamTableHoldClaims, workspaceReservations } from "../../../db/schema";
+import { WorkspaceLockSections } from "../../../db/workspace-locks";
+import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import {
   isExpiredUnattachedPaymentRetry,
   TeamTableHoldClaims,

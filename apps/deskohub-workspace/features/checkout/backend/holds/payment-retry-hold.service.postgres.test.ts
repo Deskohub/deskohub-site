@@ -12,6 +12,7 @@ import {
   DotyposUncertain,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -47,7 +48,6 @@ import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { getReservationHoldExpiresAt } from "@/features/reservation/reservation-hold-deadline";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
-import { reconcileTeamTableHolds } from "@/features/team-table/backend/reconcile-team-table-holds";
 import { loadTeamTableHoldCapacity } from "@/features/team-table/backend/team-table-hold-capacity";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
