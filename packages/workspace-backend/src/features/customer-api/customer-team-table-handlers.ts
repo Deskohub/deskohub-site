@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
   CustomerBookingDateOutOfRange,
@@ -97,7 +95,6 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
     const quoting = Layer.mergeAll(
       catalog,
       availability,
-      availabilityLoads,
       sealedStateKeys,
       releases.office,
       releases.overnightStay

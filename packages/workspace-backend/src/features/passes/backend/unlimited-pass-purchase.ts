@@ -1,5 +1,6 @@
 import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import type { CustomerProfileSave } from "@deskohub/workspace-customer-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
@@ -17,6 +18,7 @@ import {
   getUnlimitedPassPrice,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import {
   type UnlimitedPassSelection,
   unlimitedPassRequiresEarlyStart,
@@ -52,6 +54,7 @@ import { AccountingDocumentSnapshots } from "../../accounting/accounting-documen
 import { splitCustomerName } from "../../checkout/backend/reservation/dotypos-customer-policy";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
+import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
 import {
   findOwnedPassPurchaseOrder,
   hasPassPurchasePaymentStarted,
@@ -752,4 +755,17 @@ export const loadUnlimitedCheckoutContinuation = Effect.fn(
       ).toString(),
     },
   };
+});
+
+/** The terms an Unlimited payment discloses before the buyer pays. */
+export const getUnlimitedPassPaymentDisclosure = (
+  locale: Locale,
+  earlyStartRequired: boolean,
+  renewal?: UnlimitedAutoRenewalDisclosure
+) => ({
+  documents: getPaymentSubmitLegalDocuments(locale),
+  ...(earlyStartRequired && {
+    earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
+  }),
+  ...(renewal && { renewal }),
 });

@@ -1,4 +1,5 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { updateCustomerProfileSchema } from "@deskohub/workspace-backend/features/account/customer-profile-save";
 import {
   customerInputParseOptions,
   customerProfileSchemas,
@@ -14,13 +15,6 @@ export type {
   CustomerReservationStatus,
   CustomerReservationSummary,
 } from "@deskohub/workspace-backend/features/account/customer-reservation-history";
-/*
- * The profile schemas are the customer API's, so the account forms and the
- * mobile app validate a profile identically. A phone typed without a country
- * calling code reads in the default region of the visitor's locale. The forms
- * submit the phone number they read in the page's locale, so an action whose
- * locale has since moved to a saved preference still saves that number.
- */
 export type {
   CustomerProfile,
   CustomerProfileCompletionInput,
@@ -31,13 +25,17 @@ export type {
 } from "@deskohub/workspace-customer-api";
 export type { CustomerAvatarPresentation } from "@deskohub/workspace-domain/features/account/account-presentation";
 export type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
+/*
+ * The profile schemas are the customer API's, so the account forms and the
+ * mobile app validate a profile identically. A phone typed without a country
+ * calling code reads in the default region of the visitor's locale. The forms
+ * submit the phone number they read in the page's locale, so an action whose
+ * locale has since moved to a saved preference still saves that number.
+ */
+export { updateCustomerProfileSchema };
 
 const customerProfileContracts = (locale: Locale) =>
   customerProfileSchemas(defaultPhoneRegion(locale));
-
-/** The profile save a visitor in `locale` submits. */
-export const updateCustomerProfileSchema = (locale: Locale) =>
-  customerProfileContracts(locale).save;
 
 /** The first-time completion a visitor in `locale` submits. */
 export const completeCustomerProfileSchema = (locale: Locale) =>

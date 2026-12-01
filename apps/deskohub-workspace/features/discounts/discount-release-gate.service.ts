@@ -11,6 +11,7 @@ import { Effect, Layer } from "effect";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { shareWithinRequest } from "@/shared/backend/share-within-request";
 
+// One decision per server render, whichever run or layer asks first.
 const requestDiscountReleaseGates = shareWithinRequest(
   decideDiscountReleaseGates
 );
