@@ -188,8 +188,18 @@ describe("public page Markdown route", () => {
     const open = await getMarkdown("en-US", segments);
 
     expect(open.status).toBe(200);
-    expect(markdownPlainText(await open.text())).toContain(
-      "Table for 6 · CZK 360 to reserve + CZK 120/hour"
+    const openText = markdownPlainText(await open.text());
+    expect(openText).toContain(
+      m.reservationTableFirstHourPrice(
+        { price: "CZK 480" },
+        { locale: "en-US" }
+      )
+    );
+    expect(openText).toContain(
+      m.reservationTableFollowingHourPrice(
+        { price: "CZK 120" },
+        { locale: "en-US" }
+      )
     );
 
     publishedPages = publicPages.filter(

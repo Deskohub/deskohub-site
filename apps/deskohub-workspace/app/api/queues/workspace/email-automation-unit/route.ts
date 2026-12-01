@@ -5,6 +5,7 @@ import { processAutomationUnitMessage } from "@/features/email-campaigns/automat
 import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { defineQueueRoute } from "@/shared/backend/queue/queue-route";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 
 export const maxDuration = 300;
 
@@ -16,7 +17,8 @@ export const POST = defineQueueRoute(
       Effect.provide(
         AutomationUnitProcessor.Live.pipe(
           Layer.provide(deliveryCustomerValueSourceLive),
-          Layer.provide(SharedAvailabilityInventoryLive)
+          Layer.provide(SharedAvailabilityInventoryLive),
+          Layer.provide(VercelQueuePublisher)
         )
       )
     )

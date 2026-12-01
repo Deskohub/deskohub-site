@@ -686,7 +686,25 @@
   "invoiceTableUsageLineLabel": "Časový poplatek za týmový stůl · {minutes} min",
   "reservationTableSize": "Velikost stolu",
   "reservationTableSizeOption": "Stůl pro {seats}",
-  "reservationTableRate": "{base} + {hourly}/hod.",
+  "reservationTableFirstHourPrice": "{price} za první hodinu",
+  "reservationTableFirstHourLabel": "za první hodinu",
+  "reservationTableFollowingHourPrice": "+ {price} za každou další hodinu",
+  "reservationTableFirstHourLine": "První hodina",
+  "reservationTableAdditionalTimeLine": "Další čas · {duration}",
+  "reservationTableShortBookingLine": "Týmový stůl · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} h",
+        "countPlural=few": "{count} h",
+        "countPlural=other": "{count} h"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} min",
+  "reservationTableShortBookingNote": "Rezervace kratší než hodina stojí méně než první hodina.",
   "reservationTableChooseDate": "Vyber datum rezervace.",
   "reservationTableChooseStart": "Čas začátku",
   "reservationTableChooseEnd": "Čas konce",
@@ -701,7 +719,7 @@
   "reservationTableMetadataDescription": "Rezervuj si v Deskohub Workspace v Praze celý stůl pro svou skupinu. Vyber si velikost stolu a čas po 15 minutách.",
   "landingOfferingTeamTableText": "Rezervuj celý stůl v otevřeném prostoru pro svou skupinu. Vyber velikost stolu a čas po 15 minutách.",
   "landingOfferingTeamTableBookingLink": "Rezervovat týmový stůl",
-  "pricingTeamTableRates": "Stůl pro {seats} · {base} za rezervaci + {hourly}/hod.",
+  "pricingTeamTableBillingNote": "Účtujeme po 15 minutách, takže rezervace kratší než hodina vyjde levněji.",
   "pricingTeamTableSale": "Dnes v akci za {price} při rezervaci na hodinu (běžně {regularPrice}).",
   "checkoutStatusTableInviteeAdd": "Přidat hosta",
   "checkoutStatusTableInviteeAdded": "Adresa {email} byla přidána k rezervaci.",
@@ -1481,7 +1499,7 @@
   "agentToolQuoteNote": "Toto je aktuální cena za výběr. Web ji potvrdí při dokončení rezervace.",
   "agentToolBookingHandoff": "Rezervace se vytváří na webu. Otevři odkaz na rezervaci, vyber podrobnosti a dokonči ji tam.",
   "agentToolTeamTableDescription": "Celý stůl v otevřeném prostoru pro tvou skupinu.",
-  "agentToolTeamTableUsage": "Rezervace po 15 minutách, nejvýš na 24 hodin a v rámci provozní doby otevřeného prostoru.",
+  "agentToolTeamTableUsage": "Rezervace po 15 minutách, nejvýš na 24 hodin a v rámci provozní doby otevřeného prostoru. Cena platí za první hodinu a za každou další hodinu se připočítá following_hour_price. Rezervace kratší než 1 hodina stojí méně. Přesnou cenu zjistíš přes get_quote.",
   "agentToolErrorProfileIncomplete": "Nejdřív dokonči profil na webu: na stránce účtu doplň jméno a telefon a pak to zkus znovu.",
   "agentToolErrorSelectionUnavailable": "Tento výběr už není volný. Ověř dostupnost a vyber jinou možnost.",
   "agentToolErrorReservationConflict": "Rezervaci teď nejde začít, protože se už zpracovává. Zkus to za minutu znovu.",
@@ -1559,7 +1577,7 @@
   "bookingWidgetFirstDayLabel": "První den",
   "bookingWidgetPricePerDay": "{price} za den",
   "bookingWidgetPricePerBooking": "{price} za rezervaci",
-  "bookingWidgetPriceForOneHour": "{price} za hodinu u stolu",
+  "bookingWidgetPriceForOneHour": "{price} za hodinovou rezervaci",
   "bookingWidgetCheck": "Ověřit dostupnost a cenu",
   "bookingWidgetChecking": "Ověřujeme dostupnost a cenu.",
   "bookingWidgetAvailable": "Vypadá to, že je volno.",

@@ -683,7 +683,24 @@
   "invoiceTableUsageLineLabel": "Team Table time charge · {minutes} min",
   "reservationTableSize": "Table size",
   "reservationTableSizeOption": "Table for {seats}",
-  "reservationTableRate": "{base} + {hourly}/hour",
+  "reservationTableFirstHourPrice": "{price} for first hour",
+  "reservationTableFirstHourLabel": "for first hour",
+  "reservationTableFollowingHourPrice": "+ {price} for every following hour",
+  "reservationTableFirstHourLine": "First hour",
+  "reservationTableAdditionalTimeLine": "Additional time · {duration}",
+  "reservationTableShortBookingLine": "Team Table · {duration}",
+  "reservationTableDurationHours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hr",
+        "countPlural=other": "{count} hrs"
+      }
+    }
+  ],
+  "reservationTableDurationMinutes": "{count} min",
+  "reservationTableShortBookingNote": "Bookings under 1 hour cost less than the first-hour rate.",
   "reservationTableChooseDate": "Choose the reservation date.",
   "reservationTableChooseStart": "Start time",
   "reservationTableChooseEnd": "End time",
@@ -698,7 +715,7 @@
   "reservationTableMetadataDescription": "Reserve a Team Table for your group at Deskohub Workspace in Prague. Choose a table size and book in 15-minute increments.",
   "landingOfferingTeamTableText": "Reserve a whole table in Open Space for your group. Choose a table size and book in 15-minute increments.",
   "landingOfferingTeamTableBookingLink": "Book a Team Table",
-  "pricingTeamTableRates": "Table for {seats} · {base} to reserve + {hourly}/hour",
+  "pricingTeamTableBillingNote": "Bookings are billed in 15-minute steps, so bookings under 1 hour cost less.",
   "pricingTeamTableSale": "Book one hour today for {price} (regular price {regularPrice}).",
   "checkoutStatusTableInviteeAdd": "Add invitee",
   "checkoutStatusTableInviteeAdded": "{email} was added to the reservation.",
@@ -1469,7 +1486,7 @@
   "agentToolQuoteNote": "This is the current price for the selection. The website confirms it when the booking is made there.",
   "agentToolBookingHandoff": "Bookings are made on the website. Open the reservation link to choose the details and finish there.",
   "agentToolTeamTableDescription": "An entire table in Open Space for your group.",
-  "agentToolTeamTableUsage": "Book in 15-minute increments for up to 24 hours during Open Space booking hours.",
+  "agentToolTeamTableUsage": "Book in 15-minute increments for up to 24 hours during Open Space booking hours. The price is for the first hour, and following_hour_price is added for every following hour. Bookings under 1 hour cost less. Use get_quote for an exact price.",
   "agentToolErrorProfileIncomplete": "Finish your profile on the website first: add your name and phone number on your account page, then try again.",
   "agentToolErrorSelectionUnavailable": "This selection is no longer available. Check availability and choose another option.",
   "agentToolErrorReservationConflict": "The booking couldn't be started because it is already being processed. Try again in a minute.",

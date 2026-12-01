@@ -12,6 +12,7 @@ import {
   getTableReservationProductIdentity,
 } from "@/features/reservation/table-reservation";
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
+import { getTableFollowingHourAmount } from "@/features/team-table/team-table-hourly-price";
 import { TeamTableReleaseGate } from "./team-table-release-gate";
 
 /** One one-hour advertised price per configured table size. */
@@ -48,6 +49,7 @@ export const loadTeamTableOfferings = Effect.fn("teamTable.loadOfferings")(
               name,
               price: payment.undiscountedPrice,
               advertisedPrice: getPublicOfferingAdvertisedPrice(payment),
+              followingHourPrice: getTableFollowingHourAmount(seats),
               discountsComplete,
             }))
           );

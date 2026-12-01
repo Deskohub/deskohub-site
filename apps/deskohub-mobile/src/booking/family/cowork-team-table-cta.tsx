@@ -137,7 +137,7 @@ export function CoworkTeamTableCta({
   );
   const heading = m.booking_cowork_team_table_heading({}, { locale });
   const fromPrice = m.booking_cowork_team_table_from_price(
-    { price: formatMoney(summary.minBasePrice, locale) },
+    { price: formatMoney(summary.minFirstHourPrice, locale) },
     { locale }
   );
   const seatsLabel = m.booking_cowork_team_table_seats_label(

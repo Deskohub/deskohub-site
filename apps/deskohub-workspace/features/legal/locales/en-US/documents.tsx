@@ -89,7 +89,7 @@ const termsAndConditionsSections = (
       "5.3 The private-office price is calculated for each selected day as the daily office price plus the daily price for each confirmed seat. The meeting-room price corresponds to the selected one-hour, four-hour, or whole-day product.",
       "5.4 A discount applies only if shown in the order summary. If the price or an applicable discount changes before payment starts, the Provider will show a new summary and obtain the Client's renewed confirmation.",
       "5.5 The price of an individually arranged event space is stated in the offer according to the nature of the event.",
-      "5.6 The Team Table price consists of a base fee and a time charge. The base fee and hourly rate both depend on the table size. The time charge is prorated in 15-minute increments. The price excludes coffee.",
+      "5.6 The Team Table price depends on the table size and is stated as a price for the first hour and a rate for every following hour. The first-hour price consists of a fixed booking component and a time charge for four 15-minute increments. Each further 15 minutes costs a quarter of the following-hour rate. A Booking shorter than one hour is charged the fixed booking component and its 15-minute increments, so it costs less than the first-hour price. The price excludes coffee.",
     ],
   },
   {
