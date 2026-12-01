@@ -24,7 +24,7 @@ import {
   renderReservationNotificationEmail,
   renderReservationRestorationEmail,
 } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/reservation-emails";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { env } from "@/env";
 import {
   CustomerEmailLocaleService,
