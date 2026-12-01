@@ -24,7 +24,10 @@ import {
 } from "@/db/database-client";
 import { databasePoolTimeouts } from "@/db/database-pool-timeouts";
 import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
-import { createScratchPostgresDatabase } from "./postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "./postgres-scratch-database.test-utils";
 import { fixtureReservationAuthorId } from "./workspace-fixtures.test-utils";
 
 const testStatementTimeoutMillis = 30_000;
@@ -56,7 +59,7 @@ const connectWorkspacePostgres = async (
   });
 
   const failClosed = async (step: string, cause: unknown): Promise<never> => {
-    await pool.end().catch(() => {});
+    await endPoolConnections(pool).catch(() => {});
     throw new Error(
       `WORKSPACE_TEST_DATABASE_URL is configured but the disposable Postgres test database ${step}.`,
       { cause }
@@ -97,7 +100,7 @@ const connectWorkspacePostgres = async (
       try {
         await databasePool.close();
       } finally {
-        await pool.end();
+        await endPoolConnections(pool);
       }
     },
   };

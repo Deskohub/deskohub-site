@@ -1,5 +1,6 @@
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
 import type { PostHogClientSource } from "@deskohub/analytics-posthog/feature-flags/react";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Predicate } from "effect";
 import type { BeforeSendFn, PostHog } from "posthog-js";
 import {
@@ -14,7 +15,6 @@ import {
   subscribeAnalyticsAccountIdentity,
 } from "@/features/account/analytics-identity";
 import { captureRecordedSignInCompletion } from "@/features/account/sign-in-analytics";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 import { applyFeatureFlagOverrides } from "@/features/feature-flags/react";
 import {
   deliverWorkspaceBrowserLogs,

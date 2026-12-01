@@ -14,7 +14,6 @@ export {
   workspaceSiteOrigin,
 } from "./site-constants";
 export {
-  currentInstant,
   localDateTimeToTemporalInstantString,
   temporalInstantToDate,
   temporalInstantToLocalDateTimeString,
