@@ -1963,6 +1963,13 @@
   "accountUnlimitedAutoRenewalStopped": "स्वचालित नवीनीकरण रुक गया है।",
   "accountUnlimitedAutoRenewalScope": "नवीनीकरण रोकने का असर आगे की अवधियों पर पड़ता है। आपने जिस अवधि के लिए भुगतान किया है, उस दौरान आपकी पहुँच बनी रहती है। अनुबंध से हटने के वैधानिक अधिकार की प्रक्रिया अलग है।",
   "accountUnlimitedAutoRenewalError": "नवीनीकरण रोका नहीं जा सका। फिर से कोशिश करें।",
+  "accountUnlimitedAutoRenewalCancelUnavailable": "यह स्वचालित नवीनीकरण अब यहाँ रोका नहीं जा सकता। मदद के लिए <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल भेजें।",
+  "accountUnlimitedAutoRenewalManualRenewNote": "यदि आप उससे पहले मैन्युअल रूप से नवीनीकरण करते हैं, तो यह स्वचालित नवीनीकरण उसके स्थान पर बंद हो जाएगा।",
+  "accountUnlimitedAutoRenewalStoppedUntil": "स्वचालित नवीनीकरण रुक गया है। आपकी भुगतान की गई पहुँच {date} तक जारी रहेगी।",
+  "accountUnlimitedAutoRenewalStoppedEnded": "स्वचालित नवीनीकरण रोका गया था। यह भुगतान अवधि {date} को समाप्त हो गई।",
+  "accountUnlimitedAutoRenewalReplaced": "स्वचालित नवीनीकरण को आपकी नई सदस्यता ने बदल दिया है। आपकी वर्तमान भुगतान अवधि {date} को समाप्त होती है।",
+  "accountUnlimitedAutoRenewalReplacedEnded": "स्वचालित नवीनीकरण को आपकी नई सदस्यता ने बदल दिया है। यह भुगतान अवधि {date} को समाप्त हो गई।",
+  "accountUnlimitedAutoRenewalReplacedNoDate": "स्वचालित नवीनीकरण को आपकी नई सदस्यता ने बदल दिया है।",
   "accountUnlimitedAutoRenewalUnavailable": "स्वचालित नवीनीकरण की स्थिति लोड नहीं हो सकी। इसे बंद करने के लिए <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल भेजें।",
   "accountUnlimitedPassDaysLeft": [
     {

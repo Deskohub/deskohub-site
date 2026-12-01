@@ -1943,6 +1943,13 @@
   "accountUnlimitedAutoRenewalStopped": "Đã dừng tự động gia hạn.",
   "accountUnlimitedAutoRenewalScope": "Việc dừng gia hạn chỉ áp dụng cho các kỳ sau. Bạn vẫn có quyền sử dụng trong thời hạn đã thanh toán. Quyền rút khỏi hợp đồng theo luật được thực hiện riêng.",
   "accountUnlimitedAutoRenewalError": "Không thể dừng tự động gia hạn. Hãy thử lại.",
+  "accountUnlimitedAutoRenewalCancelUnavailable": "Không thể dừng tự động gia hạn này tại đây nữa. Nếu bạn cần hỗ trợ, hãy gửi email đến <emailLink>workspace@deskohub.cz</emailLink>.",
+  "accountUnlimitedAutoRenewalManualRenewNote": "Nếu bạn gia hạn thủ công trước thời điểm đó, gói mới sẽ thay thế lần tự động gia hạn này.",
+  "accountUnlimitedAutoRenewalStoppedUntil": "Đã dừng tự động gia hạn. Quyền sử dụng đã thanh toán của bạn tiếp tục đến {date}.",
+  "accountUnlimitedAutoRenewalStoppedEnded": "Đã dừng tự động gia hạn. Thời hạn đã thanh toán này đã kết thúc vào {date}.",
+  "accountUnlimitedAutoRenewalReplaced": "Tự động gia hạn đã được thay thế bằng gói thành viên mới hơn của bạn. Thời hạn đã thanh toán hiện tại kết thúc vào {date}.",
+  "accountUnlimitedAutoRenewalReplacedEnded": "Tự động gia hạn đã được thay thế bằng gói thành viên mới hơn của bạn. Thời hạn đã thanh toán này đã kết thúc vào {date}.",
+  "accountUnlimitedAutoRenewalReplacedNoDate": "Tự động gia hạn đã được thay thế bằng gói thành viên mới hơn của bạn.",
   "accountUnlimitedAutoRenewalUnavailable": "Không thể tải trạng thái tự động gia hạn. Để dừng tự động gia hạn, hãy gửi email đến <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {

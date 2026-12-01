@@ -454,28 +454,40 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         );
         return passes.find((pass) => pass.orderId === original.orderId);
       };
-      const renewalPath = `/en-US/passes/unlimited?renew=${original.orderId}`;
       const statusPath = `/en-US/reservation/status/${original.orderId}`;
-      expect(await accountPass()).toMatchObject({ renewalPath, statusPath });
+      const withdrawnAccountPass = await accountPass();
+      expect(withdrawnAccountPass).toMatchObject({ statusPath });
+      expect(withdrawnAccountPass).not.toHaveProperty("renewalPath");
       const reads: string[] = [];
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const endedPass = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
           reads,
-        })
-      ).toMatchObject({
+        }
+      );
+      expect(endedPass).toMatchObject({
         state: "ended",
         validUntil: "2030-03-28",
-        renewalOrderId: original.orderId,
       });
+      expect(endedPass).not.toHaveProperty("renewalOrderId");
 
       const accessCookie = await holderCookie(original.orderId, buyer);
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const endedWithCookie = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
           accessCookie,
-        })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
+        }
+      );
+      expect(endedWithCookie).toMatchObject({ state: "ended" });
+      expect(endedWithCookie).not.toHaveProperty("renewalOrderId");
       const capabilityOnly = await load(
         original.orderId,
         "open-space",
@@ -507,8 +519,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await load(original.orderId, "open-space", buyer, afterCutoff, {
           issue,
         })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
-      expect(await accountPass()).toMatchObject({ renewalPath });
+      ).not.toHaveProperty("renewalOrderId");
+      expect(await accountPass()).not.toHaveProperty("renewalPath");
 
       const pending = await seedPass("open-space", false, {
         start: firstDay,
@@ -523,11 +535,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         "update orders set payment_state = 'pending', paid_at = null where id = $1",
         [pending.orderId]
       );
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const withPendingRenewal = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
-        })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
+        }
+      );
+      expect(withPendingRenewal).toMatchObject({ state: "ended" });
+      expect(withPendingRenewal).not.toHaveProperty("renewalOrderId");
 
       const afterOriginalEnd = Temporal.Instant.from("2030-04-01T11:00Z");
       const lapsed = await load(
