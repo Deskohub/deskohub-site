@@ -16,7 +16,6 @@ import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/b
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
@@ -55,11 +54,9 @@ const handlerDependencies = Layer.mergeAll(
   InvoiceEmailDeliveryRepository.Live,
   livePaymentLifecycleRepository,
   ReservationFulfillment.Live,
-  PaidFulfillmentQueueService.Default.pipe(Layer.provide(VercelQueuePublisher)),
+  PaidFulfillmentQueueService.Default,
   LatePaymentRecoveryRepository.Default,
-  LatePaymentRecoveryQueueService.Default.pipe(
-    Layer.provide(VercelQueuePublisher)
-  )
+  LatePaymentRecoveryQueueService.Default
 ).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
 
 export const liveOrderPaymentHandlers = orderPaymentHandlers.pipe(
