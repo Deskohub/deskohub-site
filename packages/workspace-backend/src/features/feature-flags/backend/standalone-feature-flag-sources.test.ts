@@ -1,33 +1,24 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { Effect, Exit, Layer, Option } from "effect";
+import { describe, expect, test } from "bun:test";
+import { ConfigProvider, Effect, Exit, Layer, Option } from "effect";
+import { makeStandaloneFeatureFlagSources } from "./standalone-feature-flag-sources";
+import {
+  WorkspaceFeatureFlagService,
+  WorkspaceFeatureFlagSourcesLoader,
+} from "./workspace-feature-flag.service";
 
-// The sources read the process's configuration, as a worker's would: a
-// preview without PostHog management settings, with one override.
-const configured = {
-  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: undefined,
-  POSTHOG_API_HOST: undefined,
-  POSTHOG_API_KEY: undefined,
-  POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({ discount_codes: true }),
-  POSTHOG_PROJECT_ID: undefined,
-  VERCEL_ENV: "preview",
-  WORKSPACE_DEPLOYMENT_STAGE: undefined,
-};
-const previous = Object.fromEntries(
-  Object.keys(configured).map((name) => [name, process.env[name]])
+// The sources read configuration as a worker's would: a preview without
+// PostHog management settings, with one override.
+const standaloneFeatureFlagSources = makeStandaloneFeatureFlagSources(
+  ConfigProvider.fromEnv({
+    env: {
+      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({ discount_codes: true }),
+      VERCEL_ENV: "preview",
+    },
+  })
 );
-const assign = (values: Readonly<Record<string, string | undefined>>) => {
-  for (const [name, value] of Object.entries(values)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
-};
-assign(configured);
-afterAll(() => assign(previous));
-
-const { standaloneFeatureFlagSources, StandaloneFeatureFlagSourcesLayer } =
-  await import("./standalone-feature-flag-sources");
-const { WorkspaceFeatureFlagService } = await import(
-  "./workspace-feature-flag.service"
+const StandaloneFeatureFlagSourcesLayer = Layer.succeed(
+  WorkspaceFeatureFlagSourcesLoader,
+  () => Promise.resolve(standaloneFeatureFlagSources)
 );
 
 describe("standalone feature flag sources", () => {
