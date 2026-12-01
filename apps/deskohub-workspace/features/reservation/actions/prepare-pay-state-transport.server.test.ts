@@ -14,7 +14,7 @@ import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate"
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
-import { savedConsentCookie } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { preparePayStateInputSchema } from "./prepare-pay-state.schema";
 
 const orderId = "72823c14-d2de-4a19-94ec-8b70ad590242";

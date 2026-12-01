@@ -6,7 +6,7 @@ import {
 } from "@/features/cookie-consent/analytics-events";
 import { bindVisitorConsentRevision } from "@/features/cookie-consent/visitor-consent";
 import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   noteEmailSignInForPasskeyPrompt,
   shouldOfferPasskeyPrompt,
