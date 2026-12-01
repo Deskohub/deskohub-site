@@ -1,8 +1,8 @@
-import { Effect } from "effect";
 import {
   getShareableSelectionPath,
   type ReservationSelection,
-} from "@/features/reservation/selection-path";
+} from "@deskohub/workspace-domain/features/reservation/selection-path";
+import { Effect } from "effect";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 
 /**

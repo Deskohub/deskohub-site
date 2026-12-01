@@ -1,12 +1,13 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import type { AdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { Effect, Match, Schema } from "effect";
-import type { AdvertisedPrice } from "@/features/checkout/advertised-price";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { getReservationQuoteDiscount } from "@/features/checkout/reservation-quote-schema";
 import { m } from "@/features/i18n";
 import type { QuoteSelection } from "@/features/reservation/backend/booking-selection";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { getFirstInvalidFieldPath } from "@/shared/utils/schema-issue";
 import { currentInstant } from "@/shared/utils/temporal";
 import {
   agentToolLocaleField,
@@ -14,7 +15,6 @@ import {
   defineMixedAccessAgentTool,
   getAgentToolLocale,
 } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import { toAgentToolMoney } from "./agent-tool-money";
 import { type GetQuoteResult, getQuoteResultSchema } from "./get-quote.schema";
 import {

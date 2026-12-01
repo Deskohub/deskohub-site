@@ -25,7 +25,7 @@ export const emailCustomerValueField = (
   Match.value(definition.source).pipe(
     Match.discriminatorsExhaustive("kind")({
       customer: (source) =>
-        definition["customerShape"] ?? selectedEmailCustomerFields(source),
+        definition.customerShape ?? selectedEmailCustomerFields(source),
       discount: () => undefined,
       trigger: () => undefined,
     })

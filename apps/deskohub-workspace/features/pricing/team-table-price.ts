@@ -1,4 +1,4 @@
-import type { PublicOfferingAdvertisedPrice } from "@/features/checkout/public-offerings";
+import type { PublicOfferingAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { type Locale, m } from "@/features/i18n";
 import { formatMoney, type Money, moneyWithValue } from "@/shared/money/money";
 import { getOfferingSale } from "./offering-sale";

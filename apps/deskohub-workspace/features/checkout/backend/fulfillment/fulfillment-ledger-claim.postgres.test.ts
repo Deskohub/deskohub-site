@@ -2,13 +2,13 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
-import { inArray } from "drizzle-orm";
-import { Effect, Layer } from "effect";
-import { type FulfillmentState, workspaceReservations } from "@/db/schema";
 import {
   type IWorkspaceReservationRepository,
   WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { inArray } from "drizzle-orm";
+import { Effect, Layer } from "effect";
+import { type FulfillmentState, workspaceReservations } from "@/db/schema";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";

@@ -7,13 +7,15 @@ import {
   type CustomerTeamTableSelection,
   CustomerTeamTableUnavailable,
 } from "@deskohub/workspace-customer-api";
-import { Effect, Match, Option, Schema } from "effect";
-import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
 import {
-  type BookingSelectionInput,
   BookingSelectionRejected,
   type BookingSelectionRejection,
-  type QuoteSelection,
+} from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
+import { Effect, Match, Option, Schema } from "effect";
+import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
+import type {
+  BookingSelectionInput,
+  QuoteSelection,
 } from "@/features/reservation/backend/booking-selection";
 import {
   TeamTableAvailabilityClosed,

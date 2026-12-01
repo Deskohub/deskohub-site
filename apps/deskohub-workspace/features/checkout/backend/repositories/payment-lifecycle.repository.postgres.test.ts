@@ -13,6 +13,7 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { eq, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Predicate, Schema } from "effect";
@@ -90,7 +91,6 @@ import { ReferralService } from "@/features/referrals/referral.service";
 import { getReferralBenefitIds } from "@/features/referrals/referral-benefits";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { requireValue } from "@/shared/testing/require-value.test-utils";

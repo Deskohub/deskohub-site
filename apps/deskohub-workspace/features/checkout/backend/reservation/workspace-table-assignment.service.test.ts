@@ -13,7 +13,7 @@ import {
 } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import "@/shared/polyfills/temporal";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceProductMonitorOption } from "@/features/reservation/cowork-reservation-product";
 import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import {

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReservationOrderIssuanceData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { track } from "@vercel/analytics/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -22,7 +23,6 @@ import {
   getReservationAnalyticsProperties,
   type ReservationPrePaymentOutcome,
 } from "@/features/reservation/reservation-analytics";
-import type { ReservationOrderIssuanceData } from "@/features/reservation/reservation-order";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 type ReservationCheckoutDetails = {

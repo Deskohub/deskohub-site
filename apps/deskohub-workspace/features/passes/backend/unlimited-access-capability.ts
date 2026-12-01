@@ -2,7 +2,7 @@ import { issueUnlimitedAccessToken } from "@deskohub/workspace-backend/features/
 import type { ReservationAccessTokenOptions } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { appendVercelPreviewProtectionBypass } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
+import { withVercelPreviewProtectionBypass } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { getUnlimitedAccessPath } from "../routes";
@@ -28,7 +28,7 @@ export const createUnlimitedAccessUrl = Effect.fn("passes.access.createUrl")(
     const token = yield* issueUnlimitedAccessToken(input, options);
     const url = new URL(getUnlimitedAccessPath(locale, orderId), origin);
     url.searchParams.set(unlimitedAccessTokenQueryParam, token);
-    appendVercelPreviewProtectionBypass(url, { setBypassCookie: true });
+    yield* withVercelPreviewProtectionBypass(url, { setBypassCookie: true });
     return url.href;
   }
 );

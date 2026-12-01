@@ -1,21 +1,21 @@
 import "@/shared/testing/workspace-test-env";
+import "@/shared/testing/deployment-config.test-utils";
 
 import { expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { env } from "@/env";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import {
+  resetDeploymentConfig,
+  setDeploymentConfig,
+} from "@/shared/testing/deployment-config.test-utils";
 import { PaymentProviders } from "./payment-provider";
 import { PaymentProvidersLive } from "./payment-providers";
 
 test("builds the production payment providers without a mock database layer", async () => {
-  const previous = {
-    VERCEL_ENV: env.VERCEL_ENV,
-    WORKSPACE_PAYMENT_PROVIDER: env.WORKSPACE_PAYMENT_PROVIDER,
-  };
   const database = WorkspaceDatabase.Default;
   try {
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_ENV: "production",
       WORKSPACE_PAYMENT_PROVIDER: "nexi",
     });
@@ -37,6 +37,6 @@ test("builds the production payment providers without a mock database layer", as
     ).toBe("nexi");
   } finally {
     WorkspaceDatabase.Default = database;
-    Object.assign(env, previous);
+    resetDeploymentConfig();
   }
 });

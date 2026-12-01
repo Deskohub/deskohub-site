@@ -1,5 +1,1 @@
-export {
-  type CustomerReservationPlacement,
-  getCustomerReservationPlacement,
-  hasSharedSeating,
-} from "@deskohub/workspace-backend/features/reservation/backend/customer-reservation-placement";
+export { getCustomerReservationPlacement } from "@deskohub/workspace-backend/features/reservation/backend/customer-reservation-placement";

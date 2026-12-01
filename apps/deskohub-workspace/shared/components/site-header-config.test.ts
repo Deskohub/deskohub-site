@@ -64,12 +64,18 @@ describe("getSiteHeaderConfig", () => {
     isTeamTablePageEnabled.mockResolvedValue(false);
   });
 
+  const flattenLinks = (
+    links: Awaited<
+      ReturnType<typeof import("./site-header-config").getSiteHeaderConfig>
+    >["links"]
+  ) => links.flatMap((link) => ("items" in link ? link.items : [link]));
+
   test("omits the Meeting Room item when its release flag is disabled", async () => {
     const { getSiteHeaderConfig } = await import("./site-header-config");
     isMeetingRoomPageEnabled.mockResolvedValue(false);
     const config = await getSiteHeaderConfig("cs-CZ");
 
-    expect(config.links).not.toContainEqual(
+    expect(flattenLinks(config.links)).not.toContainEqual(
       expect.objectContaining({
         id: "meetingRoom",
         href: "/cs-CZ/meeting-room",
@@ -78,11 +84,12 @@ describe("getSiteHeaderConfig", () => {
     expect(config).not.toHaveProperty("disabledMenuItems");
   });
 
-  test("links the coworking page", async () => {
+  test("links the coworking page inside the first Reserve group", async () => {
     const { getSiteHeaderConfig } = await import("./site-header-config");
     const config = await getSiteHeaderConfig("cs-CZ");
 
-    expect(config.links).toContainEqual(
+    expect(config.links[0]).toMatchObject({ id: "reserve" });
+    expect(flattenLinks(config.links)).toContainEqual(
       expect.objectContaining({ id: "coworking", href: "/cs-CZ/coworking" })
     );
   });
@@ -94,16 +101,20 @@ describe("getSiteHeaderConfig", () => {
       href: "/cs-CZ/reservation/table",
     });
 
-    expect((await getSiteHeaderConfig("cs-CZ")).links).not.toContainEqual(item);
+    expect(
+      flattenLinks((await getSiteHeaderConfig("cs-CZ")).links)
+    ).not.toContainEqual(item);
     isTeamTablePageEnabled.mockResolvedValue(true);
-    expect((await getSiteHeaderConfig("cs-CZ")).links).toContainEqual(item);
+    expect(
+      flattenLinks((await getSiteHeaderConfig("cs-CZ")).links)
+    ).toContainEqual(item);
   });
 
   test("omits the Private Office link when its release flag is disabled", async () => {
     const { getSiteHeaderConfig } = await import("./site-header-config");
     const config = await getSiteHeaderConfig("cs-CZ");
 
-    expect(config.links).not.toContainEqual(
+    expect(flattenLinks(config.links)).not.toContainEqual(
       expect.objectContaining({ href: "/cs-CZ/reservation/office" })
     );
   });

@@ -1,10 +1,10 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import type { ListItem } from "mdast";
 import {
   type AgentInterfaces,
   agentInterfacesMarkdown,
 } from "@/features/agent-tools/agent-interfaces-markdown";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import { publicOfferingsMarkdown } from "@/features/checkout/public-offerings-markdown";
 import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
 import type { TeamTablePrice } from "@/features/pricing/team-table-price";

@@ -18,6 +18,12 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import "@/shared/polyfills/temporal";
+import {
+  GoogleCalendarWorkspaceLimitationsService,
+  WorkspaceCalendarLimitation,
+  type WorkspaceCalendarLimitation as WorkspaceCalendarLimitationType,
+} from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { workspaceCoworkCurrentTiers } from "@/features/checkout/product-catalog";
 import {
   getMeetingRoomReservationDuration,
@@ -41,13 +47,7 @@ import {
   makeProviderInventory,
 } from "./availability-inventory";
 import { decodeBookedReservation } from "./booked-reservation";
-import {
-  GoogleCalendarWorkspaceLimitationsService,
-  WorkspaceCalendarLimitation,
-  type WorkspaceCalendarLimitation as WorkspaceCalendarLimitationType,
-} from "./google-calendar-workspace-limitations.service";
 import type { WorkspaceAvailabilityService } from "./workspace-availability.service";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 const testDate = "2099-06-10";
 const nextTestDate = "2099-06-11";

@@ -3,12 +3,12 @@ import {
   type IReservationAccessService,
   makeReservationAccessReader,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-reader";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { ReservationAuthorizationService } from "./reservation-authorization.service";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 export type {
   IReservationAccessService,

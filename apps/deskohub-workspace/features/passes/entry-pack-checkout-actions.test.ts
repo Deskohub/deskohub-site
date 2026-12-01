@@ -86,10 +86,17 @@ mock.module("./backend/entry-pack-order", () => ({
     }),
 }));
 
-mock.module("@/features/order/backend/order-kind", () => ({
-  findOrderKind: (orderId: OrderId) =>
-    Effect.succeed(issuedOrders.has(orderId) ? "pass-purchase" : undefined),
-}));
+const orderKindModule = await import(
+  "@deskohub/workspace-backend/features/order/backend/order-kind"
+);
+mock.module(
+  "@deskohub/workspace-backend/features/order/backend/order-kind",
+  () => ({
+    ...orderKindModule,
+    findOrderKind: (orderId: OrderId) =>
+      Effect.succeed(issuedOrders.has(orderId) ? "pass-purchase" : undefined),
+  })
+);
 
 const amount = currencyCZK(115_000);
 const observedLocales = mock((_locale: Locale) => {});

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import {
   advertisedCatalogOfferings,
   catalogPriceLines,

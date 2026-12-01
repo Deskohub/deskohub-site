@@ -12,6 +12,7 @@ import {
   DotyposService,
 } from "@deskohub/dotypos";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
+import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { Effect, Layer, Option } from "effect";
 import {
   CalendarResourceConfig,
@@ -19,7 +20,6 @@ import {
   workspaceLimitationsCalendarIdSchema,
 } from "@/shared/backend/config/calendar-resource.config";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
-import { DiscountAdministration } from "./discount-administration.service";
 
 const customerId = DotyposCustomerIdSchema.make("dotypos-customer");
 const membersId = DotyposDiscountGroupIdSchema.make("members");
