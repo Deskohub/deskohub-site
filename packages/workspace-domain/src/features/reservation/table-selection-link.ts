@@ -1,14 +1,14 @@
 import { decodeStandardSchema } from "@deskohub/standard-schema";
-import { tableSeatsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema } from "effect";
-import { getTrimmedSearchParam } from "@/features/reservation/reservation-checkout-query";
-import { defineSelectionLink } from "@/features/reservation/selection-link";
-import type { SupportedSearchParams } from "@/shared/utils";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import type { SupportedSearchParams } from "../../shared/utils/search-params";
+import { workspaceSiteConstants } from "../../shared/utils/site-constants";
 import {
   localTimeSchema,
   plainDateStringSchema,
-} from "@/shared/utils/temporal";
+} from "../../shared/utils/temporal";
+import { getTrimmedSearchParam } from "./reservation-checkout-query";
+import { defineSelectionLink } from "./selection-link";
+import { tableSeatsSchema } from "./table-reservation-product";
 import { getTableReservationInterval } from "./table-reservation-time";
 
 const queryDateSchema = Schema.toStandardSchemaV1(plainDateStringSchema);

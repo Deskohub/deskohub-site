@@ -1,10 +1,10 @@
 import { Struct } from "effect";
+import type { SupportedSearchParams } from "../../shared/utils/search-params";
 import {
   hasReservationSelectionSearchParams,
   type ReservationSelectionSearchParams,
-} from "@/features/reservation/reservation-checkout-query";
-import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
-import type { SupportedSearchParams } from "@/shared/utils";
+} from "./reservation-checkout-query";
+import type { WorkspaceReservationKind } from "./reservation-kind";
 
 /**
  * A reservation family's selection link: the query parameters a reservation

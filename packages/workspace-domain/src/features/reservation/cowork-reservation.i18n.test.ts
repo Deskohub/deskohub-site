@@ -1,8 +1,8 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Result, Schema } from "effect";
-import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import { instantStringSchema } from "../../shared/utils/temporal";
 import {
   coworkCurrentReservationOrderSchema,
   coworkReservationSchema,
@@ -14,7 +14,7 @@ import {
   getCoworkReservationOrder,
   isCoworkOpenSpaceDayCutoffReached,
   normalizedCoworkReservationOrderSchema,
-} from "./cowork-reservation";
+} from "./cowork-reservation.i18n";
 import {
   coworkReservationIntervalSchema,
   reservationIntervalSchema,
@@ -34,8 +34,8 @@ describe("cowork reservation schema", () => {
     );
 
     expect(interval).toEqual({
-      startsAt: "2099-06-09T22:00:00Z",
-      endsAt: "2099-06-10T15:00:00Z",
+      startsAt: instantStringSchema.make("2099-06-09T22:00:00Z"),
+      endsAt: instantStringSchema.make("2099-06-10T15:00:00Z"),
     });
   });
 
@@ -175,11 +175,13 @@ describe("cowork offer intervals across daylight-saving changes", () => {
     const fall = normalize(
       getCoworkReservationIntervalInput("reserved-desk", "2026-10-25")
     );
-    expect(fall.endsAt).toBe("2026-10-25T23:00:00Z");
+    expect(fall.endsAt).toBe(instantStringSchema.make("2026-10-25T23:00:00Z"));
     const spring = normalize(
       getCoworkReservationIntervalInput("reserved-desk", "2027-03-28")
     );
-    expect(spring.endsAt).toBe("2027-03-28T22:00:00Z");
+    expect(spring.endsAt).toBe(
+      instantStringSchema.make("2027-03-28T22:00:00Z")
+    );
   });
 
   test("keeps Open Space at 00:00-17:00 Prague-local across DST", () => {
@@ -187,13 +189,19 @@ describe("cowork offer intervals across daylight-saving changes", () => {
     const fall = normalize(
       getCoworkReservationIntervalInput("open-space", "2026-10-25")
     );
-    expect(fall.startsAt).toBe("2026-10-24T22:00:00Z");
-    expect(fall.endsAt).toBe("2026-10-25T16:00:00Z");
+    expect(fall.startsAt).toBe(
+      instantStringSchema.make("2026-10-24T22:00:00Z")
+    );
+    expect(fall.endsAt).toBe(instantStringSchema.make("2026-10-25T16:00:00Z"));
     const spring = normalize(
       getCoworkReservationIntervalInput("open-space", "2027-03-28")
     );
-    expect(spring.startsAt).toBe("2027-03-27T23:00:00Z");
-    expect(spring.endsAt).toBe("2027-03-28T15:00:00Z");
+    expect(spring.startsAt).toBe(
+      instantStringSchema.make("2027-03-27T23:00:00Z")
+    );
+    expect(spring.endsAt).toBe(
+      instantStringSchema.make("2027-03-28T15:00:00Z")
+    );
   });
 
   test("resolves the same instants as normalizing the local interval", () => {

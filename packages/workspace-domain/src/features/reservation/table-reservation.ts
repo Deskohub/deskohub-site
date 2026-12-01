@@ -1,18 +1,18 @@
-import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+import { tableReservationDetailsSchema } from "./table-reservation-product";
 
-export { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+export { tableReservationDetailsSchema } from "./table-reservation-product";
 
-import {
-  getTableReservationProductIdentity,
-  type TableReservationDetails,
-} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema, SchemaGetter } from "effect";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
-import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
+} from "../accounting/reservation-billing-selection.i18n";
+import { reservationCustomerSchema } from "./reservation-contact.i18n";
+import {
+  getTableReservationProductIdentity,
+  type TableReservationDetails,
+} from "./table-reservation-pricing";
+import type { StoredTableReservationDetails } from "./table-reservation-product";
 import { isTableReservationInterval } from "./table-reservation-time";
 
 export {
@@ -21,21 +21,21 @@ export {
   getTableReservationProductIdentity,
   type TableReservationDetails,
   tableAdvertisedPriceReservationSchema,
-} from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
+} from "./table-reservation-pricing";
 
 export {
   type StoredTableReservationDetails,
   storedTableReservationDetailsSchema,
-} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+} from "./table-reservation-product";
 
 const _getStoredTableReservationDetails = (
   reservation: TableReservationDetails
 ): StoredTableReservationDetails =>
   getTableReservationProductIdentity(reservation);
 
-import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+import { normalizedTableReservationOrderSchema } from "./normalized-reservation-order";
 
-export { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+export { normalizedTableReservationOrderSchema } from "./normalized-reservation-order";
 
 export const tableReservationOrderSchema = (defaultPhoneRegion: string) => {
   const inputSchema = Schema.Struct({

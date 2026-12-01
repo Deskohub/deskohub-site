@@ -1,15 +1,15 @@
 "use client";
 
+import type {
+  CoworkReservationData,
+  CoworkReservationInput,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { useEffect, useRef } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import {
   getCoworkTierCoffeeAddon,
   getCoworkTierWorkstationAddon,
 } from "@/features/checkout/product-catalog";
-import type {
-  CoworkReservationData,
-  CoworkReservationInput,
-} from "@/features/reservation/cowork-reservation";
 import {
   getCoworkWorkstationNormalization,
   getCoworkWorkstationOrigin,

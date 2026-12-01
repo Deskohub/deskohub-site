@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeBillingIdentitySchemas } from "../accounting/billing-identity-schema";
 import {
   getAccountContactValues,
   getReservationCheckoutCustomerForm,
   getReservationExistingCustomerForm,
 } from "./reservation-existing-customer";
+
+const { companyRegistrationIdSchema } = makeBillingIdentitySchemas();
 
 const contact = {
   name: "Ada Lovelace",
@@ -137,7 +140,7 @@ describe("getReservationCheckoutCustomerForm", () => {
       buyer: {
         kind: "business" as const,
         legalName: "Typed s.r.o.",
-        companyId: "12345678",
+        companyId: companyRegistrationIdSchema.make("12345678"),
         address: {
           line1: "Typed 1",
           city: "Praha",

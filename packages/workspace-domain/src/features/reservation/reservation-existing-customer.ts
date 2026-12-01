@@ -1,11 +1,11 @@
+import type { ReservationBillingSelectionInput } from "../accounting/reservation-billing-selection.i18n";
 import type {
   WorkspaceCoworkCurrentTier,
   WorkspaceProductMonitorOption,
-} from "@/features/checkout/product-catalog";
-import type { MeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import type { ReservationBillingSelectionInput } from "@/features/reservation/reservation-billing";
-import type { ReservationCheckoutContact } from "@/features/reservation/reservation-checkout-contact";
-import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
+} from "../checkout/product-catalog";
+import type { MeetingRoomReservationDurationKey } from "./meeting-room-reservation-duration";
+import type { ReservationCheckoutContact } from "./reservation-checkout-contact";
+import type { WorkspaceReservationKind } from "./reservation-kind";
 
 /** The account contact a signed-in, linked customer books with. */
 export type ReservationAccountContact = {

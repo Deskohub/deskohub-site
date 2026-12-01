@@ -1,6 +1,6 @@
 import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { EmailArrowBadge } from "@deskohub/workspace-email-body/features/emails/components/email-arrow-badge";
 import { Img, Link, Text } from "react-email";
-import { EmailArrowBadge } from "./email-arrow-badge";
 
 const cueArrowUrl = getWorkspaceCanonicalUrl("/email/offer-cue-arrow.png");
 

@@ -1,9 +1,9 @@
 "use client";
 
+import type { CoworkReservationInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { useMemo } from "react";
 import { type Locale, m } from "@/features/i18n";
 import { useReservationAvailability } from "@/features/reservation/components/use-reservation-availability";
-import type { CoworkReservationInput } from "@/features/reservation/cowork-reservation";
 import { evaluateCoworkSelectionAvailability } from "@/features/reservation/cowork-selection-availability";
 import { getReservationCheckoutAvailability } from "@/features/reservation/reservation.i18n";
 import {

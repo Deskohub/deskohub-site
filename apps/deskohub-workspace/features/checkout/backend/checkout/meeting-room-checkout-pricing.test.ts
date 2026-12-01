@@ -3,6 +3,10 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getMeetingRoomAdvertisedPriceReservation,
+  normalizeMeetingRoomReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { Effect, Schema } from "effect";
 import { getWorkspaceMeetingRoomPriceForDuration } from "@/features/checkout/product-catalog";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";
@@ -13,10 +17,6 @@ import {
 import type { DiscountService } from "@/features/discounts/discount.service";
 import { DiscountServiceMock } from "@/features/discounts/discount.service.mock";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import {
-  getMeetingRoomAdvertisedPriceReservation,
-  normalizeMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { meetingRoomCheckoutPricing } from "./meeting-room-checkout-pricing";
 

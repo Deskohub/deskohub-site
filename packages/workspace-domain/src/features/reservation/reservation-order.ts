@@ -2,10 +2,10 @@ import { Schema } from "effect";
 import {
   coworkCurrentReservationOrderSchema,
   coworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
-import { meetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { officeReservationOrderSchema } from "@/features/reservation/office-reservation";
-import { tableReservationOrderSchema } from "@/features/reservation/table-reservation";
+} from "./cowork-reservation.i18n";
+import { meetingRoomReservationOrderSchema } from "./meeting-room-reservation.i18n";
+import { officeReservationOrderSchema } from "./office-reservation.i18n";
+import { tableReservationOrderSchema } from "./table-reservation";
 
 /** A reservation order a customer submits, phone read in `defaultPhoneRegion`. */
 export const reservationOrderSchema = (defaultPhoneRegion: string) =>

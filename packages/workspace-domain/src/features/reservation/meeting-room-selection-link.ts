@@ -1,33 +1,33 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { decodeStandardSchema } from "@deskohub/standard-schema";
 import { Schema } from "effect";
-import { defaultPhoneRegion } from "@/features/i18n/phone-region";
+import type { SupportedSearchParams } from "../../shared/utils/search-params";
+import { defaultPhoneRegion } from "../i18n/phone-region";
+import { meetingRoomEarlySetupSearchParam } from "./meeting-room-early-setup-link";
 import {
   type MeetingRoomReservationInput,
   meetingRoomReservationDefaultValues,
   meetingRoomStartDateTimeSchema,
   type StoredMeetingRoomReservationDetails,
-} from "@/features/reservation/meeting-room-reservation";
+} from "./meeting-room-reservation.i18n";
 import {
   getMeetingRoomReservationDuration,
   getMeetingRoomReservationDurationKey,
   meetingRoomReservationDurationKeySchema,
-} from "@/features/reservation/meeting-room-reservation-duration";
+} from "./meeting-room-reservation-duration";
 import {
   findMeetingRoomReservationDuration,
   getEarliestMeetingRoomStartDateTime,
   getMeetingRoomReservationInterval,
   getMeetingRoomStartDateTime,
-} from "@/features/reservation/meeting-room-reservation-time";
+} from "./meeting-room-reservation-time";
 import {
   decodeReservationCheckoutCustomer,
   getTrimmedSearchParam,
-} from "@/features/reservation/reservation-checkout-query";
-import type { CustomerLastReservationForKind } from "@/features/reservation/reservation-existing-customer";
-import { hasReservationIntervalEnded } from "@/features/reservation/reservation-interval";
-import { defineSelectionLink } from "@/features/reservation/selection-link";
-import type { SupportedSearchParams } from "@/shared/utils";
-import { meetingRoomEarlySetupSearchParam } from "./meeting-room-early-setup-link";
+} from "./reservation-checkout-query";
+import type { CustomerLastReservationForKind } from "./reservation-existing-customer";
+import { hasReservationIntervalEnded } from "./reservation-interval";
+import { defineSelectionLink } from "./selection-link";
 
 const queryMeetingRoomStartDateTimeSchema = Schema.toStandardSchemaV1(
   meetingRoomStartDateTimeSchema

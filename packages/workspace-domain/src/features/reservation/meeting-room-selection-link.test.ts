@@ -1,13 +1,15 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { workspaceSiteConstants } from "../../shared/utils/site-constants";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "../../shared/utils/temporal";
 import { withMeetingRoomEarlySetup } from "./meeting-room-early-setup-link";
 import {
   getMeetingRoomReservationDefaultValues,
   type NormalizedMeetingRoomReservationOrder,
-} from "./meeting-room-reservation";
+} from "./meeting-room-reservation.i18n";
 import { getMeetingRoomReservationDuration } from "./meeting-room-reservation-duration";
 import {
   getEarliestMeetingRoomStartDateTime,
@@ -66,8 +68,8 @@ describe("meetingRoomSelectionLink.read", () => {
         amount: 1,
       })
     ).toEqual({
-      startsAt: "2099-08-12T07:00:00Z",
-      endsAt: "2099-08-12T08:00:00Z",
+      startsAt: instantStringSchema.make("2099-08-12T07:00:00Z"),
+      endsAt: instantStringSchema.make("2099-08-12T08:00:00Z"),
     });
   });
 
@@ -405,9 +407,9 @@ describe("meetingRoomSelectionLink.write", () => {
     const restoredReservation: NormalizedMeetingRoomReservationOrder = {
       kind: "meeting-room",
       duration: { unit: "hour", amount: 1 },
-      reservationDate: "2099-07-30",
-      startsAt: "2099-07-30T12:00:00Z",
-      endsAt: "2099-07-30T13:00:00Z",
+      reservationDate: plainDateStringSchema.make("2099-07-30"),
+      startsAt: instantStringSchema.make("2099-07-30T12:00:00Z"),
+      endsAt: instantStringSchema.make("2099-07-30T13:00:00Z"),
       name: "Ada Lovelace",
       email: adaEmail,
       phone: "+420777777777",
@@ -433,9 +435,9 @@ describe("meetingRoomSelectionLink.write", () => {
     const restoredReservation: NormalizedMeetingRoomReservationOrder = {
       kind: "meeting-room",
       duration: { unit: "hour", amount: 4 },
-      reservationDate: "2099-07-30",
-      startsAt: "2099-07-30T07:00:00Z",
-      endsAt: "2099-07-30T11:00:00Z",
+      reservationDate: plainDateStringSchema.make("2099-07-30"),
+      startsAt: instantStringSchema.make("2099-07-30T07:00:00Z"),
+      endsAt: instantStringSchema.make("2099-07-30T11:00:00Z"),
       earlySetup: true,
       name: "Ada Lovelace",
       email: adaEmail,
