@@ -66,9 +66,9 @@ type InvoicesClient = Pick<
   | "previewAdministrationInvoiceCancellation"
 >;
 
-const remoteCalls: { readonly name: string; readonly payload: unknown }[] = [];
+const remoteCalls: { readonly name: string; readonly payload: object }[] = [];
 let remoteResult: Effect.Effect<unknown, unknown> = Effect.die("unset");
-const answer = (name: string) => (payload: unknown) => {
+const answer = (name: string) => (payload: object) => {
   remoteCalls.push({ name, payload });
   return remoteResult;
 };
