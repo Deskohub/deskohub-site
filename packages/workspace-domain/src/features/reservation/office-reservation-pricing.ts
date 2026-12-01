@@ -116,6 +116,10 @@ export const getOfficeReservationProductIdentity = (
     dayCount: getOfficeReservationDayCount(reservation),
   });
 
+/**
+ * The day count and seats that repeat a booked office interval, or null when
+ * the interval is not a whole number of workspace calendar days.
+ */
 export const getOfficeReservationSelection = (reservation: {
   readonly startsAt: Temporal.Instant;
   readonly endsAt: Temporal.Instant;

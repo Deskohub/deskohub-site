@@ -251,10 +251,6 @@ export const getOfficeSeatOptions = (seatCapacity: number) =>
     officeSeatsSchema.make(index + 1)
   );
 
-/**
- * The day count and seats that repeat a booked office interval, or null when
- * the interval is not a whole number of workspace calendar days.
- */
 export const getOfficeReservationEndsOn = (reservation: {
   readonly startsOn: string;
   readonly dayCount: number;
