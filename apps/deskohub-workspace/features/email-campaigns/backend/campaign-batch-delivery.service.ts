@@ -89,7 +89,7 @@ import {
 import { CampaignRecipientAnalyticsIdentity } from "./campaign-recipient-analytics-identity.service";
 import type { CampaignDeliveryAttempt } from "./campaign-send-queue.service";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
-import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe-links.service";
 
 /**
  * The attempt has batches left or a batch whose outcome is unknown, or

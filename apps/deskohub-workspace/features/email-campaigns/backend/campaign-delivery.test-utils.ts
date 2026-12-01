@@ -10,7 +10,7 @@ import { CampaignDeliveryService } from "./campaign-delivery.service";
 import type { CampaignEmailConfig } from "./campaign-email.config";
 import { campaignOfferPreparationLayers } from "./campaign-personalized-delivery";
 import { CampaignRecipientAnalyticsIdentity } from "./campaign-recipient-analytics-identity.service";
-import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe-links.service";
 
 /**
  * The campaign batch protocol and the one-off delivery service on the

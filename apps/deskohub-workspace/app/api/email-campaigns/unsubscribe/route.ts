@@ -6,7 +6,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Match, Schema } from "effect";
 import { NextResponse } from "next/server";
-import { CampaignUnsubscribeLinksService } from "@/features/email-campaigns/backend/campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "@/features/email-campaigns/backend/campaign-unsubscribe-links.service";
 import { hasSignedClaimsEncoding } from "@/shared/backend/signed-claims";
 import {
   defineWorkspaceRoute,

@@ -9,7 +9,7 @@ import type { CampaignPurpose } from "../body/campaign-content";
 import type { CampaignId } from "../campaign-identifiers";
 import { signCampaignUnsubscribeToken } from "../campaign-unsubscribe-token";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
-import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe.service";
+import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe-links.service";
 import {
   deleteAutomatedCampaigns,
   seedAutomatedCampaign,
