@@ -15,6 +15,10 @@ import { cacheInvalidationRoute } from "./cache-invalidation-route";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
 import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
 import { reservationInviteeNoticesRoute } from "./reservation-invitee-notices-route";
+import {
+  paidFulfillmentQueueRoute,
+  paidFulfillmentReconciliationRoute,
+} from "./paid-fulfillment-routes";
 import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
 import {
   previewRpcPath,
@@ -138,14 +142,16 @@ export const workspaceRoutes = <E, R>(
           ? Layer.mergeAll(
               cacheInvalidationRoute(stage === "preview"),
               fioAccountPollRoute(stage === "preview"),
-              latePaymentRecoveryRoute(stage === "preview")
+              latePaymentRecoveryRoute(stage === "preview"),
+              paidFulfillmentQueueRoute(stage === "preview")
             )
           : Layer.empty,
         role === "scheduler-worker"
           ? Layer.mergeAll(
               authCleanupRoute(),
               reservationInviteeRetentionRoute(),
-              reservationInviteeNoticesRoute()
+              reservationInviteeNoticesRoute(),
+              paidFulfillmentReconciliationRoute()
             )
           : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),
