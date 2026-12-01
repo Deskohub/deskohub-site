@@ -4,7 +4,6 @@ export {
   AutomationConditionAudienceMissing,
   AutomationDraftChanged,
   AutomationFlowInvalid,
-  type AutomationFlowLocation,
   AutomationPageCursorInvalid,
   AutomationPreviewNotFound,
   AutomationPreviewRequired,
