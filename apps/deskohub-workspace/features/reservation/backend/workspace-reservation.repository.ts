@@ -9,7 +9,6 @@ export {
   type PendingPassDayCapacity,
   type RequestedCancellationCause,
   type RequestedCancellationRefund,
-  reservationLogFields,
   type WorkspaceReservation,
   WorkspaceReservationSessionTakenError,
   WorkspaceReservationStateError,

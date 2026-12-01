@@ -42,6 +42,7 @@
     "./features/accounting/backend/invoice-email-sending": "./src/features/accounting/backend/invoice-email-sending.tsx",
     "./features/accounting/backend/invoice-pdf": "./src/features/accounting/backend/invoice-pdf.tsx",
     "./features/checkout/backend/fulfillment/reservation-emails": "./src/features/checkout/backend/fulfillment/reservation-emails.tsx",
+    "./features/checkout/backend/fulfillment/workspace-reservation-email.service": "./src/features/checkout/backend/fulfillment/workspace-reservation-email.service.tsx",
     "./features/contact/backend/contact-emails": "./src/features/contact/backend/contact-emails.tsx",
     "./features/withdrawal/backend/withdrawal-emails.service": "./src/features/withdrawal/backend/withdrawal-emails.service.tsx",
     "./features/reservation-invitees/backend/reservation-invitations.service": "./src/features/reservation-invitees/backend/reservation-invitations.service.tsx",

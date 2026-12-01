@@ -16,35 +16,28 @@ import {
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
-import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
-import {
-  renderCustomerReservationEmail,
-  renderReservationAuthorEmail,
-  renderReservationCancellationEmail,
-  renderReservationNotificationEmail,
-  renderReservationRestorationEmail,
-} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/reservation-emails";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
 import { Context, Effect, Layer, Option } from "effect";
-import { env } from "@/env";
-import {
-  CustomerEmailLocaleService,
-  isCustomerOwnAuthor,
-  type ReservationAuthor,
-} from "@/features/account";
-import {
-  getReservationAccessPath,
-  getReservationInvoicePath,
-} from "@/features/reservation/backend/reservation-access-url";
-import type { WorkspaceReservationDetails } from "@/features/reservation/backend/workspace-reservation.service";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { ReservationInvitations } from "@/features/reservation-invitees/backend/reservation-invitations.service";
-import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import { emailKindTags } from "@/shared/backend/email/email-kind";
-import type { RenderedWorkspaceEmail } from "@/shared/backend/email/render-react-email";
+import type { RenderedWorkspaceEmail } from "../../../../shared/backend/email/render-react-email";
 import {
   internalWorkspaceEmailRecipientFor,
   workspaceEmailRecipient,
-} from "@/shared/backend/email/workspace-email-recipients";
+} from "../../../../shared/backend/email/workspace-email-recipients";
+import { deploymentStageConfig } from "../../../../shared/deployment/deployment-stage.config";
+import { workspaceCallbackOriginConfig } from "../../../../shared/deployment/workspace-url.config";
+import { CustomerEmailLocaleService } from "../../../account/backend/customer-email-locale.service";
+import {
+  isCustomerOwnAuthor,
+  type ReservationAuthor,
+} from "../../../account/backend/reservation-author-directory.service";
+import { createReservationAccessToken } from "../../../reservation/backend/reservation-access-token";
+import {
+  getReservationAccessPath,
+  getReservationInvoicePath,
+} from "../../../reservation/backend/reservation-access-url";
+import type { WorkspaceReservationDetails } from "../../../reservation/backend/workspace-reservation.service";
+import { ReservationInvitations } from "../../../reservation-invitees/backend/reservation-invitations.service";
 import { getReservationStatusPath } from "../checkout/reservation-status-url";
 import {
   customerAccessEmailKind,
@@ -56,6 +49,13 @@ import {
   WorkspaceCheckoutNetworkDetailsService,
   workspaceCheckoutCustomerNetworkDetails,
 } from "./network-details.service";
+import {
+  renderCustomerReservationEmail,
+  renderReservationAuthorEmail,
+  renderReservationCancellationEmail,
+  renderReservationNotificationEmail,
+  renderReservationRestorationEmail,
+} from "./reservation-emails";
 
 export interface IWorkspaceReservationEmailService {
   readonly sendPaidReservationEmails: (input: {
@@ -158,6 +158,16 @@ const accessUrlError = (cause: unknown) =>
     cause
   );
 
+const currentDeploymentEnvironment = deploymentStageConfig.pipe(
+  Effect.mapError(
+    (cause) =>
+      new EmailServiceError(
+        "Workspace deployment environment is unavailable.",
+        cause
+      )
+  )
+);
+
 const getCustomerName = (customer: DotyposCustomer) =>
   getCustomerDisplayName(customer) ||
   customer.email?.trim() ||
@@ -254,7 +264,7 @@ const createAuthorStatusUrl = (input: {
   readonly reservation: WorkspaceReservationDetails;
   readonly locale: Locale;
 }) =>
-  getWorkspaceRuntimeCallbackOrigin.pipe(
+  workspaceCallbackOriginConfig.pipe(
     Effect.map((origin) =>
       new URL(
         getReservationStatusPath({
@@ -313,7 +323,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
         linkLocale: Locale,
         getPath: typeof getReservationAccessPath
       ) {
-        const origin = yield* getWorkspaceRuntimeCallbackOrigin;
+        const origin = yield* workspaceCallbackOriginConfig;
         const accessToken = yield* createReservationAccessToken(
           { orderId: reservation.id, locale: linkLocale },
           { now: () => reservation.reservedFrom.epochMilliseconds }
@@ -386,7 +396,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           text: rendered.text,
           tags: [input.category],
           metadata: {
-            deploymentEnvironment: env.VERCEL_ENV,
+            deploymentEnvironment: yield* currentDeploymentEnvironment,
             source: "workspace-reservation-administration",
             workspaceReservationId: reservation.id,
             dotyposReservationId: reservation.dotyposReservationId,
@@ -402,23 +412,27 @@ export class WorkspaceReservationEmailService extends Context.Service<
           ReturnType<typeof renderReservationAuthorEmail>
         >;
       }) =>
-        emailService.send({
-          from: emailConfig.defaultFrom,
-          to: { email: input.author.email },
-          replyTo: workspaceEmailRecipient,
-          subject: input.rendered.subject,
-          html: input.rendered.html,
-          text: input.rendered.text,
-          tags: [authorConfirmationCategory],
-          idempotencyKey: createAuthorConfirmationIdempotencyKey(
-            input.reservation.id
-          ),
-          metadata: {
-            deploymentEnvironment: env.VERCEL_ENV,
-            source: paidFulfillmentSource,
-            workspaceReservationId: input.reservation.id,
-          },
-        });
+        currentDeploymentEnvironment.pipe(
+          Effect.flatMap((deploymentEnvironment) =>
+            emailService.send({
+              from: emailConfig.defaultFrom,
+              to: { email: input.author.email },
+              replyTo: workspaceEmailRecipient,
+              subject: input.rendered.subject,
+              html: input.rendered.html,
+              text: input.rendered.text,
+              tags: [authorConfirmationCategory],
+              idempotencyKey: createAuthorConfirmationIdempotencyKey(
+                input.reservation.id
+              ),
+              metadata: {
+                deploymentEnvironment,
+                source: paidFulfillmentSource,
+                workspaceReservationId: input.reservation.id,
+              },
+            })
+          )
+        );
 
       const sendAuthorConfirmation = Effect.fn(
         "WorkspaceReservationEmailService.sendAuthorConfirmation"
@@ -493,7 +507,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
             locale
           ).pipe(Effect.mapError(accessUrlError));
           const metadata = {
-            deploymentEnvironment: env.VERCEL_ENV,
+            deploymentEnvironment: yield* currentDeploymentEnvironment,
             source: paidFulfillmentSource,
             workspaceReservationId: reservation.id,
             dotyposReservationId: reservation.dotyposReservationId,

@@ -9,7 +9,6 @@ export {
   deliveryReportHandler,
   deliveryReportHandlerOwningIgnores,
   dispatchDeliveryReport,
-  ignoredDeliveryReport,
   ingestDeliveryReport,
   processedDeliveryReport,
   type ResendEmailId,
