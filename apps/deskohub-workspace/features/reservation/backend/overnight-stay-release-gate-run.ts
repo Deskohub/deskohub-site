@@ -1,14 +1,4 @@
-import { releaseGateForRun } from "@/features/feature-flags/backend/release-gate-run";
-import {
-  OvernightStayReleaseGate,
-  overnightStayReleaseRunPolicy,
-} from "./overnight-stay-release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * The overnight-stay gate decided once per build, for a request served
- * outside Next.js, such as the customer HTTP API. Build it once per request.
- */
-export const OvernightStayReleaseGateForRun = releaseGateForRun(
-  OvernightStayReleaseGate,
-  overnightStayReleaseRunPolicy
-);
+export { OvernightStayReleaseGateForRun } from "@deskohub/workspace-backend/features/reservation/backend/overnight-stay-release-gate-run";
