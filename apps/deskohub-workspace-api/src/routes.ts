@@ -14,16 +14,17 @@ import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
 import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
-import { reservationInviteeNoticesRoute } from "./reservation-invitee-notices-route";
 import {
   paidFulfillmentQueueRoute,
   paidFulfillmentReconciliationRoute,
 } from "./paid-fulfillment-routes";
 import { paymentRefundsRoute } from "./payment-refunds-route";
+import { postHogEmailDeliveriesRoute } from "./posthog-email-deliveries-route";
 import {
   reservationHoldCleanupRoute,
   reservationHoldsRoute,
 } from "./reservation-hold-cleanup-routes";
+import { reservationInviteeNoticesRoute } from "./reservation-invitee-notices-route";
 import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
 import {
   previewRpcPath,
@@ -159,7 +160,8 @@ export const workspaceRoutes = <E, R>(
               reservationInviteeNoticesRoute(),
               paidFulfillmentReconciliationRoute(),
               reservationHoldsRoute(),
-              paymentRefundsRoute()
+              paymentRefundsRoute(),
+              postHogEmailDeliveriesRoute()
             )
           : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),

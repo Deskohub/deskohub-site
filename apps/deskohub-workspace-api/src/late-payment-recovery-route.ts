@@ -1,4 +1,4 @@
-import { LatePaymentRecoveryService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery.service";
+import type { LatePaymentRecoveryService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery.service";
 import { latePaymentRecoveryTopic } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { processLatePaymentRecoveryMessage } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue-consumer";
 import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
@@ -26,9 +26,7 @@ export const latePaymentRecoveryRoute = (
     path: "/api/queues/workspace/late-payment-recovery",
     topic: latePaymentRecoveryTopic.topic,
     consume: latePaymentRecoveryTopic.consume((message) =>
-      processLatePaymentRecoveryMessage(message).pipe(
-        Effect.provide(recovery)
-      )
+      processLatePaymentRecoveryMessage(message).pipe(Effect.provide(recovery))
     ),
     preview,
   });

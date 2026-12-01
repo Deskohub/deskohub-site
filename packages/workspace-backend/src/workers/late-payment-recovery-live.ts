@@ -61,6 +61,13 @@ const availabilityGates = Layer.effect(
   })
 );
 
+const calendarLimitations =
+  GoogleCalendarWorkspaceLimitationsService.Default.pipe(
+    Layer.provide(
+      Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
+    )
+  );
+
 /**
  * Availability read straight from Dotypos, Google Calendar, and the
  * database: the worker is the backend, so it never reads the Vercel
@@ -71,20 +78,14 @@ const availability = WorkspaceAvailabilityLive.pipe(
     Layer.mergeAll(
       availabilityGates,
       AdvisoryAvailabilityInventory.Provider.pipe(
-        Layer.provide(
-          GoogleCalendarWorkspaceLimitationsService.Default.pipe(
-            Layer.provide(
-              Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
-            )
-          )
-        )
+        Layer.provide(calendarLimitations)
       ),
       AvailabilityClaims.Default,
-      TeamTableInventory.Default
+      TeamTableInventory.Default,
+      calendarLimitations
     )
   ),
-  Layer.provide(Layer.mergeAll(releaseGates, reservations, database)),
-  Layer.provideMerge(ContainerDotypos)
+  Layer.provide(Layer.mergeAll(releaseGates, reservations, database))
 );
 
 const repositories = Layer.mergeAll(
@@ -117,15 +118,16 @@ const dotyposWork = Layer.mergeAll(
  * provider reads its configuration when the layer is built, so build it per
  * message.
  */
-export const LatePaymentRecoveryWorkerLive = LatePaymentRecoveryService.Default.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      repositories,
-      AccountingStorage.Live,
-      availability,
-      dotyposWork,
-      WorkspaceDatabaseAdvisoryLock.Default
-    )
-  ),
-  Layer.provide(ContainerDotypos)
-);
+export const LatePaymentRecoveryWorkerLive =
+  LatePaymentRecoveryService.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        repositories,
+        AccountingStorage.Live,
+        availability,
+        dotyposWork,
+        WorkspaceDatabaseAdvisoryLock.Default
+      )
+    ),
+    Layer.provide(ContainerDotypos)
+  );

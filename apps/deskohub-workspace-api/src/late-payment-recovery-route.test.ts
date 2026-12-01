@@ -68,8 +68,7 @@ test("rejects tasks without the tasks invoker's identity", async () => {
 
   expect((await deliver(handler, body)).status).toBe(401);
   expect(
-    (await deliver(handler, body, await tasksBearer({ email: "other" })))
-      .status
+    (await deliver(handler, body, await tasksBearer({ email: "other" }))).status
   ).toBe(403);
   expect(recovered).toEqual([]);
 });
@@ -112,10 +111,13 @@ test.each([
 ])(
   "the %s role, built without provider config, answers the late-payment recovery path with %i",
   async (role, status) => {
-    const handler = serve(workspaceRoutes(() => Layer.empty), {
-      ...tasksEnvironment,
-      WORKSPACE_SERVICE_ROLE: role,
-    });
+    const handler = serve(
+      workspaceRoutes(() => Layer.empty),
+      {
+        ...tasksEnvironment,
+        WORKSPACE_SERVICE_ROLE: role,
+      }
+    );
     expect((await deliver(handler, "{}")).status).toBe(status);
   }
 );
