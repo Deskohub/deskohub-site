@@ -15,7 +15,7 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { getBookedSelection } from "@/features/reservation/booked-selection";
+import { getBookedSelection } from "@deskohub/workspace-backend/features/reservation/booked-selection";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";

@@ -1,6 +1,5 @@
-import { RESOURCE_URI_META_KEY } from "@modelcontextprotocol/ext-apps/server";
-
 import type { AgentToolClient } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-client";
+import { RESOURCE_URI_META_KEY } from "@modelcontextprotocol/ext-apps/server";
 
 export { RESOURCE_MIME_TYPE as agentToolViewMimeType } from "@modelcontextprotocol/ext-apps/server";
 
