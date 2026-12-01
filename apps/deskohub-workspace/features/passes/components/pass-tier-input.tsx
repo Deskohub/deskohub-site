@@ -122,7 +122,7 @@ export function PassTierInput({
                   <>
                     <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
                       <KeyRound size={16} />
-                      {m.reservationReservedDeskPerkOwnDesk({}, { locale })}
+                      {m.reservationReservedDeskPerkAccess({}, { locale })}
                     </span>
                     <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
                       <Clock size={16} />

@@ -139,12 +139,12 @@ export const publicPageDefinitions: Readonly<
   "/reservation/meeting-room": {
     title: m.reservationMeetingRoomMetadataTitle,
     description: m.reservationMeetingRoomMetadataDescription,
-    contentDate: "2026-10-25",
+    contentDate: "2026-12-01",
   },
   "/reservation/office": {
     title: m.reservationOfficeMetadataTitle,
     description: m.reservationOfficeMetadataDescription,
-    contentDate: "2026-11-18",
+    contentDate: "2026-12-01",
     releaseGate: "office-page",
   },
   "/reservation/table": {
