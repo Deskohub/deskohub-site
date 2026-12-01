@@ -8,6 +8,7 @@ import {
   type SubmitCustomerPassPurchase,
   type UpdateCustomerPassPurchasePrice,
 } from "@deskohub/workspace-customer-api";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Effect, Schema } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { updateCustomerProfileSchema } from "@/features/account/contracts";
@@ -20,7 +21,6 @@ import { getEntryPackPayPath } from "@/features/passes/entry-pack-checkout";
 import { getEntryPackLastUsableDate } from "@/features/passes/pass-offer";
 import { unlimitedPassSelectionSchema } from "@/features/passes/unlimited-pass";
 import { getUnlimitedPassPayPath } from "@/features/passes/unlimited-pass-checkout";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 

@@ -9,8 +9,8 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Schema } from "effect";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import {
   getConsumerWithdrawalPeriodCutoff,
   getEarlyPerformanceRequestRequiredAt,
