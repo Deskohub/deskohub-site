@@ -1,5 +1,6 @@
 import "server-only";
 
+import { withVercelPreviewProtectionBypass } from "@deskohub/workspace-backend/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import {
   CampaignUnsubscribeService as CampaignUnsubscribe,
   type ICampaignUnsubscribeService as CampaignUnsubscribeOperations,
@@ -7,7 +8,6 @@ import {
 import { getRuntimeMarketingPreferencesAccessUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { withVercelPreviewProtectionBypass } from "@deskohub/workspace-backend/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import {
   getWorkspaceRuntimeCallbackOrigin,
   type WorkspaceUrlConfigError,
