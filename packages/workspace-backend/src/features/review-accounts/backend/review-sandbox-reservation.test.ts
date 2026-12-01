@@ -1,11 +1,7 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
-import { customerAccountIdSchema } from "@/features/account/customer-account";
-import {
-  getReviewSampleReservations,
-  isReviewSampleOrderId,
-} from "./review-sandbox-reservation";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isReviewSampleOrderId } from "./review-sample-order-id";
+import { getReviewSampleReservations } from "./review-sandbox-reservation";
 
 const reviewer = customerAccountIdSchema.make("review-account-a");
 const otherReviewer = customerAccountIdSchema.make("review-account-b");

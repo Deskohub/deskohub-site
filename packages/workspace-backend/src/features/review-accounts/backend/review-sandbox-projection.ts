@@ -1,19 +1,19 @@
-import type { CheckoutStatusReturnOutcome } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
+import type { CheckoutStatusKind } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import { Match, Option } from "effect";
 import type {
   FulfillmentState,
   PaymentState,
-} from "@/db/schema/workspace-reservations";
+} from "../../../db/schema/workspace-reservations";
 import {
   type CustomerReservationHistory,
   type CustomerReservationProduct,
   type CustomerReservationStatus,
   type CustomerReservationSummary,
   groupCustomerReservations,
-} from "@/features/account/contracts";
-import type { CheckoutStatusKind } from "@/features/checkout/checkout-status-kind";
-import type { CheckoutStatusViewModel } from "@/features/checkout/checkout-status-view-model";
-import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
+} from "../../account/customer-reservation-history";
+import type { CheckoutStatusReturnOutcome } from "../../checkout/backend/checkout/reservation-checkout-status.service";
+import type { CheckoutStatusViewModel } from "../../checkout/checkout-status-view-model";
+import { getStoredRebookingSelection } from "../../reservation/backend/booking-selection";
 import type { ReviewSandboxReservation } from "./review-sandbox-reservation";
 
 type ReservationState = ReviewSandboxReservation["state"];
