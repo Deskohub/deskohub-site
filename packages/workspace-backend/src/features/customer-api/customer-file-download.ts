@@ -1,5 +1,5 @@
 import { HttpServerResponse } from "effect/http";
-import { attachmentContentDisposition } from "@/shared/utils/download-response";
+import { attachmentContentDisposition } from "../../shared/backend/utils/attachment-content-disposition";
 
 /** A file an endpoint serves as a download. */
 export type CustomerFileDownload = {

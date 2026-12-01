@@ -1,9 +1,10 @@
-import "@/shared/testing/workspace-test-env";
-
 import { describe, expect, test } from "bun:test";
 import { WorkspaceCustomerApiWithTeamTable } from "@deskohub/workspace-customer-api";
 import { HttpApi } from "effect/http-api";
-import { customerRequestBudgetClasses } from "./customer-request-budget";
+import {
+  type CustomerRequestBudgetClass,
+  customerRequestBudgetClasses,
+} from "./customer-request-budget";
 
 /** Each contract endpoint's method, by `group.endpoint`. */
 const contractMethods = () => {
@@ -76,22 +77,26 @@ describe("customer request budget classes", () => {
     expect(mismatched).toEqual([]);
     expect(
       Object.values(customerRequestBudgetClasses.account).filter(
-        (budgetClass) => budgetClass === "dotypos-read"
+        (budgetClass: CustomerRequestBudgetClass) =>
+          budgetClass === "dotypos-read"
       )
     ).toHaveLength(3);
     expect(
       Object.values(customerRequestBudgetClasses.reservations).filter(
-        (budgetClass) => budgetClass === "dotypos-read"
+        (budgetClass: CustomerRequestBudgetClass) =>
+          budgetClass === "dotypos-read"
       )
     ).toHaveLength(2);
     expect(
       Object.values(customerRequestBudgetClasses.booking).filter(
-        (budgetClass) => budgetClass === "dotypos-read"
+        (budgetClass: CustomerRequestBudgetClass) =>
+          budgetClass === "dotypos-read"
       )
     ).toHaveLength(0);
     expect(
       Object.values(customerRequestBudgetClasses.invoices).filter(
-        (budgetClass) => budgetClass === "dotypos-read"
+        (budgetClass: CustomerRequestBudgetClass) =>
+          budgetClass === "dotypos-read"
       )
     ).toHaveLength(3);
     expect(
