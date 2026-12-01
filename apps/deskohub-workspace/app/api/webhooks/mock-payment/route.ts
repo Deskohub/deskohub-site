@@ -3,13 +3,14 @@ import {
   MockPaymentWebhookError,
   MockPaymentWebhookService,
 } from "@/features/checkout/backend/payment/mock-payment-webhook.service";
-import { isMockPaymentEnabled } from "@/features/checkout/backend/payment/payment-provider-selection";
+import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { paymentWebhookDisposition } from "@/features/checkout/backend/payment/payment-webhook-disposition";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import {
   defineWebhookRoute,
   WebhookRefusal,
 } from "@/shared/backend/service-route";
+import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { isParsedJson } from "@/shared/utils/parsed-json";
 
 const processMockWebhookRequest = Effect.fn("processMockPaymentWebhookRequest")(
@@ -52,7 +53,11 @@ const handleMockPaymentWebhook = defineWebhookRoute(
     )
 );
 
-export const POST = (request: Request) =>
-  isMockPaymentEnabled()
+export const POST = async (request: Request) =>
+  (
+    await runWorkspaceEffect("checkout.payment-provider-settings")(
+      paymentProviderSettings
+    )
+  ).mockEnabled
     ? handleMockPaymentWebhook(request)
-    : Promise.resolve(new Response(null, { status: 404 }));
+    : new Response(null, { status: 404 });

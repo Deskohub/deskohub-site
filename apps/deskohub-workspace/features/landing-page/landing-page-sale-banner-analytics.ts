@@ -1,7 +1,7 @@
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { visitorConsent } from "@/features/cookie-consent";
 import type { DiscountId } from "@/features/discounts/contracts";
 import type { Locale } from "@/features/i18n";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 
 /** A visitor followed the home page sale banner to a reservation form. */
 export const SALE_BANNER_CLICKED_EVENT = "sale banner clicked";

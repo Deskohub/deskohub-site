@@ -13,6 +13,19 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
+import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
+import {
+  paidFulfillmentQueueRoute,
+  paidFulfillmentReconciliationRoute,
+} from "./paid-fulfillment-routes";
+import { paymentRefundsRoute } from "./payment-refunds-route";
+import { postHogEmailDeliveriesRoute } from "./posthog-email-deliveries-route";
+import {
+  reservationHoldCleanupRoute,
+  reservationHoldsRoute,
+} from "./reservation-hold-cleanup-routes";
+import { reservationInviteeNoticesRoute } from "./reservation-invitee-notices-route";
+import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
 import {
   previewRpcPath,
   type WorkspaceRpcPath,
@@ -132,12 +145,25 @@ export const workspaceRoutes = <E, R>(
       const health = HttpServerResponse.text("ok");
       const healthRoutes = Layer.mergeAll(
         role === "tasks-worker"
-          ? Layer.merge(
+          ? Layer.mergeAll(
               cacheInvalidationRoute(stage === "preview"),
-              fioAccountPollRoute(stage === "preview")
+              fioAccountPollRoute(stage === "preview"),
+              latePaymentRecoveryRoute(stage === "preview"),
+              paidFulfillmentQueueRoute(stage === "preview"),
+              reservationHoldCleanupRoute(stage === "preview")
             )
           : Layer.empty,
-        role === "scheduler-worker" ? authCleanupRoute() : Layer.empty,
+        role === "scheduler-worker"
+          ? Layer.mergeAll(
+              authCleanupRoute(),
+              reservationInviteeRetentionRoute(),
+              reservationInviteeNoticesRoute(),
+              paidFulfillmentReconciliationRoute(),
+              reservationHoldsRoute(),
+              paymentRefundsRoute(),
+              postHogEmailDeliveriesRoute()
+            )
+          : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),
         HttpRouter.add("GET", "/health", health)
       );

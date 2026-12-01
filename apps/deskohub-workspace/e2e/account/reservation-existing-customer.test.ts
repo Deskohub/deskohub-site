@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { ReservationCustomerMode } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { chromium } from "@playwright/test";
-import type { ReservationCustomerMode } from "@/features/reservation/reservation-existing-customer";
 import { playwrightChromiumAvailable } from "../../shared/testing/playwright-browser";
 import {
   isWorkspaceE2EDiagnosticCode,

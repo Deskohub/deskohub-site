@@ -1,58 +1,20 @@
 import { afterEach, expect, test } from "bun:test";
-import { GoogleIdentityKeys } from "@deskohub/google-oidc";
 import {
   AuthCleanupFailure,
   AuthCleanupService,
 } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
-import { ConfigProvider, Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
+import { Effect, Layer } from "effect";
 import { authCleanupRoute } from "./auth-cleanup-route";
-import { workspaceHttpRouterOptions } from "./http-server";
 import { workspaceRoutes } from "./routes";
+import {
+  bearer,
+  call as callRoute,
+  disposeServers,
+  schedulerEnvironment,
+  serve,
+} from "./worker-route.test-utils";
 
 const path = "/api/cron/workspace/auth-cleanup";
-const audience = "https://scheduler-worker.workspace.test";
-const invoker = "scheduler-invoker";
-const schedulerEnvironment = {
-  WORKSPACE_DEPLOYMENT_STAGE: "production",
-  WORKSPACE_SCHEDULER_AUDIENCE: audience,
-  WORKSPACE_SCHEDULER_INVOKER_EMAIL: invoker,
-};
-
-const signer = await crypto.subtle.generateKey(
-  {
-    name: "RSASSA-PKCS1-v1_5",
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: "SHA-256",
-  },
-  true,
-  ["sign", "verify"]
-);
-
-const base64Url = (bytes: Uint8Array) =>
-  Buffer.from(bytes).toString("base64url");
-
-const tokenFor = async (claims: Record<string, unknown>) => {
-  const now = Math.floor(Date.now() / 1000);
-  const encode = (value: object) =>
-    base64Url(new TextEncoder().encode(JSON.stringify(value)));
-  const signingInput = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({
-    iss: "https://accounts.google.com",
-    aud: audience,
-    email: invoker,
-    email_verified: true,
-    iat: now,
-    exp: now + 3600,
-    ...claims,
-  })}`;
-  const signature = await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
-    signer.privateKey,
-    new TextEncoder().encode(signingInput)
-  );
-  return `${signingInput}.${base64Url(new Uint8Array(signature))}`;
-};
 
 const counts = {
   sessions: 3,
@@ -77,41 +39,15 @@ const cleanup = (fail = false) =>
     },
   });
 
-const servers: { dispose: () => Promise<void> }[] = [];
 afterEach(async () => {
   cleanupCalls.length = 0;
-  await Promise.all(servers.splice(0).map((server) => server.dispose()));
+  await disposeServers();
 });
-
-const serve = <
-  R extends HttpRouter.HttpRouter | HttpRouter.Request<"Error", unknown>,
->(
-  routes: Layer.Layer<never, unknown, R>,
-  environment: Record<string, string>
-) => {
-  const server = HttpRouter.toWebHandler(
-    routes.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          ConfigProvider.layer(ConfigProvider.fromEnvRecord(environment)),
-          Layer.succeed(GoogleIdentityKeys, async () => signer.publicKey)
-        )
-      )
-    ),
-    workspaceHttpRouterOptions
-  );
-  servers.push(server);
-  return server.handler;
-};
 
 const call = (
   handler: (request: Request) => Promise<Response>,
   init: RequestInit = {}
-) => handler(new Request(`http://localhost${path}`, init));
-
-const bearer = async (claims: Record<string, unknown> = {}) => ({
-  authorization: `Bearer ${await tokenFor(claims)}`,
-});
+) => callRoute(path, handler, init);
 
 test("sweeps rows expired at the run's time for the scheduler invoker", async () => {
   const handler = serve(authCleanupRoute(cleanup()), schedulerEnvironment);

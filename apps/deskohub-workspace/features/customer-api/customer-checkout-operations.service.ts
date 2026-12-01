@@ -1,14 +1,13 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   canRecoverFrom,
   failuresAsDefects,
 } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import {
-  CustomerAccountContactService,
-  CustomerAccountSections,
-} from "@/features/account";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
+import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import {
   acceptPayStatePriceChange,
@@ -32,7 +31,6 @@ import {
   prepareWorkspacePayState,
   ReservationBooking,
 } from "@/features/reservation/backend/reservation-booking.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";

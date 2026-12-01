@@ -5,10 +5,8 @@ import { ReservationInviteeEmailKeys } from "./reservation-invitee-email-keys.se
 
 export {
   type BookedOfficePeople,
-  type DueReservationInvitee,
   getBookedPeopleQuery,
   type ReservationInvitee,
-  ReservationInviteeStorageError,
   recordOfficeInvitees,
   sealOfficePeople,
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";

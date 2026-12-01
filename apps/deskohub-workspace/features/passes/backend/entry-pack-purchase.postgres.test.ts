@@ -20,7 +20,13 @@ import {
   NexiService,
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
+import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
+import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -50,7 +56,6 @@ import { InvoiceRepository } from "@/features/accounting/backend/invoice.reposit
 import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
-import { companyRegistrationIdSchema } from "@/features/accounting/billing-identity";
 import { getInvoicePresentation } from "@/features/accounting/invoice-presentation";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
@@ -79,10 +84,6 @@ import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id"
 import type { DiscountCandidate } from "@/features/discounts/provider";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
@@ -135,7 +136,6 @@ import {
 import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
 import { loadEntryPackRedemption } from "./entry-pack-redemption";
 import { settlePassPurchase } from "./entry-pack-settlement";
-import { loadEntryPackStatus } from "./entry-pack-status";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import {
   readPassCheckoutHandoff,

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { Effect } from "effect";
 import {
   connectUnreachableWorkspaceDatabase,
   type UnreachableWorkspaceDatabase,
 } from "@/shared/testing/unreachable-workspace-database.test-utils";
-import { findOrderKind } from "./order-kind";
 
 let unreachable: UnreachableWorkspaceDatabase;
 beforeAll(async () => {

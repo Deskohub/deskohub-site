@@ -7,14 +7,14 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Schema } from "effect";
 import {
   type CheckoutSessionId,
   checkoutAttemptIdSchema,
   checkoutSessionIdSchema,
 } from "@/features/checkout/checkout-identifiers";
-import type { ReservationBillingSelectionInput } from "@/features/reservation/reservation-billing";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import {
   deriveRingKeyedCheckoutAttemptKey,

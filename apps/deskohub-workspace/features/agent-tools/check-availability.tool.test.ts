@@ -1,12 +1,12 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import { Effect, Layer, type Schema } from "effect";
 import { m } from "@/features/i18n";
 import {
   TeamTableAvailabilityClosed,
   WorkspaceAvailabilityService,
 } from "@/features/reservation/backend/workspace-availability.service";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { checkAvailabilityResultSchema } from "./check-availability.schema";
 

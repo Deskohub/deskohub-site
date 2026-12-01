@@ -12,6 +12,11 @@ import {
   createReservationAccessToken,
   openReservationAccessToken,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+
 import { Effect, Layer, Option } from "effect";
 import {
   type IWorkspaceCheckoutAccessCodeService,
@@ -22,10 +27,6 @@ import {
   type ReservationAuthorizationInput,
   ReservationAuthorizationService,
 } from "@/features/reservation/backend/reservation-authorization.service";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import type { ReservationAccessToken } from "@/features/reservation/reservation-access-token";
 import { ReservationAccessIssuanceError } from "@/features/reservation-access";

@@ -17,6 +17,7 @@ import {
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
+import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { asc, eq, inArray } from "drizzle-orm";
 import { Effect, Fiber, Latch, Layer, Ref, Result, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -49,7 +50,6 @@ import { checkoutDetailsSchema } from "@/features/checkout/schemas/checkout-deta
 import { getTableCheckoutDetails } from "@/features/checkout/schemas/checkout-details-table";
 import { orderIdSchema } from "@/features/order";
 import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
-import { reservationOrderIssuanceSchema } from "@/features/reservation/reservation-order";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import {

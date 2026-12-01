@@ -1,6 +1,17 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import {
+  getMeetingRoomReservationDefaultValues,
+  getMeetingRoomReservationOrder,
+  type MeetingRoomReservationData,
+  type MeetingRoomReservationInput,
+  meetingRoomReservationDefaultValues,
+  meetingRoomReservationSchema,
+  type NormalizedMeetingRoomReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { useMemo } from "react";
 import { useForm } from "react-hook-form";
 import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
@@ -43,15 +54,6 @@ import {
   meetingRoomDurationOptions,
 } from "@/features/reservation/meeting-room-advertised-price";
 import {
-  getMeetingRoomReservationDefaultValues,
-  getMeetingRoomReservationOrder,
-  type MeetingRoomReservationData,
-  type MeetingRoomReservationInput,
-  meetingRoomReservationDefaultValues,
-  meetingRoomReservationSchema,
-  type NormalizedMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
-import {
   getMeetingRoomReservationDuration,
   getMeetingRoomReservationDurationKey,
   isMeetingRoomWholeDayReservationDuration,
@@ -61,9 +63,7 @@ import {
   getMeetingRoomReservationDate,
   getMeetingRoomReservationInterval,
 } from "@/features/reservation/meeting-room-reservation-time";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
 import { getReservationCheckoutAvailability } from "@/features/reservation/reservation.i18n";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import {
   getMeetingRoomSelectionAvailabilityQuery,
   isMeetingRoomAvailable,

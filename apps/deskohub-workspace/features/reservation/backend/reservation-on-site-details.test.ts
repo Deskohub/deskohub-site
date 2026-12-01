@@ -9,6 +9,7 @@ import {
   type DotyposTable,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceCheckoutNetworkDetailsService } from "@/features/checkout/backend/fulfillment/network-details.service";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -17,7 +18,6 @@ import {
   type OnSiteReservation,
   ReservationOnSite,
 } from "./reservation-on-site-details";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 const reservation: OnSiteReservation = {
   id: workspaceReservationIdSchema.make("customer-booking"),

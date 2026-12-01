@@ -2,12 +2,12 @@ import "server-only";
 
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import { readAuthorPaymentWindow as readPaymentWindow } from "@deskohub/workspace-backend/features/checkout/backend/checkout/public-reservation-payment-window";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { CheckoutQrPayment } from "@/features/checkout/components/checkout-qr-payment-details";
 import { createReservationPaymentQrPayload } from "@/features/checkout/reservation-payment-qr";
 import type { Locale } from "@/features/i18n";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { formatMoney } from "@/shared/money/money";
 import { formatInstantDateTime } from "@/shared/utils/date-time-format";

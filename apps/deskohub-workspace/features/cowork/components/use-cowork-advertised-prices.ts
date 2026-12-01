@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoworkReservationInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { useMemo } from "react";
 import {
   isCoworkAdvertisedPrice,
@@ -17,7 +18,6 @@ import {
   getCoworkCoffeeAdvertisedPriceRequest,
   getCoworkFormAdvertisedPriceRequests,
 } from "@/features/reservation/cowork-advertised-price";
-import type { CoworkReservationInput } from "@/features/reservation/cowork-reservation";
 import { formatMoney, type Money } from "@/shared/money/money";
 
 type CoworkPriceSelection = Pick<

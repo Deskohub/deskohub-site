@@ -1,5 +1,5 @@
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import type { Locale } from "@/features/i18n";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
 import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
 

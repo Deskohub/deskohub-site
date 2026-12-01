@@ -1,5 +1,7 @@
 "use server";
 
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -15,8 +17,6 @@ import { m } from "@/features/administration/i18n";
 import { PassReservationCancellerLive } from "@/features/administration/pass-reservation-canceller";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { orderIdSchema } from "@/features/order";
-import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
   CoworkPassesReleaseGate,
@@ -44,7 +44,7 @@ const action = defineAdministrationAction(
       WorkspaceDatabase.Default,
       WorkspaceDatabaseAdvisoryLock.Default,
       WorkspaceDotyposLayer,
-      GoogleCalendarWorkspaceLimitationsLive,
+      GoogleCalendarWorkspaceLimitationsService.Live,
       WorkspaceReservationRepository.Live,
       PassReservationCancellerLive
     ),

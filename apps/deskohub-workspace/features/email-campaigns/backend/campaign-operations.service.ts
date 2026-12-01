@@ -8,6 +8,7 @@ import {
   OperationConflict,
   OperationInputInvalid,
 } from "@deskohub/workspace-admin-api";
+import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
 import { Context, Effect, Layer, Match, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { CampaignRow } from "@/db/schema";
@@ -40,7 +41,6 @@ import {
   readCampaignContent,
   readCampaignDraftContent,
 } from "../body/campaign-content-codec";
-import { campaignTemplates } from "../body/campaign-templates";
 import { renderCampaignEmailPreview } from "../campaign-email";
 import { campaignContentLocaleOrder } from "../recipient-locale";
 import { CampaignService } from "./campaign.service";
