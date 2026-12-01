@@ -98,7 +98,10 @@ export interface CustomerBookingCheckoutLayerSet {
     CheckoutRequestServices
   >;
   /** Submits a checkout for payment. */
-  readonly checkout: RequestLayer<CheckoutService, ReferralReleaseGate>;
+  readonly checkout: RequestLayer<
+    CheckoutService,
+    ReferralReleaseGate | CustomerAuthentication
+  >;
   /**
    * The shared advisory snapshots that give an office selection its seat
    * maximum, as the quote read them.

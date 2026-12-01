@@ -209,7 +209,7 @@ const checkoutRequestLayers = Effect.gen(function* () {
     Layer.mergeAll(
       operations.pipe(Layer.provide(authentication)),
       inventory,
-      services
+      services.pipe(Layer.provide(authentication))
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
