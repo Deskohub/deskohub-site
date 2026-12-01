@@ -7,10 +7,6 @@ import {
   isSupportedLocale as isLocale,
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import type { ReservationInviteeId } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
@@ -40,12 +36,6 @@ import { getReservationInvitationPath } from "../../reservation/backend/protecte
 import {
   createReservationInvitationToken,
   type ReservationInvitationInvalid,
-} from "@/features/reservation/backend/reservation-invitation-capability";
-import type { WorkspaceReservationDetails } from "@/features/reservation/backend/workspace-reservation.service";
-import type { ReservationInviteeId } from "@/features/reservation-invitees/reservation-invitee";
-import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { workspaceEmailRecipient } from "@/shared/backend/email/workspace-email-recipients";
 } from "../../reservation/backend/reservation-invitation-capability";
 import {
   type WorkspaceReservation,

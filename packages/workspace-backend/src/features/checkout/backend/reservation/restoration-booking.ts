@@ -1,14 +1,4 @@
 import type { DotyposReservationBooking } from "@deskohub/dotypos";
-import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
-import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { tableDurationMinutesSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
-import { Data, Effect, Match, Option, Schema } from "effect";
-import type { AccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import {
-  type BookedInterval,
-  decodeBookedReservation,
-} from "@/features/reservation/backend/booked-reservation";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getBookedCoworkStay } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import {

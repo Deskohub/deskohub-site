@@ -12,6 +12,7 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
   createReservationAccessToken,
   openReservationAccessToken,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";

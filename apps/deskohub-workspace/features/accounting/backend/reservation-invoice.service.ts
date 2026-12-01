@@ -4,6 +4,7 @@ import {
   DotyposCustomerIdSchema,
   DotyposService,
 } from "@deskohub/dotypos";
+import { ReservationInvoiceService as InvoiceService } from "@deskohub/workspace-backend/features/accounting/backend/reservation-invoice.service";
 import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/features/accounting/billing-identity";
 import {
   getPostOrderContext as loadPostOrderInvoiceContext,
@@ -22,9 +23,7 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { getReservationInvoiceBuyer } from "@/features/reservation/reservation-billing";
-import { ReservationInvoiceService as InvoiceService } from "@deskohub/workspace-backend/features/accounting/backend/reservation-invoice.service";
-import { Layer } from "effect";
+import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { AccountingStorage } from "./accounting-storage";
 import { InvoiceEmailDeliveryService } from "./invoice-email-delivery.service";

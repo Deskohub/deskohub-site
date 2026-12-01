@@ -14,6 +14,7 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
