@@ -7,6 +7,11 @@ import {
 import { Effect } from "effect";
 import { paymentProviderSettings } from "./payment-provider-selection";
 
+const isMockPaymentPreview = Effect.map(
+  paymentProviderSettings,
+  ({ mockPreview }) => mockPreview
+);
+
 export {
   isMockPaymentCapability,
   type MockPaymentCapability,
@@ -15,20 +20,11 @@ export {
 
 export const authorizeMockPaymentSession = (
   capability: MockPaymentCapability
-) =>
-  Effect.flatMap(paymentProviderSettings, ({ mockPreview }) =>
-    authorize(() => mockPreview, capability)
-  );
+) => authorize(isMockPaymentPreview, capability);
 
-export const makeMockPaymentProvider = Effect.flatMap(
-  paymentProviderSettings,
-  ({ mockPreview }) => make(() => mockPreview)
-);
+export const makeMockPaymentProvider = make(isMockPaymentPreview);
 
 export const decideMockPaymentSession = (
   capability: MockPaymentCapability,
   decision: Parameters<typeof decide>[2]
-) =>
-  Effect.flatMap(paymentProviderSettings, ({ mockPreview }) =>
-    decide(() => mockPreview, capability, decision)
-  );
+) => decide(isMockPaymentPreview, capability, decision);
