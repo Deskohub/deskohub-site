@@ -14,6 +14,7 @@ import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Match, Schema } from "effect";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import {
@@ -38,7 +39,6 @@ import {
   dotyposHoldFixture,
   payableReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";

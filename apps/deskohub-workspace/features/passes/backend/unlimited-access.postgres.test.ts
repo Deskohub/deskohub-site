@@ -16,6 +16,7 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -37,7 +38,6 @@ import {
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { ReservationAccessService } from "@/features/reservation-access";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";

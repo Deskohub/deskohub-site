@@ -1,4 +1,5 @@
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { Effect } from "effect";
 import {
   getTableBaseAmount,
@@ -11,7 +12,6 @@ import {
 } from "@/features/reservation/components/create-reservation-page.server";
 import { hasReservationIntervalEnded } from "@/features/reservation/reservation-interval";
 import { tableReservationPath } from "@/features/reservation/routes";
-import { tableSelectionLink } from "@/features/reservation/table-selection-link";
 import { getTableAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { preloadTeamTableSeatCapacities } from "../backend/team-table-capacity-preload.server";
 import {

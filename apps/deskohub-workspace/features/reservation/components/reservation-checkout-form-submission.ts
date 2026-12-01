@@ -1,4 +1,10 @@
 import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type {
+  ReservationCheckoutCustomerForm,
+  ReservationContactValues,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import type { ReservationOrderIssuanceData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import type { FormEvent } from "react";
 import type {
   FieldErrors,
@@ -14,12 +20,6 @@ import type {
 import type { CheckoutSummary } from "@/features/checkout/checkout-summary";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
-import type {
-  ReservationCheckoutCustomerForm,
-  ReservationContactValues,
-} from "@/features/reservation/reservation-existing-customer";
-import type { ReservationOrderIssuanceData } from "@/features/reservation/reservation-order";
 import {
   getInvalidFormFields,
   type InvalidFormField,

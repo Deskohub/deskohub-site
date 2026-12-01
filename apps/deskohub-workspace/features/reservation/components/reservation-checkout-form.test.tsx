@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { ReservationExistingCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Schema } from "effect";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -15,7 +16,6 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import type { ReservationExistingCustomerForm } from "../reservation-existing-customer";
 import type { useReservationCheckout } from "./use-reservation-checkout";
 
 const adaEmail = testEmailAddress("ada");

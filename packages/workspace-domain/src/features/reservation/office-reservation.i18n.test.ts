@@ -1,12 +1,14 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { Result, Schema } from "effect";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "../../shared/utils/temporal";
 import {
   getWorkspaceOfficeProductKey,
   workspaceOfficeProductKeySchema,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation";
-import { Result, Schema } from "effect";
+} from "./office-reservation";
 import {
   getOfficeReservationDayCount,
   getOfficeReservationDefaultValues,
@@ -24,7 +26,7 @@ import {
   officeReservationSchema,
   storedOfficeReservationDetailsSchema,
   workspaceOfficeProductIdentitySchema,
-} from "./office-reservation";
+} from "./office-reservation.i18n";
 import { getCurrentWorkspaceDate } from "./reservation-date";
 
 const testEmailAddressForAda = testEmailAddress("ada");
@@ -78,7 +80,9 @@ describe("office reservation", () => {
       const reservation = getOfficeReservationOrder(result.success);
       expect(getOfficeReservationDayCount(reservation)).toBe(3);
       expect(reservation.endsOn).toBe(
-        Temporal.PlainDate.from(startsOn).add({ days: 2 }).toString()
+        plainDateStringSchema.make(
+          Temporal.PlainDate.from(startsOn).add({ days: 2 }).toString()
+        )
       );
       expect(result.success.seats).toBe(3);
     }
@@ -298,8 +302,8 @@ describe("office reservation", () => {
         endsOn: "2026-03-29",
       })
     ).toEqual({
-      startsAt: "2026-03-28T23:00:00Z",
-      endsAt: "2026-03-29T22:00:00Z",
+      startsAt: instantStringSchema.make("2026-03-28T23:00:00Z"),
+      endsAt: instantStringSchema.make("2026-03-29T22:00:00Z"),
     });
   });
 

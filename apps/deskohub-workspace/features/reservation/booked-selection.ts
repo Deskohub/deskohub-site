@@ -1,11 +1,11 @@
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
+import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { Match, Option } from "effect";
 import type { BookedReservation } from "@/features/reservation/backend/booked-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
 import type { StoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
-import type { ReservationSelection } from "@/features/reservation/selection-path";
-import { tableSelectionLink } from "@/features/reservation/table-selection-link";
 
 /**
  * The selection a stored reservation booked, as its family's reservation-page

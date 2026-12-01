@@ -8,6 +8,12 @@ import {
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import {
+  getCoworkReservationInterval,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import {
   type AccountingDocumentSnapshot,
@@ -21,12 +27,6 @@ import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
-import {
-  getCoworkReservationInterval,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
 import {
   type StoredWorkspaceReservationDetails,
   workspaceReservationIdSchema,

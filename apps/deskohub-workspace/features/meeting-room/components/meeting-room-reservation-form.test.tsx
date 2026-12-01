@@ -9,6 +9,10 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  meetingRoomReservationDefaultValues,
+  normalizedMeetingRoomReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -34,10 +38,6 @@ import {
   continueAndSubmitReservation,
   mockReservationCheckoutStep,
 } from "@/features/reservation/components/reservation-checkout-step.test-utils";
-import {
-  meetingRoomReservationDefaultValues,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@/features/reservation/meeting-room-reservation";
 import {
   getMeetingRoomReservationDurationKey,
   type MeetingRoomReservationDuration,

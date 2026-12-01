@@ -1,12 +1,17 @@
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
+import { workspaceSiteConstants } from "../../shared/utils/site-constants";
+import {
+  localDateTimeSchema,
+  plainDateStringSchema,
+} from "../../shared/utils/temporal";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
-} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
-import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
-import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
-import { m } from "@/features/i18n";
-import { getMeetingRoomEarlySetupField } from "@/features/reservation/meeting-room-early-setup";
+} from "../accounting/reservation-billing-selection.i18n";
+import { workspaceMeetingRoomCatalog } from "../checkout/product-catalog";
+import { getMeetingRoomEarlySetupField } from "./meeting-room-early-setup";
+import type { StoredMeetingRoomReservationDetails } from "./meeting-room-reservation";
 import {
   getMeetingRoomReservationDuration,
   getMeetingRoomReservationDurationKey,
@@ -14,25 +19,20 @@ import {
   type MeetingRoomReservationDuration,
   meetingRoomReservationDurationKeySchema,
   meetingRoomReservationDurationSchema,
-} from "@/features/reservation/meeting-room-reservation-duration";
+} from "./meeting-room-reservation-duration";
 import {
   getMeetingRoomReservationInterval,
   getMeetingRoomStartDateTime,
-} from "@/features/reservation/meeting-room-reservation-time";
-import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
+} from "./meeting-room-reservation-time";
+import { reservationCustomerSchema } from "./reservation-contact.i18n";
 import {
   getReservationIntervalNormalization,
   hasReservationIntervalEnded,
   reservationTimestampInputSchema,
   wholeHourReservationInstantSchema,
-} from "@/features/reservation/reservation-interval";
-import type { ReservationInterval } from "@/features/reservation/reservation-interval-domain";
-import { meetingRoomReservationKind } from "@/features/reservation/reservation-kind";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import {
-  localDateTimeSchema,
-  plainDateStringSchema,
-} from "@/shared/utils/temporal";
+} from "./reservation-interval";
+import type { ReservationInterval } from "./reservation-interval-domain";
+import { meetingRoomReservationKind } from "./reservation-kind";
 
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
 
@@ -51,9 +51,9 @@ export const meetingRoomReservationOrderInputSchema = (
     earlySetup: Schema.optionalKey(Schema.Boolean),
   });
 
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+import { normalizedMeetingRoomReservationOrderSchema } from "./normalized-reservation-order";
 
-export { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+export { normalizedMeetingRoomReservationOrderSchema } from "./normalized-reservation-order";
 
 export type MeetingRoomReservationOrderInput = ReturnType<
   typeof meetingRoomReservationOrderInputSchema
@@ -65,7 +65,7 @@ export {
   getMeetingRoomAdvertisedPriceReservation,
   getMeetingRoomReservationDetails,
   meetingRoomAdvertisedPriceReservationSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
+} from "./meeting-room-reservation-pricing";
 
 export type MeetingRoomReservationProductInput = Pick<
   MeetingRoomReservationOrderInput,
@@ -75,7 +75,7 @@ export type MeetingRoomReservationProductInput = Pick<
 export {
   type StoredMeetingRoomReservationDetails,
   storedMeetingRoomReservationDetailsSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
+} from "./meeting-room-reservation";
 
 export const getStoredMeetingRoomReservationDetails = ({
   duration,

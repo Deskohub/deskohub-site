@@ -29,6 +29,7 @@ import {
   WorkspaceCustomerApi,
 } from "@deskohub/workspace-customer-api";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import {
@@ -58,7 +59,6 @@ import {
   type ReservationAccessViewModel,
 } from "@/features/reservation/backend/reservation-access.service";
 import type { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
-import { tableReservationDetailsSchema } from "@/features/reservation/table-reservation";
 import { getTableReservationDurationMinutes } from "@/features/reservation/table-reservation-time";
 import { resendAuthorizedReservationInvitation } from "@/features/reservation-invitees/backend/resend-reservation-invitation";
 import {

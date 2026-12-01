@@ -1,4 +1,4 @@
-import { getOfficeReservationMaximumEndsOn } from "@/features/reservation/office-reservation";
+import { getOfficeReservationMaximumEndsOn } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import { getWorkspaceAvailabilityRange } from "@/features/reservation/workspace-availability";
 

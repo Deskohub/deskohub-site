@@ -1,6 +1,7 @@
 import "server-only";
 
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+import { getTableAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -12,7 +13,6 @@ import {
 import type { Locale } from "@/features/i18n";
 import { pagePreloadDeadline } from "@/features/reservation/backend/page-preload";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { getTableAdvertisedPriceReservation } from "@/features/reservation/table-reservation";
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
 import { loadAdvisoryTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-advisory-capacity";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";

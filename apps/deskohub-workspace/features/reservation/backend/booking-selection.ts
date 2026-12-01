@@ -1,3 +1,14 @@
+import {
+  getCoworkAdvertisedPriceReservation,
+  isCoworkOpenSpaceDayCutoffReached,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { meetingRoomStartDateTimeSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { getOfficeReservationMaximumDayCount } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
+import {
+  getTableAdvertisedPriceReservation,
+  type TableReservationDetails,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Data, Effect, Match, Option, Schema } from "effect";
 import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import {
@@ -20,16 +31,11 @@ import {
 } from "@/features/reservation/bookable-dates";
 import { getBookedSelection } from "@/features/reservation/booked-selection";
 import {
-  getCoworkAdvertisedPriceReservation,
-  isCoworkOpenSpaceDayCutoffReached,
-} from "@/features/reservation/cowork-reservation";
-import {
   type CoworkStay,
   isOvernightCoworkStay,
   overnightCoworkStayTier,
 } from "@/features/reservation/cowork-stay";
 import { getMeetingRoomDurationAdvertisedPriceRequests } from "@/features/reservation/meeting-room-advertised-price";
-import { meetingRoomStartDateTimeSchema } from "@/features/reservation/meeting-room-reservation";
 import {
   getMeetingRoomReservationDuration,
   getMeetingRoomReservationDurationKey,
@@ -42,7 +48,6 @@ import {
   getMeetingRoomReservationInterval,
 } from "@/features/reservation/meeting-room-reservation-time";
 import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
-import { getOfficeReservationMaximumDayCount } from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { hasReservationIntervalEnded } from "@/features/reservation/reservation-interval";
 import type { ReservationInterval } from "@/features/reservation/reservation-interval-domain";
@@ -53,11 +58,6 @@ import {
   tableReservationKind,
   type WorkspaceReservationKind,
 } from "@/features/reservation/reservation-kind";
-import type { ReservationSelection } from "@/features/reservation/selection-path";
-import {
-  getTableAdvertisedPriceReservation,
-  type TableReservationDetails,
-} from "@/features/reservation/table-reservation";
 import {
   getTableReservationInterval,
   isTableReservationBookable,

@@ -2,6 +2,10 @@ import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  getTableAdvertisedPriceReservation,
+  normalizedTableReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { tableSeatsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Match, Result, Schema } from "effect";
 import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
@@ -12,10 +16,6 @@ import {
   validateOfficePeople,
 } from "@/features/office/office-people";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
-import {
-  getTableAdvertisedPriceReservation,
-  normalizedTableReservationOrderSchema,
-} from "@/features/reservation/table-reservation";
 import {
   getTableReservationInterval,
   isTableReservationBookable,

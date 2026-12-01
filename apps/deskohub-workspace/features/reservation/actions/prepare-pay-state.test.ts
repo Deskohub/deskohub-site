@@ -24,6 +24,19 @@ import {
   type ReservationBillingSelectionInput,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import {
+  meetingRoomAdvertisedPriceReservationSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import {
+  normalizedOfficeReservationOrderSchema,
+  type OfficeReservationOrderInput,
+  officeAdvertisedPriceReservationSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -122,19 +135,6 @@ import {
   dotyposHoldFixture,
   workspaceReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import {
-  normalizedOpenSpaceCoworkReservationOrderSchema,
-  normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
-import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@/features/reservation/meeting-room-reservation";
-import {
-  normalizedOfficeReservationOrderSchema,
-  type OfficeReservationOrderInput,
-  officeAdvertisedPriceReservationSchema,
-} from "@/features/reservation/office-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewSandbox } from "@/features/review-accounts";

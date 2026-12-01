@@ -1,12 +1,10 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Schema } from "effect";
 import {
   getCoworkReservationDefaultValues,
   normalizedCoworkReservationOrderSchema,
-} from "./cowork-reservation";
+} from "./cowork-reservation.i18n";
 import { coworkSelectionLink } from "./cowork-selection-link";
 import { setReservationSelectionSearchParams } from "./reservation-checkout-query";
 
@@ -272,6 +270,7 @@ describe("cowork offer links", () => {
       date: undefined,
       coffee: undefined,
       monitorOption: undefined,
+      stay: undefined,
     });
   });
 });
@@ -344,7 +343,7 @@ describe("coworkSelectionLink.fromStored", () => {
     const selection = coworkSelectionLink.fromStored({
       kind: "cowork",
       entryTier: "reserved-desk",
-      coffee: false,
+      coffee: true,
       reservedFrom: Temporal.Instant.from("2099-06-12T10:00:00Z"),
       reservedUntil: Temporal.Instant.from("2099-06-13T10:00:00Z"),
     });
@@ -366,7 +365,7 @@ describe("coworkSelectionLink.fromStored", () => {
       coworkSelectionLink.fromStored({
         kind: "cowork",
         entryTier: "reserved-desk",
-        coffee: false,
+        coffee: true,
         reservedFrom,
         reservedUntil,
       })?.stay

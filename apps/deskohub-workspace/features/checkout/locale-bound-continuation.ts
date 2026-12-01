@@ -3,13 +3,13 @@ import {
   getLocaleFromPathname,
   stripLocaleFromPathname,
 } from "@deskohub/i18n/pathname";
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Schema } from "effect";
 import { payStateTokenQueryParam } from "@/features/checkout/pay-state-token-query";
 import type { Locale } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { entryPackCheckoutPath } from "@/features/passes/routes";
 import { reservationAccessTokenQueryParam } from "@/features/reservation/reservation-access-token";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 import {
   coworkReservationPath,
   meetingRoomReservationPath,

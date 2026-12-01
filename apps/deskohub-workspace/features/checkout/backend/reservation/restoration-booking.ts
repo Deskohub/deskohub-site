@@ -2,6 +2,8 @@ import "@/shared/polyfills/temporal";
 
 import type { DotyposReservationBooking } from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { tableDurationMinutesSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Data, Effect, Match, Option, Schema } from "effect";
 import type { AccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
@@ -11,13 +13,11 @@ import {
   decodeBookedReservation,
 } from "@/features/reservation/backend/booked-reservation";
 import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { getBookedCoworkStay } from "@/features/reservation/cowork-stay";
 import {
   getMeetingRoomReservationInterval,
   getMeetingRoomStartDateTime,
 } from "@/features/reservation/meeting-room-reservation-time";
-import { getOfficeReservationSelection } from "@/features/reservation/office-reservation";
 import type { StoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import type { ReservationInterval } from "@/features/reservation/reservation-interval";

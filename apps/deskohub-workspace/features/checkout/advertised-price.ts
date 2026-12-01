@@ -1,5 +1,9 @@
 import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { checkoutSummarySchema } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
+import { coworkAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { officeAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { tableAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Schema } from "effect";
 import {
   getWorkspaceProductKey,
@@ -10,10 +14,6 @@ import { meetingRoomReservationQuoteSchema } from "@/features/checkout/reservati
 import { officeReservationQuoteSchema } from "@/features/checkout/reservation-quote-office";
 import { tableReservationQuoteSchema } from "@/features/checkout/reservation-quote-table";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
-import { coworkAdvertisedPriceReservationSchema } from "@/features/reservation/cowork-reservation";
-import { meetingRoomAdvertisedPriceReservationSchema } from "@/features/reservation/meeting-room-reservation";
-import { officeAdvertisedPriceReservationSchema } from "@/features/reservation/office-reservation";
-import { tableAdvertisedPriceReservationSchema } from "@/features/reservation/table-reservation";
 import type { Money } from "@/shared/money/money";
 
 const advertisedPriceRequestBaseSchema = Schema.Struct({

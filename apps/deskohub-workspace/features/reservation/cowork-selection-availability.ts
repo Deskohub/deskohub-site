@@ -1,5 +1,5 @@
+import type { CoworkReservationInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import type { WorkspaceProductMonitorOption } from "@/features/checkout/product-catalog";
-import type { CoworkReservationInput } from "@/features/reservation/cowork-reservation";
 import {
   getAllowedMonitorOptionsForCoworkTier,
   type WorkspaceCoworkAvailabilityTarget,
