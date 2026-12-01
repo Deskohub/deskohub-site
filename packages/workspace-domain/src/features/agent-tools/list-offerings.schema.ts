@@ -35,6 +35,12 @@ export const agentOfferingSchema = Schema.Struct({
     description:
       "Public sale discount included in advertised_price; zero without one.",
   }),
+  following_hour_price: Schema.optionalKey(
+    agentToolMoneySchema.annotate({
+      description:
+        "Team Table only: regular price added for every hour after the first, billed in 15-minute steps.",
+    })
+  ),
   seat_price: Schema.optionalKey(agentToolMoneySchema),
   max_seats: Schema.optionalKey(Schema.Int),
   max_duration_hours: Schema.optionalKey(Schema.Int),

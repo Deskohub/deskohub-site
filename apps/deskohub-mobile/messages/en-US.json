@@ -1095,7 +1095,23 @@
   "booking_checkout_line_team_table": "Team Table",
   "booking_team_table_for_seats": "Table for {seats}",
   "booking_team_table_size": "Table size",
-  "booking_team_table_rate": "{base} + {hourly}/hour",
+  "booking_team_table_first_hour_rate": "{price} for first hour",
+  "booking_team_table_following_hour_rate": "+ {price} for every following hour",
+  "booking_team_table_billing_note": "Billed in 15-minute steps. Bookings under 1 hour cost less.",
+  "booking_team_table_first_hour_line": "First hour",
+  "booking_team_table_additional_time_line": "Additional time · {duration}",
+  "booking_team_table_short_booking_line": "Team Table · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hr",
+        "countPlural=other": "{count} hrs"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} min",
   "booking_team_table_start": "Start time",
   "booking_team_table_end": "End time",
   "booking_team_table_next_day": "{time} next day",
@@ -1106,8 +1122,6 @@
   "reservations_table_invitee_added": "{email} was added to the reservation.",
   "reservations_table_invitee_closed": "You can only add invitees to a confirmed Team Table reservation before it ends.",
   "reservations_table_invitee_capacity": "All the seats are taken.",
-  "booking_team_table_base_fee": "Base booking fee",
-  "booking_team_table_usage_fee": "Usage fee",
   "reservations_table_invitee_duplicate": "This email address is already on the reservation.",
   "booking_team_table_date_unavailable": "No table of this size is available on this date.",
   "booking_team_table_no_times": "No times are available on this date.",

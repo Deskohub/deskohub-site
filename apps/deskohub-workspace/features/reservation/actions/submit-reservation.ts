@@ -9,6 +9,7 @@ import {
   withReservationSubmitVerification,
 } from "@/features/reservation/actions/submit-reservation-composition";
 import { submitReservationSchema } from "@/features/reservation/actions/submit-reservation-input";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 
@@ -24,7 +25,9 @@ const submitReservationAction = defineWorkspaceAction(
       Effect.gen(function* () {
         const { transport, preview } = yield* checkoutBackend;
         return transport === "local"
-          ? yield* submitReservationLocally(input)
+          ? yield* submitReservationLocally(input).pipe(
+              Effect.provide(VercelQueuePublisher)
+            )
           : yield* submitReservationRemotely(input, preview);
       })
     ).pipe(Effect.provide(ReferralReleaseGateRequest))

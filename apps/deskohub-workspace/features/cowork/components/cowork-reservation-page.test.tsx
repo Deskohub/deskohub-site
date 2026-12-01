@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getCoworkBookingPasses,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Effect, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
@@ -35,10 +39,6 @@ import { Button } from "@/shared/components/ui/button";
 import { currencyCZK } from "@/shared/money/currencies";
 import { moneyMajorAmount } from "@/shared/money/money";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import {
-  getCoworkBookingPasses,
-  noCoworkBookingPasses,
-} from "../cowork-entry-packs";
 
 const janEmail = testEmailAddress("jan");
 

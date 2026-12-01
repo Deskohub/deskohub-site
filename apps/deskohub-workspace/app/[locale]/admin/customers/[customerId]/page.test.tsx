@@ -16,6 +16,7 @@ import { within } from "@testing-library/react";
 import { Schema } from "effect";
 import { prerender } from "react-dom/static";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
+import { toAdminDotyposCustomer } from "@/features/administration/customer-identity";
 import { loadFixtureReservations } from "@/features/administration/fixtures";
 import type { AdministrationCustomerLookup } from "@/features/administration/page-data.server";
 import type { AdminCustomerDiscountSections } from "@/features/discounts/admin/discount-administration.service";
@@ -58,8 +59,10 @@ const customer = Schema.decodeSync(DotyposCustomerSchema)({
 const customerName = "Alex Example";
 const found: AdministrationCustomerLookup = {
   kind: "found",
-  customer,
-  readAt: new Date("2026-08-01T08:00:00.000Z"),
+  customer: toAdminDotyposCustomer(
+    customer,
+    new Date("2026-08-01T08:00:00.000Z")
+  ),
 };
 
 const sections: AdminCustomerDiscountSections = {

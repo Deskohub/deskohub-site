@@ -16,6 +16,7 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 
 /**
@@ -47,4 +48,4 @@ export const CustomerAgentToolsLive = Layer.mergeAll(
   ReviewSandbox.Live,
   ReservationInvitees.Default,
   SealedStateKeys.Default
-);
+).pipe(Layer.provide(VercelQueuePublisher));

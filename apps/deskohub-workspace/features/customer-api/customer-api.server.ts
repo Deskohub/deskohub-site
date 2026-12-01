@@ -4,7 +4,7 @@ import { WorkspaceCustomerApiWithTeamTable } from "@deskohub/workspace-customer-
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
-import { CustomerRequestOrigins } from "@/features/account/backend/auth/customer-request-origins.service";
+import { workspaceCustomerRequestOrigins } from "@/features/account/backend/auth/customer-request-origins.service";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
@@ -82,7 +82,7 @@ const provideWorkspaceCustomerApiServices = <A, E, R>(
         CustomerBookingCheckoutLayers.Live,
         CustomerPassLayers.Live,
         CustomerAuthentication.Default,
-        CustomerRequestOrigins.Default,
+        workspaceCustomerRequestOrigins,
         RequestBudget.Live
       )
     )

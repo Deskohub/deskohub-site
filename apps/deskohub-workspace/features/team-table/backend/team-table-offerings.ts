@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
 import { Effect } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -11,7 +12,7 @@ import {
   getTableReservationProductIdentity,
 } from "@/features/reservation/table-reservation";
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
-import { loadAdvisoryTeamTableSeatCapacities } from "./team-table-advisory-capacity";
+import { getTableFollowingHourAmount } from "@/features/team-table/team-table-hourly-price";
 import { TeamTableReleaseGate } from "./team-table-release-gate";
 
 /** One one-hour advertised price per configured table size. */
@@ -48,6 +49,7 @@ export const loadTeamTableOfferings = Effect.fn("teamTable.loadOfferings")(
               name,
               price: payment.undiscountedPrice,
               advertisedPrice: getPublicOfferingAdvertisedPrice(payment),
+              followingHourPrice: getTableFollowingHourAmount(seats),
               discountsComplete,
             }))
           );
