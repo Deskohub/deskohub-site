@@ -848,4 +848,9 @@ export class ReservationAccessRepository extends Context.Service<
   );
 
   static WithSecureRandom = this.Default.pipe(Layer.provide(NodeCrypto.layer));
+
+  /** The repository over the Workspace database. */
+  static Live = this.WithSecureRandom.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
+  );
 }

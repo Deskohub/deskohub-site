@@ -1,3 +1,4 @@
+import { loadTeamTableOfferings } from "@deskohub/workspace-backend/features/team-table/backend/team-table-offerings";
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import {
   getPublicOfferingSelection,
@@ -9,7 +10,6 @@ import { loadPublicOfferings } from "@/features/checkout/backend/checkout/public
 import { type Locale, m } from "@/features/i18n";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
 import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import { loadTeamTableOfferings } from "@/features/team-table/backend/team-table-offerings";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
   agentToolLocaleField,

@@ -1,11 +1,11 @@
 import { type Locale, m } from "@/features/i18n";
 import { isCoworkUnlimitedAutoRenewalEnabled } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
-import { offersUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal";
 import {
   unlimitedPassDays,
   unlimitedPassOffers,
 } from "@/features/passes/pass-offer";
 import { getPassTierName } from "@/features/passes/pass-offer.i18n";
+import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
 import { getUnlimitedPassPriceCopy } from "../unlimited-pass-price-copy";
 import { UnlimitedPassPurchaseButton } from "./unlimited-pass-purchase-button";
 

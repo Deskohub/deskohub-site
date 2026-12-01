@@ -16,6 +16,7 @@ import {
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Config, Context, Data, Effect, Layer, Match, Option } from "effect";
 import type { WorkspaceTransaction } from "../../../db/database.service";
+import { WorkspaceIgloohomeLayer } from "../../../shared/backend/config/igloohome.config";
 import type { IssuedReservationAccess } from "../reservation-access";
 import {
   getIgloohomeAccessWindow,
@@ -649,5 +650,12 @@ export class ReservationAccessService extends Context.Service<
         ),
       });
     })
+  );
+
+  /** The service over the Workspace database and configured Igloohome. */
+  static Live = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(ReservationAccessRepository.Live, WorkspaceIgloohomeLayer)
+    )
   );
 }

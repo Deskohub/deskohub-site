@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadTeamTableOfferings } from "@deskohub/workspace-backend/features/team-table/backend/team-table-offerings";
 import {
   CustomerBookingDateOutOfRange,
   CustomerBookingSelectionInvalid,
@@ -43,7 +44,6 @@ import {
   getTableSlotsQuery,
 } from "@/features/reservation/workspace-availability";
 import { addAuthorizedReservationInvitees } from "@/features/reservation-invitees/backend/add-reservation-invitees";
-import { loadTeamTableOfferings } from "@/features/team-table/backend/team-table-offerings";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { providePerRequest } from "@/shared/backend/provide-per-request";
 import { currentInstant, plainDateStringSchema } from "@/shared/utils/temporal";

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   getTableBaseAmount,
   getTableUsageAmount,
-} from "@/features/checkout/table-product-catalog";
+} from "../checkout/table-product-catalog";
 import {
   getTableFirstHourAmount,
   getTableFollowingHourAmount,

@@ -8,8 +8,10 @@ import {
 import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
 import { Effect, Layer } from "effect";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { getTeamTableSeatCapacities } from "./team-table-capacity";
-import { loadTeamTableSeatCapacities } from "./team-table-capacity.server";
+import {
+  getTeamTableSeatCapacities,
+  loadTeamTableSeatCapacities,
+} from "./team-table-capacity";
 
 const makeTable = (
   id: string,
