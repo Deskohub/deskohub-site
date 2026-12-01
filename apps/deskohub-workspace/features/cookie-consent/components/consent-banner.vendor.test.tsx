@@ -19,7 +19,7 @@ import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-conse
 import { resolveSilentAnalyticsGrant } from "@/features/legal/backend/analytics-consent-mirror";
 import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 import {
   registerWorkspaceComponentTestEnv,

@@ -17,7 +17,7 @@ import type { Locale } from "@/features/i18n";
 import {
   createReservationAccessToken,
   openReservationAccessToken,
-} from "@/features/reservation/backend/reservation-access-token";
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   type ReservationAuthorizationInput,
   ReservationAuthorizationService,

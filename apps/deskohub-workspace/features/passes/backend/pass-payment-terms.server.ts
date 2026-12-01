@@ -4,7 +4,7 @@ import { PaymentSubmitDocuments } from "@deskohub/workspace-backend/features/che
 import { Effect, Layer } from "effect";
 import { type Locale, locales } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { offersUnlimitedAutoRenewal } from "./unlimited-auto-renewal";
 
 const document = (

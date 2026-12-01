@@ -11,7 +11,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { liveInvoiceStanding } from "@/features/accounting/admin/invoice-administration.service.test-utils";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import {
   type WorkspaceReservation,

@@ -7,7 +7,7 @@ import { visitorConsent } from "@/features/cookie-consent/visitor-consent";
 import { type Locale, m } from "@/features/i18n";
 import { saveAccountAnalyticsPreference } from "@/features/legal/actions";
 import type { AnalyticsPreferenceState } from "@/features/legal/analytics-preference";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { GuardedLink } from "@/shared/components/guarded-link";
 import { PreferenceRow } from "@/shared/components/ui/preference-row";
 import { Switch } from "@/shared/components/ui/switch";

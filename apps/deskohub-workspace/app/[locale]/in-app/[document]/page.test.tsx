@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { legalDocumentKeys } from "@/features/legal/legal-document-path";
+import { legalDocumentKeys } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { getLegalDocumentSummary } from "@/features/legal/legal-document-summaries";
 
 mock.module("server-only", () => ({}));

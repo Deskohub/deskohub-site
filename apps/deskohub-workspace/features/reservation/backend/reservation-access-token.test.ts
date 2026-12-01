@@ -9,7 +9,7 @@ import { reservationAccessTokenSchema } from "@/features/reservation/reservation
 import {
   createReservationAccessToken,
   openReservationAccessToken,
-} from "./reservation-access-token";
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 
 const secret = Buffer.alloc(32, 9);
 const orderId = workspaceReservationIdSchema.make("reservation-1");

@@ -14,7 +14,7 @@ import {
 } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { clearReferralCodeCookie } from "@/features/referrals/referral-code-cookie";

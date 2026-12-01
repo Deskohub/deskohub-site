@@ -18,7 +18,7 @@ import {
   getReservationAccessCookieName,
   openReservationAccessCookie,
 } from "./reservation-access-cookie";
-import { createReservationAccessToken } from "./reservation-access-token";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 
 mock.module("@vercel/oidc", () => ({
   getVercelOidcToken: async () => "synthetic-vercel-identity",

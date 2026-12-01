@@ -25,10 +25,8 @@ import {
   localeCookieName,
   locales,
 } from "@/features/i18n/routing";
-import {
-  findLegalDocumentOfPathname,
-  getInAppLegalDocumentPath,
-} from "@/features/legal/legal-document-path";
+import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
+import { getInAppLegalDocumentPath } from "@/features/legal/legal-document-path";
 import { entryPackCheckoutPath } from "@/features/passes/routes";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";
 import {

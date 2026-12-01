@@ -4,7 +4,7 @@ import {
   getLegalDocumentVersion,
   legalDocumentHashAlgorithm,
 } from "./document-version";
-import { getLegalDocumentPath } from "./legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 
 /** The documents a customer accepts when they submit a payment. */

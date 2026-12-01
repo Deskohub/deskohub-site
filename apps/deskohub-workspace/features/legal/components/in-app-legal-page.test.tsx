@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocument } from "../content";
-import type { LegalDocumentKey } from "../legal-document-path";
+import type { LegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { InAppLegalPage } from "./in-app-legal-page";
 import { LegalPage } from "./legal-page";
 

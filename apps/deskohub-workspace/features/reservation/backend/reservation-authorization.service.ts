@@ -18,7 +18,7 @@ import {
   openReservationAccessCookie,
   type ReservationAccessCookieOptions,
 } from "./reservation-access-cookie";
-import { openReservationAccessToken } from "./reservation-access-token";
+import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   openReservationInvitationCookie,
   openReservationInvitationToken,

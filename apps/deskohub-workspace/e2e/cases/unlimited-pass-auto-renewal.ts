@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { Effect } from "effect";
 import { getAccountSectionPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import {
   getUnlimitedPassPrice,
   unlimitedPassDays,

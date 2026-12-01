@@ -23,7 +23,7 @@ import {
   isCustomerOwnAuthor,
   type ReservationAuthor,
 } from "@/features/account";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   getReservationAccessPath,
   getReservationInvoicePath,

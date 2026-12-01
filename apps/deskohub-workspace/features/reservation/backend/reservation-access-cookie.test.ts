@@ -18,7 +18,7 @@ import {
   sealReservationAccessCookie,
   writeReservationAccessCookie,
 } from "./reservation-access-cookie";
-import { openReservationAccessToken } from "./reservation-access-token";
+import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 
 const secret = Buffer.alloc(32, 13);
 const orderId = workspaceReservationIdSchema.make("reservation-cookie-1");

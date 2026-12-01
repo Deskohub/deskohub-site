@@ -29,7 +29,7 @@ import {
   reservationAccessCookieMaxAgeMilliseconds,
   sealReservationAccessCookie,
 } from "./reservation-access-cookie";
-import { createReservationAccessToken } from "./reservation-access-token";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   type ReservationAuthorizationInput,
   ReservationAuthorizationService,

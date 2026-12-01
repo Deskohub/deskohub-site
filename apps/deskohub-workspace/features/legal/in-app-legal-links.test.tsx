@@ -7,10 +7,8 @@ import { isOpenedFromApp } from "@/shared/utils/opened-from-app";
 import { getCanonicalLegalDocument } from "./canonical-document";
 import { getLegalDocument } from "./content";
 import { keepLegalLinksInApp } from "./in-app-legal-links";
-import {
-  findLegalDocumentOfPathname,
-  legalDocumentKeys,
-} from "./legal-document-path";
+import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
+import { legalDocumentKeys } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 
 const hrefsOf = (html: string) =>
   [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) =>

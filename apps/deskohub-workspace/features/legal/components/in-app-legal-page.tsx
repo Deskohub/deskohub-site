@@ -2,7 +2,7 @@ import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
 import { getServedLegalDocument } from "../content.server";
 import { keepLegalLinksInApp } from "../in-app-legal-links";
-import type { LegalDocumentKey } from "../legal-document-path";
+import type { LegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { LegalDocumentSections } from "./legal-document-sections";
 
 type InAppLegalPageProps = {

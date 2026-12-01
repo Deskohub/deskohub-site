@@ -14,7 +14,7 @@ import {
 import { env } from "@/env";
 import type { PassPurchaseAccountingSnapshot } from "@/features/accounting/accounting-document-snapshot";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 import { emailKindTags } from "@/shared/backend/email/email-kind";
