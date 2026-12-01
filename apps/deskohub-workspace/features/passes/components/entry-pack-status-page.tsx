@@ -1,3 +1,5 @@
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Check, CircleAlert, Clock, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
@@ -10,6 +12,7 @@ import { formatMoney } from "@/shared/money/money";
 import { workspaceSiteConstants } from "@/shared/utils";
 import {
   formatInstantDateTime,
+  formatPlainDate,
   formatPlainDateRange,
 } from "@/shared/utils/date-time-format";
 import type { EntryPackStatus } from "../backend/entry-pack-status";
@@ -58,12 +61,14 @@ export function EntryPackStatusPage({
   locale,
   status,
   presentation,
+  today = getCurrentWorkspaceDate(Temporal.Now.instant()),
   withdrawal,
 }: {
   readonly allowPurchaseContinuation: boolean;
   readonly locale: Locale;
   readonly status: OrderStatus;
   readonly presentation: "page" | "modal";
+  readonly today?: PlainDate;
   readonly withdrawal?: ContractWithdrawalEntry;
 }) {
   const withdrawn = withdrawal?.status === "withdrawn" ? withdrawal : undefined;
@@ -72,6 +77,14 @@ export function EntryPackStatusPage({
     status.status === "granted" || status.status === "grant_cancelled";
   const unlimited = status.entryCount === null;
   const isPending = status.status === "pending";
+  const isFutureStart =
+    (isPaid || isGrant) &&
+    Temporal.PlainDate.compare(
+      Temporal.PlainDate.from(today),
+      Temporal.PlainDate.from(status.validFrom)
+    ) < 0;
+  const activeAutoRenewal =
+    isPaid && !status.gift ? status.autoRenewal : undefined;
   const retryPath =
     allowPurchaseContinuation && "retryPath" in status
       ? status.retryPath
@@ -248,6 +261,36 @@ export function EntryPackStatusPage({
             </div>
           )}
         </dl>
+        {activeAutoRenewal && (
+          <div className="mt-5 space-y-2 border-t border-navy-blue/10 pt-4">
+            <h3 className="text-sm font-semibold">
+              {m.accountUnlimitedAutoRenewalTitle({}, { locale })}
+            </h3>
+            <p className="text-sm text-navy-blue/80">
+              {m.accountUnlimitedAutoRenewalPlan(
+                {
+                  date: formatPlainDate({
+                    date: Temporal.PlainDate.from(
+                      activeAutoRenewal.nextRenewalOn
+                    ),
+                    locale,
+                  }),
+                  amount: formatMoney(activeAutoRenewal.amount, locale),
+                },
+                { locale }
+              )}
+            </p>
+            <p className="text-sm">
+              <Link
+                className="font-medium underline underline-offset-4"
+                href={`/${locale}/account/passes`}
+                prefetch={false}
+              >
+                {m.unlimitedPassStatusManageAutoRenewal({}, { locale })}
+              </Link>
+            </p>
+          </div>
+        )}
       </div>
       <div className="mt-8 flex flex-wrap gap-3">
         {((isPaid && unlimited && !status.gift) ||
@@ -257,7 +300,9 @@ export function EntryPackStatusPage({
               href={getUnlimitedAccessPath(locale, status.orderId)}
               prefetch={false}
             >
-              {m.unlimitedPassOpenAccess({}, { locale })}
+              {(isFutureStart
+                ? m.unlimitedPassViewDetails
+                : m.unlimitedPassOpenAccess)({}, { locale })}
             </Link>
           </Button>
         )}

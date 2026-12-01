@@ -259,7 +259,11 @@ const toWireStatus = (status: EntryPackStatus) => {
     validFrom: status.validFrom,
     validUntil: status.validUntil,
   };
-  if (!status.gift) return paid;
+  if (!status.gift) {
+    return status.autoRenewal
+      ? { ...paid, autoRenewal: status.autoRenewal }
+      : paid;
+  }
   const { invitation, claimed, maskedHolderEmail } = status;
   return {
     ...paid,

@@ -36,6 +36,11 @@ export type UnlimitedAutoRenewal = {
   readonly amount: Money;
 };
 
+export type ActiveUnlimitedAutoRenewal = {
+  readonly nextRenewalOn: PlainDate;
+  readonly amount: Money;
+};
+
 export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
   accountId: CustomerAccountId,
   orderId?: OrderId
@@ -98,3 +103,20 @@ export const listUnlimitedAutoRenewals = Effect.fn("listUnlimitedAutoRenewals")(
     );
   }
 );
+
+/** Returns the active auto-renewal schedule for a single paid Unlimited order, if any. */
+export const findActiveUnlimitedAutoRenewal = Effect.fn(
+  "findActiveUnlimitedAutoRenewal"
+)(function* (accountId: CustomerAccountId, orderId: OrderId) {
+  const query = yield* ownedUnlimitedAutoRenewals(accountId, orderId);
+  const [row] = yield* query;
+  if (!row || row.cancelledAt || row.prepaidSuccessorOrderId) return undefined;
+  return {
+    nextRenewalOn: row.nextRenewalOn,
+    amount: {
+      value: row.amountValue,
+      exponent: row.amountExponent,
+      currency: row.currency,
+    },
+  } satisfies ActiveUnlimitedAutoRenewal;
+});
