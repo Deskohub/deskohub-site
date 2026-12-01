@@ -37097,7 +37097,7 @@
           "day",
           "overnight"
         ],
-        "description": "The booked cowork stay: overnight for a noon-to-noon Open Space or Reserved Desk booking, day otherwise."
+        "description": "The booked cowork stay: overnight for a noon-to-noon Reserved Desk booking, day otherwise."
       },
       "StoredDiscountId": {
         "type": "string"

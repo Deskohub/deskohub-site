@@ -116,14 +116,14 @@ export type ReservationProductFilter = typeof ReservationProductFilter.Type;
 
 /**
  * The booked stay of a cowork reservation, read from its provider interval
- * and stored tier: an Open Space or Reserved Desk reservation booked from the noon
+ * and stored tier: a Reserved Desk reservation booked from the noon
  * changeover on one Prague date to the next is `overnight`; every other
  * cowork reservation is a `day` stay.
  */
 export const ReservationStay = Schema.Literals(["day", "overnight"]).annotate({
   identifier: "ReservationStay",
   description:
-    "The booked cowork stay: overnight for a noon-to-noon Open Space or Reserved Desk booking, day otherwise.",
+    "The booked cowork stay: overnight for a noon-to-noon Reserved Desk booking, day otherwise.",
 });
 export type ReservationStay = typeof ReservationStay.Type;
 

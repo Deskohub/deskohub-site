@@ -51,11 +51,11 @@ export const unlimitedAutoRenewalSection: LegalSection = {
       období. Při výměně karty, včetně výměny kvůli končící platnosti, musí
       Klient zrušit obnovování a zadat novou objednávku s novou kartou. Během
       zaplaceného období členství je sdílené místo (Open Space) i vyhrazené
-      místo (Reserved Desk) dostupné nepřetržitě. Klient použije aktuální přístupový PIN, který se mění každý
-      den. Na přiděleném vyhrazeném místě může Klient ponechat své věci přes
-      noc, dokud trvá zaplacený přístup. Při skončení přístupu věci odnese, i
-      když se obnovení nezdařilo. Pokud na místě něco zůstane, může si Klient
-      domluvit vyzvednutí na adrese{" "}
+      místo (Reserved Desk) dostupné nepřetržitě. Klient použije aktuální
+      přístupový PIN, který se mění každý den. Na přiděleném vyhrazeném místě
+      může Klient ponechat své věci přes noc, dokud trvá zaplacený přístup. Při
+      skončení přístupu věci odnese, i když se obnovení nezdařilo. Pokud na
+      místě něco zůstane, může si Klient domluvit vyzvednutí na adrese{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href={`mailto:${contactEmail}`}
