@@ -1,22 +1,19 @@
-import { reviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
-
-export { isReviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
-
-import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { getStoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   getWorkspaceMeetingRoomPriceForDuration,
   getWorkspaceProductByTier,
-} from "@/features/checkout/product-catalog";
-import { getStoredCoworkReservationDetails } from "@/features/reservation/cowork-reservation-product";
-import { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
+} from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getStoredCoworkReservationDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
+import { getStoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { getMeetingRoomReservationInterval } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-time";
 import type {
   StoredWorkspaceReservationDetails,
   WorkspaceReservationId,
-} from "@/features/reservation/persistence-contracts";
-import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import type { Money } from "@/shared/money/money";
+} from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import { reviewSampleOrderId } from "./review-sample-order-id";
 
 /**
  * A reservation in a review account's sandbox: a sample the account always
