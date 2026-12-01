@@ -1,29 +1,11 @@
-import { createHmac } from "node:crypto";
-import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
-import type {
-  InviteeNoticeUncertainty,
-  RestoredInviteeAccess,
-} from "@deskohub/workspace-backend/db/schema/reservation-invitee-notices";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeNoticeTransport } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker as Worker } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-worker";
 import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
-import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Redacted, Result } from "effect";
-import {
-  reservationAccessGrants,
-  reservationInviteeNotices,
-  reservationInvitees,
-} from "@/db/schema";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
-import type { InviteeEmail } from "@/features/office/office-people";
-import {
-  type WorkspaceReservationDetails,
-  WorkspaceReservationService,
-} from "@/features/reservation/backend/workspace-reservation.service";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { Layer } from "effect";
+import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WorkspaceServerAnalyticsLayer } from "@/shared/backend/analytics/server-analytics.service";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";

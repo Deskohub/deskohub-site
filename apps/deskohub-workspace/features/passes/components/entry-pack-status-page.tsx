@@ -1,6 +1,6 @@
-import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
+import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { Check, CircleAlert, Clock, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";

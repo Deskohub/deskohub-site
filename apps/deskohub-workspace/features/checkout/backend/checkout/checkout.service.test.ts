@@ -1,10 +1,3 @@
-import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
-import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
-import { PaymentProvidersFromNexi } from "../payment/payment-providers";
-import "@/shared/polyfills/temporal";
-import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
-import "@/shared/testing/workspace-test-env";
-
 import {
   describe,
   expect,
@@ -50,6 +43,7 @@ import {
 } from "@/features/account/backend/customer-account-sections.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
+import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   checkoutSessionIdSchema,
   paymentAttemptIdSchema,
@@ -62,12 +56,10 @@ import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
-import type {
-  CanonicalPromotionCode,
-  DiscountQuote,
-} from "@/features/discounts/contracts";
 import {
+  type CanonicalPromotionCode,
   canonicalPromotionCodeSchema,
+  type DiscountQuote,
   discountIdSchema,
 } from "@/features/discounts/contracts";
 import {
@@ -85,6 +77,7 @@ import {
   getStoredWorkspaceReservationDetails,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { getNexiRequestTimeoutMilliseconds } from "@/shared/backend/config/nexi.config";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
@@ -92,9 +85,13 @@ import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-uti
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import type { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
-import { WorkspacePaidFulfillmentError } from "../fulfillment/reservation-fulfillment.service";
+import {
+  type ReservationFulfillment,
+  WorkspacePaidFulfillmentError,
+} from "../fulfillment/reservation-fulfillment.service";
 import { pendingNexiAttemptFixture } from "../holds/reservation-hold-cleanup.test-utils";
+import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
+import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import type {
   IPaymentAttemptRepository,
   PaymentAttempt,
@@ -125,6 +122,8 @@ import type { PayableReservation } from "./payable-checkout.service";
 import type { PayableCheckoutMock } from "./payable-checkout.service.mock";
 import type { PaymentPageProviderObservation } from "./payment-page-provider-status";
 import { withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
+import "@/shared/polyfills/temporal";
+import "@/shared/testing/workspace-test-env";
 
 /** Runs an effect with these variables over the test process environment. */
 const withEnvironment = (values: Record<string, string>) =>

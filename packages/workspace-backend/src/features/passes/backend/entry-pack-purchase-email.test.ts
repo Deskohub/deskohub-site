@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   EmailConfigTag,
@@ -6,24 +6,28 @@ import {
   type EmailMessage,
   EmailServiceTag,
 } from "@deskohub/email";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer, Schema } from "effect";
-import type { passPurchases } from "@/db/schema";
-import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { m } from "@/features/i18n";
-import { orderIdSchema } from "@/features/order";
-import { moneyCodec } from "@/shared/money/money";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { unlimitedAccessTokenQueryParam } from "../unlimited-access";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
+import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import type { passPurchases } from "../../../db/schema";
+import { sendEntryPackPurchaseEmail } from "./entry-pack-purchase-email";
 import {
   exchangeUnlimitedAccessToken,
   openUnlimitedAccessCookie,
 } from "./unlimited-access-capability";
 
-mock.module("server-only", () => ({}));
-const { sendEntryPackPurchaseEmail } = await import(
-  "./entry-pack-purchase-email"
+const testConfig = ConfigProvider.layer(
+  ConfigProvider.fromUnknown({
+    VERCEL_ENV: "development",
+    WORKSPACE_PUBLIC_ORIGIN: "http://localhost:3000",
+    RESERVATION_ACCESS_TOKEN_SECRET: "synthetic-reservation-access-secret",
+  })
 );
 
 test("emails the holder capability for a self-purchase and buyer status for a gift", async () => {
@@ -87,6 +91,7 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
+            testConfig,
             Layer.succeed(EmailConfigTag, {
               defaultFrom: { email: testEmailAddress("pass-sender") },
             }),
@@ -129,10 +134,12 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     exchangeUnlimitedAccessToken(
       { token, orderId: id, locale: purchase.locale },
       clock
-    )
+    ).pipe(Effect.provide(testConfig))
   );
   const allowsHolder = await Effect.runPromise(
-    openUnlimitedAccessCookie(id, cookie.value, clock)
+    openUnlimitedAccessCookie(id, cookie.value, clock).pipe(
+      Effect.provide(testConfig)
+    )
   );
   expect(allowsHolder(buyerAccountId)).toBe(true);
   expect(allowsHolder(giftHolder)).toBe(false);

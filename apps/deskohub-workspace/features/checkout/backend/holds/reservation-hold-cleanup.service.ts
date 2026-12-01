@@ -1,20 +1,8 @@
-import type { DotyposWriteFailure } from "@deskohub/dotypos";
 import { ReservationHoldCleanupService as HoldCleanup } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup.service";
-import {
-  type ExpectedReservationHold,
-  reservationLogFields,
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { Context, Data, Effect, Layer, Match, Option, Predicate } from "effect";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
-import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
-import {
-  findReservationOrderId,
-  type WorkspaceReservationId,
-} from "@/features/reservation/persistence-contracts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
