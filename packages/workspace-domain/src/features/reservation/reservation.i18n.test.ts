@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import {
   getReservationAvailabilityUnavailableMessage,
   getReservationCheckoutAvailability,

@@ -5,9 +5,9 @@ import {
   type DotyposTable,
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
+import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
 import { Effect, Layer } from "effect";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { loadAdvisoryTeamTableSeatCapacities } from "./team-table-advisory-capacity";
 import { getTeamTableSeatCapacities } from "./team-table-capacity";
 import { loadTeamTableSeatCapacities } from "./team-table-capacity.server";
 
