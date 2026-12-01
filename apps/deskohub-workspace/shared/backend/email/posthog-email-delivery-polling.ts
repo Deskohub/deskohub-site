@@ -20,11 +20,6 @@ import {
   pollPostHogEmailDeliveries,
 } from "./posthog-email-delivery-poll";
 
-export type {
-  PostHogEmailDeliveryPollSummary,
-  PostHogEmailDeliveryPollTrigger,
-} from "./posthog-email-delivery-poll";
-
 import { PostHogEmailStatusReader } from "./posthog-email-status-reader";
 
 /**
