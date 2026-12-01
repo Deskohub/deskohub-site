@@ -1,5 +1,5 @@
+import type { AdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { Effect, Match, Schema } from "effect";
-import type { AdvertisedPrice } from "@/features/checkout/advertised-price";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { getReservationQuoteDiscount } from "@/features/checkout/reservation-quote-schema";
 import { m } from "@/features/i18n";

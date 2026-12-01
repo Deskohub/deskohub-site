@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { officeReservationMaximumDurationHours } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import {
   advertisedCatalogOfferings,
   catalogPriceLines,
 } from "@/features/checkout/public-offerings.test-utils";
 import { type Locale, locales, m } from "@/features/i18n";
-import { officeReservationMaximumDurationHours } from "@/features/reservation/office-reservation";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import {
   markdownLinkUrls,

@@ -1,5 +1,4 @@
 export {
-  type CoworkCoffeeAddonAvailability,
   getCoworkTierCoffeeAddon,
   getCoworkTierWorkstationAddon,
   getWorkspaceMeetingRoomPriceForDuration,
@@ -9,7 +8,6 @@ export {
   getWorkspaceProductByTier,
   getWorkspaceProductCoffeeLinePriceForTier,
   isWorkspaceCoworkCurrentProductTier,
-  isWorkspaceProductMonitorOption,
   type WorkspaceCoworkCurrentTier,
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,

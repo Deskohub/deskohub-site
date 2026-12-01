@@ -1,9 +1,9 @@
 import "server-only";
 
+import type { managePostOrderInvoiceSchema } from "@deskohub/workspace-domain/features/accounting/post-order-invoice";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Effect } from "effect";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
-import type { managePostOrderInvoiceSchema } from "@/features/accounting/post-order-invoice";
 import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";

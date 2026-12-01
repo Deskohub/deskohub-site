@@ -15,6 +15,7 @@ import {
   customerReferralCodeHeader,
   WorkspaceCustomerApiWithTeamTable,
 } from "@deskohub/workspace-customer-api";
+import { getTableReservationProductIdentity } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
@@ -37,7 +38,6 @@ import {
   getBookableDates,
 } from "@/features/reservation/bookable-dates";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { getTableReservationProductIdentity } from "@/features/reservation/table-reservation";
 import {
   getTableAvailabilityQuery,
   getTableSlotsQuery,

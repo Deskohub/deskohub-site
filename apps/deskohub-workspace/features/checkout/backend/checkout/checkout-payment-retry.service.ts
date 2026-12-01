@@ -2,12 +2,12 @@ import {
   makeCheckoutPaymentRetry,
   CheckoutPaymentRetryService as RetryService,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-payment-retry.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";

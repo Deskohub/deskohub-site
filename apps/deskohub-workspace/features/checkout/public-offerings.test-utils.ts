@@ -1,3 +1,8 @@
+import {
+  getPublicCatalogOfferings,
+  type PublicOffering,
+  type PublicOfficeOffer,
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/meeting-room-product-catalog";
 import {
   getCoworkTierCoffeeAddon,
@@ -19,11 +24,6 @@ import {
   getWorkspaceProductTierTitle,
   workspaceProductMonitorDescriptionMessages,
 } from "@/features/checkout/product-catalog.i18n";
-import {
-  getPublicCatalogOfferings,
-  type PublicOffering,
-  type PublicOfficeOffer,
-} from "@/features/checkout/public-offerings";
 import { type Locale, m } from "@/features/i18n";
 import { formatMoney, type Money, moneyWithValue } from "@/shared/money/money";
 

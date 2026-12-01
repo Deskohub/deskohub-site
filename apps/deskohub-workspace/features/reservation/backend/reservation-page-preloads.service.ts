@@ -1,10 +1,10 @@
 import "server-only";
 
-import { Context, Effect, Layer } from "effect";
 import type {
   AdvertisedPriceRequest,
   PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Context, Effect, Layer } from "effect";
 import type {
   PreloadedWorkspaceAvailability,
   WorkspaceAvailabilityQuery,

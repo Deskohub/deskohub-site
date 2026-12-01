@@ -1,11 +1,11 @@
 import "server-only";
 
 import { readPublicPayStatePayment as readPayment } from "@deskohub/workspace-backend/features/checkout/backend/checkout/public-reservation-payment-window";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import type { FioReceivingAccountDisplay } from "../fio/fio-accounts.service";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
 import {
   getWorkspaceOfficeAccessPrice,
@@ -6,7 +7,6 @@ import {
   getWorkspaceProductByTier,
   workspaceProductWorkstationAddonPrice,
 } from "@/features/checkout/product-catalog";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
 import { type Locale, m } from "@/features/i18n";
 import { currencyCZK } from "@/shared/money/currencies";
 import { type Money, moneyMajorAmount } from "@/shared/money/money";
