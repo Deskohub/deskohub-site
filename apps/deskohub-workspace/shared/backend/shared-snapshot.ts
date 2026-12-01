@@ -56,7 +56,7 @@ export interface SharedSnapshotPolicy<A, F> {
  */
 export function readSharedSnapshot<A, E, F = never>(
   operation: string,
-  load: Effect.Effect<A, E, never>,
+  load: Effect.Effect<A, E>,
   { boundary, complete, incomplete, failure }: SharedSnapshotPolicy<A, F>
 ): Promise<A | F> {
   const shared = load.pipe(

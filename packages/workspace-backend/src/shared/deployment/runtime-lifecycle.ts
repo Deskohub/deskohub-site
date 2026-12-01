@@ -1,6 +1,5 @@
 import { subscribe } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
-import { waitUntil } from "@vercel/functions";
 import { Data, type Duration, Effect, Predicate } from "effect";
 
 /**
@@ -31,7 +30,31 @@ export interface RuntimeShutdownHook {
   readonly run: () => Promise<unknown>;
 }
 
+/**
+ * A pool's released connections, as a serverless host reads a pg pool: each
+ * `release` event plus the idle timeout after which the pool closes it.
+ */
+export type DatabaseReleaseSource = EventEmitter & {
+  readonly options: { readonly idleTimeoutMillis: number };
+};
+
+/**
+ * What a serverless host, such as Vercel, does for work and connections that
+ * outlive a response. Without one, the hooks do nothing: a container process
+ * drains pending work and closes pools on SIGTERM itself.
+ */
+export interface RuntimeHost {
+  /** Keeps the invocation running until `work` settles. */
+  readonly waitUntil: (work: Promise<unknown>) => void;
+  /** Keeps the instance awake while `pool` closes released connections. */
+  readonly attachDatabasePool: (pool: DatabaseReleaseSource) => void;
+}
+
 interface RuntimeLifecycle {
+  /** The serverless host, once its boot registered one. */
+  host?: RuntimeHost;
+  /** Every pool's releases, attached to a host registered before or after. */
+  readonly databasePools: Set<DatabaseReleaseSource>;
   /** Work the process must finish before it exits, once it tracks any. */
   readonly pending: Set<Promise<void>>;
   readonly hooks: Map<string, RuntimeShutdownHook>;
@@ -46,6 +69,7 @@ type GlobalWithRuntimeLifecycle = typeof globalThis & {
 const runtimeLifecycle = (): RuntimeLifecycle => {
   const holder: GlobalWithRuntimeLifecycle = globalThis;
   holder[runtimeLifecycleKey] ??= {
+    databasePools: new Set(),
     pending: new Set(),
     hooks: new Map(),
     tracksPending: false,
@@ -56,13 +80,33 @@ const runtimeLifecycle = (): RuntimeLifecycle => {
 const ignoreSettlement = () => undefined;
 
 /**
+ * Registers the serverless host the process runs on, replacing any earlier
+ * one, and attaches every database pool reported so far to it.
+ */
+export const registerRuntimeHost = (host: RuntimeHost): void => {
+  const lifecycle = runtimeLifecycle();
+  lifecycle.host = host;
+  for (const pool of lifecycle.databasePools) host.attachDatabasePool(pool);
+};
+
+/**
+ * Attaches `pool` to the registered serverless host, now or once one
+ * registers. Without a host it only stays listed.
+ */
+export const attachRuntimeDatabasePool = (pool: DatabaseReleaseSource) => {
+  const lifecycle = runtimeLifecycle();
+  lifecycle.databasePools.add(pool);
+  lifecycle.host?.attachDatabasePool(pool);
+};
+
+/**
  * Keeps the runtime serving until `work` settles, after the response if
- * need be. On Vercel this is exactly `waitUntil`. A container process that
+ * need be. On a registered serverless host this is its `waitUntil`. A container process that
  * installed its shutdown (`installRuntimeShutdown`) also waits for the work
  * before it exits; elsewhere nothing else happens.
  */
 export const keepRuntimeAliveUntil = (work: Promise<unknown>): void => {
-  waitUntil(work);
+  runtimeLifecycle().host?.waitUntil(work);
   trackRuntimeWork(work);
 };
 

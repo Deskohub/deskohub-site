@@ -1,6 +1,6 @@
+import { resolveWorkspaceHostCallbackOrigin } from "@deskohub/workspace-backend/shared/deployment/workspace-url.config";
 import {
   getWorkspaceCallbackOrigin,
-  resolveWorkspaceCallbackOrigin,
   resolveWorkspaceDeploymentHosts,
   WorkspaceUrlConfigError,
 } from "@deskohub/workspace-domain/shared/deployment/workspace-url";
@@ -21,14 +21,8 @@ export const workspaceDeploymentHosts = () =>
  * Resolves the callback origin of the running deployment synchronously, for
  * callers such as the proxy that must not start an Effect runtime.
  */
-export const resolveWorkspaceRuntimeCallbackOrigin = () => {
-  const { deploymentUrl, productionUrl } = workspaceDeploymentHosts();
-  return resolveWorkspaceCallbackOrigin({
-    deploymentEnvironment: env.VERCEL_ENV,
-    deploymentUrl,
-    productionUrl,
-  });
-};
+export const resolveWorkspaceRuntimeCallbackOrigin = () =>
+  resolveWorkspaceHostCallbackOrigin(env);
 
 export const getWorkspaceRuntimeCallbackOrigin: Effect.Effect<
   URL,

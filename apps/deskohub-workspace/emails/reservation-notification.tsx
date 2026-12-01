@@ -10,7 +10,8 @@ import {
 } from "./_components/workspace-email-content";
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { reservationNotificationPreviewProps } from "./_fixtures/preview-props";
+import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
+import { createReservationNotificationPreviewProps } from "./_fixtures/preview-props";
 import type { WorkspaceEmailDetail } from "./workspace-email-detail";
 
 export type ReservationNotificationEmailProps = {
@@ -86,6 +87,9 @@ export function ReservationNotificationEmail(
   );
 }
 
-ReservationNotificationEmail.PreviewProps = reservationNotificationPreviewProps;
+setLazyPreviewProps(
+  ReservationNotificationEmail,
+  createReservationNotificationPreviewProps
+);
 
 export default ReservationNotificationEmail;

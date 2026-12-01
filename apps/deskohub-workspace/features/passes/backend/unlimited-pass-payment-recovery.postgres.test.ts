@@ -17,6 +17,8 @@ import {
 } from "@deskohub/email";
 import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
+import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -52,7 +54,6 @@ import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/in
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { AccountingRecordUnavailable } from "@/features/accounting/backend/sealed-accounting-json";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
-import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
@@ -107,7 +108,6 @@ import {
 } from "./pass-purchase-reconciliation";
 import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
-import { cancelUnlimitedAutoRenewal } from "./unlimited-auto-renewal-management";
 import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
@@ -1811,7 +1811,7 @@ const assertReceiptReplay = async (
       Effect.provide(
         Layer.merge(
           servicesFor(provider.service),
-          Layer.mock(ReservationAdministrationService, {})
+          Layer.mock(PassReservationCanceller, {})
         )
       )
     )

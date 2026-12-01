@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
-import customerProject from "../../../project.inlang/settings.json";
+import customerProject from "../../../../../packages/i18n/project.inlang/settings.json";
 import {
   type CatalogText,
   classifyChunks,
@@ -21,7 +21,11 @@ import {
 
 const appDirectory = path.resolve(import.meta.dir, "../../..");
 const nextDirectory = path.join(appDirectory, ".next");
-const administrationMessagesDirectory = path.join(import.meta.dir, "messages");
+const i18nPackageDirectory = path.resolve(appDirectory, "../../packages/i18n");
+const administrationMessagesDirectory = path.join(
+  i18nPackageDirectory,
+  "administration/messages"
+);
 const administrationContractDirectory = path.resolve(
   appDirectory,
   "../../packages/workspace-admin-api/src"
@@ -129,7 +133,7 @@ const customerCatalogTexts = (
       (pattern) =>
         supportedLocales.map(async (locale) => {
           const file = path.resolve(
-            appDirectory,
+            i18nPackageDirectory,
             pattern.replace("{languageTag}", locale)
           );
           return readCatalogTexts(locale, await readFile(file, "utf8"));

@@ -27,7 +27,7 @@ import {
   workspaceReservations,
 } from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
-import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
+import { PassReservationCancellerLive } from "@/features/administration/pass-reservation-canceller";
 import {
   liveOrderPaymentHandlers,
   OrderPaymentHandlers,
@@ -319,7 +319,7 @@ export const runPassPurchaseReconciliation = Effect.fn(
       WorkspaceDatabase.Default,
       WorkspaceDatabaseAdvisoryLock.Default,
       WorkspaceDotyposLayer,
-      ReservationAdministrationService.Live,
+      PassReservationCancellerLive,
       liveOrderPaymentHandlers,
       PaymentProvidersLive,
       ProviderPaymentFinalizationService.Live

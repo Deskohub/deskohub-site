@@ -77,7 +77,7 @@ const intakeSubjectSchema = Schema.Struct({
 type IntakeSubject = typeof intakeSubjectSchema.Type;
 
 /** Events older than this get `failed` receipts instead of a fetch (§5.2). */
-const intakeEventLimit = Temporal.Duration.from({ hours: 24 });
+const intakeEventLimit = () => Temporal.Duration.from({ hours: 24 });
 
 /**
  * The intake unit owning `eventIds`. The key includes the planner instant,
@@ -499,7 +499,7 @@ export const makeIntakeHandler = Effect.gen(function* () {
       const solo =
         new Set(events.map(({ dotyposCustomerId }) => dotyposCustomerId))
           .size === 1 && unit.deadlineMisses >= automationUnitDeadlineMissLimit;
-      const limit = at.subtract(intakeEventLimit);
+      const limit = at.subtract(intakeEventLimit());
       const expired = solo
         ? events
         : events.filter(

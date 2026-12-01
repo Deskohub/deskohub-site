@@ -1,10 +1,8 @@
 import "server-only";
 
 export {
-  attemptUnlimitedPassHolds,
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
-  passDayHold,
   readUnlimitedPassDays,
   reconfirmUnlimitedPassHolds,
   releaseUnlimitedPassDays,

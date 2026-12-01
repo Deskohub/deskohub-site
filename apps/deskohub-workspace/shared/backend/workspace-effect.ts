@@ -1,8 +1,9 @@
 import { NextEffect } from "@deskohub/next-effect";
+import { toWebHandler } from "@deskohub/workspace-backend/shared/web-handler";
 import { ControlFlowPassthrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
-import { NodeHttpServer } from "@effect/platform-node";
+import type { NodeHttpServer } from "@effect/platform-node";
 import { Cause, Data, Effect, Exit, identity, Layer, Result } from "effect";
-import { HttpRouter } from "effect/http";
+import type { HttpRouter } from "effect/http";
 import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import {
@@ -239,15 +240,8 @@ export const findNextControlFlow = (cause: Cause.Cause<unknown>) =>
  * Whether a fallback may answer `cause`: it is neither only interruption nor
  * carries Next.js control flow, both of which must propagate unchanged.
  */
-export const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
+const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
   !Cause.hasInterruptsOnly(cause) && findNextControlFlow(cause) === undefined;
-
-// Backend recovery reads `ControlFlowPassthrough`, which every Workspace run
-// and web handler provides, so it passes Next.js control flow through.
-export {
-  catchRecoverableCause,
-  failuresAsDefects,
-} from "@deskohub/workspace-backend/shared/recoverable-cause";
 
 export const defineWorkspaceTask =
   <Args extends readonly unknown[], A, E>(
@@ -400,31 +394,20 @@ export const toWorkspaceWebHandler = <A, E>(
     | HttpRouter.HttpRouter
     | Layer.Success<typeof NodeHttpServer.layerHttpServices>
   >
-): ((request: Request) => Promise<Response>) => {
-  // A Layer that registers routes or middleware memoizes with the router it
-  // was built for, so a memo map handlers shared would leave a later
-  // handler's router without them.
-  const memoMap = Layer.forkMemoMapUnsafe(workspaceMemoMap);
-  // Effect's web handler starts building its Layer when it's made; made on
-  // the first request, the API builds then, not when a route module loads.
-  let handler: ((request: Request) => Promise<Response>) | undefined;
-  return (request) => {
-    handler ??= HttpRouter.toWebHandler(
-      Layer.mergeAll(
-        api,
-        SharedWorkspaceObservabilityLive,
-        NextControlFlowPassthroughLive,
-        NextRequestHeaderReaderLive
-      ).pipe(Layer.provide(NodeHttpServer.layerHttpServices)),
-      { disableLogger: true, memoMap }
-    ).handler;
-    const response = handler(request);
-    // A container waits for the route's work before it exits, as it does for
-    // a Workspace run.
-    trackRuntimeWork(response);
-    // The handler runs outside the Workspace runtime, so it schedules the
-    // flush a run would.
-    flushAfterResponse(response);
-    return response;
-  };
-};
+): ((request: Request) => Promise<Response>) =>
+  toWebHandler(api, {
+    layer: Layer.mergeAll(
+      SharedWorkspaceObservabilityLive,
+      NextControlFlowPassthroughLive,
+      NextRequestHeaderReaderLive
+    ),
+    memoMap: workspaceMemoMap,
+    onResponse: (response) => {
+      // A container waits for the route's work before it exits, as it does
+      // for a Workspace run.
+      trackRuntimeWork(response);
+      // The handler runs outside the Workspace runtime, so it schedules the
+      // flush a run would.
+      flushAfterResponse(response);
+    },
+  });

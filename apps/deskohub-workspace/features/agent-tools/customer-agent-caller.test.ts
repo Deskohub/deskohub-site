@@ -36,7 +36,9 @@ const databaseProvider = () => ({
   workspaceDatabaseLayer: unreachableDatabase.database,
   workspaceDatabasePool: { options: { max: 4 } },
 });
-mock.module("@/db/database-provider.server", databaseProvider);
+mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+  authDatabasePool: {},
+}));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",
   databaseProvider

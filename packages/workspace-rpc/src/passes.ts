@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { AccountAccessRefused } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
@@ -129,6 +130,31 @@ export const UnlimitedStartDates = Schema.Union([
   }),
 ]);
 
+export const EntryPackGiftInvitationRequest = Schema.Struct({
+  secret: Schema.String,
+});
+
+/** The invitation a gift link prefills sign-in with; null when it is not usable. */
+export const EntryPackGiftInvitation = Schema.NullOr(
+  Schema.Struct({
+    orderId,
+    email: Schema.String,
+    holderAccountId: Schema.String,
+  })
+);
+
+export const PassOrderRequest = Schema.Struct({ orderId });
+
+export const EntryPackInvitationResend = Schema.Literals([
+  "queued",
+  "unavailable",
+]);
+
+export const UnlimitedAutoRenewalCancellation = Schema.Literals([
+  "cancelled",
+  "unavailable",
+]);
+
 export class PassesUnavailable extends Schema.TaggedError<PassesUnavailable>()(
   "PassesUnavailable",
   {}
@@ -149,5 +175,24 @@ export class PassesRpcs extends RpcGroup.make(
     payload: UnlimitedStartDatesRequest,
     success: UnlimitedStartDates,
     error: PassesUnavailable,
+  }),
+  Rpc.make("Passes.resolveEntryPackGiftInvitation", {
+    payload: EntryPackGiftInvitationRequest,
+    success: EntryPackGiftInvitation,
+    error: PassesUnavailable,
+  }),
+  // The account standing decides: a review account or a session without
+  // one answers unavailable, as the website's resend does.
+  Rpc.make("Passes.resendEntryPackInvitation", {
+    payload: PassOrderRequest,
+    success: EntryPackInvitationResend,
+    error: PassesUnavailable,
+  }),
+  // The verified session suffices: the account section's recheck refuses a
+  // pending deletion under the lock, as the website's cancellation does.
+  Rpc.make("Passes.cancelUnlimitedAutoRenewal", {
+    payload: PassOrderRequest,
+    success: UnlimitedAutoRenewalCancellation,
+    error: AccountAccessRefused,
   })
 ).middleware(CallerContext) {}

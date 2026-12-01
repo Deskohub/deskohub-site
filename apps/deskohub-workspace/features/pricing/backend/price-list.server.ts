@@ -17,7 +17,8 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
-import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
+import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
 import type { TeamTablePrice } from "../team-table-price";
 import { loadTeamTablePriceList } from "./team-table-price-list.server";
 
@@ -127,8 +128,8 @@ const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
     )
   );
   if (priceList.complete) {
-    const backend = yield* reservationReadsBackend.pipe(Effect.option);
-    if (Option.exists(backend, ({ transport }) => transport !== "local")) {
+    const remote = yield* remoteReservationReads.pipe(Effect.option);
+    if (Option.exists(remote, Option.isSome)) {
       yield* Effect.sync(() => cacheTag(calendarDiscountSourceTag));
     }
   }
@@ -156,7 +157,9 @@ export async function loadSharedPriceList(
 
   return await readSharedSnapshot(
     "pricing.shared-price-list.load",
-    loadSharedOfferings(locale),
+    loadSharedOfferings(locale).pipe(
+      Effect.provide(ReservationReadsBackendLive)
+    ),
     {
       complete: { lifetime: "minutes" },
       incomplete: {

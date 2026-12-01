@@ -22,7 +22,8 @@
       "!.taskmaster",
       "!**/generated",
       "!**/features/i18n/paraglide",
-      "!**/features/administration/i18n/paraglide",
+      "!packages/i18n/src/paraglide",
+      "!packages/i18n/src/administration/paraglide",
       "!**/db/migrations/**/snapshot.json",
       "!**/administration-wire-contract.golden.json",
       "!**/loading-die-*.lottie.json"

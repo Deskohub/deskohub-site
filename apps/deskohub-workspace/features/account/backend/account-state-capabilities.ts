@@ -1,3 +1,7 @@
+import {
+  canRecoverFrom,
+  failuresAsDefects,
+} from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { type Context, Effect, Layer } from "effect";
 import {
   AccountAvatarReleaseGate,
@@ -19,10 +23,6 @@ import { ReferralReleaseGateForRun } from "@/features/referrals/referral-release
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
 import { ReviewAccounts } from "@/features/review-accounts";
-import {
-  failuresAsDefects,
-  isRecoverableCause,
-} from "@/shared/backend/workspace-effect";
 
 /** Everything the account state reads while it loads. */
 export type AccountStateCapabilities =
@@ -181,14 +181,18 @@ export const accountStateCapabilities = (
   return Layer.mergeAll(
     layers.currentAccount.pipe(
       Layer.catchCause((cause) =>
-        isRecoverableCause(cause)
-          ? CurrentCustomerAccount.LinksUnavailable.pipe(
-              Layer.provide(reviewAccounts)
-            )
-          : Layer.effect(
-              CurrentCustomerAccount,
-              Effect.failCause(failuresAsDefects(cause))
-            )
+        Layer.unwrap(
+          Effect.map(canRecoverFrom(cause), (recoverable) =>
+            recoverable
+              ? CurrentCustomerAccount.LinksUnavailable.pipe(
+                  Layer.provide(reviewAccounts)
+                )
+              : Layer.effect(
+                  CurrentCustomerAccount,
+                  Effect.failCause(failuresAsDefects(cause))
+                )
+          )
+        )
       ),
       Layer.provide(layers.authentication)
     ),

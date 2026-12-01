@@ -1,7 +1,7 @@
 "use client";
 
+import { baseLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import { createContext, type ReactNode, use } from "react";
-import { baseLocale, type Locale } from "./paraglide/runtime.js";
 
 // Route params are request data on dynamic routes, so reading them in a client
 // component outside Suspense blocks prerendering. The root layout knows the

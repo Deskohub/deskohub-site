@@ -7,12 +7,12 @@ import {
   type PostHogFeatureFlagError,
   postHogFeatureFlagFailureLogFields,
 } from "@deskohub/analytics-posthog/feature-flags/management";
-import { Clock, Duration, Effect } from "effect";
 import {
   type PostHogFeatureFlagDefinitions,
   type PostHogFeatureFlagKey,
   postHogFeatureFlags,
-} from "../generated/contract";
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { Clock, Duration, Effect } from "effect";
 
 /** How old a generated snapshot may be and still stand in for PostHog. */
 export const featureFlagSnapshotMaxAge = Duration.days(7);

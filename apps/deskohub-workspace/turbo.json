@@ -80,33 +80,13 @@
       "dependsOn": ["build:generate"]
     },
     "i18n:compile": {
-      "dependsOn": ["i18n:compile:administration"],
-      "env": ["!NEXT_PUBLIC_VERCEL_*"],
-      "inputs": [
-        "features/i18n/messages/*.json",
-        "$TURBO_ROOT$/packages/i18n/messages/reservations/*.json",
-        "project.inlang/settings.json",
-        "project.inlang/project_id",
-        "package.json"
-      ],
-      "outputs": ["features/i18n/paraglide/**"]
-    },
-    "i18n:compile:administration": {
-      "env": ["!NEXT_PUBLIC_VERCEL_*"],
-      "inputs": [
-        "features/administration/i18n/messages/**/*.json",
-        "features/administration/i18n/project.inlang/settings.json",
-        "package.json"
-      ],
-      "outputs": ["features/administration/i18n/paraglide/**"]
+      "dependsOn": ["@deskohub/i18n#i18n:compile"],
+      "outputs": []
     },
     "feature-flags:sync": {
       "cache": false,
       "env": ["POSTHOG_API_HOST", "POSTHOG_API_KEY", "POSTHOG_PROJECT_ID"],
-      "outputs": [
-        "features/feature-flags/generated/contract.ts",
-        "features/feature-flags/generated/flag-snapshot.ts"
-      ]
+      "outputs": ["features/feature-flags/generated/flag-snapshot.ts"]
     },
     "feature-flags:snapshot": {
       "cache": false,

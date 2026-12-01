@@ -39,90 +39,100 @@ export const contactConfirmationPreviewProps = {
   message: customerMessage,
 } satisfies ContactConfirmationEmailProps;
 
-const previewReservation = {
-  id: workspaceReservationIdSchema.make("workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C"),
-  dotyposReservationId: DotyposReservationIdSchema.make("123456789"),
-  reservationDetails: {
-    kind: "cowork",
-    entryTier: "profi",
-    coffee: true,
-    monitorOption: "2x27-qhd",
-  },
-  reservedFrom: Temporal.Instant.from("2026-06-12T07:00:00Z"),
-  reservedUntil: Temporal.Instant.from("2026-06-13T07:00:00Z"),
-  seats: 1,
-  placement: { table: { mode: "assigned", name: "12" } },
-} satisfies CustomerReservationEmailProps["reservation"];
+const createPreviewReservation = () =>
+  ({
+    id: workspaceReservationIdSchema.make(
+      "workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C"
+    ),
+    dotyposReservationId: DotyposReservationIdSchema.make("123456789"),
+    reservationDetails: {
+      kind: "cowork",
+      entryTier: "profi",
+      coffee: true,
+      monitorOption: "2x27-qhd",
+    },
+    reservedFrom: Temporal.Instant.from("2026-06-12T07:00:00Z"),
+    reservedUntil: Temporal.Instant.from("2026-06-13T07:00:00Z"),
+    seats: 1,
+    placement: { table: { mode: "assigned", name: "12" } },
+  }) satisfies CustomerReservationEmailProps["reservation"];
 
-export const customerReservationPreviewProps = {
-  locale: "en-US",
-  reservation: previewReservation,
-  accessUrl:
-    "https://workspace.deskohub.cz/en-US/reservation/access/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C?accessToken=preview-token",
-  invoiceUrl:
-    "https://workspace.deskohub.cz/en-US/reservation/invoice/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C?accessToken=preview-token",
-  network: {
-    ssid: "Deskohub Workspace",
-    password: "Workspace42",
-    qrImageSrc:
-      "https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=WIFI%3AT%3AWPA%3BS%3ADeskohub%20Workspace%3BP%3AWorkspace42%3B%3B",
-  },
-} satisfies CustomerReservationEmailProps;
+export const createCustomerReservationPreviewProps = () =>
+  ({
+    locale: "en-US",
+    reservation: createPreviewReservation(),
+    accessUrl:
+      "https://workspace.deskohub.cz/en-US/reservation/access/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C?accessToken=preview-token",
+    invoiceUrl:
+      "https://workspace.deskohub.cz/en-US/reservation/invoice/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C?accessToken=preview-token",
+    network: {
+      ssid: "Deskohub Workspace",
+      password: "Workspace42",
+      qrImageSrc:
+        "https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=WIFI%3AT%3AWPA%3BS%3ADeskohub%20Workspace%3BP%3AWorkspace42%3B%3B",
+    },
+  }) satisfies CustomerReservationEmailProps;
 
-export const reservationAuthorPreviewProps = {
-  locale: "en-US",
-  reservation: {
-    ...previewReservation,
-    customer: { firstName: "Ada", lastName: "Lovelace", companyName: null },
-  },
-  statusUrl:
-    "https://workspace.deskohub.cz/en-US/reservation/status/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C",
-} satisfies ReservationAuthorEmailProps;
+export const createReservationAuthorPreviewProps = () =>
+  ({
+    locale: "en-US",
+    reservation: {
+      ...createPreviewReservation(),
+      customer: { firstName: "Ada", lastName: "Lovelace", companyName: null },
+    },
+    statusUrl:
+      "https://workspace.deskohub.cz/en-US/reservation/status/workspace_01JY4J8R6Z9Q2N8K7M5P3A1B0C",
+  }) satisfies ReservationAuthorEmailProps;
 
-export const reservationNotificationPreviewProps = {
-  reservation: previewReservation,
-  customer: {
-    name: "Ada Lovelace",
-    email: customerEmail,
-    phone: "+420 123 456 789",
-  },
-} satisfies ReservationNotificationEmailProps;
+export const createReservationNotificationPreviewProps = () =>
+  ({
+    reservation: createPreviewReservation(),
+    customer: {
+      name: "Ada Lovelace",
+      email: customerEmail,
+      phone: "+420 123 456 789",
+    },
+  }) satisfies ReservationNotificationEmailProps;
 
-export const reservationCancellationPreviewProps = {
-  locale: "en-US",
-  reservation: previewReservation,
-} satisfies ReservationCancellationEmailProps;
+export const createReservationCancellationPreviewProps = () =>
+  ({
+    locale: "en-US",
+    reservation: createPreviewReservation(),
+  }) satisfies ReservationCancellationEmailProps;
 
-export const contractWithdrawalReceiptPreviewProps = {
-  locale: "en-US",
-  reference: "reservation-3",
-  customerName: "Alex Example",
-  receiptEmail: testEmailAddress("alex"),
-  contractLabel: "Open Space · 14 Jan 2027",
-  submittedAt: Temporal.Instant.from("2027-01-12T09:41:00Z"),
-  paidAmount: { value: 35_000, exponent: 2, currency: "CZK" },
-  refundAmount: { value: 35_000, exponent: 2, currency: "CZK" },
-  refundBasis: { kind: "full" },
-} satisfies ContractWithdrawalReceiptEmailProps;
+export const createContractWithdrawalReceiptPreviewProps = () =>
+  ({
+    locale: "en-US",
+    reference: "reservation-3",
+    customerName: "Alex Example",
+    receiptEmail: testEmailAddress("alex"),
+    contractLabel: "Open Space · 14 Jan 2027",
+    submittedAt: Temporal.Instant.from("2027-01-12T09:41:00Z"),
+    paidAmount: { value: 35_000, exponent: 2, currency: "CZK" },
+    refundAmount: { value: 35_000, exponent: 2, currency: "CZK" },
+    refundBasis: { kind: "full" },
+  }) satisfies ContractWithdrawalReceiptEmailProps;
 
-export const contractWithdrawalNoticePreviewProps = {
-  contractLabel: "Office · 14–16 Jan 2027",
-  contractId: "reservation-3",
-  accountId: "account-preview",
-  customerName: "Alex Example",
-  customerEmail: testEmailAddress("alex"),
-  submittedAt: Temporal.Instant.from("2027-01-14T09:41:00Z"),
-  paidAmount: { value: 300_000, exponent: 2, currency: "CZK" },
-  refundAmount: { value: 200_000, exponent: 2, currency: "CZK" },
-  refundBasis: { kind: "partial", unit: "day", unstarted: 2, total: 3 },
-  adminUrl: "https://workspace.deskohub.cz/admin/reservations/reservation-3",
-  cancelledAt: null,
-} satisfies ContractWithdrawalNoticeEmailProps;
-export const reservationRestorationPreviewProps = {
-  locale: "en-US",
-  reservation: previewReservation,
-  accessUrl: customerReservationPreviewProps.accessUrl,
-} satisfies ReservationRestorationEmailProps;
+export const createContractWithdrawalNoticePreviewProps = () =>
+  ({
+    contractLabel: "Office · 14–16 Jan 2027",
+    contractId: "reservation-3",
+    accountId: "account-preview",
+    customerName: "Alex Example",
+    customerEmail: testEmailAddress("alex"),
+    submittedAt: Temporal.Instant.from("2027-01-14T09:41:00Z"),
+    paidAmount: { value: 300_000, exponent: 2, currency: "CZK" },
+    refundAmount: { value: 200_000, exponent: 2, currency: "CZK" },
+    refundBasis: { kind: "partial", unit: "day", unstarted: 2, total: 3 },
+    adminUrl: "https://workspace.deskohub.cz/admin/reservations/reservation-3",
+    cancelledAt: null,
+  }) satisfies ContractWithdrawalNoticeEmailProps;
+export const createReservationRestorationPreviewProps = () =>
+  ({
+    locale: "en-US",
+    reservation: createPreviewReservation(),
+    accessUrl: createCustomerReservationPreviewProps().accessUrl,
+  }) satisfies ReservationRestorationEmailProps;
 
 export const invoiceDeliveryPreviewProps = {
   invoiceNumber: "WS-FV-2026-000003",

@@ -8,14 +8,20 @@ import {
   readAccountEntryPackHoldings,
   readAccountUnlimitedPassHoldings,
 } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
+import { cancelSessionUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { Effect, Layer } from "effect";
 import { revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { accountFailure } from "@/features/account/backend/account-transport.server";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
+import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
+import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -23,6 +29,9 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
+import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
+import { resolveEntryPackGiftInvitation } from "./entry-pack-gift";
+import { requestEntryPackGiftResend } from "./entry-pack-gift-resend";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
 const orderId = (value: string) => orderIdSchema.make(value);
@@ -208,5 +217,97 @@ export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
         },
       },
     };
+  }
+);
+
+/** The invitation a gift link prefills sign-in with; never authenticates. */
+export const entryPackGiftInvitationWithTransport = Effect.fnUntraced(
+  function* (input: {
+    readonly locale: SupportedLocale;
+    readonly secret: string;
+  }) {
+    const { transport, preview } = yield* passesBackend;
+    if (transport === "local") {
+      return yield* resolveEntryPackGiftInvitation(input.secret).pipe(
+        Effect.provide(
+          Layer.merge(WorkspaceDatabase.Default, SealedStateKeys.Default)
+        )
+      );
+    }
+
+    const invitation = yield* withWorkspaceRpcClient(
+      RequestCaller.public(input.locale),
+      preview,
+      (client) =>
+        client.resolveEntryPackGiftInvitation({ secret: input.secret })
+    );
+    return invitation
+      ? {
+          orderId: orderId(invitation.orderId),
+          email: invitation.email,
+          holderAccountId: customerAccountIdSchema.make(
+            invitation.holderAccountId
+          ),
+        }
+      : undefined;
+  }
+);
+
+/**
+ * Queues a gift invitation again for the signed-in buyer. The release is
+ * checked here; the backend refuses review accounts and other standings.
+ */
+export const entryPackInvitationResendWithTransport = Effect.fnUntraced(
+  function* (input: {
+    readonly locale: SupportedLocale;
+    readonly orderId: OrderId;
+  }) {
+    const { transport, preview } = yield* passesBackend;
+    if (transport === "local") {
+      return yield* requestEntryPackGiftResend(input.orderId).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            CurrentCustomerAccount.Live,
+            CustomerAccountSections.Live,
+            WorkspaceDatabase.Default
+          )
+        )
+      );
+    }
+
+    const gate = yield* CoworkPassesReleaseGate;
+    if (!(yield* gate.isOpen)) return "unavailable" as const;
+    const caller = yield* customerCaller(input.locale);
+    return yield* withWorkspaceRpcClient(caller, preview, (client) =>
+      client.resendEntryPackInvitation({ orderId: input.orderId })
+    );
+  }
+);
+
+/** Stops the signed-in customer's Unlimited Pass renewal. */
+export const unlimitedAutoRenewalCancellationWithTransport = Effect.fnUntraced(
+  function* (input: {
+    readonly locale: SupportedLocale;
+    readonly orderId: OrderId;
+  }) {
+    const { transport, preview } = yield* passesBackend;
+    if (transport === "local") {
+      return yield* cancelSessionUnlimitedAutoRenewal(input.orderId).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            WorkspaceDatabase.Default,
+            CustomerAccountSections.ForProvidedAuthentication
+          ).pipe(Layer.provideMerge(CustomerAuthentication.Default))
+        )
+      );
+    }
+
+    const caller = yield* customerCaller(input.locale);
+    return yield* withWorkspaceRpcClient(
+      caller,
+      preview,
+      (client) => client.cancelUnlimitedAutoRenewal({ orderId: input.orderId }),
+      "protected-reservation"
+    ).pipe(Effect.mapError(accountFailure));
   }
 );

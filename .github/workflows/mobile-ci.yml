@@ -13,6 +13,9 @@ on:
       - packages/brand-tokens/**
       - packages/brand-motion/**
       - packages/i18n/**
+      - "!packages/i18n/messages/workspace/**"
+      - "!packages/i18n/project.inlang/**"
+      - "!packages/i18n/administration/**"
       - packages/reservation/**
       - packages/standard-schema/**
       - bun.lock
@@ -31,6 +34,9 @@ on:
       - packages/brand-tokens/**
       - packages/brand-motion/**
       - packages/i18n/**
+      - "!packages/i18n/messages/workspace/**"
+      - "!packages/i18n/project.inlang/**"
+      - "!packages/i18n/administration/**"
       - packages/reservation/**
       - packages/standard-schema/**
       - bun.lock

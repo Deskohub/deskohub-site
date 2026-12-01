@@ -24,6 +24,23 @@ const causeFailures = (cause: Cause.Cause<unknown>) =>
   });
 
 /**
+ * Whether a fallback may answer `cause`: it is neither only interruption nor
+ * carries the host control flow `ControlFlowPassthrough` finds, both of which
+ * must propagate unchanged.
+ */
+export const canRecoverFrom = Effect.fnUntraced(function* (
+  cause: Cause.Cause<unknown>
+) {
+  const findControlFlow = yield* ControlFlowPassthrough;
+  return (
+    isRecoverableCause(cause) &&
+    !causeFailures(cause).some((failure) =>
+      Result.isFailure(findControlFlow(failure))
+    )
+  );
+});
+
+/**
  * Answers every failure `canRecover` accepts, defects included, with
  * `onFailure`. Interruption and the host control flow `ControlFlowPassthrough`
  * finds propagate, with any typed failure beside them as a defect
@@ -40,11 +57,7 @@ export const catchRecoverableCause =
     self.pipe(
       Effect.catchCause(
         Effect.fnUntraced(function* (cause) {
-          const findControlFlow = yield* ControlFlowPassthrough;
-          const carriesControlFlow = causeFailures(cause).some((failure) =>
-            Result.isFailure(findControlFlow(failure))
-          );
-          return canRecover(cause) && !carriesControlFlow
+          return canRecover(cause) && (yield* canRecoverFrom(cause))
             ? yield* onFailure(cause)
             : yield* Effect.failCause(failuresAsDefects(cause));
         })

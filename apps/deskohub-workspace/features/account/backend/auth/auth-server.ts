@@ -1,6 +1,7 @@
 import "server-only";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { authDatabasePool } from "@deskohub/workspace-backend/db/auth-database-pool";
 import {
   type WorkspaceAuthConfig as BackendAuthConfig,
   type WorkspaceAuthHookServices as BackendAuthHookServices,
@@ -10,10 +11,8 @@ import {
 } from "@deskohub/workspace-backend/features/account/auth/auth-server";
 import { nextCookies } from "better-auth/next-js";
 import { Effect, type Layer, Match } from "effect";
-import { after } from "next/server";
 import { makeAuthDatabase } from "@/db/auth-database-client";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { authDatabasePool } from "@/db/database-provider.server";
 import { drizzleAuthTables } from "@/db/schema/auth";
 import { env } from "@/env";
 import { CustomerAccountDeletionService } from "@/features/account/backend/customer-account-deletion";
@@ -162,39 +161,47 @@ export const makeWorkspaceAuthDatabase = () =>
     schemaName: "auth",
   });
 
-export const workspaceSendMagicLink: MagicLinkSendFunction = (data) =>
-  runWorkspaceEffect("account.magic-link.locale", { boundary: "route" })(
-    lookupMagicLinkDeliveryLocale(data.email).pipe(
-      Effect.provide(WorkspaceDatabase.Default),
-      Effect.orElseSucceed(() => ({ kind: "read-failed" }) as const),
-      Effect.map((lookup) =>
-        decideMagicLinkDelivery(lookup, readMagicLinkLocale(data))
-      ),
-      Effect.flatMap((decision) =>
-        Match.value(decision).pipe(
-          Match.discriminatorsExhaustive("action")({
-            skip: ({ code }) =>
-              Effect.logWarning(
-                "Magic-link delivery skipped for an existing account with an unreadable language preference.",
-                { code }
-              ),
-            deliver: ({ locale }) =>
-              Effect.sync(() =>
-                after(() =>
-                  runWorkspaceEffect("account.magic-link.deliver", {
-                    boundary: "task",
-                  })(
-                    makeWorkspaceMagicLinkDelivery().deliver({
-                      email: data.email,
-                      url: data.url,
-                      code: data.code,
-                      locale,
-                    })
+/**
+ * Runs a task after the response is sent; the Next host passes `after` from
+ * `next/server`, so this module stays free of Next.
+ */
+export type RunAfterResponse = (task: () => unknown) => void;
+
+export const makeWorkspaceSendMagicLink =
+  (runAfterResponse: RunAfterResponse): MagicLinkSendFunction =>
+  (data) =>
+    runWorkspaceEffect("account.magic-link.locale", { boundary: "route" })(
+      lookupMagicLinkDeliveryLocale(data.email).pipe(
+        Effect.provide(WorkspaceDatabase.Default),
+        Effect.orElseSucceed(() => ({ kind: "read-failed" }) as const),
+        Effect.map((lookup) =>
+          decideMagicLinkDelivery(lookup, readMagicLinkLocale(data))
+        ),
+        Effect.flatMap((decision) =>
+          Match.value(decision).pipe(
+            Match.discriminatorsExhaustive("action")({
+              skip: ({ code }) =>
+                Effect.logWarning(
+                  "Magic-link delivery skipped for an existing account with an unreadable language preference.",
+                  { code }
+                ),
+              deliver: ({ locale }) =>
+                Effect.sync(() =>
+                  runAfterResponse(() =>
+                    runWorkspaceEffect("account.magic-link.deliver", {
+                      boundary: "task",
+                    })(
+                      makeWorkspaceMagicLinkDelivery().deliver({
+                        email: data.email,
+                        url: data.url,
+                        code: data.code,
+                        locale,
+                      })
+                    )
                   )
-                )
-              ),
-          })
+                ),
+            })
+          )
         )
       )
-    )
-  );
+    );

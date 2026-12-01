@@ -3,7 +3,7 @@ import {
   localeConfig,
   localeCookieName as registryLocaleCookieName,
 } from "@deskohub/i18n/locale-routing";
-import { cookieName, locales } from "./paraglide/runtime.js";
+import { cookieName, locales } from "@deskohub/i18n/paraglide/runtime";
 import { getLocalizedPagePath, getUnprefixedPagePath } from "./routing";
 
 describe("locale routing", () => {

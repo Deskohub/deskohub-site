@@ -1,16 +1,16 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  signedStandardWebhookRequest,
+  standardWebhookSigningSecret,
+} from "@deskohub/workspace-backend/shared/backend/webhooks/standard-webhook-signature.test-utils";
 import { Context, Effect, Layer, Schema } from "effect";
 import {
   createWorkspaceEnv,
   env,
   getAccountingDocumentSnapshotSecret,
 } from "@/env";
-import {
-  signedStandardWebhookRequest,
-  standardWebhookSigningSecret,
-} from "@/shared/backend/webhooks/standard-webhook-signature.test-utils";
 
 const webhookUrl = "https://workspace.test/api/webhooks/posthog";
 

@@ -1,6 +1,6 @@
 # Workspace feature-flag architecture
 
-PostHog is the source of truth for flag keys, variants, and payload types. Workspace commits its generated contract (`generated/contract.ts`) and a definitions snapshot (`generated/flag-snapshot.ts`), so builds don't need the management API or its credential. Builds never regenerate the contract; a Vercel build only refreshes the snapshot (see below).
+PostHog is the source of truth for flag keys, variants, and payload types. Workspace commits its generated contract (`packages/workspace-domain/src/features/feature-flags/generated/contract.ts`) and a definitions snapshot (`apps/deskohub-workspace/features/feature-flags/generated/flag-snapshot.ts`), so builds don't need the management API or its credential. Builds never regenerate the contract; a Vercel build only refreshes the snapshot (see below).
 
 ## Sync the contract
 

@@ -23,7 +23,7 @@ import {
   campaignTestEmailCategory,
 } from "@/features/email-campaigns/campaign-email-kind";
 import { makeEmailFallbackAnalyticsObserver } from "@/shared/backend/analytics/email-fallback-analytics-observer";
-import { ServerAnalytics } from "@/shared/backend/analytics/server-analytics.service";
+import { WorkspaceServerAnalyticsLayer } from "@/shared/backend/analytics/server-analytics.service";
 import { makePostHogDeliveryTrackingObserver } from "@/shared/backend/email/posthog-delivery-tracking-observer";
 import { workspaceSiteConstants } from "@/shared/utils";
 import { configuredPostHogEmailConnection } from "./posthog-email.config";
@@ -139,14 +139,14 @@ const makeWorkspaceEmailDeliveryObserverLayer = (
         Effect.map(makeEmailFallbackAnalyticsObserver, (fallbackAnalytics) =>
           EmailDeliveryObserver.all([fallbackAnalytics])
         )
-      ).pipe(Layer.provide(ServerAnalytics.Live))
+      ).pipe(Layer.provide(WorkspaceServerAnalyticsLayer))
     : Layer.effect(
         EmailDeliveryObserver,
         Effect.all([
           makeEmailFallbackAnalyticsObserver,
           makePostHogDeliveryTrackingObserver(workspaceMarketingEmailKinds),
         ]).pipe(Effect.map(EmailDeliveryObserver.all))
-      ).pipe(Layer.provide([ServerAnalytics.Live, database]));
+      ).pipe(Layer.provide([WorkspaceServerAnalyticsLayer, database]));
 
 /**
  * Routes each message by recipient: mail only for `EMAIL_TEST_DOMAIN`

@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { getAccountSectionPath } from "@/features/account/routes";
-import { resolveEntryPackGiftInvitation } from "@/features/passes/backend/entry-pack-gift";
+import { entryPackGiftInvitationWithTransport } from "@/features/passes/backend/passes-transport.server";
 import { entryPackGiftSignInSecretPattern } from "@/features/passes/entry-pack-gift-sign-in";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
@@ -23,7 +23,10 @@ const continueGiftSignIn = defineWorkspaceAction(
   },
   Effect.fnUntraced(
     function* ({ secret }, { locale }) {
-      const invitation = yield* resolveEntryPackGiftInvitation(secret);
+      const invitation = yield* entryPackGiftInvitationWithTransport({
+        locale,
+        secret,
+      });
       if (!invitation) return undefined;
 
       const authentication = yield* CustomerAuthentication;

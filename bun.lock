@@ -229,7 +229,6 @@
         "@effect/platform-node": "4.1.4",
         "@effect/sql-pg": "4.1.4",
         "@hookform/resolvers": "^5.2.2",
-        "@inlang/paraglide-js": "^2.26.0",
         "@js-temporal/polyfill": "^0.5.1",
         "@modelcontextprotocol/ext-apps": "^2.0.3",
         "@modelcontextprotocol/server": "^2.3.1",
@@ -250,7 +249,6 @@
         "@radix-ui/react-switch": "^1.3.8",
         "@radix-ui/react-tabs": "^1.2.1",
         "@radix-ui/react-toggle": "^1.2.1",
-        "@react-pdf/renderer": "^4.3.0",
         "@samasante/liquid-glass": "^0.1.1",
         "@simplewebauthn/browser": "13.3.0",
         "@standard-schema/spec": "^1.1.0",
@@ -260,11 +258,6 @@
         "@tanstack/react-query": "^5.104.1",
         "@tanstack/react-table": "^9.2.8",
         "@tiptap/core": "3.32.0",
-        "@tiptap/extension-bold": "3.32.0",
-        "@tiptap/extension-document": "3.32.0",
-        "@tiptap/extension-italic": "3.32.0",
-        "@tiptap/extension-paragraph": "3.32.0",
-        "@tiptap/extension-text": "3.32.0",
         "@tiptap/extensions": "3.32.0",
         "@tiptap/pm": "3.32.0",
         "@tiptap/react": "3.32.0",
@@ -274,6 +267,7 @@
         "@vercel/analytics": "^2.0.1",
         "@vercel/blob": "2.8.2",
         "@vercel/firewall": "^1.2.6",
+        "@vercel/functions": "^3.9.11",
         "@vercel/oidc": "4.0.0",
         "@vercel/otel": "2.1.3",
         "@vercel/queue": "^0.3.1",
@@ -306,7 +300,6 @@
         "semver": "^7.7.4",
         "server-only": "^0.0.1",
         "sharp": "0.35.5",
-        "standardwebhooks": "1.1.1",
         "structured-headers": "2.1.1",
         "tailwind-merge": "^3.3.1",
         "validator": "^13.15.35",
@@ -595,6 +588,7 @@
         "effect": "4.1.4",
       },
       "devDependencies": {
+        "@inlang/paraglide-js": "^2.26.0",
         "@types/react": "^19.3.0",
         "react": "19.3.0",
       },
@@ -783,35 +777,40 @@
         "@deskohub/cloudinary": "workspace:*",
         "@deskohub/dotypos": "workspace:*",
         "@deskohub/email": "workspace:*",
+        "@deskohub/email-posthog": "workspace:*",
         "@deskohub/email-resend": "workspace:*",
         "@deskohub/google-calendar": "workspace:*",
         "@deskohub/i18n": "workspace:*",
         "@deskohub/igloohome": "workspace:*",
         "@deskohub/nexi": "workspace:*",
         "@deskohub/phone-number": "workspace:*",
+        "@deskohub/qr-code": "workspace:*",
         "@deskohub/secret-comparison": "workspace:*",
         "@deskohub/standard-schema": "workspace:*",
         "@deskohub/test-email": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
         "@deskohub/workspace-customer-api": "workspace:*",
         "@deskohub/workspace-domain": "workspace:*",
+        "@deskohub/workspace-email-body": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
         "@deskohub/workspace-telemetry": "workspace:*",
         "@effect/platform-node": "4.1.4",
         "@effect/sql-pg": "4.1.4",
         "@opentelemetry/api": "^1.9.1",
         "@opentelemetry/core": "2.8.0",
+        "@react-pdf/renderer": "^4.3.0",
         "@standard-schema/spec": "^1.1.0",
         "@t3-oss/env-core": "^0.13.8",
-        "@vercel/functions": "^3.9.11",
         "better-auth": "1.7.2",
         "drizzle-orm": "1.0.0-rc.5",
         "effect": "4.1.4",
+        "fflate": "^0.8.3",
         "pg": "^8.23.1",
         "react": "19.3.0",
         "react-dom": "19.3.0",
         "react-email": "6.11.1",
         "sharp": "0.35.5",
+        "standardwebhooks": "1.1.1",
         "structured-headers": "2.1.1",
         "validator": "^13.15.35",
       },
@@ -890,6 +889,7 @@
         "@tiptap/extension-list": "3.32.0",
         "@tiptap/extension-paragraph": "3.32.0",
         "@tiptap/extension-text": "3.32.0",
+        "@tiptap/extensions": "3.32.0",
         "@tiptap/markdown": "3.32.0",
         "@tiptap/pm": "3.32.0",
         "effect": "4.1.4",
@@ -2686,7 +2686,7 @@
 
     "comma-separated-tokens": ["comma-separated-tokens@2.0.3", "", {}, "sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg=="],
 
-    "commander": ["commander@13.1.0", "", {}, "sha512-/rFeCpNJQbhSZjGVwO9RFV3xPqbnERS8MmIQzCtD/zl6gpJuV/bMLuN92oG3F7d8oDEHHRrujSXNUr8fpjntKw=="],
+    "commander": ["commander@11.1.0", "", {}, "sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ=="],
 
     "comment-json": ["comment-json@4.6.2", "", { "dependencies": { "array-timsort": "^1.0.3", "esprima": "^4.0.1" } }, "sha512-R2rze/hDX30uul4NZoIZ76ImSJLFxn/1/ZxtKC1L77y2X1k+yYu1joKbAtMA2Fg3hZrTOiw0I5mwVMo0cf250w=="],
 
@@ -4432,8 +4432,6 @@
 
     "@img/sharp-wasm32/@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
-    "@inlang/paraglide-js/commander": ["commander@11.1.0", "", {}, "sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ=="],
-
     "@inlang/sdk/kysely": ["kysely@0.28.17", "", {}, "sha512-nbD8lB9EB3wNdMhOCdx5Li8DxnLbvKByylRLcJ1h+4SkrowVeECAyZlyiKMThF7xFdRz0jSQ2MoJr+wXux2y0Q=="],
 
     "@inlang/sdk/uuid": ["uuid@14.0.2", "", { "bin": { "uuid": "dist-node/bin/uuid" } }, "sha512-xZe/16rV4aa+HGSOCiY2YeLT1OybRLrrkL/Rqaq7p7GMVXjFh+6wN4oMYgjFmnSnhY8t6Xpdl2l9qmnHYuMHwQ=="],
@@ -4934,6 +4932,8 @@
 
     "react-email/@babel/parser": ["@babel/parser@7.29.2", "", { "dependencies": { "@babel/types": "^7.29.0" }, "bin": "./bin/babel-parser.js" }, "sha512-4GgRzy/+fsBa72/RZVJmGKPmZu9Byn8o4MoLpmNe1m8ZfYnz5emHLQz3U4gLud6Zwl0RZIcgiLD7Uq7ySFuDLA=="],
 
+    "react-email/commander": ["commander@13.1.0", "", {}, "sha512-/rFeCpNJQbhSZjGVwO9RFV3xPqbnERS8MmIQzCtD/zl6gpJuV/bMLuN92oG3F7d8oDEHHRrujSXNUr8fpjntKw=="],
+
     "react-email/jiti": ["jiti@2.6.1", "", { "bin": { "jiti": "lib/jiti-cli.mjs" } }, "sha512-ekilCSN1jwRvIbgeg/57YFh8qQDNbwDb9xT/qu2DAHbFFZUicIl4ygVaAvzveMhMVr3LnpSKTNnwt8PoOfmKhQ=="],
 
     "react-email/marked": ["marked@15.0.12", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-8dD6FusOQSrpv9Z1rdNMdlSgQOIP880DHqnohobOmYLElGEqAL/JvxvuxZO16r4HtjTlfPRDC1hbvxC9dPN2nA=="],
@@ -4943,6 +4943,8 @@
     "react-email-preview/@babel/parser": ["@babel/parser@7.29.2", "", { "dependencies": { "@babel/types": "^7.29.0" }, "bin": "./bin/babel-parser.js" }, "sha512-4GgRzy/+fsBa72/RZVJmGKPmZu9Byn8o4MoLpmNe1m8ZfYnz5emHLQz3U4gLud6Zwl0RZIcgiLD7Uq7ySFuDLA=="],
 
     "react-email-preview/@react-email/render": ["@react-email/render@2.1.1", "", { "dependencies": { "entities": "^4.5.0", "html-to-text": "^9.0.5", "html5parser": "^3.0.0", "prettier": "^3.5.3" }, "peerDependencies": { "react": "^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^18.0 || ^19.0 || ^19.0.0-rc" } }, "sha512-DvVx4k6XjJ9cYBigd37+7SK2E89emUH32Lcn6COsMickQchXdvXa+ZA04BF7475Kg+8ikaIpus+zQYUwVVyjBg=="],
+
+    "react-email-preview/commander": ["commander@13.1.0", "", {}, "sha512-/rFeCpNJQbhSZjGVwO9RFV3xPqbnERS8MmIQzCtD/zl6gpJuV/bMLuN92oG3F7d8oDEHHRrujSXNUr8fpjntKw=="],
 
     "react-email-preview/jiti": ["jiti@2.6.1", "", { "bin": { "jiti": "lib/jiti-cli.mjs" } }, "sha512-ekilCSN1jwRvIbgeg/57YFh8qQDNbwDb9xT/qu2DAHbFFZUicIl4ygVaAvzveMhMVr3LnpSKTNnwt8PoOfmKhQ=="],
 
@@ -4971,8 +4973,6 @@
     "simple-plist/bplist-parser": ["bplist-parser@0.3.1", "", { "dependencies": { "big-integer": "1.6.x" } }, "sha512-PyJxiNtA5T2PlLIeBot4lbp7rj4OadzjnMZD/G5zuBNt8ei/yCU7+wW0h2bag9vr8c+/WuRWmSxbqAl9hL1rBA=="],
 
     "sucrase/commander": ["commander@4.1.1", "", {}, "sha512-NOKm8xhkzAjzFx8B2v5OAHT+u5pRQc2UCa2Vq9jYL/31o2wi9mxBA7LIFs3sV5VSC49z6pEhfbMULvShKj26WA=="],
-
-    "svgo/commander": ["commander@11.1.0", "", {}, "sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ=="],
 
     "svgo/css-select": ["css-select@6.0.0", "", { "dependencies": { "boolbase": "^1.0.0", "css-what": "^7.0.0", "domhandler": "^5.0.3", "domutils": "^3.2.2", "nth-check": "^2.1.1" } }, "sha512-rZZVSLle8v0+EY8QAkDWrKhpgt6SA5OtHsgBnsj6ZaLb5dmDVOWUDtQitd9ydxxvEjhewNudS6eTVU7uOyzvXw=="],
 

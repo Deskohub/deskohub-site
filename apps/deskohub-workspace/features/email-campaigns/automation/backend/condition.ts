@@ -48,7 +48,7 @@ import { loadAutomationVersionFlows } from "./automation-version-flows";
 type ConditionUnit = ClaimedAutomationUnit<ConditionSubject>;
 
 /** Runs wait for their condition's facts at most this long (§5.2). */
-const conditionExpiry = Temporal.Duration.from({ hours: 24 });
+const conditionExpiry = () => Temporal.Duration.from({ hours: 24 });
 
 /** A run the unit still owns, as it read it. */
 type ConditionRun = ConditionStepRun & {
@@ -399,7 +399,7 @@ export const makeConditionHandler = Effect.gen(function* () {
                   unit.deadlineMisses >= automationUnitDeadlineMissLimit ||
                   Temporal.Instant.compare(
                     run.stepEnteredAt,
-                    at.subtract(conditionExpiry)
+                    at.subtract(conditionExpiry())
                   ) < 0
               )
               .map((run) => run.runId),

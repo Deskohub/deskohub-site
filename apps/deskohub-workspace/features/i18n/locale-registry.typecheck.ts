@@ -1,5 +1,5 @@
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
-import type { Locale } from "./paraglide/runtime.js";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 
 /**
  * Paraglide generates `Locale` from the customer Inlang project's settings,

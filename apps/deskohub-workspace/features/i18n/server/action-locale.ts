@@ -1,7 +1,7 @@
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { cookies, headers } from "next/headers";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { resolveWorkspaceLocale } from "../locale-resolution";
-import type { Locale } from "../paraglide/runtime.js";
 import { pageLocalePreference } from "./page-locale-preference.server";
 
 /**

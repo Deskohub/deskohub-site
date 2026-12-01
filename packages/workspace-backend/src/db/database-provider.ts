@@ -9,8 +9,8 @@ import { attachDatabaseReleaseReporter } from "./database-release-reporter";
 import { WorkspaceDatabaseAdvisoryLock } from "./postgres-advisory-lock";
 
 /**
- * Connections per function instance. With Better Auth's pool (2, opened by
- * the Next host) the two open at most 10, as the one pool they shared did.
+ * Connections per function instance. With Better Auth's pool (2,
+ * `authDatabasePool`) the two open at most 10, as the one pool they shared did.
  * Sections take at most half of the Workspace's (`WorkspaceDatabaseAdvisoryLock`).
  */
 const workspaceDatabaseConnections = 8;

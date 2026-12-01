@@ -523,8 +523,6 @@
     "features/administration/filter-forms.test.tsx": 607,
     "features/administration/formatters.test.ts": 54,
     "features/administration/i18n/administration-message-leaks.test.ts": 31,
-    "features/administration/i18n/administration-message-modules.test.ts": 32,
-    "features/administration/i18n/inlang-project.test.ts": 2,
     "features/administration/late-payment-timeline.test.ts": 76,
     "features/administration/listing.test.ts": 2,
     "features/administration/operation-list-query.test.ts": 40,

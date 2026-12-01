@@ -1,8 +1,12 @@
 import type { QueueProps } from "@alchemy.run/gcp/CloudTasks";
 import * as Duration from "effect/Duration";
-import type { WorkspaceStackConfig } from "../config/stack-config";
+import type {
+  WorkspaceStackConfig,
+  WorkspaceWorkload,
+} from "../config/stack-config";
 import {
   type QueueContract,
+  workspaceQueueContracts,
   workspaceQueueRetry,
 } from "../contracts/queue-contracts";
 import { workloadAudience, workloadHost } from "./workload-names";
@@ -22,6 +26,29 @@ export const queueIdOf = (
   config.stage === "sandbox" && config.disposableQueueSuffix !== undefined
     ? `${contract.queueId}-${config.disposableQueueSuffix}`
     : contract.queueId;
+
+/**
+ * The workloads that may enqueue onto one queue in this stack. Cache
+ * invalidation has producers only while the stack configures a frontend
+ * origin to invalidate.
+ */
+export const queueProducers = (
+  config: WorkspaceStackConfig,
+  contract: QueueContract
+): ReadonlyArray<WorkspaceWorkload> =>
+  contract.topic === "workspace-cache-invalidation" &&
+  config.cacheInvalidationFrontendOrigin === undefined
+    ? []
+    : contract.producers;
+
+/** Whether a workload enqueues onto any queue in this stack. */
+export const publishesQueueMessages = (
+  config: WorkspaceStackConfig,
+  workload: WorkspaceWorkload
+) =>
+  workspaceQueueContracts.some((contract) =>
+    queueProducers(config, contract).includes(workload)
+  );
 
 /** The retry settings every queue shares, whatever its lifetime. */
 const queueRetryConfig = {

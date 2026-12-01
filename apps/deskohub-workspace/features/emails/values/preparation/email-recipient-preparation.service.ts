@@ -401,22 +401,6 @@ export class EmailRecipientPreparation extends Context.Service<
       } satisfies IEmailRecipientPreparation;
     })
   );
-
-  static Live = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        EmailDiscountValues.Default,
-        CustomerValues.DeliveryLive
-      ).pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            EmailPersistence.Default,
-            EmailRecipientPersistence.Default
-          )
-        )
-      )
-    )
-  );
 }
 
 const skipReason = Schema.Literals(emailPreparationOutcomeReasons.skipped);

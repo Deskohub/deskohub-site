@@ -9,7 +9,7 @@ export {
 } from "@deskohub/workspace-domain/shared/credentials/sealed-state-key-id";
 
 import { hkdfSync } from "node:crypto";
-import { Context, Effect, Layer, Redacted, Schema } from "effect";
+import { Config, Context, Effect, Layer, Redacted, Schema } from "effect";
 import { SealedStateTokenError } from "./sealed-state-error";
 
 const keyByteLength = 32;
@@ -63,6 +63,21 @@ export class SealedStateKeys extends Context.Service<
         )
       )
     );
+
+  /**
+   * The ring `CHECKOUT_PAY_STATE_KEYS` configures. A missing variable is an
+   * invalid secret, as a ring that fails to parse is.
+   */
+  static Default = Layer.unwrap(
+    Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(
+      Effect.mapError((cause) =>
+        invalidSecret("Workspace sealed state configuration is invalid.", cause)
+      ),
+      Effect.map((configured) =>
+        SealedStateKeys.fromConfiguration(Redacted.value(configured))
+      )
+    )
+  );
 }
 
 const invalidSecret = (message: string, cause?: unknown) =>

@@ -5,7 +5,7 @@ import {
   CustomerInvoicesUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import type { CorrectiveDocument } from "../accounting/corrective-document-schema";
 import { correctiveDocumentSchema } from "../accounting/corrective-document-schema";
 import type { Invoice } from "../accounting/invoice-record";
@@ -27,7 +27,7 @@ const customerInvoiceRecords = CustomerInvoiceRecords.Default.pipe(
     Layer.mergeAll(
       rpcCurrentCustomerAccount,
       CustomerAccountLinkRepository.Default,
-      readAccountingSnapshotKeys
+      AccountingSnapshotKeyService.Default
     )
   )
 );

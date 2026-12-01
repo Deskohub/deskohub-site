@@ -1,8 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 
 // Outside a Next.js render there is no cache; record what each load asks of

@@ -2,11 +2,11 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { consentBannerRevision } from "@deskohub/workspace-customer-api/consent-banner";
-import { type Locale, locales } from "@/features/i18n";
 import {
   consentBannerDocumentVersions,
   getConsentBannerRevision,
-} from "./consent-banner-revision";
+} from "@deskohub/workspace-domain/features/legal/consent-banner-revision";
+import { type Locale, locales } from "@/features/i18n";
 import { getLegalDocumentVersion } from "./document-version";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 

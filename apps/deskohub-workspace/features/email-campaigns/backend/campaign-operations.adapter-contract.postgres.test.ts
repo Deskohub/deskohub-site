@@ -31,6 +31,7 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { cliSessions } from "@/db/schema";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
+import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import {
   type CampaignId,
   campaignIdSchema,
@@ -71,7 +72,9 @@ if (testDatabase) {
   const databaseProvider = () => ({
     workspaceDatabaseLayer: testDatabase.layer,
   });
-  mock.module("@/db/database-provider.server", databaseProvider);
+  mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+    authDatabasePool: {},
+  }));
   mock.module(
     "@deskohub/workspace-backend/db/database-provider",
     databaseProvider
@@ -795,6 +798,7 @@ const handleCliRequest = await (async () => {
           CliClientCompatibilityLive,
           UnrecordedAdministrationActions,
           CampaignOperations.Live.pipe(
+            Layer.provide(calendarExpressionPhrasingLayer),
             Layer.provide(UnusedAvailabilityInventory)
           ),
           AdministrationRequestLedger.Default.pipe(
@@ -1092,6 +1096,7 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
             CampaignOperations.Live.pipe(
+              Layer.provide(calendarExpressionPhrasingLayer),
               Layer.provide(UnusedAvailabilityInventory)
             )
           )
