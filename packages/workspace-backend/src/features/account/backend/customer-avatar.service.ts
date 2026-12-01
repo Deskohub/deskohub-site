@@ -1,5 +1,5 @@
 import { buildVersionedDeliveryUrl } from "@deskohub/cloudinary/delivery";
-import { CloudinaryService } from "@deskohub/cloudinary/server";
+import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import {
   customerAvatarMaxUploadBytes,
   customerAvatarMediaTypes,
