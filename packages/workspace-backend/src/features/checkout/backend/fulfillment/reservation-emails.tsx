@@ -3,29 +3,29 @@ import {
   CustomerReservationEmail,
   type CustomerReservationEmailProps,
   customerReservationEmailSubject,
-} from "@/emails/customer-reservation";
+} from "../../../../emails/customer-reservation";
 import {
   ReservationAuthorEmail,
   type ReservationAuthorEmailProps,
   reservationAuthorEmailSubject,
-} from "@/emails/reservation-author";
+} from "../../../../emails/reservation-author";
 import {
   ReservationCancellationEmail,
   type ReservationCancellationEmailProps,
   reservationCancellationEmailSubject,
-} from "@/emails/reservation-cancellation";
+} from "../../../../emails/reservation-cancellation";
 import {
   ReservationNotificationEmail,
   type ReservationNotificationEmailProps,
   reservationNotificationEmailSubject,
-} from "@/emails/reservation-notification";
+} from "../../../../emails/reservation-notification";
 import {
   ReservationRestorationEmail,
   type ReservationRestorationEmailProps,
   reservationRestorationEmailSubject,
-} from "@/emails/reservation-restoration";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { internalWorkspaceEmailSubject } from "@/shared/backend/email/workspace-email-recipients";
+} from "../../../../emails/reservation-restoration";
+import { renderWorkspaceEmail } from "../../../../shared/backend/email/render-react-email";
+import { internalWorkspaceEmailSubject } from "../../../../shared/backend/email/workspace-email-recipients";
 
 /** Renders a paid reservation's confirmation for its customer. */
 export const renderCustomerReservationEmail = (
