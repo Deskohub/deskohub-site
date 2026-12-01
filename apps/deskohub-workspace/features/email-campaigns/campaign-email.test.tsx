@@ -1,11 +1,15 @@
+import "@/shared/testing/deployment-config.test-utils";
 import { describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect } from "effect";
-import { env } from "@/env";
 import { m } from "@/features/i18n";
 import { getWorkspacePageUrl } from "@/features/i18n/page-url";
 import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@/features/legal/marketing-preferences-access-url";
+import {
+  resetDeploymentConfig,
+  setDeploymentConfig,
+} from "@/shared/testing/deployment-config.test-utils";
 import type { CampaignBodyNode } from "./body/campaign-body-document";
 import type {
   CampaignLocaleContent,
@@ -155,18 +159,14 @@ const syntheticBypassSecret = "synthetic-campaign-bypass-secret";
 
 /** Runs `run` on a preview deployment that has an automation bypass secret. */
 const withPreviewBypassSecret = async <A,>(run: () => Promise<A>) => {
-  const previous = {
-    VERCEL_ENV: env.VERCEL_ENV,
-    VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-  };
-  Object.assign(env, {
+  setDeploymentConfig({
     VERCEL_ENV: "preview",
     VERCEL_AUTOMATION_BYPASS_SECRET: syntheticBypassSecret,
   });
   try {
     return await run();
   } finally {
-    Object.assign(env, previous);
+    resetDeploymentConfig();
   }
 };
 

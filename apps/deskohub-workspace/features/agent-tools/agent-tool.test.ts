@@ -2,12 +2,12 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Effect, Layer, Option, Schema } from "effect";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
+import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import {
   type CustomerAgentCaller,
-  type CustomerAgentScope,
   customerAgentClientIdSchema,
-} from "@/features/account";
-import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 

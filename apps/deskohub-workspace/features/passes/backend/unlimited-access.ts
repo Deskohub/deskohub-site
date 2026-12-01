@@ -1,4 +1,4 @@
-import { loadUnlimitedAccess as readUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
+import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -8,17 +8,12 @@ import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 
-export const loadUnlimitedAccess = (orderId: OrderId, accessCookie?: string) =>
-  Effect.flatMap(CurrentCustomerAccount, ({ requireActive }) =>
-    readUnlimitedAccess(orderId, accessCookie, requireActive)
-  );
-
 export const loadUnlimitedAccessPage = (
   orderId: OrderId,
   requestHeaders: Headers,
   accessCookie: string | undefined
 ) =>
-  loadUnlimitedAccess(orderId, accessCookie).pipe(
+  loadCurrentCustomerUnlimitedAccess(orderId, accessCookie).pipe(
     Effect.provide(
       Layer.mergeAll(
         WorkspaceDatabase.Default,
