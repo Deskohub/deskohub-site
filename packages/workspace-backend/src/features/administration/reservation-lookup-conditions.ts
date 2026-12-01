@@ -5,6 +5,15 @@ import {
   NexiOrderIdSchema,
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
+import {
+  checkoutAttemptKeySchema,
+  checkoutSessionKeySchema,
+  paymentAttemptIdSchema,
+  storedWebhookEventIdSchema,
+} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { legalEvidenceEventIdSchema } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
+import { discountApplicationIdSchema } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { and, type Column, eq, or, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import {
@@ -13,16 +22,7 @@ import {
   paymentAttempts,
   webhookEvents,
   workspaceReservations,
-} from "@/db/schema";
-import {
-  checkoutAttemptKeySchema,
-  checkoutSessionKeySchema,
-  paymentAttemptIdSchema,
-  storedWebhookEventIdSchema,
-} from "@/features/checkout/checkout-identifiers";
-import { legalEvidenceEventIdSchema } from "@/features/checkout/legal-evidence";
-import { discountApplicationIdSchema } from "@/features/discounts/persistence-contracts";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+} from "../../db/schema";
 
 const decodeCheckoutAttemptKey = Schema.decodeUnknownOption(
   checkoutAttemptKeySchema

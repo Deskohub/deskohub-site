@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { NexiOperationIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
+import {
+  buildPaymentAttemptTimeline,
+  getOrderTimeline,
+} from "@deskohub/workspace-backend/features/administration/payment-timeline";
+import type { AdministrationPaymentTimelineEvent } from "@deskohub/workspace-domain/features/administration/payment-timeline-copy";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { AdministrationPaymentAttempt } from "./administration.service";
 import { loadFixtureReservation } from "./fixtures";
 import { m } from "./i18n";
 import type { AdministrationOrder } from "./payment-administration.service";
 import { getProviderValueLabel } from "./payment-presentation";
-import {
-  type AdministrationPaymentTimelineEvent,
-  buildPaymentAttemptTimeline,
-  getAdministrationPaymentTimelineCopy,
-  getOrderTimeline,
-} from "./payment-timeline";
+import { getAdministrationPaymentTimelineCopy } from "./payment-timeline";
 
 const providerOrderId = NexiOrderIdSchema.make("synthetic-order");
 
