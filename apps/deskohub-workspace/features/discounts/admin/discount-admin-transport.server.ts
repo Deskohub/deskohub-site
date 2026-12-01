@@ -21,7 +21,7 @@ import type {
   AdminVoucherClaim as AdminVoucherClaimWire,
   AdminVoucher as AdminVoucherWire,
 } from "@deskohub/workspace-rpc";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { updateTag } from "next/cache";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
@@ -339,8 +339,11 @@ export const mutateDiscounts = (
     Effect.flatMap(DiscountOperations, (operations) =>
       operations.invoke("mutateDiscounts", input)
     ).pipe(
-      Effect.provide(DiscountOperations.Live),
-      Effect.provide(DiscountRequestLedger.unscoped)
+      Effect.provide(
+        DiscountOperations.Live.pipe(
+          Layer.provideMerge(DiscountRequestLedger.unscoped)
+        )
+      )
     ),
     (client) =>
       client.mutateAdministrationDiscounts({ mutation: input }).pipe(
