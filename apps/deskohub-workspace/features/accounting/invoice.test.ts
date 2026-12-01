@@ -3,6 +3,9 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { makePassPurchaseInvoiceDocument } from "@deskohub/workspace-backend/features/accounting/pass-purchase-invoice-document";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { tableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
@@ -12,9 +15,6 @@ import {
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { orderIdSchema } from "@/features/order";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
-import { tableReservationOrderSchema } from "@/features/reservation/table-reservation";
 import { currencyCZK } from "@/shared/money/currencies";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { makeAccountingDocumentSnapshot } from "./accounting-document-snapshot";

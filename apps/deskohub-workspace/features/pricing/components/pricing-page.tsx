@@ -1,16 +1,16 @@
+import {
+  getPublicOfferingSelection,
+  type PublicPriceListOffering,
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
 import { connection } from "next/server";
 import { Fragment, Suspense } from "react";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
-import {
-  getPublicOfferingSelection,
-  type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
 import { GlobalReleaseGate } from "@/features/feature-flags/components/global-release-gate";
 import { type Locale, m } from "@/features/i18n";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import { getSelectionPath } from "@/features/reservation/selection-path";
 import { Container } from "@/shared/components/container";
 import { GuardedLink as Link } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";

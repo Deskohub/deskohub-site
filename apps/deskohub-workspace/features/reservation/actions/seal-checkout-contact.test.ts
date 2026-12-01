@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { Effect, Option } from "effect";
-import type { Locale } from "@/features/i18n";
 import type {
   CheckoutOfficeSelection,
   ReservationCheckoutContact,
-} from "@/features/reservation/reservation-checkout-contact";
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+import { Effect, Option } from "effect";
+import type { Locale } from "@/features/i18n";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 
 mock.module("server-only", () => ({}));

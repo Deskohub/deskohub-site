@@ -10,6 +10,10 @@ import {
   DotyposTableSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import type { LatePaymentRecoveryState } from "@/db/schema";
 import {
@@ -19,10 +23,6 @@ import {
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   workspaceReservationFixture,

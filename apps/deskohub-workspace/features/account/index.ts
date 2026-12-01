@@ -15,7 +15,6 @@ export {
 } from "./backend/customer-account-sections";
 export { CustomerEmailLocaleService } from "./backend/customer-email-locale.service";
 export {
-  isCustomerOwnAuthor,
   type ReservationAuthor,
   ReservationAuthorDirectory,
   ReservationAuthorReadError,

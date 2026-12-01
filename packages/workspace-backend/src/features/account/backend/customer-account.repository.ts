@@ -91,4 +91,7 @@ export class CustomerAccountRepository extends Context.Service<
       return { tombstone } satisfies ICustomerAccountRepository;
     })
   );
+
+  /** The repository over the Workspace database. */
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

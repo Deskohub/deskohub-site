@@ -1,4 +1,4 @@
-import type { PublicOffering } from "@/features/checkout/public-offerings";
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { publicOfferingsMarkdown } from "@/features/checkout/public-offerings-markdown";
 import { type Locale, m } from "@/features/i18n";
 import { reservationPageMarkdown } from "@/features/reservation/reservation-page-markdown";

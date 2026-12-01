@@ -1,3 +1,4 @@
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { passCheckoutHandoffTokenMaxLength } from "@deskohub/workspace-domain/features/passes/pass-checkout";
 import { Schema } from "effect";
 import { updateCustomerProfileSchema } from "@/features/account/contracts";
@@ -5,7 +6,6 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import type { Locale } from "@/features/i18n";
 import { locales } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import {
   type EntryPackProduct,

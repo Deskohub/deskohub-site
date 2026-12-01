@@ -1,5 +1,6 @@
 "use client";
 
+import { checkoutContactQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { startEmailSignIn } from "@/features/account/auth-return";
@@ -7,7 +8,6 @@ import { signInEmailFailureMessage } from "@/features/account/components/sign-in
 import { getAuthVerifyPath } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import { sealCheckoutContact } from "@/features/reservation/actions/seal-checkout-contact";
-import { checkoutContactQueryParam } from "@/features/reservation/reservation-checkout-contact";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 /**

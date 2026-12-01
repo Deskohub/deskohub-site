@@ -8,7 +8,7 @@ import {
   getCoworkReservationDetails,
   getCoworkReservationInterval,
   getCoworkReservationIntervalInput,
-} from "./cowork-reservation";
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { getStoredCoworkReservationDetails } from "./cowork-reservation-product";
 import { coworkStaySchema, getBookedCoworkStay } from "./cowork-stay";
 import {

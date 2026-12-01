@@ -5,6 +5,13 @@ import {
   type InitialCoworkEntryPack,
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  type CoworkReservationInput,
+  getCoworkReservationDefaultValues,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { getCoworkPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Effect, Layer } from "effect";
 import { redirect } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -20,15 +27,8 @@ import { isTeamTablePageOpenAfterConnection } from "@/features/public-pages/back
 import { isOvernightStayOfferedAfterConnection } from "@/features/reservation/backend/overnight-stay-release-gate.server";
 import { isRememberedCoworkOfferAvailable } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
-import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import {
-  type CoworkReservationInput,
-  getCoworkReservationDefaultValues,
-} from "@/features/reservation/cowork-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
 import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
-import { getCoworkPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import {
   coworkReservationPath,
   getCoworkReservationPath,

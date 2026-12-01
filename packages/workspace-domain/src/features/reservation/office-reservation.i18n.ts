@@ -1,0 +1,410 @@
+import {
+  getOfficeReservationDayCount,
+  isOfficeReservationWithinBookingHorizon,
+  isOfficeReservationWithinMaximumDuration,
+  officeReservationMaximumDurationHours,
+} from "./office-reservation-pricing";
+
+export {
+  getOfficeAdvertisedPriceReservation,
+  getOfficeReservationDayCount,
+  getOfficeReservationDetails,
+  getOfficeReservationSelection,
+  isOfficeReservationWithinMaximumDuration,
+  type OfficeReservationDetails,
+  officeAdvertisedPriceReservationSchema,
+  officeReservationMaximumDurationHours,
+} from "./office-reservation-pricing";
+
+import type { StoredOfficeReservationDetails } from "./office-reservation";
+import {
+  getWorkspaceOfficeProductIdentity,
+  makeOfficeReservationDetailsSchema,
+  makeOfficeReservationRangeCheck,
+  makeOfficeSeatsSchema,
+  officeReservationDayCountSchema,
+} from "./office-reservation";
+
+export {
+  officeReservationDayCountSchema,
+  workspaceOfficeProductIdentitySchema,
+} from "./office-reservation";
+
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Schema, SchemaGetter } from "effect";
+import { workspaceSiteConstants } from "../../shared/utils/site-constants";
+import {
+  instantStringSchema,
+  isPlainDateString,
+  plainDateStringSchema,
+} from "../../shared/utils/temporal";
+import {
+  defaultReservationBillingSelection,
+  normalizedReservationBillingSelectionSchema,
+  reservationBillingSelectionInputSchema,
+} from "../accounting/reservation-billing-selection.i18n";
+import {
+  normalizedReservationCustomerSchema,
+  reservationCustomerSchema,
+} from "./reservation-contact.i18n";
+import { getCurrentWorkspaceDate } from "./reservation-date";
+import { officeReservationKind } from "./reservation-kind";
+
+export const officeSeatsSchema = makeOfficeSeatsSchema(
+  m.reservationValidationOfficeSeats()
+);
+
+const _decodeInstant = Schema.decodeUnknownSync(instantStringSchema);
+const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
+
+const officeDateSchema = Schema.String.check(
+  isPlainDateString({ message: m.reservationValidationDateRequired() })
+);
+
+type OfficeReservationRangeInput = {
+  readonly startsOn: string;
+  readonly endsOn: string;
+};
+
+const officeReservationRangeChecks = [
+  makeOfficeReservationRangeCheck(
+    m.reservationValidationOfficeEndBeforeStart()
+  ),
+] as const;
+
+const officeReservationOrderInputChecks = [
+  ...officeReservationRangeChecks,
+  Schema.makeFilter<OfficeReservationRangeInput>(
+    ({ startsOn }) =>
+      startsOn === "" ||
+      isOfficeReservationStartOnOrAfterToday({ startsOn }) || {
+        path: ["startsOn"],
+        issue: m.reservationValidationOfficeStartPassed(),
+      }
+  ),
+  Schema.makeFilter<OfficeReservationRangeInput>(
+    ({ endsOn }) =>
+      endsOn === "" ||
+      Temporal.PlainDate.from(endsOn)
+        .add({ days: 1 })
+        .toZonedDateTime(workspaceSiteConstants.location.timeZone)
+        .toInstant().epochMilliseconds >=
+        Temporal.Now.instant().epochMilliseconds || {
+        path: ["endsOn"],
+        issue: m.reservationValidationOfficeEnded(),
+      }
+  ),
+  Schema.makeFilter<OfficeReservationRangeInput>(
+    ({ endsOn }) =>
+      endsOn === "" ||
+      isOfficeReservationWithinBookingHorizon({ endsOn }) || {
+        path: ["endsOn"],
+        issue: m.reservationValidationOfficeMaximumEnd(),
+      }
+  ),
+  Schema.makeFilter<OfficeReservationRangeInput>(
+    ({ endsOn, startsOn }) =>
+      startsOn === "" ||
+      endsOn === "" ||
+      isOfficeReservationWithinMaximumDuration({ startsOn, endsOn }) || {
+        path: ["endsOn"],
+        issue: m.reservationValidationOfficeMaximumDuration({
+          hours: officeReservationMaximumDurationHours,
+        }),
+      }
+  ),
+] as const;
+
+const officeReservationOrderSelectionFields = {
+  startsOn: officeDateSchema,
+  endsOn: officeDateSchema,
+  seats: officeSeatsSchema,
+} as const;
+
+const officeReservationOrderInputSchema = (defaultPhoneRegion: string) =>
+  Schema.Struct({
+    kind: Schema.Literal(officeReservationKind),
+    ...reservationCustomerSchema(defaultPhoneRegion).fields,
+    billing: reservationBillingSelectionInputSchema,
+    ...officeReservationOrderSelectionFields,
+  }).check(...officeReservationOrderInputChecks);
+
+const officeReservationFormSelectionFields = {
+  startsOn: officeDateSchema,
+  dayCount: officeReservationDayCountSchema,
+  seats: officeSeatsSchema,
+} as const;
+
+type OfficeReservationFormSelection = {
+  readonly startsOn: string;
+  readonly dayCount: number;
+};
+
+const officeReservationFormInputChecks = [
+  Schema.makeFilter<OfficeReservationFormSelection>(
+    ({ startsOn }) =>
+      startsOn === "" ||
+      isOfficeReservationStartOnOrAfterToday({ startsOn }) || {
+        path: ["startsOn"],
+        issue: m.reservationValidationOfficeStartPassed(),
+      }
+  ),
+  Schema.makeFilter<OfficeReservationFormSelection>(
+    ({ dayCount, startsOn }) => {
+      if (startsOn === "") return true;
+
+      const endsOn = getOfficeReservationEndsOn({ startsOn, dayCount });
+      return (
+        Temporal.PlainDate.from(endsOn)
+          .add({ days: 1 })
+          .toZonedDateTime(workspaceSiteConstants.location.timeZone)
+          .toInstant().epochMilliseconds >=
+          Temporal.Now.instant().epochMilliseconds || {
+          path: ["startsOn"],
+          issue: m.reservationValidationOfficeEnded(),
+        }
+      );
+    }
+  ),
+  Schema.makeFilter<OfficeReservationFormSelection>(
+    ({ dayCount, startsOn }) =>
+      startsOn === "" ||
+      isOfficeReservationWithinBookingHorizon({
+        endsOn: getOfficeReservationEndsOn({ startsOn, dayCount }),
+      }) || {
+        path: ["dayCount"],
+        issue: m.reservationValidationOfficeMaximumEnd(),
+      }
+  ),
+  Schema.makeFilter<OfficeReservationFormSelection>(
+    ({ dayCount, startsOn }) =>
+      startsOn === "" ||
+      isOfficeReservationWithinMaximumDuration({
+        startsOn,
+        endsOn: getOfficeReservationEndsOn({ startsOn, dayCount }),
+      }) || {
+        path: ["dayCount"],
+        issue: m.reservationValidationOfficeMaximumDuration({
+          hours: officeReservationMaximumDurationHours,
+        }),
+      }
+  ),
+] as const;
+
+const officeReservationFormInputSchema = (defaultPhoneRegion: string) =>
+  Schema.Struct({
+    ...reservationCustomerSchema(defaultPhoneRegion).fields,
+    billing: reservationBillingSelectionInputSchema,
+    ...officeReservationFormSelectionFields,
+    marketingConsent: Schema.Boolean,
+  }).check(...officeReservationFormInputChecks);
+
+export type OfficeReservationOrderInput = ReturnType<
+  typeof officeReservationOrderInputSchema
+>["Type"];
+export type OfficeReservationFormInput = ReturnType<
+  typeof officeReservationFormInputSchema
+>["Type"];
+
+import { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
+
+export { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
+
+const normalizedOfficeReservationFormSchema = Schema.Struct({
+  ...normalizedReservationCustomerSchema.fields,
+  billing: normalizedReservationBillingSelectionSchema,
+  startsOn: plainDateStringSchema,
+  dayCount: officeReservationDayCountSchema,
+  seats: officeSeatsSchema,
+  marketingConsent: Schema.Boolean,
+});
+
+export type NormalizedOfficeReservationOrder =
+  typeof normalizedOfficeReservationOrderSchema.Type;
+export type NormalizedOfficeReservationForm =
+  typeof normalizedOfficeReservationFormSchema.Type;
+
+export const officeReservationDetailsSchema =
+  makeOfficeReservationDetailsSchema({
+    seats: m.reservationValidationOfficeSeats(),
+    endBeforeStart: m.reservationValidationOfficeEndBeforeStart(),
+  });
+
+export {
+  type StoredOfficeReservationDetails,
+  storedOfficeReservationDetailsSchema,
+} from "./office-reservation";
+
+export const getStoredOfficeReservationDetails = (
+  reservation: Pick<
+    OfficeReservationOrderInput,
+    "kind" | "startsOn" | "endsOn" | "seats"
+  >
+): StoredOfficeReservationDetails =>
+  getWorkspaceOfficeProductIdentity({
+    seats: reservation.seats,
+    dayCount: getOfficeReservationDayCount(reservation),
+  });
+
+export const getOfficeSeatOptions = (seatCapacity: number) =>
+  Array.from({ length: seatCapacity }, (_, index) =>
+    officeSeatsSchema.make(index + 1)
+  );
+
+export const getOfficeReservationEndsOn = (reservation: {
+  readonly startsOn: string;
+  readonly dayCount: number;
+}) =>
+  Temporal.PlainDate.from(reservation.startsOn)
+    .add({ days: reservation.dayCount - 1 })
+    .toString();
+
+export { getOfficeReservationMaximumEndsOn } from "./office-reservation";
+
+const isOfficeReservationStartOnOrAfterToday = (
+  reservation: Pick<OfficeReservationRangeInput, "startsOn">,
+  today = getCurrentWorkspaceDate()
+) => reservation.startsOn >= today.toString();
+
+export const getOfficeReservationMaximumDayCount = (input: {
+  readonly startsOn: string;
+  readonly maximumEndsOn: Temporal.PlainDate;
+  readonly unavailableDates: readonly string[];
+}) => {
+  const startsOn = Temporal.PlainDate.from(input.startsOn);
+  if (Temporal.PlainDate.compare(startsOn, input.maximumEndsOn) > 0) return 0;
+
+  const maximumEndsOn = input.maximumEndsOn.toString();
+  const firstUnavailableDate = input.unavailableDates
+    .filter((date) => date >= input.startsOn && date <= maximumEndsOn)
+    .sort()[0];
+  const availableEndsOn = firstUnavailableDate
+    ? Temporal.PlainDate.from(firstUnavailableDate).subtract({ days: 1 })
+    : input.maximumEndsOn;
+
+  if (Temporal.PlainDate.compare(availableEndsOn, startsOn) < 0) return 0;
+
+  let maximumDayCount =
+    startsOn.until(availableEndsOn, { largestUnit: "day" }).days + 1;
+
+  while (
+    maximumDayCount > 0 &&
+    !isOfficeReservationWithinMaximumDuration({
+      startsOn: input.startsOn,
+      endsOn: getOfficeReservationEndsOn({
+        startsOn: input.startsOn,
+        dayCount: maximumDayCount,
+      }),
+    })
+  ) {
+    maximumDayCount -= 1;
+  }
+
+  return maximumDayCount;
+};
+
+export { getOfficeReservationIntervalInput } from "./office-reservation";
+
+const normalizeOfficeReservationOrder = (
+  reservation: OfficeReservationOrderInput
+): NormalizedOfficeReservationOrder =>
+  normalizedOfficeReservationOrderSchema.make({
+    kind: officeReservationKind,
+    name: reservation.name,
+    email: reservation.email,
+    phone: reservation.phone,
+    billing: reservation.billing ?? defaultReservationBillingSelection,
+    startsOn: decodePlainDate(reservation.startsOn),
+    endsOn: decodePlainDate(reservation.endsOn),
+    seats: reservation.seats,
+  });
+
+/** An office order a customer submits, phone read in `defaultPhoneRegion`. */
+export const officeReservationOrderSchema = (defaultPhoneRegion: string) => {
+  const inputSchema = officeReservationOrderInputSchema(defaultPhoneRegion);
+  return inputSchema.pipe(
+    Schema.decodeTo(normalizedOfficeReservationOrderSchema, {
+      decode: SchemaGetter.transform(normalizeOfficeReservationOrder),
+      encode: SchemaGetter.transform(Schema.decodeUnknownSync(inputSchema)),
+    })
+  );
+};
+
+const normalizeOfficeReservationForm = (
+  reservation: OfficeReservationFormInput
+): NormalizedOfficeReservationForm =>
+  normalizedOfficeReservationFormSchema.make({
+    name: reservation.name,
+    email: reservation.email,
+    phone: reservation.phone,
+    billing: reservation.billing ?? defaultReservationBillingSelection,
+    startsOn: decodePlainDate(reservation.startsOn),
+    dayCount: reservation.dayCount,
+    seats: reservation.seats,
+    marketingConsent: reservation.marketingConsent,
+  });
+
+/** The office reservation form, phone read in `defaultPhoneRegion`. */
+export const officeReservationSchema = (defaultPhoneRegion: string) =>
+  officeReservationFormInputSchema(defaultPhoneRegion).pipe(
+    Schema.decodeTo(normalizedOfficeReservationFormSchema, {
+      decode: SchemaGetter.transform(normalizeOfficeReservationForm),
+      encode: SchemaGetter.transform(
+        (reservation): OfficeReservationFormInput => ({
+          name: reservation.name,
+          email: reservation.email,
+          phone: reservation.phone,
+          billing: reservation.billing ?? defaultReservationBillingSelection,
+          startsOn: reservation.startsOn,
+          dayCount: reservation.dayCount,
+          seats: reservation.seats,
+          marketingConsent: reservation.marketingConsent,
+        })
+      ),
+    })
+  );
+
+export type OfficeReservationInput = ReturnType<
+  typeof officeReservationSchema
+>["Encoded"];
+export type OfficeReservationData = ReturnType<
+  typeof officeReservationSchema
+>["Type"];
+
+export const officeReservationDefaultValues: OfficeReservationInput = {
+  startsOn: "",
+  dayCount: 1,
+  seats: 1,
+  name: "",
+  email: "",
+  phone: "",
+  billing: defaultReservationBillingSelection,
+  marketingConsent: false,
+};
+
+export const getOfficeReservationOrder = (
+  form: NormalizedOfficeReservationForm
+): NormalizedOfficeReservationOrder =>
+  normalizedOfficeReservationOrderSchema.make({
+    kind: officeReservationKind,
+    name: form.name,
+    email: form.email,
+    phone: form.phone,
+    billing: form.billing,
+    startsOn: form.startsOn,
+    endsOn: decodePlainDate(getOfficeReservationEndsOn(form)),
+    seats: form.seats,
+  });
+
+export const getOfficeReservationDefaultValues = (
+  reservation: NormalizedOfficeReservationOrder
+): OfficeReservationInput => ({
+  startsOn: reservation.startsOn,
+  dayCount: getOfficeReservationDayCount(reservation),
+  seats: reservation.seats,
+  name: reservation.name,
+  email: reservation.email,
+  phone: reservation.phone,
+  billing: reservation.billing,
+  marketingConsent: false,
+});

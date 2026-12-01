@@ -1,9 +1,9 @@
-import { Match } from "effect";
-import { getWorkspaceMeetingRoomDurationTitle } from "@/features/checkout/product-catalog.i18n";
 import type {
   PublicOfferingAdvertisedPrice,
   PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Match } from "effect";
+import { getWorkspaceMeetingRoomDurationTitle } from "@/features/checkout/product-catalog.i18n";
 import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import { getShareableReservationStartPath } from "@/features/reservation/routes";

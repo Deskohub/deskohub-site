@@ -6,6 +6,7 @@ import {
   DotyposReservationSchema,
 } from "@deskohub/dotypos";
 import { NexiCorrelationIdSchema } from "@deskohub/nexi";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { PayableReservation } from "@/features/checkout/backend/checkout/payable-checkout.service";
@@ -15,7 +16,6 @@ import {
 } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
-import type { WorkspaceReservation } from "./workspace-reservation.repository";
 import type { WorkspaceReservationDetails } from "./workspace-reservation.service";
 
 /**

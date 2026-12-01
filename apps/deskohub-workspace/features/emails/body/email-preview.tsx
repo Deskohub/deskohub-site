@@ -1,6 +1,6 @@
 import type { EmailDocument } from "@deskohub/workspace-admin-api";
+import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
 import { Effect } from "effect";
-import { campaignTemplates } from "@/features/email-campaigns/body/campaign-templates";
 import { campaignPlaceholderFooter } from "@/features/email-campaigns/campaign-email";
 import type { Locale } from "@/features/i18n";
 import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";

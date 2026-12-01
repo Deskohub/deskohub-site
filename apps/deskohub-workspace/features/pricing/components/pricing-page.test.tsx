@@ -7,12 +7,12 @@ import {
   mock,
   test,
 } from "bun:test";
-import type { ComponentProps } from "react";
-import { prerender } from "react-dom/static";
 import {
   getPublicCatalogOfferings,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import type { ComponentProps } from "react";
+import { prerender } from "react-dom/static";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { type Locale, locales, m } from "@/features/i18n";
 import { currencyCZK } from "@/shared/money/currencies";
