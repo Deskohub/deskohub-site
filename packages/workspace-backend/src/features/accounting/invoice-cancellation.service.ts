@@ -22,6 +22,8 @@ import {
   type ReservationState,
   workspaceReservations,
 } from "../../db/schema";
+import { AccountingStorage } from "./accounting-storage";
+import { invoiceCancellationNoticesLiveOverDatabase } from "./backend/invoice-cancellation-notice-delivery";
 import { type Invoice, InvoiceRepository } from "./invoice.repository";
 import {
   type InvoiceCancellationRecording,
@@ -382,6 +384,20 @@ export class InvoiceCancellationService extends Context.Service<
         retryNotices,
       } satisfies IInvoiceCancellationService;
     })
+  );
+
+  /** Over the caller's database, with live storage and notices. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountingStorage.LiveOverDatabase,
+        InvoiceEmailDeliveryRepository.Default,
+        invoiceCancellationNoticesLiveOverDatabase
+      )
+    )
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
 

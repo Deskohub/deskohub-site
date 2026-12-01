@@ -81,7 +81,8 @@ export class ReservationInviteeEmailKeys extends Context.Service<
   ReservationInviteeEmailKeys,
   IReservationInviteeEmailKeys
 >()("@deskohub-workspace/ReservationInviteeEmailKeys") {
-  static Live = Layer.effect(
+  /** The keys, leaving the sealed-state key ring to the caller. */
+  static OverSealedStateKeys = Layer.effect(
     ReservationInviteeEmailKeys,
     Effect.gen(function* () {
       const { ring } = yield* SealedStateKeys;
@@ -108,5 +109,10 @@ export class ReservationInviteeEmailKeys extends Context.Service<
         digests: (email) => Arr.map(keys, (key) => digest(key, email)),
       });
     })
+  );
+
+  /** The keys over the environment's sealed-state key ring. */
+  static Live = this.OverSealedStateKeys.pipe(
+    Layer.provide(SealedStateKeys.Default)
   );
 }

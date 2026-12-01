@@ -12,13 +12,14 @@ import {
   AdminInvoicesUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
+import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../../shared/cache-invalidation";
 import { RequireAdministratorLive } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
-import { InvoiceAdministrationLive } from "./invoice-administration.live";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
+import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
 
 /** The Admin UI reads hidden invoices as not found. */
@@ -299,16 +300,22 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
 };
 
 /**
+ * The invoice sources over the backend's own integrations. Each request
+ * builds them over the host's database and advisory lock, so they share the
+ * host's pool, and over the configured Cloud Tasks queue.
+ */
+export const HostedInvoiceSources = Layer.mergeAll(
+  InvoiceAdministrationService.LiveOverHost,
+  InvoicePreviews.LiveOverDatabase,
+  AdministrationReservationReads.LiveOverDatabase,
+  InvoiceBreadcrumbService.Default
+).pipe(Layer.provideMerge(ConfiguredCloudTasksPublisher));
+
+/**
  * The invoice administration handlers over the backend's own integrations,
  * and the administrator gate they run behind.
  */
 export const AdminInvoicesRpcHandlers = Layer.mergeAll(
-  adminInvoicesRpcHandlersOver(
-    Layer.mergeAll(
-      InvoiceAdministrationLive,
-      InvoicePreviews.Live,
-      AdministrationReservationReads.Live
-    )
-  ),
+  adminInvoicesRpcHandlersOver(HostedInvoiceSources),
   RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
 );

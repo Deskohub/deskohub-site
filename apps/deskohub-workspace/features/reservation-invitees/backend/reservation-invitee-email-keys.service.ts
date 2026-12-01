@@ -3,5 +3,7 @@ import { Layer } from "effect";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 
 export class ReservationInviteeEmailKeys extends Keys {
-  static Default = this.Live.pipe(Layer.provide(SealedStateKeys.Default));
+  static Default = this.OverSealedStateKeys.pipe(
+    Layer.provide(SealedStateKeys.Default)
+  );
 }

@@ -1,8 +1,11 @@
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import { Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { ReportedWorkspaceEmail } from "../../../shared/backend/config/reported-email.config";
 import { internalWorkspaceEmailRecipientFor } from "../../../shared/backend/email/workspace-email-recipients";
 import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import { AccountingStorage } from "../accounting-storage";
 import { InvoiceRepository } from "../invoice.repository";
 import {
   InvoiceCancellationRepository,
@@ -254,3 +257,20 @@ const invoiceCancellationNoticeEmailCategory =
 
 /** Customers hear first, so a staff-copy failure never delays their notice. */
 const audienceOrder = { customer: 0, internal: 1 } as const;
+
+/** The notices over the caller's database, with live storage and email. */
+export const invoiceCancellationNoticesLiveOverDatabase =
+  invoiceCancellationNoticesLayer.pipe(
+    Layer.provide(
+      Layer.merge(
+        AccountingStorage.LiveOverDatabase,
+        ReportedWorkspaceEmail.LiveOverDatabase
+      )
+    )
+  );
+
+/** The notices over the Workspace database. */
+export const invoiceCancellationNoticesLive =
+  invoiceCancellationNoticesLiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
+  );

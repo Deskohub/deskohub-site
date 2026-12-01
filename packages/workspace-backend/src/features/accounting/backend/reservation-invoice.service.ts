@@ -15,9 +15,12 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import type { WorkspaceReservationDetailsMalformedError } from "../../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import { AccountingStorage } from "../accounting-storage";
 import { toDotyposCustomerBillingDetails } from "../billing-identity";
 import {
   type IInvoiceRepository,
@@ -399,6 +402,22 @@ export class ReservationInvoiceService extends Context.Service<
         }),
       });
     })
+  );
+
+  /** Over the caller's database, with live storage, Dotypos and invoice email. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountingStorage.LiveOverDatabase,
+        WorkspaceDotyposLayer,
+        WorkspaceReservationRepository.Default,
+        InvoiceEmailDeliveryService.LiveOverDatabase
+      )
+    ),
+    Layer.orDie
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
 

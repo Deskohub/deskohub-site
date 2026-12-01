@@ -8,7 +8,7 @@ import {
   postHogRuntimeConfig,
 } from "../../shared/backend/config/posthog.config";
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
-import { reservationInvoiceServiceLive } from "../accounting/admin/invoice-administration.live";
+import { ReservationInvoiceService } from "../accounting/backend/reservation-invoice.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { makeAdministrationReadCore } from "./administration-read-core";
 import { makeAdministrationReservationReads } from "./administration-reservation-reads";
@@ -60,25 +60,27 @@ export class AdministrationReservationReads extends Context.Service<
     Layer.provideMerge(AdministrationCustomerDirectory.Default)
   );
 
-  /** The reads over the deployment's live integrations; reads its settings when built. */
-  static Live = this.Default.pipe(
+  /** The reads over the caller's database and the deployment's integrations. */
+  static LiveOverDatabase = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        WorkspaceDatabase.Default,
         WorkspaceDotyposLayer,
         PostHogReservationHistory.Default.pipe(
           Layer.provide(postHogHistoryRuntimeConfigLayer),
           Layer.provide(FetchHttpClient.layer)
         ),
         PaymentAdministrationService.Default.pipe(
-          Layer.provide(
-            Layer.merge(WorkspaceDatabase.Default, WorkspaceNexiLayer)
-          )
+          Layer.provide(WorkspaceNexiLayer)
         ),
-        ReservationAuthorDirectory.Live,
-        WorkspaceReservationRepository.Live,
-        reservationInvoiceServiceLive
+        ReservationAuthorDirectory.Default,
+        WorkspaceReservationRepository.Default,
+        ReservationInvoiceService.LiveOverDatabase
       )
     )
+  );
+
+  /** The reads over the deployment's live integrations; reads its settings when built. */
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }

@@ -135,8 +135,8 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     Effect.runPromise(
       effect.pipe(
         Effect.provide(
-          ReservationInvitees.Live.pipe(
-            Layer.provideMerge(ReservationInviteeEmailKeys.Live),
+          ReservationInvitees.OverDatabaseAndKeys.pipe(
+            Layer.provideMerge(ReservationInviteeEmailKeys.OverSealedStateKeys),
             Layer.provide(SealedStateKeys.fromConfiguration(ring)),
             Layer.provideMerge(testDatabase.layer)
           )

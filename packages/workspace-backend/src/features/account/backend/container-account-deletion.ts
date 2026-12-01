@@ -45,8 +45,8 @@ export const makeContainerAccountDeletion = <E, R>(
         ReviewAccounts.Default,
         AnalyticsPersonAnonymisation.DeferredToWebsite,
         CustomerAccountSections.Default.pipe(Layer.provide(noSession)),
-        ReservationInvitees.Live.pipe(
-          Layer.provide(ReservationInviteeEmailKeys.Live),
+        ReservationInvitees.OverDatabaseAndKeys.pipe(
+          Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys),
           Layer.provide(SealedStateKeys.Default)
         )
       )

@@ -27,7 +27,7 @@ export {
 
 /** The backend's reservation administration over the app's integrations. */
 export class ReservationAdministrationService extends AdministrationService {
-  static Live = this.perOperationOver(
+  static override Live = this.perOperationOver(
     Layer.mergeAll(
       WorkspaceDatabaseAdvisoryLock.Default,
       WorkspaceReservationEmailService.Default.pipe(
