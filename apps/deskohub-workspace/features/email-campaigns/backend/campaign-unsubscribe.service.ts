@@ -7,7 +7,7 @@ import {
 import { getRuntimeMarketingPreferencesAccessUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { appendVercelPreviewProtectionBypass } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
+import { withVercelPreviewProtectionBypass } from "@deskohub/workspace-backend/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import {
   getWorkspaceRuntimeCallbackOrigin,
   type WorkspaceUrlConfigError,
@@ -45,7 +45,7 @@ export class CampaignUnsubscribeService extends Context.Service<
               yield* getWorkspaceRuntimeCallbackOrigin
             );
             url.searchParams.set("token", yield* unsubscribe.sign(recipient));
-            appendVercelPreviewProtectionBypass(url);
+            yield* withVercelPreviewProtectionBypass(url);
             return url.href;
           }
         ),

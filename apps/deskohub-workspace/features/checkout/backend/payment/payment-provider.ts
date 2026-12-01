@@ -2,7 +2,6 @@ export {
   type PaymentProvider,
   type PaymentProviderAdapter,
   PaymentProviderError,
-  type PaymentProviderMode,
   PaymentProviders,
   type PaymentSessionInput,
   type PaymentVerification,
