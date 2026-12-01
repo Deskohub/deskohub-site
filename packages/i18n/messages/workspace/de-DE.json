@@ -2114,5 +2114,9 @@
   "coworkTeamTableCtaHeading": "Brauchst du einen ganzen Tisch?",
   "coworkTeamTableCtaAction": "Teamtisch",
   "coworkTeamTableCtaFromPrice": "ab {price}",
-  "coworkTeamTableCtaSeatsLabel": "Plätze: {seats}"
+  "coworkTeamTableCtaSeatsLabel": "Plätze: {seats}",
+  "unlimitedAutoRenewalCancelledEmailSubject": "Automatische Verlängerung der Unlimited-Mitgliedschaft gekündigt",
+  "unlimitedAutoRenewalCancelledEmailBody": "Hiermit bestätigen wir, dass die automatische Verlängerung deiner Unlimited-Mitgliedschaft beendet wurde. Es werden keine weiteren Verlängerungszahlungen abgebucht und dein Zugang bleibt bis zum Ende des bezahlten Zeitraums bestehen.",
+  "unlimitedAutoRenewalCancelledAtLabel": "Beendet am",
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs"
 }

@@ -21,6 +21,7 @@ import { CustomerProfileService } from "@/features/account/backend/customer-prof
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
+import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -296,6 +297,7 @@ export const unlimitedAutoRenewalCancellationWithTransport = Effect.fnUntraced(
         Effect.provide(
           Layer.mergeAll(
             WorkspaceDatabase.Default,
+            WorkspaceEmailLayer,
             CustomerAccountSections.ForProvidedAuthentication
           ).pipe(Layer.provideMerge(CustomerAuthentication.Default))
         )

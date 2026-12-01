@@ -2093,5 +2093,9 @@
   "coworkTeamTableCtaHeading": "Cần cả một bàn?",
   "coworkTeamTableCtaAction": "Bàn nhóm",
   "coworkTeamTableCtaFromPrice": "từ {price}",
-  "coworkTeamTableCtaSeatsLabel": "Số chỗ: {seats}"
+  "coworkTeamTableCtaSeatsLabel": "Số chỗ: {seats}",
+  "unlimitedAutoRenewalCancelledEmailSubject": "Đã hủy tự động gia hạn gói thành viên Unlimited",
+  "unlimitedAutoRenewalCancelledEmailBody": "Chúng tôi xác nhận rằng tính năng tự động gia hạn cho gói thành viên Unlimited của bạn đã được dừng. Sẽ không có thêm khoản phí gia hạn nào được thu và quyền truy cập của bạn vẫn tiếp tục đến hết kỳ đã thanh toán.",
+  "unlimitedAutoRenewalCancelledAtLabel": "Thời điểm hủy",
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Ngày cuối cùng có quyền truy cập đã thanh toán"
 }

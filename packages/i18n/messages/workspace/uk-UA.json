@@ -2156,5 +2156,9 @@
   "coworkTeamTableCtaHeading": "Потрібен цілий стіл?",
   "coworkTeamTableCtaAction": "Командний стіл",
   "coworkTeamTableCtaFromPrice": "від {price}",
-  "coworkTeamTableCtaSeatsLabel": "Місць: {seats}"
+  "coworkTeamTableCtaSeatsLabel": "Місць: {seats}",
+  "unlimitedAutoRenewalCancelledEmailSubject": "Автоматичне продовження членства Unlimited скасовано",
+  "unlimitedAutoRenewalCancelledEmailBody": "Підтверджуємо, що автоматичне продовження вашого членства Unlimited скасовано. Жодних подальших списань за продовження не буде, а доступ зберігається до кінця оплаченого періоду.",
+  "unlimitedAutoRenewalCancelledAtLabel": "Скасовано",
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Останній день оплаченого доступу"
 }
