@@ -100,6 +100,7 @@ import type {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
+import type { WebMcpPrepareQuoteRequest } from "./web-mcp";
 import type {
   WithdrawalQuoteRequest,
   WithdrawalRecordRequest,
@@ -643,6 +644,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Mobile.publish", payload)),
       galleryImages: (payload: typeof GalleryImagesRequest.Type) =>
         withBackendFailures(client("Gallery.images", payload)),
+      webMcpPrepareQuote: (payload: typeof WebMcpPrepareQuoteRequest.Type) =>
+        withBackendFailures(client("WebMcp.prepareQuote", payload)),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)

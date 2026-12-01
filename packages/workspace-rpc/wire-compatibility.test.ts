@@ -112,6 +112,10 @@ import reservationPaymentRecorded from "./fixtures/reservation-payment-baseline.
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
   type: "json",
 };
+import { readWebMcpBaseline } from "./fixtures/web-mcp-baseline";
+import webMcpRecorded from "./fixtures/web-mcp-baseline.json" with {
+  type: "json",
+};
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import { readWithdrawalsBaseline } from "./fixtures/withdrawals-baseline";
 import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
@@ -163,6 +167,7 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { WebMcpCustomerUnauthorized } from "./src/web-mcp";
 import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
@@ -173,6 +178,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...accountDeletionRecorded,
   ...avatarRecorded,
   ...galleryRecorded,
+  ...webMcpRecorded,
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
@@ -1983,6 +1989,30 @@ const successValues = {
       },
     ],
   ],
+  "WebMcp.prepareQuote": [
+    {
+      _tag: "Quoted",
+      quote: {
+        family: "cowork",
+        total: { amount: 0, currency: "CZK" },
+        regular_price: { amount: 290, currency: "CZK" },
+        discount: { amount: 0, currency: "CZK" },
+        quoted_at: "2026-06-10T08:00:00Z",
+        note: "Synthetic quote note",
+        reservation_url:
+          "https://workspace.example.test/reservation?pass=synthetic",
+        advertised_price_token: "synthetic.iv.ciphertext.tag",
+      },
+    },
+    {
+      _tag: "Refused",
+      error: {
+        code: "invalid_input",
+        field: "date",
+        message: "Synthetic refusal",
+      },
+    },
+  ],
   "Checkout.reissuePayState": [
     {
       result: {
@@ -2802,6 +2832,19 @@ const getCallSample = (tag: string) => {
         },
         rejected: new GalleryUnavailable(),
       };
+    case "WebMcp.prepareQuote":
+      return {
+        request: {
+          input: { family: "cowork", date: "2026-06-11", pass_id: "pass" },
+          release: {
+            coworkPasses: true,
+            office: false,
+            teamTable: true,
+            overnight: false,
+          },
+        },
+        rejected: new WebMcpCustomerUnauthorized(),
+      };
     case "ReservationAvailability.tables":
       return {
         request: undefined,
@@ -3314,6 +3357,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readMobileBaseline;
       } else if (sample.tag === "Gallery.images") {
         reader = readGalleryBaseline;
+      } else if (sample.tag.startsWith("WebMcp.")) {
+        reader = readWebMcpBaseline;
       } else if (sample.tag === "Checkout.preparePayState") {
         reader = readPreparePayStateBaseline;
       } else if (

@@ -8,6 +8,7 @@ export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation
 export { AdminCustomersRpcHandlers } from "./features/administration/admin-customers-rpc-handlers";
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
 export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
+export { WebMcpRpcHandlers } from "./features/agent-tools/web-mcp-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 export { AdminEmailsRpcHandlers } from "./features/email-campaigns/admin-emails-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
