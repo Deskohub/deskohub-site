@@ -1,9 +1,11 @@
+import "server-only";
+
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WebhookPaymentAnalytics } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
-import { catchRecoverableCause } from "../../../../shared/recoverable-cause";
-import { CheckoutAnalytics } from "./checkout-analytics.service";
+import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
 
 /**
  * Captures the payment analytics a backend call recorded but could not send.

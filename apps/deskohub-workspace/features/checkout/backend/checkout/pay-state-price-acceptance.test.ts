@@ -2,6 +2,7 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
+import { acceptPayStatePriceChange } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance";
 import { Effect, Layer } from "effect";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
@@ -10,7 +11,6 @@ import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-uti
 import { instantStringSchema } from "@/shared/utils/temporal";
 import { buildCheckoutPayPath } from "./checkout-pay-url";
 import { PayState } from "./pay-state";
-import { acceptPayStatePriceChange } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance";
 import {
   sealSyntheticPayStateToken,
   syntheticChangedKeys,

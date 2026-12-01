@@ -7,6 +7,7 @@ import {
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getRestorationBooking } from "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Effect, Layer, Schema } from "effect";
 import {
@@ -35,7 +36,6 @@ import {
   instantStringSchema,
   plainDateStringSchema,
 } from "@/shared/utils/temporal";
-import { getRestorationBooking } from "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking";
 
 const reservationId = workspaceReservationIdSchema.make("restored-reservation");
 const paymentAttemptId = paymentAttemptIdSchema.make("restored-payment");
