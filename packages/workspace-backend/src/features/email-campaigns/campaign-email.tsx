@@ -1,22 +1,12 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { EmailMessage, EmailRecipient } from "@deskohub/email";
-import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
-import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
-import { Data, Effect, Match } from "effect";
-import { isValidElement } from "react";
-import { Text } from "react-email";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { WorkspaceCampaignFooter } from "@deskohub/workspace-backend/emails/_components/workspace-campaign-footer";
+import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
 import type { RenderedEmailContent } from "@deskohub/workspace-backend/features/emails/body/email-content";
+import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { renderWorkspaceEmail } from "@deskohub/workspace-backend/shared/backend/email/render-react-email";
-import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
-import { CampaignBodyContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-body-content";
-import type {
-  CampaignLocaleContent,
-  CampaignPurpose,
-  CampaignTemplateKey,
-} from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import {
   campaignEmailKind,
   campaignTestEmailCategory,
@@ -25,6 +15,16 @@ import type {
   CampaignConfirmationCode,
   CampaignSendId,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
+import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
+import { CampaignBodyContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-body-content";
+import type {
+  CampaignLocaleContent,
+  CampaignPurpose,
+  CampaignTemplateKey,
+} from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
+import { Data, Effect, Match } from "effect";
+import { isValidElement } from "react";
+import { Text } from "react-email";
 
 const testSubjectPrefix = "[TEST]";
 

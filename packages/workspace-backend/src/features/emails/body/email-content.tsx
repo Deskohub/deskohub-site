@@ -1,3 +1,5 @@
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { isLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import {
   type EmailBodyComponent,
   type EmailComponentCondition,
@@ -21,17 +23,11 @@ import {
   discountCodeQueryParam,
   parseCoworkBookingLink,
 } from "@deskohub/workspace-admin-api/cowork-booking-link";
-import { Array as Arr, Match, Option, Predicate, Result, Schema } from "effect";
-import { Fragment, type ReactElement, type ReactNode } from "react";
-import { Column, Row, Section } from "react-email";
 import { DiscountCodeEmailVoucher } from "@deskohub/workspace-backend/emails/_components/discount-code-email-voucher";
 import {
   compareSortKeys,
   valueAtPath,
 } from "@deskohub/workspace-backend/features/emails/values/customer/customer-values.service";
-import * as m from "@deskohub/i18n/paraglide/messages";
-import { isLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
-import { formatInstantDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import {
   EmailLanguageMissing,
   EmailOfferBookingLinkInvalid,
@@ -39,12 +35,16 @@ import {
   EmailValueMismatch,
   EmailValueMissing,
 } from "@deskohub/workspace-domain/features/emails/body/email-render-failure";
+import { formatInstantDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import {
   EmailBodyImage,
   EmailCtaButton,
   type EmailRichTextContent,
   renderEmailRichText,
 } from "@deskohub/workspace-email-body/features/emails/body/email-rich-text";
+import { Array as Arr, Match, Option, Predicate, Result, Schema } from "effect";
+import { Fragment, type ReactElement, type ReactNode } from "react";
+import { Column, Row, Section } from "react-email";
 
 /** Snapshots of the values an email shows, by value name. */
 export type EmailValueSnapshots = Readonly<Record<string, EmailValueSnapshot>>;
@@ -352,7 +352,9 @@ const richTextNodes = (
     )
   ).pipe(Result.map((nodes) => nodes.flat()));
 
-const paragraphNode = (content: EmailRichTextContent[]): EmailRichTextContent => ({
+const paragraphNode = (
+  content: EmailRichTextContent[]
+): EmailRichTextContent => ({
   type: "paragraph",
   content,
 });
