@@ -13,13 +13,16 @@ const discountFlags = [
   "discount_codes",
 ] as const satisfies ReadonlyArray<PostHogFeatureFlagKey>;
 
-const discountReleaseGatesDisabled: DiscountReleaseGates = {
+const discountReleaseGatesClosed: DiscountReleaseGates = {
   calendarSales: false,
   customerDiscounts: false,
   discountCodes: false,
 };
 
-/** The discount release gates, decided from one evaluation of their flags; closed when unavailable. */
+/**
+ * The discount release gates, decided from their feature flags. A flag
+ * PostHog omitted closes its gate; an evaluation that fails closes them all.
+ */
 export const decideDiscountReleaseGates = WorkspaceFeatureFlagService.pipe(
   Effect.flatMap((featureFlags) =>
     featureFlags.evaluateFlags({ flagKeys: discountFlags })
@@ -40,7 +43,5 @@ export const decideDiscountReleaseGates = WorkspaceFeatureFlagService.pipe(
       ),
     })
   ),
-  closeUnavailableRelease(discountFlags, discountReleaseGatesDisabled)
+  closeUnavailableRelease(discountFlags, discountReleaseGatesClosed)
 );
-
-// One decision per server render, whichever run or layer asks first.

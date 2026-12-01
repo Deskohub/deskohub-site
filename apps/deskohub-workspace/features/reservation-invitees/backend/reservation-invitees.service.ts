@@ -1,5 +1,4 @@
 export {
-  type BookedOfficePeople,
   getBookedPeopleQuery,
   type ReservationInvitee,
   ReservationInvitees,

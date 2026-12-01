@@ -4,7 +4,6 @@ export {
   getMeetingRoomAvailabilityQuery,
   getMeetingRoomSelectionAvailabilityQuery,
   getMeetingRoomStartTimesQuery,
-  getMeetingRoomUnavailableDatesQuery,
   getOfficeAvailabilityQuery,
   getTableAvailabilityQuery,
   getTableSlotsQuery,

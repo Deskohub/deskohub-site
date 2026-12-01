@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { localWorkspaceAvailabilityLoads } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   makeMemoryRequestBudget,
@@ -410,6 +411,7 @@ const unusedBookingCatalog: CustomerBookingCatalogLayerSet = {
     Layer.mock(PayableCheckout, {}),
     TestSealedStateKeys
   ),
+  availabilityLoads: localWorkspaceAvailabilityLoads,
   sealedStateKeys: TestSealedStateKeys,
   entryPackQuote: Layer.mergeAll(
     CoworkPassesReleaseGate.fromDecision(false),

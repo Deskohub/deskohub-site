@@ -2,7 +2,6 @@
 import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
 export {
-  ensureOfficeReservationsEnabled,
   OfficeReleaseGate,
   officeReleaseRunPolicy,
 } from "@deskohub/workspace-backend/features/office/backend/office-release-gate";
