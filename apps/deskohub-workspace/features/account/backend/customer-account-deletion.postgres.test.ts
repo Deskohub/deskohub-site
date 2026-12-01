@@ -475,12 +475,10 @@ describe.skipIf(!testDatabase)(
 
     test("cancels open Unlimited auto-renewal authorizations atomically with tombstoning and excludes tombstoned accounts from renewal eligibility", async () => {
       const account = Schema.decodeSync(customerAccountIdSchema)(uniqueId());
-      const orderId: OrderId = Schema.decodeSync(orderIdSchema)(
-        `ord-${uniqueId()}`
-      );
+      const orderId: OrderId = Schema.decodeSync(orderIdSchema)(uniqueId());
       const attemptId: PaymentAttemptId = Schema.decodeSync(
         paymentAttemptIdSchema
-      )(`att-${uniqueId()}`);
+      )(uniqueId());
       const validFrom = Schema.decodeSync(plainDateStringSchema)("2026-12-01");
       const validUntil = Schema.decodeSync(plainDateStringSchema)("2026-12-31");
       const now = Temporal.Instant.from("2026-12-01T10:00:00Z");
