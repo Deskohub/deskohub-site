@@ -25,32 +25,36 @@ mock.module("@/features/passes/backend/cowork-passes-release-gate", () => ({
 }));
 
 const seen: AdminPassListInput[] = [];
+const locales: string[] = [];
 const page = {
   passes: [],
   total: 0,
   hasNextPage: false,
   searchIncomplete: false,
 };
-mock.module("@/features/passes/admin/pass-reads", () => ({
-  listAdminPasses: (input: AdminPassListInput) =>
+const transport = await import(
+  "@/features/passes/admin/pass-reads-transport.server"
+);
+mock.module("@/features/passes/admin/pass-reads-transport.server", () => ({
+  ...transport,
+  listAdministrationPasses: (locale: string, input: AdminPassListInput) =>
     Effect.sync(() => {
       seen.push(input);
+      locales.push(locale);
       return page;
     }),
-}));
-mock.module("@/features/passes/admin/pass-page-data.server", () => ({
-  adminPassReadsLayer: Layer.empty,
 }));
 
 const { POST } = await import("./route");
 
-const request = (body: string) =>
+const request = (body: string, locale = "en-US") =>
   POST(
-    new Request("https://deskohub.test/en-US/admin/passes/search", {
+    new Request(`https://deskohub.test/${locale}/admin/passes/search`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
-    })
+    }),
+    { params: Promise.resolve({ locale }) }
   );
 
 beforeEach(() => {
@@ -58,6 +62,7 @@ beforeEach(() => {
   open = false;
   gateReads = 0;
   seen.length = 0;
+  locales.length = 0;
 });
 
 test("authorizes staff before evaluating the pass flag or querying", async () => {
@@ -85,5 +90,14 @@ test("validates filters before querying and returns a private response", async (
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("vary")).toBe("Cookie");
   expect(await response.json()).toEqual(page);
+  expect(seen).toEqual([input]);
+});
+
+test("searches in the route's locale and refuses an unknown one", async () => {
+  open = true;
+  const input = { product: "unlimited" };
+  expect((await request(JSON.stringify(input), "cs-CZ")).status).toBe(200);
+  expect(locales).toEqual(["cs-CZ"]);
+  expect((await request(JSON.stringify(input), "xx-XX")).status).toBe(404);
   expect(seen).toEqual([input]);
 });
