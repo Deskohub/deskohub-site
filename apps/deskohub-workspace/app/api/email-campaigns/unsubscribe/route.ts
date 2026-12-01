@@ -6,7 +6,7 @@ import {
 import { Effect, Match, Schema } from "effect";
 import { NextResponse } from "next/server";
 import { CampaignUnsubscribeService } from "@/features/email-campaigns/backend/campaign-unsubscribe.service";
-import { getRuntimeMarketingPreferencesAccessUrl } from "@/features/legal/marketing-preferences-access-url";
+import { getRuntimeMarketingPreferencesAccessUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { hasSignedClaimsEncoding } from "@/shared/backend/signed-claims";
 import {
   defineWorkspaceRoute,

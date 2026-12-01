@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { env } from "@/env";
 import { m } from "@/features/i18n";
 import { getWorkspacePageUrl } from "@/features/i18n/page-url";
-import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@/features/legal/marketing-preferences-access-url";
+import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import type { CampaignBodyNode } from "./body/campaign-body-document";
 import type {
   CampaignLocaleContent,
