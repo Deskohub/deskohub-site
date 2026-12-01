@@ -1,7 +1,6 @@
 import { toCheckoutOfficePeople } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-office-people";
 
 export {
-  type CheckoutOfficePeople,
   getPayStateCheckoutView,
   type PayStateCheckoutView,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-checkout-view";

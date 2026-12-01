@@ -2,7 +2,6 @@ export {
   type ApplyDiscountCodeResult,
   type ClearDiscountCodeResult,
   clearDiscountCodeFromPayState,
-  type DiscountCodeChangeUnavailable,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-discount-code";
 
 export {

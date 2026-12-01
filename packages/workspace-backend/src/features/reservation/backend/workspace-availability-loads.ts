@@ -60,9 +60,7 @@ const loadOccupancyExclusion = (
  * replacement. While the replacement's hold cannot be looked up it loads
  * ordinary availability.
  */
-export const loadLocalAvailability = Effect.fn(
-  "workspaceAvailability.loadLocal"
-)(function* ({
+export const loadLocalAvailability = Effect.fnUntraced(function* ({
   query,
   replacementToken,
 }: {
@@ -78,9 +76,7 @@ export const loadLocalAvailability = Effect.fn(
 });
 
 /** Advisory free meeting-room starts for one date, like `loadLocalAvailability`. */
-export const loadLocalMeetingRoomStartTimes = Effect.fn(
-  "workspaceAvailability.loadLocalMeetingRoomStartTimes"
-)(function* ({
+export const loadLocalMeetingRoomStartTimes = Effect.fnUntraced(function* ({
   query,
   replacementToken,
 }: {
@@ -96,9 +92,7 @@ export const loadLocalMeetingRoomStartTimes = Effect.fn(
 });
 
 /** Advisory table slots for one query, like `loadLocalAvailability`. */
-export const loadLocalTableSlots = Effect.fn(
-  "workspaceAvailability.loadLocalTableSlots"
-)(function* ({
+export const loadLocalTableSlots = Effect.fnUntraced(function* ({
   query,
   replacementToken,
 }: {
@@ -117,25 +111,25 @@ export const loadLocalTableSlots = Effect.fn(
  * Advisory meeting-room calendar for a date range, like
  * `loadLocalAvailability`.
  */
-export const loadLocalMeetingRoomUnavailableDates = Effect.fn(
-  "workspaceAvailability.loadLocalMeetingRoomUnavailableDates"
-)(function* ({
-  query,
-  replacementToken,
-}: {
-  readonly query: MeetingRoomUnavailableDatesQuery;
-  readonly replacementToken?: string;
-}) {
-  const occupancyExclusion = yield* loadOccupancyExclusion(
-    meetingRoomReservationKind,
-    replacementToken
-  );
-  const service = yield* WorkspaceAvailabilityService;
-  return yield* service.getMeetingRoomUnavailableDates({
+export const loadLocalMeetingRoomUnavailableDates = Effect.fnUntraced(
+  function* ({
     query,
-    occupancyExclusion,
-  });
-});
+    replacementToken,
+  }: {
+    readonly query: MeetingRoomUnavailableDatesQuery;
+    readonly replacementToken?: string;
+  }) {
+    const occupancyExclusion = yield* loadOccupancyExclusion(
+      meetingRoomReservationKind,
+      replacementToken
+    );
+    const service = yield* WorkspaceAvailabilityService;
+    return yield* service.getMeetingRoomUnavailableDates({
+      query,
+      occupancyExclusion,
+    });
+  }
+);
 
 type OverTransport<
   Input,

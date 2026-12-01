@@ -181,7 +181,7 @@ export const loadTableSlots = Effect.fn("workspaceAvailability.loadTableSlots")(
  * Advisory meeting-room calendar for a date range, excluding a verified
  * replacement like `loadAvailability`.
  */
-export const loadMeetingRoomUnavailableDates = Effect.fn(
+const loadMeetingRoomUnavailableDates = Effect.fn(
   "workspaceAvailability.loadMeetingRoomUnavailableDates"
 )(function* ({
   query,
