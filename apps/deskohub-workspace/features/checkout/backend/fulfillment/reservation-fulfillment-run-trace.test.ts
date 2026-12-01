@@ -12,7 +12,6 @@ import {
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { Cause, type Context, Effect, Exit, Layer, Predicate } from "effect";
 import {
   Cause,
   ConfigProvider,

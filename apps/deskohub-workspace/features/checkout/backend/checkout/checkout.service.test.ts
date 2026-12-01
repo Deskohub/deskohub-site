@@ -23,6 +23,7 @@ import {
 } from "@deskohub/dotypos";
 import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type NormalizedCoworkReservationOrder,
@@ -31,7 +32,6 @@ import {
 import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
-import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   ConfigProvider,

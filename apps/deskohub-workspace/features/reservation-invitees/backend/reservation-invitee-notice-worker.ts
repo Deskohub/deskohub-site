@@ -2,6 +2,10 @@ import { createHmac } from "node:crypto";
 import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
+import type {
+  InviteeNoticeUncertainty,
+  RestoredInviteeAccess,
+} from "@deskohub/workspace-backend/db/schema/reservation-invitee-notices";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeNoticeTransport } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker as Worker } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-worker";
@@ -13,10 +17,6 @@ import {
   reservationInviteeNotices,
   reservationInvitees,
 } from "@/db/schema";
-import type {
-  InviteeNoticeUncertainty,
-  RestoredInviteeAccess,
-} from "@deskohub/workspace-backend/db/schema/reservation-invitee-notices";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import type { InviteeEmail } from "@/features/office/office-people";
 import {

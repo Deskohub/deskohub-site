@@ -14,6 +14,7 @@ import {
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer } from "effect";
 import type { InvoiceBuyer } from "@/features/accounting/invoice";
@@ -23,7 +24,6 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { AccountingStorage } from "./accounting-storage";
 import { InvoiceEmailDeliveryService } from "./invoice-email-delivery.service";

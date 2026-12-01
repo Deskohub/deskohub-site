@@ -78,13 +78,6 @@ import {
   getPaymentSubmitLegalEvidence,
 } from "@/features/legal/payment-submit-evidence";
 import { orderIdSchema } from "@/features/order";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import {
-  defaultReservationBillingSelection,
-  type ReservationBillingSelection,
-} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";

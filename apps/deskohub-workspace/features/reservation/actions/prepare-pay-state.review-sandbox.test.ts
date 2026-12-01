@@ -52,11 +52,6 @@ import {
   BookingAgent,
 } from "@/features/reservation/backend/booking-agent";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   getReviewPaymentDisabledPath,

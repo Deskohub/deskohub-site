@@ -29,7 +29,6 @@ import {
   makeAdministrationReadCore,
   type ReservationFamilyExclusion,
 } from "@deskohub/workspace-backend/features/administration/administration-read-core";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type AdministrationReservationDetail,
   type AdministrationReservationExportInput,
@@ -37,6 +36,7 @@ import {
   makeAdministrationReservationReads,
   type ReservationListInput,
 } from "@deskohub/workspace-backend/features/administration/administration-reservation-reads";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";

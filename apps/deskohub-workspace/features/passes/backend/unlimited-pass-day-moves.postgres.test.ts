@@ -25,8 +25,6 @@ import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/res
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   holdPostgresTransaction,
   waitForAdvisoryLockWaiter,

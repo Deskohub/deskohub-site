@@ -25,11 +25,6 @@ import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/prod
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import {
-  type PendingPassDayCapacity,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
 import {

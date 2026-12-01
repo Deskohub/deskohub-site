@@ -22,8 +22,6 @@ import {
   getUnobservedOpenSpaceMoveBookings,
   isTeamTableCapacityClaim,
 } from "@/features/reservation/backend/open-space-move-capacity";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationIntervalSchema } from "@/features/reservation/reservation-interval";
 import {
