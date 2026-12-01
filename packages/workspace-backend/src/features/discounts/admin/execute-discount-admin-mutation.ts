@@ -1,6 +1,6 @@
 import type { AdministrationDiscountMutationResultType } from "@deskohub/workspace-admin-api";
+import type { DiscountAdminMutation } from "@deskohub/workspace-domain/features/discounts/admin/contracts";
 import { Effect, Match } from "effect";
-import type { DiscountAdminMutation } from "./contracts";
 import {
   DiscountAdministration,
   type DiscountTargetScope,

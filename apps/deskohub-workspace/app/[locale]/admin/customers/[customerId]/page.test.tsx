@@ -12,13 +12,13 @@ import {
   DotyposCustomerSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { AdminCustomerDiscountSections } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { within } from "@testing-library/react";
 import { Schema } from "effect";
 import { prerender } from "react-dom/static";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
 import { loadFixtureReservations } from "@/features/administration/fixtures";
 import type { AdministrationCustomerLookup } from "@/features/administration/page-data.server";
-import type { AdminCustomerDiscountSections } from "@/features/discounts/admin/discount-administration.service";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,

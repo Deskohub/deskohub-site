@@ -20,6 +20,7 @@ import {
   AdministrationVoucherCreateInput,
   AdministrationVoucherUpdateInput,
 } from "@deskohub/workspace-admin-api";
+import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { Effect, Layer, Option, Schema } from "effect";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import type { WorkspaceProductTarget } from "@/features/discounts/product-target";
@@ -30,7 +31,6 @@ import {
 } from "@/shared/backend/config/calendar-resource.config";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import type { CreateDiscountAdminInput } from "./contracts";
-import { DiscountAdministration } from "./discount-administration.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

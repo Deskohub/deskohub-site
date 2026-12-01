@@ -56,7 +56,9 @@ const {
   DiscountAdminConflictError,
   DiscountAdminNotFoundError,
   DiscountAdminServiceDatesError,
-} = await import("./discount-administration.service");
+} = await import(
+  "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service"
+);
 const { AccountRoleGrants } = await import(
   "@/features/administrators/backend/account-role-grants.service"
 );
