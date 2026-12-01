@@ -8,7 +8,7 @@ export default function ErrorPage({ retry }: { readonly retry: () => void }) {
   const locale = useRouteLocale();
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-[#f4f1ea] px-4 py-20 text-navy-blue">
+    <main className="grid min-h-dvh place-items-center bg-page-warm px-4 py-20 text-navy-blue">
       <div className="max-w-xl text-center">
         <h1 className="text-balance text-4xl leading-tight sm:text-5xl">
           {m.errorPageTitle({}, { locale })}

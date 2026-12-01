@@ -53,13 +53,8 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
+import { CardContent } from "@/shared/components/ui/card";
+import { PanelCard } from "@/shared/components/ui/panel-card";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
 
@@ -415,15 +410,15 @@ function InvalidPayState({
 }) {
   return (
     <CheckoutFlowLayout activeStepKey="pay" locale={locale}>
-      <Card className="relative overflow-hidden rounded-4xl border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm">
-        <CardHeader className="space-y-3 pb-6">
-          <CardTitle as="h1" className="text-3xl sm:text-[2.35rem]">
+      <PanelCard size="hero">
+        <div className="space-y-3 p-6">
+          <h1 className="text-3xl leading-tight text-navy-blue sm:text-4xl">
             {m.checkoutPayInvalidStateTitle({}, { locale })}
-          </CardTitle>
-          <CardDescription className="max-w-2xl font-mono text-9xl text-center leading-96 text-navy-blue/50 sm:text-8xl">
+          </h1>
+          <p className="max-w-2xl font-mono text-9xl text-center leading-96 text-navy-blue/50 sm:text-8xl">
             {m.checkoutPayInvalidStateLead({}, { locale })}
-          </CardDescription>
-        </CardHeader>
+          </p>
+        </div>
         <CardContent>
           <Button asChild size="xl" caps fullWidth>
             <a href={restartPath}>
@@ -431,7 +426,7 @@ function InvalidPayState({
             </a>
           </Button>
         </CardContent>
-      </Card>
+      </PanelCard>
     </CheckoutFlowLayout>
   );
 }

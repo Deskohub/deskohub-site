@@ -74,17 +74,14 @@ const makeAccountCase = (
   id: WorkspaceE2EAccountCase["id"],
   execute: (
     context: Parameters<WorkspaceE2EAccountCase["execute"]>[0]
-  ) => Effect.Effect<
-    void | WorkspaceE2EAccountCaseCompletion,
-    WorkspaceE2EError
-  >,
+  ) =>
+    | Effect.Effect<void, WorkspaceE2EError>
+    | Effect.Effect<WorkspaceE2EAccountCaseCompletion, WorkspaceE2EError>,
   timeoutMs = workspaceE2ETimeouts.accountCase
 ): WorkspaceE2EAccountCase => ({
   execute: (context) =>
-    execute(context).pipe(
-      Effect.map((completion) =>
-        completion === undefined ? { cleanup: Effect.void } : completion
-      )
+    Effect.map(execute(context), (completion) =>
+      completion === undefined ? { cleanup: Effect.void } : completion
     ),
   id,
   timeoutMs,

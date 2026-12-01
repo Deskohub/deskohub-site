@@ -27,7 +27,7 @@ export function TtrpgRoomPage({
   workspaceCarousel: ReactNode;
 }) {
   return (
-    <main className="min-h-[calc(100vh-var(--site-header-height))] overflow-x-clip bg-[#f4f1ea] pt-[calc(var(--site-header-height)+2.5rem)] text-navy-blue sm:pt-[calc(var(--site-header-height)+4rem)]">
+    <main className="min-h-[calc(100dvh-var(--site-header-height))] overflow-x-clip bg-page-warm pt-[calc(var(--site-header-height)+2.5rem)] text-navy-blue sm:pt-[calc(var(--site-header-height)+4rem)]">
       <Container className="pb-16 sm:pb-24">
         <h1 className="max-w-4xl text-5xl leading-[0.96] text-balance sm:text-7xl">
           {m.ttrpgRoomHeroTitle({}, { locale })}
@@ -149,12 +149,16 @@ async function RoomCarouselContent({
 export function RoomCarouselFallback({ label }: { label: string }) {
   return (
     <section aria-busy="true" aria-label={label} className="mb-7 space-y-3">
-      <Skeleton className="aspect-[4/3] w-full rounded-[1.25rem] bg-transparent bg-linear-to-br from-navy-blue via-navy-blue/88 to-burned-orange/42" />
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-tile-sm bg-linear-to-br from-navy-blue via-navy-blue/88 to-burned-orange/42">
+        <Skeleton className="absolute inset-0" />
+      </div>
       <div
         aria-hidden="true"
         className="flex min-h-10 items-center justify-center"
       >
-        <Skeleton className="h-2 w-14 rounded-full bg-navy-blue/16" />
+        <div className="h-2 w-14 overflow-hidden rounded-full bg-navy-blue/8">
+          <Skeleton className="size-full" />
+        </div>
       </div>
     </section>
   );

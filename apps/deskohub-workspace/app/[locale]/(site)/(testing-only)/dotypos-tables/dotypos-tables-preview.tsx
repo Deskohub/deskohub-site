@@ -32,7 +32,7 @@ export function DotyposTablesPreview({ tables }: DotyposTablesPreviewProps) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="overflow-hidden rounded-3xl border border-stone-300 bg-white p-4 shadow-2xl shadow-black/10 [&>svg]:h-[70vh] [&>svg]:min-h-[420px] [&>svg]:w-full">
+      <div className="overflow-hidden rounded-3xl border border-border-warm bg-white p-4 shadow-2xl shadow-black/10 [&>svg]:h-[70vh] [&>svg]:min-h-105 [&>svg]:w-full">
         <TableMap
           tables={tables}
           tableStyle={(table) => getTableClassName(table, selectedTable)}
@@ -40,15 +40,15 @@ export function DotyposTablesPreview({ tables }: DotyposTablesPreviewProps) {
         />
       </div>
 
-      <aside className="rounded-3xl border border-stone-300 bg-white p-5 shadow-xl shadow-black/5">
-        <h2 className="font-bold text-2xl text-[#00024f]">Selected table</h2>
+      <aside className="rounded-3xl border border-border-warm bg-white p-5 shadow-xl shadow-black/5">
+        <h2 className="font-bold text-2xl text-navy-blue">Selected table</h2>
         {selectedTable ? (
           <dl className="mt-5 grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-sm">
             <TableIdentityFacts table={selectedTable} />
             <TablePlacementFacts table={selectedTable} />
           </dl>
         ) : (
-          <p className="mt-4 text-stone-600">No Dotypos tables loaded.</p>
+          <p className="mt-4 text-ink-secondary">No Dotypos tables loaded.</p>
         )}
       </aside>
     </div>
@@ -59,15 +59,15 @@ export function DotyposTablesPreview({ tables }: DotyposTablesPreviewProps) {
 function TableIdentityFacts({ table }: { readonly table: Table }) {
   return (
     <>
-      <dt className="text-stone-500">Name</dt>
+      <dt className="text-ink-muted">Name</dt>
       <dd className="font-semibold">{table.name}</dd>
-      <dt className="text-stone-500">ID</dt>
+      <dt className="text-ink-muted">ID</dt>
       <dd className="break-all">{table.id}</dd>
-      <dt className="text-stone-500">Type</dt>
+      <dt className="text-ink-muted">Type</dt>
       <dd>{table.type ?? "GENERIC"}</dd>
-      <dt className="text-stone-500">Location</dt>
+      <dt className="text-ink-muted">Location</dt>
       <dd>{table.locationName ?? "-"}</dd>
-      <dt className="text-stone-500">Seats</dt>
+      <dt className="text-ink-muted">Seats</dt>
       <dd>{table.seats ?? "-"}</dd>
     </>
   );
@@ -77,15 +77,15 @@ function TableIdentityFacts({ table }: { readonly table: Table }) {
 function TablePlacementFacts({ table }: { readonly table: Table }) {
   return (
     <>
-      <dt className="text-stone-500">Position</dt>
+      <dt className="text-ink-muted">Position</dt>
       <dd>
         {table.positionX ?? "0"}, {table.positionY ?? "0"}
       </dd>
-      <dt className="text-stone-500">Rotation</dt>
+      <dt className="text-ink-muted">Rotation</dt>
       <dd>{table.rotation ?? "0"}</dd>
-      <dt className="text-stone-500">Visible</dt>
+      <dt className="text-ink-muted">Visible</dt>
       <dd>{table.display === false ? "No" : "Yes"}</dd>
-      <dt className="text-stone-500">Enabled</dt>
+      <dt className="text-ink-muted">Enabled</dt>
       <dd>{table.enabled === false ? "No" : "Yes"}</dd>
     </>
   );

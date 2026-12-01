@@ -35,16 +35,16 @@ async function DotyposTablesPreviewContent() {
   );
 
   return (
-    <main className="min-h-screen bg-[#f4f1ea] px-4 py-10 text-[#00024f]">
+    <main className="min-h-dvh bg-page-warm px-4 py-10 text-navy-blue">
       <div className="mx-auto max-w-7xl">
         <div className="mb-6">
-          <p className="font-extrabold text-[#006b55] text-xs uppercase tracking-[0.16em]">
+          <p className="font-extrabold text-accent-ink text-xs uppercase tracking-[0.16em]">
             Testing-only preview
           </p>
           <h1 className="mt-2 font-black text-4xl tracking-tight">
             Dotypos table map
           </h1>
-          <p className="mt-2 text-stone-700">
+          <p className="mt-2 text-ink-secondary">
             Loaded {tables.length} tables from the workspace Dotypos service.
           </p>
         </div>

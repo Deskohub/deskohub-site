@@ -27,17 +27,17 @@ async function WorkspaceMapPreviewContent() {
   const imageSrc = `data:image/jpeg;base64,${image.toString("base64")}`;
 
   return (
-    <main className="min-h-screen bg-[#f4f1ea] px-4 py-10 text-[#00024f]">
+    <main className="min-h-dvh bg-page-warm px-4 py-10 text-navy-blue">
       <h1 className="sr-only">
         {m.checkoutEmailLocationHeading({}, { locale })}
       </h1>
-      <div className="mx-auto max-w-[600px] rounded-[20px] border border-[#e6ded2] bg-[#f4f1ea] shadow-2xl shadow-navy-blue/12">
-        <div className="px-5 py-[18px]">
-          <div className="mb-[7px] font-extrabold text-[#006b55] text-xs uppercase tracking-[0.16em]">
+      <div className="mx-auto max-w-150 rounded-tile-sm border border-border-warm bg-page-warm shadow-2xl shadow-navy-blue/12">
+        <div className="px-5 py-4.5">
+          <div className="mb-1.75 font-extrabold text-accent-ink text-xs uppercase tracking-[0.16em]">
             {m.checkoutEmailLocationHeading({}, { locale })}
           </div>
           <a
-            className="inline-block font-bold text-[#00024f] text-[17px] leading-[1.45] no-underline"
+            className="inline-block font-bold text-navy-blue text-md leading-[1.45] no-underline"
             href={workspaceGoogleDirectionsUrl}
             rel="noopener noreferrer"
             target="_blank"
@@ -49,18 +49,13 @@ async function WorkspaceMapPreviewContent() {
         <img
           alt={m.checkoutEmailLocationHeading({}, { locale })}
           src={imageSrc}
-          style={{
-            border: 0,
-            display: "block",
-            height: "auto",
-            width: "100%",
-          }}
+          className="block h-auto w-full border-0"
           height={workspaceLocationMapImageOptions.height}
           width={workspaceLocationMapImageOptions.width}
         />
-        <div className="bg-[#f4f1ea] px-5 pt-0 pb-[22px] text-center">
+        <div className="bg-page-warm px-5 pt-0 pb-5.5 text-center">
           <a
-            className="relative z-[1] mt-[-24px] inline-block rounded-full border border-[#00024f] bg-[#00024f] px-7 py-3.5 text-center font-extrabold text-[#f4f1ea] text-[15px] leading-5 no-underline"
+            className="relative z-1 -mt-6 inline-block rounded-full border border-navy-blue bg-navy-blue px-7 py-3.5 text-center font-extrabold text-page-warm text-compact leading-5 no-underline"
             href={workspaceGoogleDirectionsUrl}
             rel="noopener noreferrer"
             target="_blank"
