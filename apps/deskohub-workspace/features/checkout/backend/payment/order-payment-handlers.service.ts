@@ -1,5 +1,5 @@
+import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/fulfilling-reservation-order-payment-handler";
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
-import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/reservation-order-payment-handler";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";

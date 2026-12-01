@@ -1,4 +1,4 @@
-import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/reservation-order-payment-handler";
+import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/fulfilling-reservation-order-payment-handler";
 import { Effect, Layer } from "effect";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
