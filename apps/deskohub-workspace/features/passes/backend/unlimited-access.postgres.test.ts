@@ -535,11 +535,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         "update orders set payment_state = 'pending', paid_at = null where id = $1",
         [pending.orderId]
       );
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const withPendingRenewal = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
-        })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
+        }
+      );
+      expect(withPendingRenewal).toMatchObject({ state: "ended" });
+      expect(withPendingRenewal).not.toHaveProperty("renewalOrderId");
 
       const afterOriginalEnd = Temporal.Instant.from("2030-04-01T11:00Z");
       const lapsed = await load(
