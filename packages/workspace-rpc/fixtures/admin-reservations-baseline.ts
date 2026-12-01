@@ -367,6 +367,36 @@ const LifecycleStage = Schema.Literals([
   "cancellation_failed",
   "cancelled",
 ]);
+const Withdrawal = Schema.Struct({
+  refundAmount: Money,
+  settlement: Schema.Literals(["settled", "in_progress", "needs_attention"]),
+  submittedAt: Schema.String,
+  paidAmount: Money,
+  refundBasis: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("full") }),
+    Schema.Struct({
+      kind: Schema.Literal("partial"),
+      unit: Schema.Literals(["day", "hour"]),
+      unstarted: Schema.Number,
+      total: Schema.Number,
+    }),
+  ]),
+  steps: Schema.Array(
+    Schema.Struct({
+      step: Schema.Literals([
+        "receipt",
+        "operator_notice",
+        "contract_cancellation",
+      ]),
+      status: Schema.Literals(["done", "failed", "pending"]),
+      doneAt: Schema.NullOr(Schema.String),
+      attempts: Schema.Number,
+      failureCode: Schema.NullOr(Schema.String),
+      retryAt: Schema.NullOr(Schema.String),
+    })
+  ),
+});
+
 const ReservationDetail = Schema.Struct({
   author: Schema.NullOr(
     Schema.Union([
@@ -383,41 +413,7 @@ const ReservationDetail = Schema.Struct({
     ])
   ),
   canCancel: Schema.Boolean,
-  withdrawal: Schema.NullOr(
-    Schema.Struct({
-      refundAmount: Money,
-      settlement: Schema.Literals([
-        "settled",
-        "in_progress",
-        "needs_attention",
-      ]),
-      submittedAt: Schema.String,
-      paidAmount: Money,
-      refundBasis: Schema.Union([
-        Schema.Struct({ kind: Schema.Literal("full") }),
-        Schema.Struct({
-          kind: Schema.Literal("partial"),
-          unit: Schema.Literals(["day", "hour"]),
-          unstarted: Schema.Number,
-          total: Schema.Number,
-        }),
-      ]),
-      steps: Schema.Array(
-        Schema.Struct({
-          step: Schema.Literals([
-            "receipt",
-            "operator_notice",
-            "contract_cancellation",
-          ]),
-          status: Schema.Literals(["done", "failed", "pending"]),
-          doneAt: Schema.NullOr(Schema.String),
-          attempts: Schema.Number,
-          failureCode: Schema.NullOr(Schema.String),
-          retryAt: Schema.NullOr(Schema.String),
-        })
-      ),
-    })
-  ),
+  withdrawal: Schema.NullOr(Withdrawal),
   canRestore: Schema.Boolean,
   restoration: Schema.NullOr(
     Schema.Struct({
@@ -530,6 +526,91 @@ const ReservationDetail = Schema.Struct({
   }),
 });
 
+const RefusalReason = Schema.Literals([
+  "not_found",
+  "delivery_in_progress",
+  "confirmation_in_progress",
+  "invalid_state",
+  "cancelled_in_dotypos",
+  "pending_payment",
+  "changed",
+  "reservation_unavailable",
+  "details_unavailable",
+  "claim_failed",
+  "dotypos_failed",
+  "record_failed",
+  "invoice_unavailable",
+  "confirmation_stale",
+  "cancellation_in_progress",
+  "superseded",
+  "refund_acknowledgement_required",
+  "refund_check_failed",
+  "table_unavailable",
+  "changed_in_dotypos",
+  "access_uncertain",
+]);
+const mutationRefused = Schema.TaggedStruct("AdminReservationMutationRefused", {
+  code: Schema.Literals([
+    "not_found",
+    "not_cancellable",
+    "cancellation_failed",
+    "not_restorable",
+    "restoration_failed",
+  ]),
+  reason: RefusalReason,
+  refundedPayment: Schema.optionalKey(
+    Schema.Struct({
+      amount: Money,
+      coverage: Schema.Literals(["full", "partial"]),
+    })
+  ),
+});
+const accessRefused = Schema.TaggedStruct("AdminReservationAccessRefused", {
+  reason: Schema.Literals([
+    "not_found",
+    "invalid_state",
+    "retryable_failure",
+    "recovery_failed",
+  ]),
+});
+const mutation = <S extends Schema.Top>(result: S) =>
+  Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
+const InvoiceNoticeState = Schema.Literals([
+  "not_owed",
+  "processing",
+  "accepted",
+  "failed",
+]);
+const CancellationResult = Schema.Struct({
+  outcome: Schema.Literals(["cancelled", "already_cancelled"]),
+  email: Schema.Literals(["not_requested", "sent", "failed"]),
+  invoice: Schema.NullOr(
+    Schema.Struct({
+      outcome: Schema.Literals(["cancelled", "already_cancelled"]),
+      invoiceId: Schema.String,
+      invoiceNumber: Schema.String,
+      correctiveDocumentNumber: Schema.String,
+      notices: Schema.Struct({
+        customer: InvoiceNoticeState,
+        internal: InvoiceNoticeState,
+        needsAttention: Schema.Boolean,
+      }),
+    })
+  ),
+});
+const RestorationResult = Schema.Struct({
+  outcome: Schema.Literals(["restored", "already_confirmed"]),
+  email: Schema.Literals(["not_requested", "sent", "failed", "not_available"]),
+  access: Schema.Literals(["issued", "failed", "not_needed"]),
+  invoice: Schema.NullOr(
+    Schema.Struct({
+      outcome: Schema.Literals(["issued", "retrying", "failed", "not_issued"]),
+      invoiceId: Schema.NullOr(Schema.String),
+      invoiceNumber: Schema.NullOr(Schema.String),
+    })
+  ),
+});
+
 const schemasFor = (tag: string) => {
   switch (tag) {
     case "AdminReservations.getOverview":
@@ -634,6 +715,77 @@ const schemasFor = (tag: string) => {
           })
         ),
         error: reservationsUnavailable,
+      };
+    case "AdminReservations.cancelReservation":
+      return {
+        request: Schema.Struct({
+          reservationId: Schema.String,
+          force: Schema.optionalKey(Schema.Boolean),
+          sendCancellationEmail: Schema.Boolean,
+          confirmedConsequences: Schema.optionalKey(
+            Schema.Struct({
+              invoice: Schema.Boolean,
+              customerNotice: Schema.Boolean,
+            })
+          ),
+        }),
+        success: mutation(CancellationResult),
+        error: Schema.Union([reservationsUnavailable, mutationRefused]),
+      };
+    case "AdminReservations.restoreReservation":
+      return {
+        request: Schema.Struct({
+          reservationId: Schema.String,
+          acknowledgeRefundedPayment: Schema.Boolean,
+          sendRestorationEmail: Schema.Boolean,
+        }),
+        success: mutation(RestorationResult),
+        error: Schema.Union([reservationsUnavailable, mutationRefused]),
+      };
+    case "AdminReservations.settleWithdrawal":
+      return {
+        request: reservationRequest,
+        success: mutation(
+          Schema.Struct({
+            outcome: Schema.Literals([
+              "settled",
+              "failed",
+              "already_settled",
+              "in_progress",
+            ]),
+            withdrawal: Withdrawal,
+          })
+        ),
+        error: Schema.Union([
+          reservationsUnavailable,
+          tagged("AdminReservationWithdrawalNotFound"),
+        ]),
+      };
+    case "AdminReservations.mutateAccess":
+      return {
+        request: Schema.Struct({
+          reservationId: Schema.String,
+          mutation: Schema.Union([
+            Schema.Struct({ kind: Schema.Literal("retry-failed") }),
+            Schema.Struct({
+              kind: Schema.Literal("confirm-provider-credential-removed"),
+              providerCredentialRemoved: Schema.Literal(true),
+            }),
+          ]),
+        }),
+        success: mutation(
+          Schema.Struct({
+            grantState: Schema.Literals([
+              "pending",
+              "provisioning",
+              "issued",
+              "expired",
+              "uncertain",
+              "failed",
+            ]),
+          })
+        ),
+        error: Schema.Union([reservationsUnavailable, accessRefused]),
       };
     default:
       throw new Error(`Unknown reservation administration RPC: ${tag}`);

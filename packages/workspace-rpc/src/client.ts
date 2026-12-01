@@ -64,10 +64,13 @@ import type {
 import type {
   AdminBookingListRequest,
   AdminBookingRequest,
+  AdminReservationAccessMutationRequest,
+  AdminReservationCancellationRequest,
   AdminReservationExportRequest,
   AdminReservationListRequest,
   AdminReservationLookupRequest,
   AdminReservationRequest,
+  AdminReservationRestorationRequest,
 } from "./admin-reservations";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
@@ -598,6 +601,28 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminReservations.getBookingBreadcrumb", payload)
         ),
+      cancelAdministrationReservation: (
+        payload: typeof AdminReservationCancellationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.cancelReservation", payload)
+        ),
+      restoreAdministrationReservation: (
+        payload: typeof AdminReservationRestorationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.restoreReservation", payload)
+        ),
+      settleAdministrationReservationWithdrawal: (
+        payload: typeof AdminReservationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.settleWithdrawal", payload)
+        ),
+      mutateAdministrationReservationAccess: (
+        payload: typeof AdminReservationAccessMutationRequest.Type
+      ) =>
+        withBackendFailures(client("AdminReservations.mutateAccess", payload)),
       listAdministrationPasses: (payload: typeof AdminPassListRequest.Type) =>
         withBackendFailures(client("AdminPasses.listPasses", payload)),
       getAdministrationPass: (payload: typeof AdminPassRequest.Type) =>

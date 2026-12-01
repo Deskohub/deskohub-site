@@ -141,8 +141,11 @@ import {
   AdministratorSelfRevocation,
   AdminPassesUnavailable,
   AdminPaymentsUnavailable,
+  AdminReservationAccessRefused,
   AdminReservationExportUnavailable,
+  AdminReservationMutationRefused,
   AdminReservationsUnavailable,
+  AdminReservationWithdrawalNotFound,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
@@ -1437,6 +1440,74 @@ const successValues = {
     null,
     { startsAt: "2026-09-10T08:00:00.000Z", tableName: "Desk 4" },
     { startsAt: "2026-09-10T08:00:00.000Z", tableName: null },
+  ],
+  "AdminReservations.cancelReservation": [
+    {
+      result: {
+        outcome: "already_cancelled",
+        email: "not_requested",
+        invoice: null,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: "cancelled",
+        email: "sent",
+        invoice: {
+          outcome: "cancelled",
+          invoiceId: "00000000-0000-4000-8000-000000000001",
+          invoiceNumber: "2026-0001",
+          correctiveDocumentNumber: "D2026-0001",
+          notices: {
+            customer: "processing",
+            internal: "accepted",
+            needsAttention: false,
+          },
+        },
+      },
+      invalidated: ["workspace-availability-reservations"],
+    },
+  ],
+  "AdminReservations.restoreReservation": [
+    {
+      result: {
+        outcome: "already_confirmed",
+        email: "not_available",
+        access: "not_needed",
+        invoice: null,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: "restored",
+        email: "sent",
+        access: "issued",
+        invoice: {
+          outcome: "retrying",
+          invoiceId: null,
+          invoiceNumber: null,
+        },
+      },
+      invalidated: [
+        "workspace-availability-reservations",
+        "workspace-reservation-records",
+      ],
+    },
+  ],
+  "AdminReservations.settleWithdrawal": [
+    {
+      result: {
+        outcome: "failed",
+        withdrawal: adminReservationDetail.withdrawal,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminReservations.mutateAccess": [
+    { result: { grantState: "issued" }, invalidated: [] },
+    { result: { grantState: "failed" }, invalidated: [] },
   ],
   "Avatar.prepareUpload": [
     {
@@ -3479,6 +3550,49 @@ const getCallSample = (tag: string) => {
       return {
         request: { bookingId: "booking-synthetic" },
         rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.cancelReservation":
+      return {
+        request: {
+          reservationId: "synthetic-reservation",
+          sendCancellationEmail: true,
+          confirmedConsequences: { invoice: true, customerNotice: false },
+        },
+        rejected: new AdminReservationMutationRefused({
+          code: "not_cancellable",
+          reason: "pending_payment",
+        }),
+      };
+    case "AdminReservations.restoreReservation":
+      return {
+        request: {
+          reservationId: "synthetic-reservation",
+          acknowledgeRefundedPayment: false,
+          sendRestorationEmail: true,
+        },
+        rejected: new AdminReservationMutationRefused({
+          code: "not_restorable",
+          reason: "refund_acknowledgement_required",
+          refundedPayment: { amount: adminMoney, coverage: "full" },
+        }),
+      };
+    case "AdminReservations.settleWithdrawal":
+      return {
+        request: { reservationId: "synthetic-reservation" },
+        rejected: new AdminReservationWithdrawalNotFound(),
+      };
+    case "AdminReservations.mutateAccess":
+      return {
+        request: {
+          reservationId: "synthetic-reservation",
+          mutation: {
+            kind: "confirm-provider-credential-removed",
+            providerCredentialRemoved: true,
+          },
+        },
+        rejected: new AdminReservationAccessRefused({
+          reason: "recovery_failed",
+        }),
       };
     case "AdminPayments.listOrders":
       return {

@@ -15,14 +15,25 @@ import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../account/auth/rpc-session";
+import { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
+import { WithdrawalUnavailableError } from "../withdrawal/backend/withdrawal-recording";
 import {
   adminReservationsRpcHandlersOver,
   postHogHistoryConfig,
 } from "./admin-reservations-rpc-handlers";
 import { AdministrationReservationReads } from "./administration-reservation-reads.service";
 import { PostHogHistoryRuntimeConfig } from "./posthog-reservation-history";
+import {
+  ReservationAccessAdministration,
+  ReservationAccessAdministrationError,
+} from "./reservation-access-administration.service";
+import {
+  ReservationAdministrationError,
+  ReservationAdministrationService,
+} from "./reservation-administration.service";
 
 const reservationId = workspaceReservationIdSchema.make(
   "reservation-synthetic"
@@ -31,6 +42,8 @@ const reservationId = workspaceReservationIdSchema.make(
 type Scenario = {
   readonly caller?: "administrator" | "customer";
   readonly failing?: "dotypos" | "export-source" | "defect";
+  readonly refusing?: boolean;
+  readonly withdrawal?: "missing" | "unavailable";
 };
 
 const run = (
@@ -81,6 +94,72 @@ const run = (
           )
         : Effect.succeed([]),
   });
+  const writes = {
+    administration: Layer.mock(ReservationAdministrationService)({
+      cancel: (input) => {
+        calls.push({ cancel: input });
+        return scenario.refusing
+          ? Effect.fail(
+              new ReservationAdministrationError({
+                code: "not_cancellable",
+                reason: "pending_payment",
+                message: "Synthetic refusal",
+              })
+            )
+          : Effect.succeed({
+              outcome: "cancelled" as const,
+              email: "sent" as const,
+              invoice: null,
+            });
+      },
+      restore: (input) => {
+        calls.push({ restore: input });
+        return scenario.refusing
+          ? Effect.fail(
+              new ReservationAdministrationError({
+                code: "not_restorable",
+                reason: "refund_acknowledgement_required",
+                refundedPayment: {
+                  amount: { value: 12_100, exponent: 2, currency: "CZK" },
+                  coverage: "full",
+                },
+                message: "Synthetic refusal",
+              })
+            )
+          : Effect.die(new Error("Synthetic defect"));
+      },
+    }),
+    access: Layer.mock(ReservationAccessAdministration)({
+      mutate: (input) => {
+        calls.push({ mutate: input });
+        return Effect.fail(
+          new ReservationAccessAdministrationError({
+            reason: "invalid_state",
+            message: "Synthetic refusal",
+          })
+        );
+      },
+    }),
+    withdrawals: Layer.merge(
+      Layer.mock(WithdrawalService)({
+        settleNow: (contract) => {
+          calls.push({ settle: contract });
+          return scenario.withdrawal === "unavailable"
+            ? Effect.fail(
+                new WithdrawalUnavailableError({ message: "Synthetic outage" })
+              )
+            : Effect.succeed(Option.none());
+        },
+      }),
+      Layer.mock(AdministrationActionLog)({
+        start: ({ operation }) => {
+          calls.push({ recorded: operation });
+          return Effect.succeed("action-synthetic");
+        },
+        finish: () => Effect.void,
+      })
+    ),
+  };
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
       user: {
@@ -95,7 +174,7 @@ const run = (
     }),
   });
   const layer = Layer.mergeAll(
-    adminReservationsRpcHandlersOver(reads),
+    adminReservationsRpcHandlersOver(reads, writes),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.mock(AccountRoleGrants)({
@@ -219,8 +298,11 @@ const historyEnvironment = (env: Record<string, string>) =>
       PostHogHistoryRuntimeConfig,
       (config) => config.environment
     ).pipe(
-      Effect.provide(postHogHistoryConfig),
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+      Effect.provide(
+        postHogHistoryConfig.pipe(
+          Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+        )
+      )
     )
   );
 
@@ -233,4 +315,112 @@ test("queries PostHog history under the stage the container serves", async () =>
   ).toBe("production");
   expect(await historyEnvironment({ VERCEL_ENV: "preview" })).toBe("preview");
   expect(await historyEnvironment({})).toBe("development");
+});
+
+test("cancels as the gated administrator and returns the collected cache tags", async () => {
+  const { result, calls } = await run({}, (client) =>
+    client("AdminReservations.cancelReservation", {
+      reservationId,
+      sendCancellationEmail: true,
+    })
+  );
+  expect(successOf(result)).toEqual({
+    result: { outcome: "cancelled", email: "sent", invoice: null },
+    invalidated: [],
+  });
+  expect(calls).toMatchObject([
+    {
+      cancel: {
+        reservationId,
+        sendCancellationEmail: true,
+        actor: { administrator: { accountId: "synthetic-actor" } },
+      },
+    },
+  ]);
+});
+
+test("keeps a refusal's code, reason and refunded payment across the wire", async () => {
+  const cancelled = await run({ refusing: true }, (client) =>
+    client("AdminReservations.cancelReservation", {
+      reservationId,
+      sendCancellationEmail: false,
+    })
+  );
+  expect(cancelled.result).toMatchObject({
+    failure: {
+      _tag: "AdminReservationMutationRefused",
+      code: "not_cancellable",
+      reason: "pending_payment",
+    },
+  });
+  const restored = await run({ refusing: true }, (client) =>
+    client("AdminReservations.restoreReservation", {
+      reservationId,
+      acknowledgeRefundedPayment: false,
+      sendRestorationEmail: false,
+    })
+  );
+  expect(restored.result).toMatchObject({
+    failure: {
+      _tag: "AdminReservationMutationRefused",
+      reason: "refund_acknowledgement_required",
+      refundedPayment: { coverage: "full" },
+    },
+  });
+});
+
+test("reads a restore defect as unavailable", async () => {
+  const { result } = await run({}, (client) =>
+    client("AdminReservations.restoreReservation", {
+      reservationId,
+      acknowledgeRefundedPayment: true,
+      sendRestorationEmail: false,
+    })
+  );
+  expect(result).toMatchObject({
+    failure: { _tag: "AdminReservationsUnavailable" },
+  });
+});
+
+test("records the withdrawal settlement and tells a missing withdrawal apart", async () => {
+  const missing = await run({ withdrawal: "missing" }, (client) =>
+    client("AdminReservations.settleWithdrawal", { reservationId })
+  );
+  expect(missing.result).toMatchObject({
+    failure: { _tag: "AdminReservationWithdrawalNotFound" },
+  });
+  expect(missing.calls).toEqual([
+    { recorded: "administration.retryReservationWithdrawal" },
+    { settle: { kind: "reservation", id: reservationId } },
+  ]);
+  const unavailable = await run({ withdrawal: "unavailable" }, (client) =>
+    client("AdminReservations.settleWithdrawal", { reservationId })
+  );
+  expect(unavailable.result).toMatchObject({
+    failure: { _tag: "AdminReservationsUnavailable" },
+  });
+});
+
+test("recovers access with the mutation for the named reservation", async () => {
+  const { result, calls } = await run({}, (client) =>
+    client("AdminReservations.mutateAccess", {
+      reservationId,
+      mutation: { kind: "retry-failed" },
+    })
+  );
+  expect(result).toMatchObject({
+    failure: { _tag: "AdminReservationAccessRefused", reason: "invalid_state" },
+  });
+  expect(calls).toEqual([{ mutate: { kind: "retry-failed", reservationId } }]);
+});
+
+test("refuses a reservation write from a customer", async () => {
+  const { result, calls } = await run({ caller: "customer" }, (client) =>
+    client("AdminReservations.cancelReservation", {
+      reservationId,
+      sendCancellationEmail: true,
+    })
+  );
+  expect(result).toMatchObject({ failure: { _tag: "CallerForbidden" } });
+  expect(calls).toEqual([]);
 });

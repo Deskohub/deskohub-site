@@ -4,15 +4,10 @@ import {
   AdministrationWorkspaceReservationId,
   CliServiceUnavailable,
 } from "@deskohub/workspace-admin-api";
+import { ReservationWithdrawalNotFoundError } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
 import { Effect, Layer, Schema } from "effect";
-import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
-import { recordAdministrationAction } from "@/features/admin-cli/administration-action-record.server";
-import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import {
-  WithdrawalService,
-  WithdrawalUnavailableError,
-} from "@/features/withdrawal/backend/withdrawal.service";
+import { WithdrawalUnavailableError } from "@/features/withdrawal/backend/withdrawal.service";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
 import { administrationHref } from "./administration-href";
 import {
@@ -27,25 +22,21 @@ import {
 import { customerSearchQuerySchema } from "./customer-search-query";
 import { searchAdministrationCustomers as searchCustomersWhereTransportPlaces } from "./customer-transport.server";
 import { m } from "./i18n";
-import {
-  ReservationAccessAdministration,
-  ReservationAccessAdministrationError,
-} from "./reservation-access-administration.service";
-import {
-  ReservationAdministrationError,
-  ReservationAdministrationService,
-} from "./reservation-administration.service";
+import { ReservationAccessAdministrationError } from "./reservation-access-administration.service";
+import { ReservationAdministrationError } from "./reservation-administration.service";
 import {
   getReservationAccessErrorMessage,
   getReservationCancellationErrorMessage,
   getReservationRestorationErrorMessage,
 } from "./reservation-error-messages";
-import { findAdministrationReservationId } from "./reservation-reads-transport.server";
 
 import {
-  ReservationWithdrawalNotFoundError,
-  retryReservationWithdrawal,
-} from "./reservation-withdrawal";
+  cancelAdministrationReservation as cancelReservationWhereTransportPlaces,
+  mutateAdministrationReservationAccess as mutateAccessWhereTransportPlaces,
+  restoreAdministrationReservation as restoreReservationWhereTransportPlaces,
+  settleAdministrationReservationWithdrawal as settleWithdrawalWhereTransportPlaces,
+} from "./reservation-mutations-transport.server";
+import { findAdministrationReservationId } from "./reservation-reads-transport.server";
 
 const failureCopy: WorkspaceActionFailureCopy = {
   timeout: m.administrationActionTimedOut,
@@ -104,21 +95,15 @@ const cancelAdministrationReservationAction = defineAdministrationAction(
     operation: "administration.cancel-reservation",
     failureCopy,
     schema: reservationCancellationStandardSchema,
-    capabilities: ReservationAdministrationService.Live,
+    capabilities: Layer.empty,
     publicFailure: (cause, locale) =>
       cause instanceof ReservationAdministrationError
         ? getReservationCancellationErrorMessage(cause.reason, locale)
         : m.administrationReservationCancellationFailed({}, { locale }),
     revalidates: reservationPath,
   },
-  Effect.fn(function* (input: ReservationCancellationInput) {
-    const { actor, source } = yield* currentAdministrationProvenance;
-    const administration = yield* ReservationAdministrationService;
-    return yield* administration.cancel({
-      ...input,
-      actor: { source, administrator: actor },
-    });
-  })
+  (input: ReservationCancellationInput, { locale }) =>
+    cancelReservationWhereTransportPlaces(locale, input)
 );
 
 export const cancelAdministrationReservation: typeof cancelAdministrationReservationAction =
@@ -133,10 +118,7 @@ const settleAdministrationReservationWithdrawalAction =
       operation: "administration.settle-reservation-withdrawal",
       failureCopy,
       schema: reservationWithdrawalSettlementStandardSchema,
-      capabilities: Layer.mergeAll(
-        WithdrawalService.Live,
-        AdministrationActionLog.Live
-      ),
+      capabilities: Layer.empty,
       publicFailure: (cause, locale) => {
         if (cause instanceof ReservationWithdrawalNotFoundError) {
           return m.administrationWithdrawalRetryNotFound({}, { locale });
@@ -151,11 +133,8 @@ const settleAdministrationReservationWithdrawalAction =
       },
       revalidates: reservationPath,
     },
-    ({ reservationId }: ReservationWithdrawalSettlementInput) =>
-      recordAdministrationAction(
-        "administration.retryReservationWithdrawal",
-        retryReservationWithdrawal(reservationId)
-      )
+    (input: ReservationWithdrawalSettlementInput, { locale }) =>
+      settleWithdrawalWhereTransportPlaces(locale, input)
   );
 
 /**
@@ -175,7 +154,7 @@ const restoreAdministrationReservationAction = defineAdministrationAction(
     operation: "administration.restore-reservation",
     failureCopy,
     schema: reservationRestorationStandardSchema,
-    capabilities: ReservationAdministrationService.Live,
+    capabilities: Layer.empty,
     publicFailure: (cause, locale) =>
       cause instanceof ReservationAdministrationError
         ? getReservationRestorationErrorMessage(
@@ -186,14 +165,8 @@ const restoreAdministrationReservationAction = defineAdministrationAction(
         : m.administrationReservationRestorationFailed({}, { locale }),
     revalidates: reservationPath,
   },
-  Effect.fn(function* (input: ReservationRestorationInput) {
-    const { actor, source } = yield* currentAdministrationProvenance;
-    const administration = yield* ReservationAdministrationService;
-    return yield* administration.restore({
-      ...input,
-      actor: { source, administrator: actor },
-    });
-  })
+  (input: ReservationRestorationInput, { locale }) =>
+    restoreReservationWhereTransportPlaces(locale, input)
 );
 
 export const restoreAdministrationReservation: typeof restoreAdministrationReservationAction =
@@ -223,18 +196,14 @@ const mutateReservationAccessAction = defineAdministrationAction(
     operation: "administration.mutate-reservation-access",
     failureCopy,
     schema: reservationAccessMutationSchema,
-    capabilities: ReservationAccessAdministration.Live,
+    capabilities: Layer.empty,
     publicFailure: (cause, locale) =>
       cause instanceof ReservationAccessAdministrationError
         ? getReservationAccessErrorMessage(cause.reason, locale)
         : m.administrationReservationAccessRecoveryFailed({}, { locale }),
     revalidates: reservationPath,
   },
-  Effect.fn(function* (input) {
-    const administration = yield* ReservationAccessAdministration;
-    const grant = yield* administration.mutate(input);
-    return { grantState: grant.state };
-  })
+  (input, { locale }) => mutateAccessWhereTransportPlaces(locale, input)
 );
 
 export const mutateReservationAccess: typeof mutateReservationAccessAction =

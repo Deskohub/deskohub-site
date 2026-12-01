@@ -5,14 +5,20 @@ import {
   AdministrationDotyposTableId,
   AdministrationOverviewMetric,
   AdministrationReservationAccessGrant,
+  AdministrationReservationAccessMutation,
   AdministrationReservationActivity,
+  AdministrationReservationCancellationInput,
+  AdministrationReservationCancellationResult,
   AdministrationReservationFamily,
   AdministrationReservationLifecycleStage,
   AdministrationReservationListStatusFilter,
   AdministrationReservationRestoration,
+  AdministrationReservationRestorationInput,
+  AdministrationReservationRestorationResult,
   AdministrationReservationSort,
   AdministrationReservationSortDirection,
   AdministrationReservationWithdrawal,
+  AdministrationWithdrawalRetryResult,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/workspace-admin-api";
 import { Schema } from "effect";
@@ -24,6 +30,7 @@ import {
   AdminReservationSummary,
 } from "./admin-customers";
 import { StaffOrder } from "./admin-payments";
+import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
 // The domain types these mirror live in `@deskohub/workspace-domain`, which a
@@ -350,9 +357,104 @@ export class AdminReservationExportUnavailable extends Schema.TaggedError<AdminR
   {}
 ) {}
 
+/** Cancelling a reservation, with the invoice consequences the operator confirmed. */
+export const AdminReservationCancellationRequest = Schema.Struct({
+  reservationId: AdministrationWorkspaceReservationId,
+  ...AdministrationReservationCancellationInput.fields,
+});
+
+/** Restoring a cancelled reservation. */
+export const AdminReservationRestorationRequest = Schema.Struct({
+  reservationId: AdministrationWorkspaceReservationId,
+  ...AdministrationReservationRestorationInput.fields,
+});
+
+/** Recovering a reservation's door access. */
+export const AdminReservationAccessMutationRequest = Schema.Struct({
+  reservationId: AdministrationWorkspaceReservationId,
+  mutation: AdministrationReservationAccessMutation,
+});
+
+/** The door access state a recovery left. */
+export const AdminReservationAccessMutationResult = Schema.Struct({
+  grantState: AdministrationReservationAccessGrant.fields.state,
+});
+
+/** What Nexi already refunded of a reservation an administrator restores. */
+export const AdminRestorationRefundedPayment = Schema.Struct({
+  amount: Schema.Struct({
+    value: Schema.Number,
+    exponent: Schema.Number,
+    currency: Schema.String,
+  }),
+  coverage: Schema.Literals(["full", "partial"]),
+});
+
+/** Why a cancellation or restore stopped, for the operator's language. */
+export const AdminReservationRefusalReason = Schema.Literals([
+  "not_found",
+  "delivery_in_progress",
+  "confirmation_in_progress",
+  "invalid_state",
+  "cancelled_in_dotypos",
+  "pending_payment",
+  "changed",
+  "reservation_unavailable",
+  "details_unavailable",
+  "claim_failed",
+  "dotypos_failed",
+  "record_failed",
+  "invoice_unavailable",
+  "confirmation_stale",
+  "cancellation_in_progress",
+  "superseded",
+  "refund_acknowledgement_required",
+  "refund_check_failed",
+  "table_unavailable",
+  "changed_in_dotypos",
+  "access_uncertain",
+]);
+
+/** The reservation administration refused or stopped a cancellation or restore. */
+export class AdminReservationMutationRefused extends Schema.TaggedError<AdminReservationMutationRefused>()(
+  "AdminReservationMutationRefused",
+  {
+    code: Schema.Literals([
+      "not_found",
+      "not_cancellable",
+      "cancellation_failed",
+      "not_restorable",
+      "restoration_failed",
+    ]),
+    reason: AdminReservationRefusalReason,
+    refundedPayment: Schema.optionalKey(AdminRestorationRefundedPayment),
+  }
+) {}
+
+/** Door access recovery stopped. */
+export class AdminReservationAccessRefused extends Schema.TaggedError<AdminReservationAccessRefused>()(
+  "AdminReservationAccessRefused",
+  {
+    reason: Schema.Literals([
+      "not_found",
+      "invalid_state",
+      "retryable_failure",
+      "recovery_failed",
+    ]),
+  }
+) {}
+
+/** The reservation has no withdrawal to settle. */
+export class AdminReservationWithdrawalNotFound extends Schema.TaggedError<AdminReservationWithdrawalNotFound>()(
+  "AdminReservationWithdrawalNotFound",
+  {}
+) {}
+
 /**
- * Reservation administration reads: the Overview, the reservation and
- * booking lists, one reservation or booking, and the reservation export.
+ * Reservation administration: the Overview, the reservation and booking
+ * lists, one reservation or booking, the reservation export, and the
+ * cancellation, restore, withdrawal settlement and access recovery of one
+ * reservation.
  * Every call needs a current administrator grant.
  */
 export class AdminReservationsRpcs extends RpcGroup.make(
@@ -414,6 +516,38 @@ export class AdminReservationsRpcs extends RpcGroup.make(
     payload: AdminBookingRequest,
     success: Schema.NullOr(AdminBookingBreadcrumb),
     error: AdminReservationsUnavailable,
+  }),
+  Rpc.make("AdminReservations.cancelReservation", {
+    payload: AdminReservationCancellationRequest,
+    success: Mutation(AdministrationReservationCancellationResult),
+    error: Schema.Union([
+      AdminReservationsUnavailable,
+      AdminReservationMutationRefused,
+    ]),
+  }),
+  Rpc.make("AdminReservations.restoreReservation", {
+    payload: AdminReservationRestorationRequest,
+    success: Mutation(AdministrationReservationRestorationResult),
+    error: Schema.Union([
+      AdminReservationsUnavailable,
+      AdminReservationMutationRefused,
+    ]),
+  }),
+  Rpc.make("AdminReservations.settleWithdrawal", {
+    payload: AdminReservationRequest,
+    success: Mutation(AdministrationWithdrawalRetryResult),
+    error: Schema.Union([
+      AdminReservationsUnavailable,
+      AdminReservationWithdrawalNotFound,
+    ]),
+  }),
+  Rpc.make("AdminReservations.mutateAccess", {
+    payload: AdminReservationAccessMutationRequest,
+    success: Mutation(AdminReservationAccessMutationResult),
+    error: Schema.Union([
+      AdminReservationsUnavailable,
+      AdminReservationAccessRefused,
+    ]),
   })
 )
   .middleware(RequireAdministrator)
