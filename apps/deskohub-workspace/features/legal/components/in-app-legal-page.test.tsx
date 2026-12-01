@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
+import type { LegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocument } from "../content";
-import type { LegalDocumentKey } from "../legal-document-path";
 import { InAppLegalPage } from "./in-app-legal-page";
 import { LegalPage } from "./legal-page";
 

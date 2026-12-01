@@ -39,11 +39,11 @@ import {
 } from "./delivery-reports";
 import type { EmailKind } from "./email-kind";
 import { PostHogEmailDeliveryRepository } from "./posthog-email-deliveries.repository";
-import {
-  PostHogEmailDeliveryPolling,
-  type PostHogEmailDeliveryPollSummary,
-  type PostHogEmailDeliveryPollTrigger,
-} from "./posthog-email-delivery-polling";
+import type {
+  PostHogEmailDeliveryPollSummary,
+  PostHogEmailDeliveryPollTrigger,
+} from "./posthog-email-delivery-poll";
+import { PostHogEmailDeliveryPolling } from "./posthog-email-delivery-polling";
 import { PostHogEmailStatusReader } from "./posthog-email-status-reader";
 
 // A poll claims from the whole table (its per-minute read budget counts every

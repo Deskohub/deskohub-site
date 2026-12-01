@@ -1,8 +1,8 @@
 import { link, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import type { Frame, JSHandle, Locator, Page } from "@playwright/test";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
 import { unlimitedPassCheckoutPath } from "@/features/passes/routes";
 import type { NexiCardField } from "../checkout/nexi-hosted-page";
 import { observeNexiReviewNavigation } from "../checkout/nexi-review-navigation";

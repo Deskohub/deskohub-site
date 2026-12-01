@@ -1,5 +1,6 @@
 import "server-only";
 
+import { answerFileDownload } from "@deskohub/workspace-backend/features/customer-api/customer-file-download";
 import {
   CurrentCustomerSession,
   CustomerAccessCodeUnavailable,
@@ -93,7 +94,6 @@ import {
   type PossibleFailureAnswer,
 } from "./customer-api-failure";
 import { toCustomerCheckout } from "./customer-checkout-view";
-import { answerFileDownload } from "./customer-file-download";
 import { CustomerInvitedReservationsService } from "./customer-invited-reservations.service";
 import {
   CustomerReservationLayers,

@@ -16,6 +16,7 @@ import {
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Context, Effect, Layer, Option } from "effect";
 import { env } from "@/env";
 import {
@@ -23,7 +24,6 @@ import {
   isCustomerOwnAuthor,
   type ReservationAuthor,
 } from "@/features/account";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
 import {
   getReservationAccessPath,
   getReservationInvoicePath,
