@@ -161,17 +161,10 @@ describe("getPublicOfferingsStructuredData", () => {
     });
   });
 
-  test("limits Open Space to its daily hours", () => {
+  test("limits neither desk to daily hours", () => {
     const [openSpace, reservedDesk] = getServices();
 
-    expect(openSpace).toMatchObject({
-      hoursAvailable: {
-        "@type": "OpeningHoursSpecification",
-        opens: "00:00",
-        closes: "17:00",
-      },
-    });
-    expect(openSpace?.hoursAvailable?.dayOfWeek).toHaveLength(7);
+    expect(openSpace).not.toHaveProperty("hoursAvailable");
     expect(reservedDesk).not.toHaveProperty("hoursAvailable");
   });
 
@@ -228,15 +221,9 @@ describe("getPublicOfferingsStructuredData", () => {
 
     expect(openSpace).toMatchObject({
       name: m.reservationOpenSpaceTitle({}, { locale: "cs-CZ" }),
-      description: m.reservationOpenSpaceDescription(
-        { until: "17:00" },
-        { locale: "cs-CZ" }
-      ),
+      description: m.reservationOpenSpaceDescription({}, { locale: "cs-CZ" }),
       offers: {
-        description: m.publicOfferingOpenSpaceUsage(
-          { until: "17:00" },
-          { locale: "cs-CZ" }
-        ),
+        description: m.publicOfferingOpenSpaceUsage({}, { locale: "cs-CZ" }),
       },
     });
   });

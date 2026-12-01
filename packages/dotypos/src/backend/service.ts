@@ -2082,14 +2082,32 @@ const makeDotyposService: Effect.Effect<
         "Reservation ID",
         "updateReservation"
       );
-      const note = input.note.trim();
-
-      if (!note) {
+      const note = input.note?.trim();
+      if (input.note !== undefined && !note) {
         return yield* dotyposInvalidRequest(
           "updateReservation",
           "Reservation note is required"
         );
       }
+      const endDateMs =
+        input.endDate === undefined ? undefined : input.endDate.getTime();
+      if (endDateMs !== undefined && !Number.isFinite(endDateMs)) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation endDate must be a valid Date"
+        );
+      }
+      if (note === undefined && endDateMs === undefined) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation update requires at least one field"
+        );
+      }
+
+      const payload = {
+        ...(note !== undefined && { note }),
+        ...(endDateMs !== undefined && { endDate: endDateMs }),
+      };
 
       yield* Effect.logInfo("Dotypos reservation update started");
 
@@ -2101,7 +2119,7 @@ const makeDotyposService: Effect.Effect<
           patchReservationVersion({
             reservationId,
             etag: current.etag,
-            payload: { note },
+            payload,
             operation: "updateReservation",
           })
         ),

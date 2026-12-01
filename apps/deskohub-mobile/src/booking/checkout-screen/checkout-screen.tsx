@@ -39,6 +39,7 @@ import {
   type BookingRequest,
   type CheckoutController,
   type CheckoutRequest,
+  checkoutDayHours,
   checkoutOvernightStay,
   checkoutRequestAtom,
   useCheckoutFlow,
@@ -327,10 +328,12 @@ function ReviewForAccount({
     })
   );
   const catalog = useAtomValue(bookingOfferingsAtom(locale));
-  const overnightStay = checkoutOvernightStay(
-    request,
-    Option.map(AsyncResult.value(catalog), ({ offerings }) => offerings)
+  const catalogOfferings = Option.map(
+    AsyncResult.value(catalog),
+    ({ offerings }) => offerings
   );
+  const overnightStay = checkoutOvernightStay(request, catalogOfferings);
+  const dayHours = checkoutDayHours(request, catalogOfferings);
   const backToSelection = (restart?: CheckoutRestartReason) =>
     leaveCheckout(router, {
       _tag: "FamilyScreen",
@@ -341,6 +344,7 @@ function ReviewForAccount({
       <ReviewStep
         review={review}
         selection={request.selection}
+        dayHours={dayHours}
         overnightStay={overnightStay}
         quotedTotal={
           request._tag === "Booking"
@@ -462,14 +466,14 @@ function DetailsWithProfile({
       onDraftChange={setDraft}
       notice={notice}
       busy={busy}
-      summary={quotedBarSummary(
-        request.selection,
-        request.quote,
-        locale,
-        request.overnightStay === undefined
+      summary={quotedBarSummary(request.selection, request.quote, locale, {
+        ...(request.dayHours === undefined
           ? {}
-          : { overnightStay: request.overnightStay }
-      )}
+          : { dayHours: request.dayHours }),
+        ...(request.overnightStay === undefined
+          ? {}
+          : { overnightStay: request.overnightStay }),
+      })}
       consentLocale={consentLocale}
       onOpenMarketingDocument={() =>
         void WebBrowser.openBrowserAsync(

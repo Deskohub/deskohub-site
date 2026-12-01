@@ -103,8 +103,8 @@ export const evaluateAvailability = (
 
   // Alternative tier, monitor-option, and bare range-selection checks each use
   // the candidate offer's OWN authoritative interval; the selected offer's
-  // interval must not leak into them (a 00:00-17:00 Open Space occupancy and a
-  // full-day Reserved Desk occupancy describe different intervals).
+  // interval must not leak into them (an Open Space service-day occupancy and
+  // a full-day Reserved Desk occupancy can describe different intervals).
   const reservedDeskWorkstationRequiredDates =
     input.query.kind === coworkReservationKind
       ? findReservedDeskWorkstationRequiredDates(
@@ -163,8 +163,8 @@ type OfferClosureLookup = (
 
 /**
  * A fully occupied Calendar date closes every offer on it. An overnight
- * Reserved Desk stay also touches the next date, so a fully occupied next
- * date closes it too.
+ * cowork stay also touches the next date, so a fully occupied next date
+ * closes it too.
  */
 const createOfferClosureLookup = (
   { fullyOccupiedDates }: AvailabilityEvaluationInput,
@@ -402,7 +402,7 @@ type InventoryView = ReturnType<typeof createInventoryView>;
 const createInventoryView = (
   tables: readonly DotyposTable[],
   bookings: readonly TableBooking[],
-  /** The queried Reserved Desk stay; other tiers ignore it. */
+  /** The queried cowork stay; tiers without an overnight stay ignore it. */
   coworkStay: CoworkStay | undefined,
   movablePassDays: readonly MovablePassDay[] = []
 ) => {
@@ -525,7 +525,7 @@ const isCoworkUnavailableForSelection = (
   const { entryTier, monitorOption } = query;
 
   // A bare query offers every current category, so each category is judged
-  // with its OWN authoritative interval occupancy (Open Space 00:00-17:00;
+  // with its OWN authoritative interval occupancy (Open Space service day;
   // Reserved Desk full Prague day, including every eligible workstation
   // configuration). The date is unavailable only when no category has an
   // open offer — never because one category's interval looks full.

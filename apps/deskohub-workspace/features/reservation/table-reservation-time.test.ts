@@ -7,15 +7,22 @@ import {
 } from "./table-reservation-time";
 
 describe("Team Table intervals", () => {
-  test("only accepts quarter-hour boundaries within the Open Space day", () => {
+  test("only accepts quarter-hour boundaries within a configured Open Space day", () => {
     const date = "2026-11-27";
-    expect(getTableReservationInterval(date, "16:45", "17:00")).toEqual({
+    const hours = { openSpaceUsableUntil: "17:00" };
+    expect(getTableReservationInterval(date, "16:45", "17:00", hours)).toEqual({
       startsAt: "2026-11-27T15:45:00Z",
       endsAt: "2026-11-27T16:00:00Z",
     });
-    expect(getTableReservationInterval(date, "16:45", "17:15")).toBeNull();
-    expect(getTableReservationInterval(date, "15:01", "16:00")).toBeNull();
-    expect(getTableReservationInterval(date, "16:45", "00:00")).toBeNull();
+    expect(
+      getTableReservationInterval(date, "16:45", "17:15", hours)
+    ).toBeNull();
+    expect(
+      getTableReservationInterval(date, "15:01", "16:00", hours)
+    ).toBeNull();
+    expect(
+      getTableReservationInterval(date, "16:45", "00:00", hours)
+    ).toBeNull();
   });
 
   test("uses elapsed time across midnight and DST when Open Space is always open", () => {

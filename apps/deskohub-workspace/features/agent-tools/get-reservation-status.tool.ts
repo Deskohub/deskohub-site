@@ -54,7 +54,7 @@ const outputSchema = Schema.Struct({
   stay: Schema.optionalKey(
     coworkStaySchema.annotate({
       description:
-        "Cowork only: overnight for a Reserved Desk held from noon on the arrival date to noon the next date (Prague time), otherwise day.",
+        "Cowork only: overnight for an Open Space or Reserved Desk held from noon on the arrival date to noon the next date (Prague time), otherwise day.",
     })
   ),
   setup_starts_at: Schema.optionalKey(
