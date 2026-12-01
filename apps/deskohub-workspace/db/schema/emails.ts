@@ -1,12 +1,6 @@
 export {
   type EmailDeliveryOutcome,
-  type EmailDiscountIssuanceRow,
-  type EmailPreparationFailureReason,
-  type EmailPreparationRow,
-  type EmailPreparationSkipReason,
-  type EmailVersionRow,
   emailDiscountIssuances,
-  emailPreparationOutcomeReasons,
   emailPreparations,
   emails,
   emailVersions,
