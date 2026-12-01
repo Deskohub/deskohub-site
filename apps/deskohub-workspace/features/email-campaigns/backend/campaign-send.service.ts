@@ -22,6 +22,7 @@ import type { Locale } from "@/features/i18n";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import type { WorkspaceUrlConfigError } from "@/shared/backend/config/workspace-url.config";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { currentInstant } from "@/shared/utils/temporal";
 import type { AudienceFilter } from "../audience-filter";
 import {
@@ -579,17 +580,9 @@ export class CampaignSendService extends Context.Service<
    * with its typed {@link CampaignSendingSetupError}. Layers the runtime
    * already built, such as the database, are reused through its memo map.
    */
-  static perOperation = <R = never>(
-    layer: Layer.Layer<CampaignSendService, CampaignSendingSetupError, R>
-  ) =>
-    Layer.effect(
-      CampaignSendService,
-      Effect.map(Effect.context<R>(), (context) =>
-        provideOnEachOperation(
-          layer.pipe(Layer.provide(Layer.succeedContext(context)))
-        )
-      )
-    );
+  static perOperation = (
+    layer: Layer.Layer<CampaignSendService, CampaignSendingSetupError>
+  ) => Layer.sync(CampaignSendService, () => provideOnEachOperation(layer));
 
   /**
    * Builds the sending capabilities per operation, so a deployment without
@@ -597,31 +590,38 @@ export class CampaignSendService extends Context.Service<
    * operations, and every endpoint and page sharing the runtime keeps
    * working.
    */
-  static Live = this.perOperation(
-    this.Default.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          CampaignService.Default,
-          CampaignAudienceService.Default,
-          CampaignRecipientService.Default.pipe(
-            Layer.provide(AudienceFactsService.Default),
-            Layer.provide(
-              Layer.mergeAll(
-                CampaignCandidateRepository.Default,
-                WorkspaceDotyposLayer
-              )
+  static Live = Layer.unwrap(
+    Effect.gen(function* () {
+      // The runtime's publisher, captured so each operation sends with it.
+      const publisher = Layer.succeed(QueuePublisher, yield* QueuePublisher);
+      return CampaignSendService.perOperation(
+        CampaignSendService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              CampaignService.Default,
+              CampaignAudienceService.Default,
+              CampaignRecipientService.Default.pipe(
+                Layer.provide(AudienceFactsService.Default),
+                Layer.provide(
+                  Layer.mergeAll(
+                    CampaignCandidateRepository.Default,
+                    WorkspaceDotyposLayer
+                  )
+                )
+              ),
+              CampaignConfirmationCodeService.Default.pipe(
+                Layer.provide(NodeCrypto.layer)
+              ),
+              CampaignEmailConfig.Default,
+              CampaignSendQueueService.Default,
+              WorkspaceEmailLayer
             )
           ),
-          CampaignConfirmationCodeService.Default.pipe(
-            Layer.provide(NodeCrypto.layer)
-          ),
-          CampaignEmailConfig.Default,
-          CampaignSendQueueService.Default,
-          WorkspaceEmailLayer
+          Layer.provide(WorkspaceDatabase.Default),
+          Layer.provide(publisher)
         )
-      ),
-      Layer.provide(WorkspaceDatabase.Default)
-    )
+      );
+    })
   );
 }
 
