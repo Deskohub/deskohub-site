@@ -8,16 +8,16 @@ import {
   type GoogleCalendarListEventsInput,
 } from "@deskohub/google-calendar";
 import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
+import {
+  GoogleCalendarWorkspaceLimitationsService,
+  WorkspaceCalendarLimitation,
+} from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { Effect, Layer, Schema } from "effect";
 import {
   CalendarResourceConfig,
   salesCalendarIdSchema,
   workspaceLimitationsCalendarIdSchema,
 } from "@/shared/backend/config/calendar-resource.config";
-import {
-  GoogleCalendarWorkspaceLimitationsService,
-  WorkspaceCalendarLimitation,
-} from "./google-calendar-workspace-limitations.service";
 
 const workspaceLimitationsCalendarId = Schema.decodeUnknownSync(
   workspaceLimitationsCalendarIdSchema

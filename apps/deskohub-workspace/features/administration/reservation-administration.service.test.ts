@@ -9,11 +9,11 @@ import {
 } from "@deskohub/dotypos";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationDetailsError,
@@ -84,7 +84,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -203,7 +203,7 @@ const cancelAndEmail = async ({
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -313,7 +313,7 @@ test("forced operator cancellation terminalizes a pending payment before cancell
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -413,7 +413,7 @@ test("retrying an already-cancelled reservation does not email again", async () 
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -479,7 +479,7 @@ test("refuses cancellation while the confirmation email is still delivering", as
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -558,7 +558,7 @@ test("does not adopt a pre-existing provider cancellation", async () => {
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -640,7 +640,7 @@ test("resumes a stale cancellation after an interrupted request", async () => {
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -738,7 +738,7 @@ test("reconciles a duplicate provider failure after another worker cancelled", a
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"
@@ -871,7 +871,7 @@ const cancelWith = async ({
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { WorkspaceReservationService } = await import(
     "@/features/reservation/backend/workspace-reservation.service"

@@ -3,6 +3,12 @@ import {
   type EmailDeliveryId,
   isConsoleEmailDeliveryId,
 } from "@deskohub/email";
+import {
+  reservationLogFields,
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+  type WorkspaceReservationStateError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Data, Effect, Layer, Match, Predicate } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { env } from "@/env";
@@ -15,12 +21,6 @@ import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/
 import type { Locale } from "@/features/i18n";
 import { hasSharedSeating } from "@/features/reservation/backend/customer-reservation-placement";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import {
-  reservationLogFields,
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-  type WorkspaceReservationStateError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,

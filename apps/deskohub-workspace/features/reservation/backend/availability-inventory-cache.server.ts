@@ -3,6 +3,10 @@ import "server-only";
 import { DotyposService, type DotyposTable } from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
 import {
+  GoogleCalendarWorkspaceLimitationsService,
+  type WorkspaceCalendarLimitation,
+} from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import {
   type ReservationRecord,
   toReservationRecord,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
@@ -16,11 +20,6 @@ import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
 import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
 import { availabilityTags } from "@/shared/utils/cache-tags";
 import { AdvisoryAvailabilityInventory } from "./availability-inventory";
-import {
-  GoogleCalendarWorkspaceLimitationsLive,
-  GoogleCalendarWorkspaceLimitationsService,
-  type WorkspaceCalendarLimitation,
-} from "./google-calendar-workspace-limitations.service";
 
 /**
  * Serves advisory availability from cross-request snapshots. Each snapshot is
@@ -120,7 +119,7 @@ export async function loadSharedLimitations(
       return yield* Effect.flatMap(
         GoogleCalendarWorkspaceLimitationsService,
         (calendar) => calendar.listLimitations(query)
-      ).pipe(Effect.provide(GoogleCalendarWorkspaceLimitationsLive));
+      ).pipe(Effect.provide(GoogleCalendarWorkspaceLimitationsService.Live));
     }).pipe(Effect.provide(ReservationReadsBackendLive)),
     {
       complete: {

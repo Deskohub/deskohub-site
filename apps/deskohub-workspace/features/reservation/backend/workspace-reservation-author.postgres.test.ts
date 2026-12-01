@@ -5,6 +5,10 @@ import {
   DotyposCustomerIdSchema,
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
+import {
+  type CreateWorkspaceReservationDraftInput,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { customerAccounts, workspaceReservations } from "@/db/schema";
@@ -25,10 +29,6 @@ import {
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { agentSelectionKeySchema } from "./booking-agent";
-import {
-  type CreateWorkspaceReservationDraftInput,
-  WorkspaceReservationRepository,
-} from "./workspace-reservation.repository";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

@@ -6,6 +6,10 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type CreateWorkspaceReservationDraftInput,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { reservationInvitees, workspaceReservations } from "@/db/schema";
@@ -21,10 +25,6 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  type CreateWorkspaceReservationDraftInput,
-  WorkspaceReservationRepository,
-} from "./workspace-reservation.repository";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

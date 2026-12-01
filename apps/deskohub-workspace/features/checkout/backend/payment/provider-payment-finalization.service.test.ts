@@ -75,7 +75,7 @@ describe("ProviderPaymentFinalizationService", () => {
         "../fulfillment/paid-fulfillment-queue.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { recordCheckoutAnalytics } = await import(
         "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -137,7 +137,7 @@ describe("ProviderPaymentFinalizationService", () => {
       "../fulfillment/paid-fulfillment-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -198,7 +198,7 @@ describe("ProviderPaymentFinalizationService", () => {
       "../fulfillment/paid-fulfillment-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -256,7 +256,7 @@ describe("ProviderPaymentFinalizationService", () => {
         "../fulfillment/paid-fulfillment-queue.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { recordCheckoutAnalytics } = await import(
         "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -373,7 +373,7 @@ describe("ProviderPaymentFinalizationService", () => {
       "../fulfillment/paid-fulfillment-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -471,7 +471,7 @@ describe("ProviderPaymentFinalizationService", () => {
       "../fulfillment/paid-fulfillment-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -539,7 +539,7 @@ describe("ProviderPaymentFinalizationService", () => {
       "../fulfillment/paid-fulfillment-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -628,7 +628,7 @@ describe("ProviderPaymentFinalizationService unattached provider sessions", () =
       "../fulfillment/paid-fulfillment-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
