@@ -1,13 +1,11 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Schema } from "effect";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { workspaceSiteConstants } from "../../shared/utils/site-constants";
 import {
   getOfficeReservationDefaultValues,
   normalizedOfficeReservationOrderSchema,
-} from "./office-reservation";
+} from "./office-reservation.i18n";
 import { officeSelectionLink } from "./office-selection-link";
 import { setReservationSelectionSearchParams } from "./reservation-checkout-query";
 

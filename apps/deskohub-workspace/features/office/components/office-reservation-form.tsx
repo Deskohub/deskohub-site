@@ -1,6 +1,18 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import {
+  getOfficeReservationDayCount,
+  getOfficeReservationEndsOn,
+  getOfficeReservationOrder,
+  type OfficeReservationData,
+  type OfficeReservationInput,
+  officeReservationDetailsSchema,
+  officeReservationSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Option, Result, Schema } from "effect";
 import { useId, useMemo } from "react";
 import {
@@ -42,18 +54,6 @@ import {
   getOfficeSeatAdvertisedPriceRequests,
   officeSeatOptions,
 } from "@/features/reservation/office-advertised-price";
-import {
-  getOfficeReservationDayCount,
-  getOfficeReservationEndsOn,
-  getOfficeReservationOrder,
-  type OfficeReservationData,
-  type OfficeReservationInput,
-  officeReservationDetailsSchema,
-  officeReservationSchema,
-} from "@/features/reservation/office-reservation";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import { Button } from "@/shared/components/ui/button";
 import {

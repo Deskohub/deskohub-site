@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import {
   getReservationInvoiceBuyer,
   reservationBillingSelectionSchema,
-} from "./reservation-billing";
+} from "./reservation-billing-selection.i18n";
 
 const decodeBilling = Schema.decodeUnknownSync(
   reservationBillingSelectionSchema

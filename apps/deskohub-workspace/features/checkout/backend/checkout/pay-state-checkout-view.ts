@@ -6,13 +6,13 @@ export {
   type PayStateCheckoutView,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-checkout-view";
 
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Layer, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { Locale } from "@/features/i18n";
 import { isReservationSupersedable } from "@/features/reservation/backend/reservation-supersession";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
 import {
   type BookedOfficePeople,
   getBookedPeopleQuery,

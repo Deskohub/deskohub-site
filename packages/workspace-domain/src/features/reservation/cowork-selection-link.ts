@@ -1,35 +1,35 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { decodeStandardSchema } from "@deskohub/standard-schema";
 import { Schema } from "effect";
+import type { SupportedSearchParams } from "../../shared/utils/search-params";
 import {
   getWorkspaceProductByTier,
   isWorkspaceCoworkCurrentProductTier,
   workspaceCoworkCurrentTiers,
   workspaceProductMonitorOptions,
-} from "@/features/checkout/product-catalog";
-import { defaultPhoneRegion } from "@/features/i18n/phone-region";
+} from "../checkout/product-catalog";
+import { defaultPhoneRegion } from "../i18n/phone-region";
 import {
   type CoworkReservationInput,
   coworkReservationDefaultValues,
-} from "@/features/reservation/cowork-reservation";
-import type { StoredCoworkReservationDetails } from "@/features/reservation/cowork-reservation-product";
+} from "./cowork-reservation.i18n";
+import type { StoredCoworkReservationDetails } from "./cowork-reservation-product";
 import {
   coworkStaySchema,
   getBookedCoworkStay,
   isOvernightCoworkStay,
   overnightCoworkStayTier,
-} from "@/features/reservation/cowork-stay";
+} from "./cowork-stay";
 import {
   decodeReservationCheckoutCustomer,
   getTrimmedSearchParam,
-} from "@/features/reservation/reservation-checkout-query";
+} from "./reservation-checkout-query";
 import {
   getWorkspaceDate,
   isTodayOrFutureWorkspaceDate,
-} from "@/features/reservation/reservation-date";
-import type { CustomerLastReservationForKind } from "@/features/reservation/reservation-existing-customer";
-import { defineSelectionLink } from "@/features/reservation/selection-link";
-import type { SupportedSearchParams } from "@/shared/utils";
+} from "./reservation-date";
+import type { CustomerLastReservationForKind } from "./reservation-existing-customer";
+import { defineSelectionLink } from "./selection-link";
 
 const queryBooleanSchema = Schema.toStandardSchemaV1(
   Schema.Literals(["true", "false"] as const)

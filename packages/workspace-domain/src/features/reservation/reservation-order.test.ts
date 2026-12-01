@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Result, Schema } from "effect";
-import "@/shared/polyfills/temporal";
 import { testEmailAddress } from "@deskohub/test-email";
+import { Result, Schema } from "effect";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "../../shared/utils/temporal";
 import {
   reservationOrderIssuanceSchema,
   reservationOrderSchema,
@@ -16,9 +19,9 @@ const safeParseReservationOrder = Schema.decodeUnknownResult(
 const validMeetingRoomReservation = {
   kind: "meeting-room",
   duration: { unit: "hour", amount: 1 },
-  reservationDate: "2099-06-10",
-  startsAt: "2099-06-10T07:00:00Z",
-  endsAt: "2099-06-10T08:00:00Z",
+  reservationDate: plainDateStringSchema.make("2099-06-10"),
+  startsAt: instantStringSchema.make("2099-06-10T07:00:00Z"),
+  endsAt: instantStringSchema.make("2099-06-10T08:00:00Z"),
   name: "Ada Lovelace",
   email: testEmailAddressForAda,
   phone: "+420777777777",
@@ -158,8 +161,8 @@ describe("reservation schema", () => {
       expect(result.success).toEqual({
         ...validMeetingRoomReservation,
         billing: { purpose: "personal", invoice: "none" },
-        startsAt: "2099-06-10T07:00:00Z",
-        endsAt: "2099-06-10T08:00:00Z",
+        startsAt: instantStringSchema.make("2099-06-10T07:00:00Z"),
+        endsAt: instantStringSchema.make("2099-06-10T08:00:00Z"),
       });
     }
   });

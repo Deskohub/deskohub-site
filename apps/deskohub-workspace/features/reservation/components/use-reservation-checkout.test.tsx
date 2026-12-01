@@ -9,14 +9,14 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { m } from "@/features/i18n";
 import type { PreparePayStateInput } from "@/features/reservation/actions/prepare-pay-state.schema";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import {
   workspaceRouterPush as push,
   workspaceUseAction,

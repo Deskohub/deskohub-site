@@ -1,5 +1,7 @@
 import { decodeStandardSchema } from "@deskohub/standard-schema";
 import { Schema } from "effect";
+import type { SupportedSearchParams } from "../../shared/utils/search-params";
+import { plainDateStringSchema } from "../../shared/utils/temporal";
 import {
   getOfficeReservationMaximumDayCount,
   getOfficeReservationMaximumEndsOn,
@@ -9,13 +11,11 @@ import {
   officeReservationDefaultValues,
   officeSeatsSchema,
   type StoredOfficeReservationDetails,
-} from "@/features/reservation/office-reservation";
-import { getTrimmedSearchParam } from "@/features/reservation/reservation-checkout-query";
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import type { CustomerLastReservationForKind } from "@/features/reservation/reservation-existing-customer";
-import { defineSelectionLink } from "@/features/reservation/selection-link";
-import type { SupportedSearchParams } from "@/shared/utils";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
+} from "./office-reservation.i18n";
+import { getTrimmedSearchParam } from "./reservation-checkout-query";
+import { getWorkspaceDate } from "./reservation-date";
+import type { CustomerLastReservationForKind } from "./reservation-existing-customer";
+import { defineSelectionLink } from "./selection-link";
 
 const queryOfficeStartsOnSchema = Schema.toStandardSchemaV1(
   plainDateStringSchema

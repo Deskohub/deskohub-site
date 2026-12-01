@@ -1,6 +1,10 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type CustomerLastReservation,
+  isCustomerLastReservationForKind,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Deferred, Effect, Layer } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -24,10 +28,6 @@ import type { MarketingConsentStatus } from "@/features/legal/marketing-consent-
 import { getMeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import {
-  type CustomerLastReservation,
-  isCustomerLastReservationForKind,
-} from "@/features/reservation/reservation-existing-customer";
 import {
   getMeetingRoomAvailabilityQuery,
   type WorkspaceAvailability,

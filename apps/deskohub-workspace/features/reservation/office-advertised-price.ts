@@ -1,4 +1,9 @@
 import {
+  getOfficeAdvertisedPriceReservation,
+  getOfficeSeatOptions,
+  type NormalizedOfficeReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
   isOfficeAdvertisedPrice,
   type OfficeAdvertisedPrice,
   type OfficeAdvertisedPriceRequest,
@@ -7,11 +12,6 @@ import { getOfficeSeatsAmount } from "@/features/checkout/reservation-quote-offi
 import type { CanonicalPromotionCode } from "@/features/discounts";
 import type { Locale } from "@/features/i18n";
 import type { AdvertisedOptionFamily } from "@/features/reservation/advertised-option-prices";
-import {
-  getOfficeAdvertisedPriceReservation,
-  getOfficeSeatOptions,
-  type NormalizedOfficeReservationOrder,
-} from "@/features/reservation/office-reservation";
 
 export const getOfficeAdvertisedPriceRequest = (
   reservation: Pick<

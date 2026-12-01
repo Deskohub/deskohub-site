@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
-import type { UseFormReturn } from "react-hook-form";
 import type {
   MeetingRoomReservationData,
   MeetingRoomReservationInput,
-} from "@/features/reservation/meeting-room-reservation";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { useEffect } from "react";
+import type { UseFormReturn } from "react-hook-form";
 import type { MeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
 import type { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
 import { getMeetingRoomStartTimesQuery } from "@/features/reservation/workspace-availability";

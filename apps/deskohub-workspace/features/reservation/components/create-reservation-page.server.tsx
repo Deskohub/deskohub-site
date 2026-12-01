@@ -1,5 +1,22 @@
 import "server-only";
 
+import { getOfficeReservationDayCount } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  type CheckoutOfficeSelection,
+  checkoutContactQueryParam,
+  matchesHeldOfficeSelection,
+  type ReservationCheckoutContact,
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import { getReservationCustomerQueryMode } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
+import {
+  type CustomerLastReservationForKind,
+  getCheckoutAccountLastReservation,
+  getReservationCheckoutCustomerForm,
+  type ReservationCheckoutAccount,
+  type ReservationCheckoutCustomerForm,
+  type ReservationCheckoutFormValues,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Match, Option } from "effect";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -44,29 +61,12 @@ import {
 } from "@/features/reservation/backend/checkout-contact-return-state";
 import { loadReservationCheckoutAccount } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { ReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service";
-import { getOfficeReservationDayCount } from "@/features/reservation/office-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import {
-  type CheckoutOfficeSelection,
-  checkoutContactQueryParam,
-  matchesHeldOfficeSelection,
-  type ReservationCheckoutContact,
-} from "@/features/reservation/reservation-checkout-contact";
-import { getReservationCustomerQueryMode } from "@/features/reservation/reservation-checkout-query";
 import {
   getReservationCheckoutStep,
   reservationCheckoutStepQueryParam,
 } from "@/features/reservation/reservation-checkout-step";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import {
-  type CustomerLastReservationForKind,
-  getCheckoutAccountLastReservation,
-  getReservationCheckoutCustomerForm,
-  type ReservationCheckoutAccount,
-  type ReservationCheckoutCustomerForm,
-  type ReservationCheckoutFormValues,
-} from "@/features/reservation/reservation-existing-customer";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 import type {
   PreloadedWorkspaceAvailability,
   WorkspaceAvailabilityQuery,

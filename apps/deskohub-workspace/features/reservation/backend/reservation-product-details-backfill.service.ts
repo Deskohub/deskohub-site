@@ -1,4 +1,5 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
+import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import {
   Array as Arr,
@@ -23,7 +24,6 @@ import {
 import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
 import { getMeetingRoomEarlySetupField } from "@/features/reservation/meeting-room-early-setup";
 import { findMeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-time";
-import { getOfficeReservationSelection } from "@/features/reservation/office-reservation";
 import type {
   StoredWorkspaceReservationDetails,
   WorkspaceReservationId,

@@ -3,7 +3,7 @@ import {
   isOfficeReservationWithinBookingHorizon,
   isOfficeReservationWithinMaximumDuration,
   officeReservationMaximumDurationHours,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
+} from "./office-reservation-pricing";
 
 export {
   getOfficeAdvertisedPriceReservation,
@@ -14,41 +14,41 @@ export {
   type OfficeReservationDetails,
   officeAdvertisedPriceReservationSchema,
   officeReservationMaximumDurationHours,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
+} from "./office-reservation-pricing";
 
-import type { StoredOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation";
+import type { StoredOfficeReservationDetails } from "./office-reservation";
 import {
   getWorkspaceOfficeProductIdentity,
   makeOfficeReservationDetailsSchema,
   makeOfficeReservationRangeCheck,
   makeOfficeSeatsSchema,
   officeReservationDayCountSchema,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation";
+} from "./office-reservation";
 
 export {
   officeReservationDayCountSchema,
   workspaceOfficeProductIdentitySchema,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation";
+} from "./office-reservation";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { Schema, SchemaGetter } from "effect";
-import { m } from "@/features/i18n";
-import {
-  defaultReservationBillingSelection,
-  normalizedReservationBillingSelectionSchema,
-  reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
-import {
-  normalizedReservationCustomerSchema,
-  reservationCustomerSchema,
-} from "@/features/reservation/reservation-contact";
-import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { officeReservationKind } from "@/features/reservation/reservation-kind";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { workspaceSiteConstants } from "../../shared/utils/site-constants";
 import {
   instantStringSchema,
   isPlainDateString,
   plainDateStringSchema,
-} from "@/shared/utils/temporal";
+} from "../../shared/utils/temporal";
+import {
+  defaultReservationBillingSelection,
+  normalizedReservationBillingSelectionSchema,
+  reservationBillingSelectionInputSchema,
+} from "../accounting/reservation-billing-selection.i18n";
+import {
+  normalizedReservationCustomerSchema,
+  reservationCustomerSchema,
+} from "./reservation-contact.i18n";
+import { getCurrentWorkspaceDate } from "./reservation-date";
+import { officeReservationKind } from "./reservation-kind";
 
 export const officeSeatsSchema = makeOfficeSeatsSchema(
   m.reservationValidationOfficeSeats()
@@ -206,9 +206,9 @@ export type OfficeReservationFormInput = ReturnType<
   typeof officeReservationFormInputSchema
 >["Type"];
 
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+import { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
 
-export { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+export { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
 
 const normalizedOfficeReservationFormSchema = Schema.Struct({
   ...normalizedReservationCustomerSchema.fields,
@@ -233,7 +233,7 @@ export const officeReservationDetailsSchema =
 export {
   type StoredOfficeReservationDetails,
   storedOfficeReservationDetailsSchema,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation";
+} from "./office-reservation";
 
 export const getStoredOfficeReservationDetails = (
   reservation: Pick<
@@ -259,7 +259,7 @@ export const getOfficeReservationEndsOn = (reservation: {
     .add({ days: reservation.dayCount - 1 })
     .toString();
 
-export { getOfficeReservationMaximumEndsOn } from "@deskohub/workspace-domain/features/reservation/office-reservation";
+export { getOfficeReservationMaximumEndsOn } from "./office-reservation";
 
 const isOfficeReservationStartOnOrAfterToday = (
   reservation: Pick<OfficeReservationRangeInput, "startsOn">,
@@ -303,7 +303,7 @@ export const getOfficeReservationMaximumDayCount = (input: {
   return maximumDayCount;
 };
 
-export { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
+export { getOfficeReservationIntervalInput } from "./office-reservation";
 
 const normalizeOfficeReservationOrder = (
   reservation: OfficeReservationOrderInput
