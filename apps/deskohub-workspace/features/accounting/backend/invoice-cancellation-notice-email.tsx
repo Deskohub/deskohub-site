@@ -38,14 +38,11 @@ export const renderInvoiceCancellationNoticeEmail = (input: {
   };
   const title = invoiceCancellationNoticeEmailTitle(props);
 
-  return Effect.map(
+  return Effect.zipWith(
     renderWorkspaceEmail(<InvoiceCancellationNoticeEmail {...props} />),
-    (rendered) => ({
-      subject:
-        input.audience === "customer"
-          ? title
-          : internalWorkspaceEmailSubject(title),
-      ...rendered,
-    })
+    input.audience === "customer"
+      ? Effect.succeed(title)
+      : internalWorkspaceEmailSubject(title),
+    (rendered, subject) => ({ subject, ...rendered })
   );
 };

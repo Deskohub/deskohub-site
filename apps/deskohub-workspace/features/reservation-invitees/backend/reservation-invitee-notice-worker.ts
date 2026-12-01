@@ -22,6 +22,7 @@ import {
 } from "@/features/reservation/backend/workspace-reservation.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
+import { WorkspaceServerAnalyticsLayer } from "@/shared/backend/analytics/server-analytics.service";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import {
   deriveSealedStateSubkey,
@@ -499,7 +500,9 @@ export class ReservationInviteeNoticeWorker extends Context.Service<
         ),
         ReservationInvitees.Default,
         ReservationInvitations.Live.pipe(Layer.provide(WorkspaceEmailLayer)),
-        ReservationInviteeNoticeTransport.Live,
+        ReservationInviteeNoticeTransport.Live.pipe(
+          Layer.provide(WorkspaceServerAnalyticsLayer)
+        ),
         SealedStateKeys.Default,
         WorkspaceReservationService.Live,
         WithdrawalRepository.Live

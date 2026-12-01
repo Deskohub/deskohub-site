@@ -1,8 +1,11 @@
 import type { EmailDeliveryObserver } from "@deskohub/email";
+import {
+  type EmailKind,
+  emailDeliveryReportTags,
+} from "@deskohub/workspace-domain/shared/email/email-kind";
 import { Effect } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { postHogEmailDeliveries } from "@/db/schema";
-import { type EmailKind, emailDeliveryReportTags } from "./email-kind";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { postHogEmailDeliveries } from "../../../db/schema";
 
 /** The provider name the email service reports PostHog's sends under. */
 const postHogProvider = "posthog";
