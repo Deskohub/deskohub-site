@@ -22,7 +22,7 @@ mock.module("next/server", () => ({
 }));
 
 const { DiscountAdministration, DiscountAdminNotFoundError } = await import(
-  "./discount-administration.service"
+  "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service"
 );
 const pages = await import("./page-data.server");
 

@@ -1,6 +1,11 @@
 import "server-only";
 
 import { discountOperations } from "@deskohub/workspace-admin-api";
+import {
+  DiscountAdministration,
+  type DiscountTargetScope,
+} from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
+import { executeDiscountAdminMutation } from "@deskohub/workspace-backend/features/discounts/admin/execute-discount-admin-mutation";
 import { Context, Effect, Layer } from "effect";
 import { administrationHref } from "@/features/administration/administration-href";
 import type { OperationSettlements } from "@/features/administration/administration-operation-settlement";
@@ -18,14 +23,9 @@ import {
   discountAdminMutationSchema,
 } from "./contracts";
 import {
-  DiscountAdministration,
-  type DiscountTargetScope,
-} from "./discount-administration.service";
-import {
   type DiscountMutationFailure,
   toDiscountOperationError,
 } from "./discount-operation-errors";
-import { executeDiscountAdminMutation } from "./execute-discount-admin-mutation";
 
 const workspaceDiscountOperations = {
   mutateDiscounts: {

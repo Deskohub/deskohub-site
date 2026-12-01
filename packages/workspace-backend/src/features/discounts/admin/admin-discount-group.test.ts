@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { DiscountGroup } from "@deskohub/dotypos/generated";
+import { DotyposDiscountGroupIdSchema } from "@deskohub/dotypos";
 import {
   isAssignableDotyposDiscountGroup,
   toAdminDiscountGroup,
 } from "./admin-discount-group";
+
+type DiscountGroup = Parameters<typeof toAdminDiscountGroup>[0];
+const groupId = DotyposDiscountGroupIdSchema.make("42");
 
 const group = (overrides: Partial<DiscountGroup> = {}): DiscountGroup => ({
   id: " 42 ",
@@ -17,16 +20,16 @@ const group = (overrides: Partial<DiscountGroup> = {}): DiscountGroup => ({
 describe("Dotypos discount groups in the administration", () => {
   test("lists an assignable group by its trimmed ID and name with exact basis points", () => {
     expect(toAdminDiscountGroup(group())).toEqual([
-      { id: "42", name: "Members", basisPoints: 1250 },
+      { id: groupId, name: "Members", basisPoints: 1250 },
     ]);
   });
 
   test("names a group without a name by its ID", () => {
     expect(toAdminDiscountGroup(group({ name: "  " }))).toEqual([
-      { id: "42", name: "42", basisPoints: 1250 },
+      { id: groupId, name: "42", basisPoints: 1250 },
     ]);
     expect(toAdminDiscountGroup(group({ name: null }))).toEqual([
-      { id: "42", name: "42", basisPoints: 1250 },
+      { id: groupId, name: "42", basisPoints: 1250 },
     ]);
   });
 
