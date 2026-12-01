@@ -2,7 +2,7 @@ import {
   CustomerReservationHistoryService as Capability,
   ReviewSandboxHistory as SandboxHistory,
 } from "@deskohub/workspace-backend/features/account/backend/customer-reservation-history.service";
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
@@ -18,12 +18,6 @@ export {
 } from "@deskohub/workspace-backend/features/account/backend/customer-reservation-history.service";
 
 export class ReviewSandboxHistory extends SandboxHistory {
-  /** The history the review sandbox serves, over a provided sandbox. */
-  static FromSandbox = Layer.effect(
-    this,
-    Effect.map(ReviewSandbox, (sandbox) => ({ history: sandbox.history }))
-  );
-
   /** The review sandbox's history, read from the live sandbox. */
   static Live = this.FromSandbox.pipe(Layer.provide(ReviewSandbox.Live));
 }

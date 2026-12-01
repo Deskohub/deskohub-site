@@ -64,6 +64,7 @@ import {
 } from "../../reservation/backend/reservation-withdrawals";
 import { StoredReservationDetails } from "../../reservation/backend/stored-reservation-details";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { ReviewSandbox } from "../../review-accounts/backend/review-sandbox.service";
 import type { ReviewSandboxError } from "../../review-accounts/backend/review-sandbox-holds";
 import {
   type CustomerReservationHistory,
@@ -501,7 +502,13 @@ export class ReviewSandboxHistory extends Context.Service<
       accountId: CustomerAccountId
     ) => Effect.Effect<CustomerReservationHistory, ReviewSandboxError>;
   }
->()("@deskohub-workspace/account/ReviewSandboxHistory") {}
+>()("@deskohub-workspace/account/ReviewSandboxHistory") {
+  /** The history the review sandbox serves, over a provided sandbox. */
+  static FromSandbox = Layer.effect(
+    this,
+    Effect.map(ReviewSandbox, (sandbox) => ({ history: sandbox.history }))
+  );
+}
 
 /** What a history load includes beyond the reservations themselves. */
 export type ReservationHistoryOptions = {

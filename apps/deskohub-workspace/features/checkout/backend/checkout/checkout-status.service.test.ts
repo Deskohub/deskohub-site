@@ -177,7 +177,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -241,7 +241,7 @@ describe("CheckoutStatusService", () => {
       ];
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -318,7 +318,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -448,7 +448,7 @@ describe("CheckoutStatusService", () => {
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -687,7 +687,7 @@ describe("CheckoutStatusService", () => {
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -808,7 +808,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -956,7 +956,7 @@ describe("CheckoutStatusService", () => {
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1091,7 +1091,7 @@ describe("CheckoutStatusService", () => {
           : service.getStatus(lookup);
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow(sharedWindowExpiresAt)),
             Layer.provide(invitees),
             Layer.provide(provider.layer),
@@ -1618,7 +1618,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1691,7 +1691,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1747,7 +1747,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1907,7 +1907,7 @@ describe("CheckoutStatusService retry selection", () => {
           }).pipe(Effect.provide(TestClock.layer()))
     ).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
