@@ -1,10 +1,5 @@
 import "server-only";
 
-export {
-  type EntryPackStatus,
-  loadEntryPackStatus,
-} from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
-
 import {
   type EntryPackStatus,
   loadEntryPackStatus,
