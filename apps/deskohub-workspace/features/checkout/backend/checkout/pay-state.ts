@@ -3,7 +3,6 @@ export {
   buildSignedPayState,
   decodeSignedPayState,
   decodeSignedPayStatePricing,
-  type IssuedPayState,
   PayState,
   PayStateIssueError,
   type PayStateReissue,

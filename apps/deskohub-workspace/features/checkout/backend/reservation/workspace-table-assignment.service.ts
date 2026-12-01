@@ -1,6 +1,5 @@
 export {
   getWorkspaceReservationInterval,
-  getWorkspaceReservationSeats,
   type IWorkspaceTableAssignmentService,
   TableAssignmentUnavailableError,
   type WorkspaceTableAssignmentReservation,
