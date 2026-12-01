@@ -1,5 +1,10 @@
-import { Effect, Match, Schema } from "effect";
-import type { QueueDelivery, QueueDeliveryOutcome } from "./queue-consumer";
+import { Effect, Match, Option, Schema } from "effect";
+import type {
+  QueueConsumer,
+  QueueDelivery,
+  QueueDeliveryMode,
+  QueueDeliveryOutcome,
+} from "./queue-consumer";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 /*
@@ -75,4 +80,46 @@ export const cloudTasksResponse = (outcome: QueueDeliveryOutcome) =>
           ? cloudTasksAcknowledgement("acknowledged")
           : cloudTasksRetryResponse(),
     })
+  );
+
+type CloudTaskDeliveryMetadata = Omit<QueueDelivery, "payload">;
+
+/**
+ * Answer one authenticated Cloud Tasks delivery by running `consume` with the
+ * task body as the payload of `topic`. `run` wraps the consumer's operation,
+ * for example to publish the frontend invalidations it collected. A body that
+ * is not JSON is acknowledged, as an undecodable payload is, and any failure
+ * of `run` is retried.
+ */
+export const deliverCloudTask = <E = never, R = never>(
+  request: Request,
+  topic: WorkspaceQueueTopic,
+  consume: QueueConsumer<never>,
+  mode: QueueDeliveryMode,
+  run: (
+    operation: Effect.Effect<QueueDeliveryOutcome>,
+    metadata: CloudTaskDeliveryMetadata
+  ) => Effect.Effect<QueueDeliveryOutcome, E, R> = (operation) => operation
+) =>
+  readJsonBody(request).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.logWarning(
+            "Cloud Tasks queue message ignored: body is not JSON"
+          ).pipe(Effect.as(cloudTasksAcknowledgement("invalid"))),
+        onSome: (payload) => {
+          const metadata = cloudTasksDeliveryMetadata(request.headers, topic);
+          return run(consume({ payload, ...metadata }, mode), metadata).pipe(
+            Effect.map(cloudTasksResponse)
+          );
+        },
+      })
+    ),
+    Effect.catch((error) =>
+      Effect.logWarning("Cloud Tasks queue delivery failed", {
+        cause: error,
+      }).pipe(Effect.as(cloudTasksRetryResponse()))
+    ),
+    Effect.annotateLogs(cloudTasksLogAnnotations(request.headers))
   );

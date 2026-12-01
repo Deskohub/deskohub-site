@@ -3,7 +3,6 @@ export {
   type AdministrationReservationDateRange,
   getAdministrationOverviewDateRanges,
   getAdministrationReservationDateRange,
-  getAdministrationReservationDateRangeBounds,
   getAdministrationReservationDateShortcuts,
   getAdministrationReservationListDateRange,
   getAdministrationReservationListDefaultDateRange,
