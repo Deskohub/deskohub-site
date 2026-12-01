@@ -1,4 +1,4 @@
-import type { InvoiceCancellationFact } from "@/features/accounting/invoice-cancellation";
+import type { InvoiceCancellationFact } from "./invoice-cancellation";
 
 /** What decides where an issued invoice shows. */
 export interface InvoiceStanding {

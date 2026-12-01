@@ -6,22 +6,26 @@ import {
   DotyposService,
 } from "@deskohub/dotypos";
 import {
-  type AdministrationCustomerSummary,
-  type AdministrationReservationActivity,
-  getReservationActivityRange,
-} from "@deskohub/workspace-backend/features/administration/administration-read-core";
+  type AdministrationReservationDateRange,
+  getAdministrationOverviewDateRanges,
+} from "@deskohub/workspace-domain/features/administration/reservation-date-range";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { instantStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { isNotNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabase } from "../../db/database.service";
 import {
   type WorkspaceReservationRow,
   workspaceReservations,
-} from "@/db/schema";
-import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
-import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { workspaceSiteConstants } from "@/shared/utils";
-import { instantStringSchema } from "@/shared/utils/temporal";
+} from "../../db/schema";
+import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
+import {
+  type AdministrationCustomerSummary,
+  type AdministrationReservationActivity,
+  getReservationActivityRange,
+} from "./administration-read-core";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { describeAdministrationCustomer } from "./customer-identity";
 import {
@@ -32,10 +36,6 @@ import {
   getReservationDate,
   isAdministrationDateInRange,
 } from "./reservation-booked-date";
-import {
-  type AdministrationReservationDateRange,
-  getAdministrationOverviewDateRanges,
-} from "./reservation-date-range";
 import { getAdministrationReservationStatus } from "./reservation-status";
 
 export type AdministrationOverviewMetric = {
