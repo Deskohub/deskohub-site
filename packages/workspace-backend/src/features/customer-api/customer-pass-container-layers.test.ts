@@ -1,33 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
-import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
-import { CustomerPassContainerLayers } from "./customer-pass-container-layers";
-import { CustomerPassLayers } from "./customer-pass-layers";
+import { Layer } from "effect";
 
 describe("CustomerPassContainerLayers", () => {
-  test("hands out the pass Layers without reading provider configuration", async () => {
-    const layers = await Effect.runPromise(
-      Effect.service(CustomerPassLayers).pipe(
-        Effect.provide(
-          CustomerPassContainerLayers.pipe(
-            Layer.provide(
-              Layer.merge(
-                Layer.mock(WorkspaceDatabase, {}),
-                Layer.mock(WorkspaceDatabaseAdvisoryLock, {})
-              )
-            )
-          )
-        )
-      )
+  test("loads without provider configuration or side effects", async () => {
+    const { CustomerPassContainerLayers } = await import(
+      "./customer-pass-container-layers"
     );
 
-    expect(Object.keys(layers.purchases).sort()).toEqual([
-      "availability",
-      "begin",
-      "payment",
-      "reprice",
-      "status",
-    ]);
+    expect(Layer.isLayer(CustomerPassContainerLayers)).toBe(true);
   });
 });

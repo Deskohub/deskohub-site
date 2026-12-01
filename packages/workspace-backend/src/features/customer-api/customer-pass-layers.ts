@@ -1,6 +1,6 @@
+import type { DotyposService } from "@deskohub/dotypos";
 import { Context, type Duration, type Effect, type Layer } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDotyposLayer } from "../../shared/backend/config/dotypos.config";
 import type { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import type { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
@@ -20,8 +20,7 @@ import type {
 type SharedPassServices =
   | CustomerPasses
   | CoworkPassesReleaseGate
-  | CurrentCustomerAccount
-  | CustomerAuthentication;
+  | CurrentCustomerAccount;
 
 /** What an operation needs beyond the shared pass services. */
 type OperationServices<
@@ -55,8 +54,8 @@ type PurchaseLayer<
 export type CustomerPassLayerSet = {
   readonly purchases: {
     readonly begin: PurchaseLayer<typeof beginCustomerPassPurchase>;
-    readonly availability: PurchaseLayer<
-      typeof loadCustomerUnlimitedStartDates
+    readonly availability: PassLayer<
+      OperationServices<typeof loadCustomerUnlimitedStartDates>
     >;
     readonly payment: PurchaseLayer<typeof submitCustomerPassPurchase>;
     readonly reprice: PurchaseLayer<typeof updateCustomerPassPurchasePrice>;
@@ -76,9 +75,9 @@ export type CustomerPassLayerSet = {
   readonly database: PassLayer<WorkspaceDatabase>;
   readonly inventory: PassLayer<AdvisoryAvailabilityInventory>;
   readonly accessCodes: PassLayer<ReservationAccessService>;
-  readonly dotypos: PassLayer<Layer.Success<typeof WorkspaceDotyposLayer>>;
+  readonly dotypos: PassLayer<DotyposService>;
   /** How long a pay submit or reprice may take, from the deployment's timeouts. */
-  readonly submitDeadline: Effect.Effect<Duration.Duration, Error>;
+  readonly submitDeadline: Effect.Effect<Duration.Duration>;
 };
 
 export class CustomerPassLayers extends Context.Service<

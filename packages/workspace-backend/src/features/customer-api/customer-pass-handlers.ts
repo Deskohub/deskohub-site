@@ -183,9 +183,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
       .handle("getUnlimitedStartDates", ({ query }) =>
         loadCustomerUnlimitedStartDates(query).pipe(
           providePerRequest(
-            Layer.mergeAll(shared, layers.purchases.availability).pipe(
-              Layer.provide(authentication)
-            )
+            Layer.mergeAll(shared, layers.purchases.availability)
           ),
           Effect.timeout("18 seconds"),
           answerPurchaseFailure("customerApi.getUnlimitedStartDates")

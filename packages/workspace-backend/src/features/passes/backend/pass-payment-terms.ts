@@ -51,8 +51,8 @@ export const passCheckoutTerms = (unlimitedAutoRenewalEnabled: boolean) =>
  * The published documents, read when a step first needs a language's,
  * covering automatic renewal as the given gate decides.
  */
-export const passPaymentTerms = <E, R>(
-  autoRenewal: Layer.Layer<CoworkUnlimitedAutoRenewalReleaseGate, E, R>
+export const passPaymentTerms = <R>(
+  autoRenewal: Layer.Layer<CoworkUnlimitedAutoRenewalReleaseGate, never, R>
 ) =>
   Layer.effect(
     PaymentSubmitDocuments,
@@ -61,7 +61,6 @@ export const passPaymentTerms = <E, R>(
         CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
           Effect.provide(autoRenewal),
           Effect.provideContext(context),
-          Effect.orDie,
           Effect.map((enabled) => passCheckoutTermsFor(locale, enabled))
         ),
     }))
