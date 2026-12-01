@@ -18,6 +18,10 @@ import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
   type: "json",
 };
+import { readAdminCustomersBaseline } from "./fixtures/admin-customers-baseline";
+import adminCustomersRecorded from "./fixtures/admin-customers-baseline.json" with {
+  type: "json",
+};
 import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
@@ -115,6 +119,8 @@ import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
 };
 import {
   AdminCliUnavailable,
+  AdminCustomerExportUnavailable,
+  AdminCustomersUnavailable,
   AdminEmailImageUploadUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
@@ -171,6 +177,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
   ...adminPaymentsRecorded,
+  ...adminCustomersRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -602,7 +609,146 @@ const staffOrder = {
     updatedAt: "2026-09-11T08:00:00.000Z",
   },
 } as const;
+const adminCustomer = {
+  id: "customer-synthetic",
+  displayName: "Synthetic Customer",
+  hasName: true,
+  lifecycle: "active",
+  email: null,
+  phone: "+420000000000",
+} as const;
+const adminCustomerSummary = {
+  customer: adminCustomer,
+  customerId: "customer-synthetic",
+  marketingConsent: "active",
+  reservationCount: 3,
+  lastActivityAt: "2026-09-10T09:00:00.000Z",
+} as const;
+const adminMoney = { value: 125_000, exponent: 2, currency: "CZK" };
+const adminPaymentAttempt = {
+  id: "synthetic-payment-attempt",
+  state: "paid",
+  refundState: "required",
+  providerOrderId: "synthetic-order",
+  provider: "nexi",
+  providerLabel: "Nexi",
+  stateLabel: "Paid",
+  failureCode: null,
+  amount: adminMoney,
+  refundTarget: adminMoney,
+  refundedAmount: null,
+  refundedAt: null,
+  createdAt: "2026-09-01T09:00:00.000Z",
+  providerOrderCreatedAt: null,
+  updatedAt: "2026-09-01T09:05:00.000Z",
+} as const;
+const adminReservation = {
+  id: "synthetic-reservation",
+  withdrawal: {
+    refundAmount: adminMoney,
+    refundAmountDue: adminMoney,
+    settlement: "in_progress",
+  },
+  dotyposReservationId: "dotypos-synthetic",
+  customerId: "customer-synthetic",
+  customer: adminCustomer,
+  liveDetailsAvailable: true,
+  startsAt: "2026-09-10T08:00:00.000Z",
+  endsAt: "2026-09-10T16:00:00.000Z",
+  setupStartsAt: null,
+  date: "2026-09-10",
+  type: "cowork",
+  product: { kind: "cowork", tier: "open-space" },
+  typeLabel: "Cowork Open-space",
+  purpose: "business",
+  status: {
+    group: "attention",
+    code: "refund_required",
+    label: "Refund required",
+  },
+  statusNote: "Needs refund",
+  statusNoteCode: "needs_refund",
+  createdAt: "2026-09-01T09:00:00.000Z",
+  latestPayment: adminPaymentAttempt,
+  updatedAt: "2026-09-01T09:05:00.000Z",
+} as const;
+
 const successValues = {
+  "AdminCustomers.listCustomers": [
+    {
+      dateFilterUnavailable: true,
+      items: [],
+      page: 1,
+      pageCount: 1,
+      total: 0,
+    },
+    {
+      dateFilterUnavailable: false,
+      items: [
+        adminCustomerSummary,
+        { ...adminCustomerSummary, customer: null, marketingConsent: "absent" },
+      ],
+      page: 2,
+      pageCount: 3,
+      total: 50,
+    },
+  ],
+  "AdminCustomers.searchCustomers": [
+    { kind: "not-found", customers: [] },
+    { kind: "matched", customers: [adminCustomer] },
+  ],
+  "AdminCustomers.getCustomer": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      customer: {
+        ...adminCustomer,
+        discountGroupId: "discount-group-synthetic",
+      },
+    },
+  ],
+  "AdminCustomers.getCustomerActivity": [
+    {
+      reservations: [adminReservation],
+      reservationHistoryTruncated: true,
+      transactions: [
+        {
+          attempt: adminPaymentAttempt,
+          reservation: {
+            id: "synthetic-reservation",
+            typeLabel: "Meeting Room",
+            product: { kind: "meeting-room" },
+          },
+        },
+      ],
+      transactionHistoryTruncated: false,
+      stats: {
+        reservationCount: 1,
+        favoriteProduct: "Cowork Open-space",
+        favoriteReservationProduct: { kind: "cowork", tier: "open-space" },
+        revenue: [adminMoney],
+        discountSavings: [],
+      },
+      marketingConsent: {
+        documentHash: "synthetic-hash",
+        locale: "cs-CZ",
+        grantedAt: "2026-08-01T09:00:00.000Z",
+        withdrawnAt: null,
+      },
+    },
+  ],
+  "AdminCustomers.getCustomerReservationActivity": [
+    { from: "2025-09-11", to: "2026-09-10", dates: null },
+    {
+      from: "2025-09-11",
+      to: "2026-09-10",
+      dates: [{ date: "2026-09-10", count: 2, category: "cowork-open-space" }],
+    },
+  ],
+  "AdminCustomers.listCustomerReservations": [
+    { items: [adminReservation], page: 1, pageCount: 1, total: 1 },
+  ],
+  "AdminCustomers.exportCustomers": [[], [adminCustomerSummary]],
   "Avatar.prepareUpload": [
     {
       token: avatarToken,
@@ -2485,6 +2631,40 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
       };
+    case "AdminCustomers.listCustomers":
+      return {
+        request: {
+          direction: "asc",
+          from: "2026-09-01",
+          to: "2026-09-30",
+          marketingConsent: "withdrawn",
+          page: 2,
+          sort: "reservations",
+        },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.searchCustomers":
+      return {
+        request: { query: "synthetic" },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.getCustomer":
+    case "AdminCustomers.getCustomerActivity":
+    case "AdminCustomers.getCustomerReservationActivity":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.listCustomerReservations":
+      return {
+        request: { customerId: "customer-synthetic", page: 2 },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.exportCustomers":
+      return {
+        request: { sort: "activity", marketingConsent: "active" },
+        rejected: new AdminCustomerExportUnavailable(),
+      };
     case "AdminPayments.listOrders":
       return {
         request: {
@@ -3126,6 +3306,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminAccessBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
+      } else if (sample.tag.startsWith("AdminCustomers.")) {
+        reader = readAdminCustomersBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
