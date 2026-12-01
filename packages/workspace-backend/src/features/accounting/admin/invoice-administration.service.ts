@@ -335,7 +335,7 @@ export type InvoiceAdministrationCustomerErrorReason =
   | "customer-id-missing"
   | "invoice-id-reused";
 
-class InvoiceAdministrationCustomerError extends Data.TaggedError(
+export class InvoiceAdministrationCustomerError extends Data.TaggedError(
   "InvoiceAdministrationCustomerError"
 )<{
   readonly reason: InvoiceAdministrationCustomerErrorReason;

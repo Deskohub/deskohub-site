@@ -73,15 +73,23 @@ const readCancelledReservation = Effect.fn(
       message: "The invoice's reservation was not found.",
     });
   }
-  const product = getAdministrationReservationProductTitle(
-    detail.reservation.product,
-    locale
-  );
-  const date = formatAdministrationReservationDate(detail.reservation, locale);
   return {
     reservationId,
-    label: date
-      ? m.accountingInvoiceCancelReservationLabel({ product, date }, { locale })
-      : product,
+    label: toCancelledReservationLabel(detail.reservation, locale),
   } satisfies InvoiceCancellationReservation;
 });
+
+/** The reservation's product and date, worded for the operator. */
+export const toCancelledReservationLabel = (
+  reservation: Parameters<typeof formatAdministrationReservationDate>[0],
+  locale: Locale
+) => {
+  const product = getAdministrationReservationProductTitle(
+    reservation.product,
+    locale
+  );
+  const date = formatAdministrationReservationDate(reservation, locale);
+  return date
+    ? m.accountingInvoiceCancelReservationLabel({ product, date }, { locale })
+    : product;
+};

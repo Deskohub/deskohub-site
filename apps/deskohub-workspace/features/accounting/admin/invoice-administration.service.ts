@@ -16,6 +16,7 @@ export {
   type InvoiceAdministrationCancellationPlan,
   type InvoiceAdministrationCancelResult,
   type InvoiceAdministrationCustomer,
+  InvoiceAdministrationCustomerError,
   type InvoiceAdministrationCustomerErrorReason,
   type InvoiceAdministrationDetail,
   InvoiceAdministrationInProgressError,
