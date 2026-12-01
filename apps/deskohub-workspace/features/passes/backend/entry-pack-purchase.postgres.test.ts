@@ -22,6 +22,8 @@ import {
 import { testEmailAddress } from "@deskohub/test-email";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
@@ -82,8 +84,6 @@ import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id"
 import type { DiscountCandidate } from "@/features/discounts/provider";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";

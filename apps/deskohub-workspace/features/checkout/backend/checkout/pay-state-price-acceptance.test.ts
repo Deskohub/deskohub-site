@@ -3,8 +3,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { acceptPayStatePriceChange } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";

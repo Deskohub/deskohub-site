@@ -8,12 +8,12 @@ import {
   type DotyposService as DotyposServiceTag,
 } from "@deskohub/dotypos";
 import { decodeStandardSchema } from "@deskohub/standard-schema";
-import { Effect, Layer, Logger } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import type {
   IWorkspaceReservationRepository,
   WorkspaceReservation,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Effect, Layer, Logger } from "effect";
+import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
@@ -82,7 +82,7 @@ const runProcessMessage = async (
     "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const findById =
     input.findById ?? mock(() => Effect.succeed(makeReservation()));
@@ -145,7 +145,7 @@ const deliverToCleanup = async (
     "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { silentCheckoutAnalytics } = await import(
     "../analytics/checkout-analytics.service.mock"
@@ -753,7 +753,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { silentCheckoutAnalytics } = await import(
       "../analytics/checkout-analytics.service.mock"

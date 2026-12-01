@@ -1,6 +1,6 @@
 import { ReservationInvoiceService as InvoiceService } from "@deskohub/workspace-backend/features/accounting/backend/reservation-invoice.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { AccountingStorage } from "./accounting-storage";
 import { InvoiceEmailDeliveryService } from "./invoice-email-delivery.service";

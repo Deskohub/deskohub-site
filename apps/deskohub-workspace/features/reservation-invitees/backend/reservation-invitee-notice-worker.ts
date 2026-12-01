@@ -1,10 +1,10 @@
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeNoticeTransport } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker as Worker } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-worker";
 import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 import { Layer } from "effect";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WorkspaceServerAnalyticsLayer } from "@/shared/backend/analytics/server-analytics.service";

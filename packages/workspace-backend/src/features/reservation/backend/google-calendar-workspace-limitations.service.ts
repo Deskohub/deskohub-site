@@ -10,6 +10,10 @@ import {
   parseInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Data, Effect, Layer, Option } from "effect";
+import {
+  CalendarResourceConfigLive,
+  WorkspaceGoogleCalendarLayer,
+} from "../../../shared/backend/config/google-calendar.config";
 import { CalendarResourceConfig } from "../../../shared/calendar-resource-config";
 
 const fullMarker = "[workspace:full]";
@@ -95,6 +99,12 @@ export class GoogleCalendarWorkspaceLimitationsService extends Context.Service<
 
       return { listLimitations };
     })
+  );
+
+  static Live = this.Default.pipe(
+    Layer.provide(
+      Layer.merge(CalendarResourceConfigLive, WorkspaceGoogleCalendarLayer)
+    )
   );
 }
 

@@ -19,6 +19,11 @@ import {
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import type {
+  CreateWorkspaceReservationDraftInput,
+  WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import {
   type ReservationBillingSelectionInput,
@@ -126,11 +131,6 @@ import { RememberedReferral } from "@/features/referrals/remembered-referral.ser
 import { agentSelectionKeySchema } from "@/features/reservation/backend/booking-agent";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import type { IWorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import type {
-  CreateWorkspaceReservationDraftInput,
-  WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   workspaceReservationFixture,
@@ -491,7 +491,7 @@ const unusedBookingDependencies = async () => {
     "@/features/reservation/backend/reservation-holds.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { ReservationHoldCleanupScheduleService } = await import(
     "@/features/checkout/backend/holds"
@@ -783,7 +783,7 @@ const runReusableReservationScenario = async (input: {
     "@/features/reservation/backend/workspace-availability.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { BotProtectionServiceMock } = await import(
     "@/shared/backend/bot-protection/bot-protection.service.mock"
@@ -1163,7 +1163,7 @@ const runMeetingRoomNewHoldScenario = async (
     "@/features/reservation/backend/workspace-availability.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { recordCheckoutAnalytics } = await import(
     "@/features/checkout/backend/analytics/checkout-analytics.service.mock"

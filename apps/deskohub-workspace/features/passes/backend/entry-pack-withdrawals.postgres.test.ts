@@ -12,6 +12,7 @@ import {
   ReservationBookingDetails,
   ReservationBookingDetailsError,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-booking-details";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -25,7 +26,6 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalEmails } from "@/features/withdrawal/backend/withdrawal-emails.service";

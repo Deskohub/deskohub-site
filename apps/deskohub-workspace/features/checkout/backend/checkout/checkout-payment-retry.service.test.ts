@@ -11,6 +11,10 @@ import {
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
@@ -31,10 +35,6 @@ import {
 } from "@/features/discounts/contracts";
 import { PromotionCodeUnavailableError } from "@/features/discounts/errors";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   payableReservationFixture,

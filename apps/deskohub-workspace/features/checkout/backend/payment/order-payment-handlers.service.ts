@@ -1,6 +1,8 @@
 import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/fulfilling-reservation-order-payment-handler";
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -13,8 +15,6 @@ import {
   makeEntryPackOrderPaymentHandler,
   makePassPurchaseFulfillment,
 } from "@/features/passes/backend/entry-pack-order-payment-handler";
-import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
@@ -46,7 +46,7 @@ const handlerDependencies = Layer.mergeAll(
   WorkspaceReservationRepository.Default,
   WorkspaceEmailLayer,
   WorkspaceDotyposLayer,
-  GoogleCalendarWorkspaceLimitationsLive,
+  GoogleCalendarWorkspaceLimitationsService.Live,
   WorkspaceDatabaseAdvisoryLock.Default,
   CustomerAccountSections.Live,
   AccountingStorage.Live,

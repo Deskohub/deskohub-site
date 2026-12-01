@@ -51,14 +51,14 @@ const { WorkspaceReservationEmailService } = await import(
   "./workspace-reservation-email.service"
 );
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const {
   FulfillmentLedger,
   WorkspaceReservationDeliveryGenerationSupersededError,
 } = await import("./fulfillment-ledger.repository");
 const { WorkspaceReservationStateError } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const { WorkspaceReservationService } = await import(
   "@/features/reservation/backend/workspace-reservation.service"

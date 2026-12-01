@@ -11,6 +11,7 @@ import {
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
@@ -74,7 +75,6 @@ import type { SelectedReservation } from "./booking-selection";
 import { ReservationBooking } from "./reservation-booking.service";
 import { ReservationHolds } from "./reservation-holds.service";
 import { WorkspaceAvailabilityService } from "./workspace-availability.service";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 // The suite books one fixed account, so it owns a database whose reservation
 // ledger nothing else fills.

@@ -3,7 +3,6 @@ export {
   type EntryPackSize,
   entryPackOffers,
   entryPackProductSchema,
-  getEntryPackEndDate,
   getEntryPackLastUsableDate,
   getEntryPackPrice,
   getEntryPackValidity,
