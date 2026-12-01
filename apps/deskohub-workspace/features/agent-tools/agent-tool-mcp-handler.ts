@@ -264,6 +264,9 @@ const exchangeAgentToolMcpRequest = <R>({
                 runInRequest,
               }),
             {
+              // Unary JSON only: a streamed response would stall a buffering
+              // gateway forward, and no agent tool emits mid-call messages.
+              responseMode: "json",
               onerror: (cause) =>
                 void runInRequest(
                   Effect.logError("Agent tool MCP request failed", { cause })
