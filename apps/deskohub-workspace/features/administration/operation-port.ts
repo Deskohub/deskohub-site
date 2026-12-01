@@ -4,6 +4,5 @@ export {
   makeAdministrationOperationPort,
   type OperationHandlers,
   type OperationLedger,
-  type OperationLedgerRequest,
   unscopedOperationLedger,
 } from "@deskohub/workspace-backend/features/administration/operation-port";
