@@ -6,12 +6,10 @@ import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
 import { EmailValueName } from "@deskohub/workspace-admin-api";
 import { CustomerValueSource } from "@deskohub/workspace-backend/features/emails/customer-value-source";
+import { CustomerActivityReads } from "@deskohub/workspace-backend/features/emails/values/customer/customer-value-source.service";
 import { Effect, Layer, Option, Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import {
-  type AdministrationCustomerActivity,
-  AdministrationService,
-} from "@/features/administration/administration.service";
+import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import {
@@ -79,7 +77,7 @@ const sourceLayer = (
   input: {
     readonly allowed?: () => boolean;
     readonly loadProfile?: DiscountAdministration["Service"]["loadCustomerProfile"];
-    readonly loadActivity?: AdministrationService["Service"]["loadCustomerActivityStrict"];
+    readonly loadActivity?: CustomerActivityReads["Service"]["loadCustomerActivityStrict"];
   } = {}
 ) =>
   administratorCustomerValueSource.pipe(
@@ -92,7 +90,7 @@ const sourceLayer = (
           loadCustomerProfile:
             input.loadProfile ?? (() => Effect.succeed(profile)),
         }),
-        Layer.mock(AdministrationService, {
+        Layer.mock(CustomerActivityReads, {
           loadCustomerActivityStrict:
             input.loadActivity ?? (() => Effect.succeed(activity)),
         })
@@ -150,7 +148,7 @@ describe("CustomerValueSource", () => {
           Layer.mock(DiscountAdministration, {
             loadCustomerProfile: () => Effect.succeed(profile),
           }),
-          Layer.mock(AdministrationService, {
+          Layer.mock(CustomerActivityReads, {
             loadCustomerActivityStrict: () => Effect.succeed(activity),
           })
         )
@@ -179,7 +177,7 @@ describe("CustomerValueSource", () => {
       Layer.mock(DiscountAdministration, {
         loadCustomerProfile: () => Effect.succeed(profile),
       }),
-      Layer.mock(AdministrationService, {
+      Layer.mock(CustomerActivityReads, {
         loadCustomerActivityStrict: () => Effect.succeed(activity),
       })
     );
@@ -268,7 +266,7 @@ describe("CustomerValueSource", () => {
       Layer.provide(
         Layer.mergeAll(
           discounts,
-          Layer.mock(AdministrationService, {}),
+          Layer.mock(CustomerActivityReads, {}),
           Layer.mock(AccountRoleGrants, { has: () => Effect.succeed(true) })
         )
       )

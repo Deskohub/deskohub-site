@@ -1,5 +1,5 @@
-import { renderEmailRichText } from "@/features/emails/body/email-rich-text";
-import type { Locale } from "@/features/i18n";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import { renderEmailRichText } from "../../emails/body/email-rich-text";
 import type { CampaignBodyDocument } from "./campaign-body-document";
 
 /** Renders a campaign body as React Email components in its `locale`. */

@@ -21,29 +21,30 @@ import {
   discountCodeQueryParam,
   parseCoworkBookingLink,
 } from "@deskohub/workspace-admin-api/cowork-booking-link";
-import type { JSONContent } from "@tiptap/core";
 import { Array as Arr, Match, Option, Predicate, Result, Schema } from "effect";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { Column, Row, Section } from "react-email";
-import { DiscountCodeEmailVoucher } from "@/emails/_components/discount-code-email-voucher";
+import { DiscountCodeEmailVoucher } from "@deskohub/workspace-backend/emails/_components/discount-code-email-voucher";
 import {
   compareSortKeys,
   valueAtPath,
-} from "@/features/emails/values/customer/customer-values.service";
-import { isLocale, type Locale, m } from "@/features/i18n";
-import { formatInstantDate } from "@/shared/utils/date-time-format";
+} from "@deskohub/workspace-backend/features/emails/values/customer/customer-values.service";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { isLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
+import { formatInstantDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import {
   EmailLanguageMissing,
   EmailOfferBookingLinkInvalid,
   type EmailRenderFailure,
   EmailValueMismatch,
   EmailValueMissing,
-} from "./email-render-failure";
+} from "@deskohub/workspace-domain/features/emails/body/email-render-failure";
 import {
   EmailBodyImage,
   EmailCtaButton,
+  type EmailRichTextContent,
   renderEmailRichText,
-} from "./email-rich-text";
+} from "@deskohub/workspace-email-body/features/emails/body/email-rich-text";
 
 /** Snapshots of the values an email shows, by value name. */
 export type EmailValueSnapshots = Readonly<Record<string, EmailValueSnapshot>>;
@@ -326,11 +327,11 @@ const richTextNodes = (
   rendering: Rendering,
   parts: Parts | undefined,
   links: Links
-): Result.Result<JSONContent[], ValueFailure> =>
+): Result.Result<EmailRichTextContent[], ValueFailure> =>
   Result.all(
     (parts ?? []).map((part) =>
       partText(rendering, part).pipe(
-        Result.map((text): JSONContent[] => {
+        Result.map((text): EmailRichTextContent[] => {
           if (text === "") return [];
           const href =
             part.link !== undefined && links && Object.hasOwn(links, part.link)
@@ -351,7 +352,7 @@ const richTextNodes = (
     )
   ).pipe(Result.map((nodes) => nodes.flat()));
 
-const paragraphNode = (content: JSONContent[]): JSONContent => ({
+const paragraphNode = (content: EmailRichTextContent[]): EmailRichTextContent => ({
   type: "paragraph",
   content,
 });
@@ -360,7 +361,7 @@ const textListNode = (
   rendering: Rendering,
   level: EmailTextListLevel,
   links: Links
-): Result.Result<JSONContent, ValueFailure> =>
+): Result.Result<EmailRichTextContent, ValueFailure> =>
   Result.all(
     level.items.map((item) =>
       Result.gen(function* () {
@@ -379,8 +380,8 @@ const textListNode = (
       })
     )
   ).pipe(
-    Result.map((content): JSONContent => {
-      const list: JSONContent = {
+    Result.map((content): EmailRichTextContent => {
+      const list: EmailRichTextContent = {
         type: level.ordered ? "orderedList" : "bulletList",
         content,
       };
@@ -389,7 +390,7 @@ const textListNode = (
     })
   );
 
-const richText = (locale: Locale, ...content: JSONContent[]) =>
+const richText = (locale: Locale, ...content: EmailRichTextContent[]) =>
   renderEmailRichText({ type: "doc", content }, { locale });
 
 /** A value component's fallback, worded as a body paragraph. */

@@ -1,6 +1,4 @@
 export {
-  type EmailDeliveryOutcome,
-  emailDiscountIssuances,
   emailPreparations,
   emails,
   emailVersions,

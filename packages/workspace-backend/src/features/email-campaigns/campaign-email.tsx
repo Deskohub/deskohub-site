@@ -5,25 +5,26 @@ import { campaignTemplates } from "@deskohub/workspace-backend/features/email-ca
 import { Data, Effect, Match } from "effect";
 import { isValidElement } from "react";
 import { Text } from "react-email";
-import { WorkspaceCampaignFooter } from "@/emails/_components/workspace-campaign-footer";
-import type { RenderedEmailContent } from "@/features/emails/body/email-content";
-import { type Locale, m } from "@/features/i18n";
-import { emailKindTags } from "@/shared/backend/email/email-kind";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { CampaignBodyContent } from "./body/campaign-body-content";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import { WorkspaceCampaignFooter } from "@deskohub/workspace-backend/emails/_components/workspace-campaign-footer";
+import type { RenderedEmailContent } from "@deskohub/workspace-backend/features/emails/body/email-content";
+import { renderWorkspaceEmail } from "@deskohub/workspace-backend/shared/backend/email/render-react-email";
+import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
+import { CampaignBodyContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-body-content";
 import type {
   CampaignLocaleContent,
   CampaignPurpose,
   CampaignTemplateKey,
-} from "./body/campaign-content";
+} from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import {
   campaignEmailKind,
   campaignTestEmailCategory,
-} from "./campaign-email-kind";
+} from "@deskohub/workspace-domain/features/email-campaigns/campaign-email-kind";
 import type {
   CampaignConfirmationCode,
   CampaignSendId,
-} from "./campaign-identifiers";
+} from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 
 const testSubjectPrefix = "[TEST]";
 

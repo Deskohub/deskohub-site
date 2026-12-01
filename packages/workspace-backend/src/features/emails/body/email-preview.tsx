@@ -1,10 +1,10 @@
 import type { EmailDocument } from "@deskohub/workspace-admin-api";
 import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
 import { Effect } from "effect";
-import { campaignPlaceholderFooter } from "@/features/email-campaigns/campaign-email";
-import type { Locale } from "@/features/i18n";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { type EmailValueSnapshots, renderEmailContent } from "./email-content";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import { campaignPlaceholderFooter } from "@deskohub/workspace-backend/features/email-campaigns/campaign-email";
+import { type EmailValueSnapshots, renderEmailContent } from "@deskohub/workspace-backend/features/emails/body/email-content";
+import { renderWorkspaceEmail } from "@deskohub/workspace-backend/shared/backend/email/render-react-email";
 
 /**
  * Renders one language of an email for an admin preview, inside its template
