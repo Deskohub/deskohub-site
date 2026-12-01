@@ -92,7 +92,7 @@ export function GiftInvitationResend({
       <p
         className={
           result && !pending
-            ? "basis-full text-sm text-slate-600 @2xl:text-end"
+            ? "basis-full text-sm text-muted-foreground @2xl:text-end"
             : "sr-only"
         }
         role="status"

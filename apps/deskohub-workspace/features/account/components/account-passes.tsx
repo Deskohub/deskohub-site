@@ -69,7 +69,12 @@ export function AccountPassesPanel({
             <span className="sr-only">
               {m.accountContentLoading({}, { locale })}
             </span>
-            <Skeleton aria-hidden="true" className="h-40 rounded-2xl" />
+            <div
+              aria-hidden="true"
+              className="h-40 overflow-hidden rounded-2xl"
+            >
+              <Skeleton className="h-full" />
+            </div>
           </div>
         }
       >
@@ -103,7 +108,7 @@ function AccountPassesBody({
     unlimitedPasses !== "unavailable"
   ) {
     return (
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-muted-foreground">
         {m.accountPassesEmpty({}, { locale })}
       </p>
     );
@@ -141,13 +146,13 @@ function AccountPassesBody({
         />
       )}
       {loaded === "unavailable" && (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted-foreground">
           {m.accountPassesUnavailable({}, { locale })}
         </p>
       )}
       {unlimitedPasses === "unavailable" && (
         <>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             {m.accountUnlimitedPassesUnavailable({}, { locale })}
           </p>
           <AccountUnlimitedRenewalUnavailable locale={locale} />
@@ -168,19 +173,19 @@ function BoughtPassGifts({
     <section aria-labelledby="account-bought-entry-packs">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3
-          className="text-sm font-semibold uppercase tracking-wider text-slate-600"
+          className="text-sm font-semibold uppercase tracking-wider text-muted-foreground"
           id="account-bought-entry-packs"
         >
           {m.accountPassesBoughtForOthers({}, { locale })}
         </h3>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted-foreground">
           {m.accountPassesBoughtForOthersNote({}, { locale })}
         </p>
       </div>
       <ul className="space-y-3">
         {gifts.map((gift) => (
           <li
-            className="grid gap-3 rounded-2xl border border-dashed border-slate-300 p-4 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start"
+            className="grid gap-3 rounded-2xl border border-dashed border-line-strong p-4 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start"
             key={gift.orderId}
           >
             <div className="min-w-0 space-y-1">
@@ -194,7 +199,7 @@ function BoughtPassGifts({
                     )}
               </h4>
               {gift.maskedHolderEmail && (
-                <p className="break-words text-sm text-slate-600">
+                <p className="break-words text-sm text-muted-foreground">
                   {m.accountPassGiftFor(
                     { email: gift.maskedHolderEmail },
                     { locale }
@@ -263,7 +268,7 @@ function PassGroup({
 }) {
   return (
     <div>
-      <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-600">
+      <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </h3>
       <ul className="space-y-4">
@@ -305,14 +310,14 @@ function AccountEntryPackCard({
     tier,
   } = pack;
 
-  const cardClassName = "overflow-hidden rounded-2xl border border-slate-200";
+  const cardClassName = "overflow-hidden rounded-2xl border border-line-muted";
   const titleId = gift ? `account-gift-pack-title-${pack.position}` : undefined;
   const contents = (
     <>
       <div className="space-y-4 p-4 sm:p-6">
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="break-words text-xs font-semibold uppercase tracking-wider text-emerald-900">
+            <p className="break-words text-xs font-semibold uppercase tracking-wider text-success-strong">
               {m.entryPackCheckoutPackLabel({ count: entryCount }, { locale })}
             </p>
             <h4
@@ -338,7 +343,7 @@ function AccountEntryPackCard({
               </p>
             )}
             {boughtOn && (
-              <p className="text-slate-600">
+              <p className="text-muted-foreground">
                 {m.accountPassBoughtOn({ date: boughtOn }, { locale })}
               </p>
             )}
@@ -350,9 +355,9 @@ function AccountEntryPackCard({
           entryCount={entryCount}
           locale={locale}
         />
-        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-4">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line-muted pt-4">
           <dl>
-            <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {m.entryPackCheckoutValidUntil({}, { locale })}
             </dt>
             <dd className="mt-1 text-sm font-semibold">{lastUsableDay}</dd>
@@ -402,7 +407,7 @@ function AccountEntryPackFooter({
   if (!statusPath && !bookPath) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-stone-50 px-4 py-3 sm:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-muted bg-surface-paper px-4 py-3 sm:px-6">
       {statusPath && (
         <GuardedLink
           className={textLink({ className: "text-sm" })}

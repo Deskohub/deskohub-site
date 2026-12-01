@@ -46,3 +46,29 @@
   --color-surface-paper: oklch(98.5% 0.001 106.423);
   --color-surface-sand: #f4f3ef;
 }
+
+/* Clone A: account reservation history, billing and pass surfaces. */
+@theme inline {
+  --color-detail-foreground: #475569;
+  --color-secondary-foreground: #51627c;
+  --color-column-label: #6b7a90;
+  --color-icon-muted: #8291a6;
+  --color-surface-chip: #f3f5f8;
+  --color-surface-detail: #f6f8fa;
+  --color-surface-date: #f3f6ff;
+  --color-line-date: #dbe4ff;
+  --color-line-attention: #e9b8a7;
+  --color-pass-savings-ink: #813311;
+  --color-pass-savings-line: #e9ded0;
+  --color-pass-savings-surface: #fbf6ee;
+  --color-pass-savings-surface-hover: #f6ebdc;
+  --shadow-pass-savings: 0 -8px 18px -14px #522d1b55;
+  --shadow-account-card: 0 18px 40px -28px rgba(0, 2, 79, 0.35);
+  --shadow-reservation-card: 0 12px 30px -24px rgba(0, 2, 79, 0.45);
+  --text-2xs: 10px;
+  --text-section-title: 15px;
+}
+
+:root {
+  --border-width-chevron: 1.5px;
+}

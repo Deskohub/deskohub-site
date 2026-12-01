@@ -16,6 +16,7 @@ import {
   StatusBadge,
   type StatusTone,
 } from "@/shared/components/ui/status-badge";
+import { cn } from "@/shared/utils";
 
 /*
  * The billing section's own panel beside the billing form: the account's
@@ -92,7 +93,7 @@ function InvoiceHistoryBody({ history, locale }: InvoiceHistoryPanelProps) {
 
   return (
     <p
-      className="min-w-0 break-words text-sm leading-6 text-[#51627c]"
+      className="min-w-0 break-words text-sm leading-6 text-secondary-foreground"
       data-slot={`invoice-history-${loaded.kind}`}
     >
       {{
@@ -115,7 +116,7 @@ const rowGridClassName =
   "grid min-w-0 grid-cols-2 gap-x-4 gap-y-3 @xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)_10rem] @xl:items-center @xl:gap-x-6";
 
 const cellLabelClassName =
-  "block text-xs font-semibold uppercase tracking-[0.06em] text-[#6b7a90] @xl:sr-only";
+  "block text-xs font-semibold uppercase tracking-[0.06em] text-column-label @xl:sr-only";
 
 function InvoiceRows({
   invoices,
@@ -135,31 +136,37 @@ function InvoiceRows({
     <div className="min-w-0">
       <div
         aria-hidden="true"
-        className={`${rowGridClassName} hidden border-b border-[#e6ebf1] pb-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#6b7a90] @xl:grid`}
+        className={cn(
+          rowGridClassName,
+          "hidden border-b border-line-soft pb-3 text-xs font-semibold uppercase tracking-[0.06em] text-column-label @xl:grid"
+        )}
       >
         <span>{labels.number}</span>
         <span>{labels.issuedOn}</span>
         <span>{labels.total}</span>
         <span>{labels.status}</span>
       </div>
-      <ul className="min-w-0 divide-y divide-[#e6ebf1]">
+      <ul className="min-w-0 divide-y divide-line-soft">
         {invoices.map(({ correctiveDocument, display, invoice, pdfPath }) => (
           <li
-            className={`${rowGridClassName} py-4 first:pt-0 last:pb-0 @xl:first:pt-4`}
+            className={cn(
+              rowGridClassName,
+              "py-4 first:pt-0 last:pb-0 @xl:first:pt-4"
+            )}
             data-slot="invoice-row"
             key={invoice.id}
           >
             <div className="col-span-2 min-w-0 @xl:col-span-1">
               <span className={cellLabelClassName}>{labels.number}</span>
-              <span className="block break-words font-semibold text-[#00024f]">
+              <span className="block break-words font-semibold text-navy-blue">
                 {invoice.invoiceNumber}
               </span>
             </div>
-            <div className="min-w-0 text-sm text-[#344258]">
+            <div className="min-w-0 text-sm text-ink">
               <span className={cellLabelClassName}>{labels.issuedOn}</span>
               {display.issuedOn}
             </div>
-            <div className="min-w-0 text-sm font-semibold text-[#00024f] tabular-nums">
+            <div className="min-w-0 text-sm font-semibold text-navy-blue tabular-nums">
               <span className={cellLabelClassName}>{labels.total}</span>
               {display.total}
             </div>
@@ -185,7 +192,7 @@ function InvoiceRows({
                   {display.status}
                 </StatusBadge>
                 {display.dueDate !== null && (
-                  <span className="text-xs text-[#51627c]">
+                  <span className="text-xs text-secondary-foreground">
                     {m.accountBillingInvoiceDueOn(
                       { date: display.dueDate },
                       { locale }
@@ -238,19 +245,23 @@ function InvoiceRowsSkeleton() {
   return (
     <ul
       aria-hidden="true"
-      className="min-w-0 divide-y divide-[#e6ebf1]"
+      className="min-w-0 divide-y divide-line-soft"
       data-slot="invoice-history-skeleton"
     >
       {[0, 1].map((row) => (
         <li
-          className={`${rowGridClassName} py-4 first:pt-0 last:pb-0`}
+          className={cn(rowGridClassName, "py-4 first:pt-0 last:pb-0")}
           key={row}
         >
           <Skeleton className="col-span-2 h-5 w-36 max-w-full @xl:col-span-1" />
           <Skeleton className="h-5 w-24 max-w-full" />
           <Skeleton className="h-5 w-20 max-w-full" />
-          <Skeleton className="col-span-2 h-6 w-24 max-w-full rounded-full @xl:col-span-1" />
-          <Skeleton className="col-span-2 h-9 w-36 max-w-full rounded-full @xl:col-span-1 @xl:justify-self-end" />
+          <div className="col-span-2 h-6 w-24 max-w-full overflow-hidden rounded-full @xl:col-span-1">
+            <Skeleton className="h-full" />
+          </div>
+          <div className="col-span-2 h-9 w-36 max-w-full overflow-hidden rounded-full @xl:col-span-1 @xl:justify-self-end">
+            <Skeleton className="h-full" />
+          </div>
         </li>
       ))}
     </ul>

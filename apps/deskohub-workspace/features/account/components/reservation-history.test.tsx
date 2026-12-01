@@ -15,6 +15,7 @@ import type { AccountUnlimitedPass } from "@/features/account/account-unlimited-
 import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { Button } from "@/shared/components/ui/button";
 import {
   UnsavedChangesProvider,
   useUnsavedChanges,
@@ -63,9 +64,9 @@ mock.module(
   "@/features/withdrawal/components/reservation-withdrawal-link",
   () => ({
     ReservationWithdrawalLink: ({ orderId }: { readonly orderId: string }) => (
-      <button data-withdrawal-order={orderId} type="button">
+      <Button data-withdrawal-order={orderId} type="button">
         {m.reservationWithdrawalAction({}, { locale: "en-US" })}
-      </button>
+      </Button>
     ),
   })
 );
