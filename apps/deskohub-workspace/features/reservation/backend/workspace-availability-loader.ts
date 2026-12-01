@@ -1,21 +1,22 @@
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import {
+  loadLocalAvailability,
+  loadLocalMeetingRoomStartTimes,
+  loadLocalMeetingRoomUnavailableDates,
+  loadLocalTableSlots,
+  verifyReplacementOccupancyExclusion,
+  type WorkspaceAvailabilityLoads,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
+import {
   type makeWorkspaceRpcClient,
   ReservationAvailabilityQueryRejected,
 } from "@deskohub/workspace-rpc";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
-import { PayState } from "@/features/checkout/backend/checkout/pay-state";
-import {
-  localPayableCheckout,
-  PayableCheckout,
-} from "@/features/checkout/backend/checkout/payable-checkout.service";
-import { recoverReplacementPayState } from "@/features/checkout/backend/checkout/replacement-pay-state";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
 } from "@/features/passes/backend/cowork-passes-release-gate";
-import { isReservationSupersedable } from "@/features/reservation/backend/reservation-supersession";
-import { meetingRoomReservationKind } from "@/features/reservation/reservation-kind";
 import type {
   MeetingRoomStartTimesQuery,
   MeetingRoomUnavailableDatesQuery,
@@ -38,7 +39,6 @@ import {
   TeamTableAvailabilityClosed,
   WorkspaceAvailabilityService,
 } from "./workspace-availability.service";
-import { recoverReplacementOccupancyExclusion } from "./workspace-availability-replacement";
 
 /** The services availability loads with replacement exclusion depend on. */
 export const WorkspaceAvailabilityLoaderLive = Layer.mergeAll(
@@ -46,39 +46,6 @@ export const WorkspaceAvailabilityLoaderLive = Layer.mergeAll(
   localPayableCheckout,
   SealedStateKeys.Default
 );
-
-/**
- * The occupancy a replacement may ignore: only the verified current hold of
- * the signed Pay state being replaced, only for the same reservation kind, and
- * only while that hold is still payable and no payment is pending or done. An
- * invalid or foreign replacement excludes nothing; the effect fails only when
- * the current hold cannot be looked up.
- */
-const verifyReplacementOccupancyExclusion = Effect.fn(
-  "workspaceAvailability.verifyReplacementOccupancyExclusion"
-)(function* ({
-  kind,
-  replacementToken,
-}: {
-  readonly kind: WorkspaceAvailabilityQuery["kind"];
-  readonly replacementToken?: string;
-}) {
-  const token = replacementToken?.trim();
-  if (!token) return undefined;
-
-  const state = yield* PayState.open(token).pipe(recoverReplacementPayState);
-  if (!state || state.reservation.kind !== kind) return undefined;
-
-  const payableCheckout = yield* PayableCheckout;
-  return yield* payableCheckout.reconfirm(state).pipe(
-    Effect.map(({ reservation }) =>
-      isReservationSupersedable(reservation)
-        ? { dotyposReservationId: reservation.dotyposReservationId }
-        : undefined
-    ),
-    Effect.catchTag("CheckoutUnavailableError", () => Effect.succeed(undefined))
-  );
-});
 
 const availabilityViaTransport = <A, E, R, RpcError>(
   local: Effect.Effect<A, E, R>,
@@ -134,14 +101,7 @@ export const loadAvailability = Effect.fn("workspaceAvailability.load")(
     readonly replacementToken?: string;
   }) {
     return yield* availabilityViaTransport(
-      Effect.gen(function* () {
-        const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-          kind: query.kind,
-          replacementToken,
-        }).pipe(recoverReplacementOccupancyExclusion);
-        const service = yield* WorkspaceAvailabilityService;
-        return yield* service.getAvailability({ query, occupancyExclusion });
-      }),
+      loadLocalAvailability({ query, replacementToken }),
       (client, gates) =>
         client
           .reservationAvailability({
@@ -173,17 +133,7 @@ export const loadMeetingRoomStartTimes = Effect.fn(
   readonly replacementToken?: string;
 }) {
   return yield* availabilityViaTransport(
-    Effect.gen(function* () {
-      const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-        kind: query.kind,
-        replacementToken,
-      }).pipe(recoverReplacementOccupancyExclusion);
-      const service = yield* WorkspaceAvailabilityService;
-      return yield* service.getMeetingRoomStartTimes({
-        query,
-        occupancyExclusion,
-      });
-    }),
+    loadLocalMeetingRoomStartTimes({ query, replacementToken }),
     (client, gates) =>
       client
         .meetingRoomStartTimes({
@@ -209,14 +159,7 @@ export const loadTableSlots = Effect.fn("workspaceAvailability.loadTableSlots")(
     readonly replacementToken?: string;
   }) {
     return yield* availabilityViaTransport(
-      Effect.gen(function* () {
-        const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-          kind: query.kind,
-          replacementToken,
-        }).pipe(recoverReplacementOccupancyExclusion);
-        const service = yield* WorkspaceAvailabilityService;
-        return yield* service.getTableSlots({ query, occupancyExclusion });
-      }),
+      loadLocalTableSlots({ query, replacementToken }),
       (client, gates) =>
         client
           .tableSlots({
@@ -248,17 +191,7 @@ export const loadMeetingRoomUnavailableDates = Effect.fn(
   readonly replacementToken?: string;
 }) {
   return yield* availabilityViaTransport(
-    Effect.gen(function* () {
-      const occupancyExclusion = yield* verifyReplacementOccupancyExclusion({
-        kind: meetingRoomReservationKind,
-        replacementToken,
-      }).pipe(recoverReplacementOccupancyExclusion);
-      const service = yield* WorkspaceAvailabilityService;
-      return yield* service.getMeetingRoomUnavailableDates({
-        query,
-        occupancyExclusion,
-      });
-    }),
+    loadLocalMeetingRoomUnavailableDates({ query, replacementToken }),
     (client, gates) =>
       client
         .meetingRoomUnavailableDates({
@@ -387,3 +320,11 @@ export const preloadPageAvailability = (input: AvailabilityPreload) =>
     Effect.scoped,
     pagePreload("workspace availability")
   );
+
+/** The availability reads, over the backend transport the site reads through. */
+export const hostWorkspaceAvailabilityLoads: WorkspaceAvailabilityLoads = {
+  availability: loadAvailability,
+  meetingRoomStartTimes: loadMeetingRoomStartTimes,
+  tableSlots: loadTableSlots,
+  meetingRoomUnavailableDates: loadMeetingRoomUnavailableDates,
+};
