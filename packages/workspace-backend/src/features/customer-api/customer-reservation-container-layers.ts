@@ -20,6 +20,7 @@ import { AccountingStorage } from "../accounting/accounting-storage";
 import { ReservationInvoicePdfService } from "../accounting/backend/reservation-invoice-pdf.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutPaymentPageService } from "../checkout/backend/checkout/checkout-payment-page.service";
+import { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
 import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
 import { ReservationHoldCleanupScheduleService } from "../checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { ContainerCheckoutStatus } from "../checkout/checkout-status-container";
@@ -142,6 +143,12 @@ const accessWith = <E>(
       )
     )
   );
+
+/** Order statuses alone, keeping the status wiring's other services private. */
+const checkoutStatus = Layer.effect(
+  CheckoutStatusService,
+  Effect.service(CheckoutStatusService)
+).pipe(Layer.provide(withFlagSources(ContainerCheckoutStatus)));
 
 const reviewSandboxHistory = Layer.effect(
   ReviewSandboxHistory,
@@ -367,7 +374,7 @@ const containerLayers = (
         )
       )
     ),
-    checkoutStatus: over(withFlagSources(ContainerCheckoutStatus)),
+    checkoutStatus: over(checkoutStatus),
     paymentPage: (authorization) => over(paymentPageWith(authorization)),
     paymentRetry: (authorization) =>
       over(withFlagSources(paymentRetryWith(authorization))),
