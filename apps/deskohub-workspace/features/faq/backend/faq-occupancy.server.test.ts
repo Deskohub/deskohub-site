@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   mock,
   setSystemTime,
   test,
@@ -21,6 +22,7 @@ import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils
 let tables: readonly DotyposTable[] = [];
 let reservations: readonly DotyposReservation[] = [];
 let providerFailure: DotyposRejected | undefined;
+let reservationsHang = false;
 let requestedBounds:
   | {
       readonly startsAtOrAfter?: string;
@@ -39,6 +41,9 @@ const listReservations = mock(
     } = {}
   ) => {
     requestedBounds = bounds;
+    if (reservationsHang) {
+      return Effect.never;
+    }
     return providerFailure
       ? Effect.fail(providerFailure)
       : Effect.succeed([...reservations]);
@@ -91,13 +96,17 @@ beforeEach(() => {
   tables = [];
   reservations = [];
   providerFailure = undefined;
+  reservationsHang = false;
   requestedBounds = undefined;
   getTables.mockClear();
   listReservations.mockClear();
   nextCache.clear();
 });
 
-afterEach(() => setSystemTime());
+afterEach(() => {
+  jest.useRealTimers();
+  setSystemTime();
+});
 
 describe("loadFaqOccupancyStats", () => {
   test("recomputes the previous complete month from Prague time on each execution", async () => {
@@ -148,6 +157,20 @@ describe("loadFaqOccupancyStats", () => {
     });
 
     await expect(loadFaqOccupancyStats()).resolves.toBeUndefined();
+    expect(nextCache.calls).toEqual([
+      { cacheLife: { stale: 30, revalidate: 60, expire: 300 } },
+    ]);
+  });
+
+  test("reports unknown stats when Dotypos pagination outlasts the load deadline, shared briefly", async () => {
+    tables = [makeTable()];
+    reservationsHang = true;
+    jest.useFakeTimers();
+
+    const stats = loadFaqOccupancyStats();
+    jest.advanceTimersByTime(20_000);
+
+    await expect(stats).resolves.toBeUndefined();
     expect(nextCache.calls).toEqual([
       { cacheLife: { stale: 30, revalidate: 60, expire: 300 } },
     ]);
