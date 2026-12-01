@@ -122,7 +122,7 @@ export const makeStandaloneFeatureFlagSources = (
     audience: Effect.suspend(() => getCurrentFeatureFlagAudience()),
     globalValue: evaluationMode.globalValue,
     featureFlags: readNodeFeatureFlags,
-    remoteEvaluationPolicy,
+    remoteEvaluationPolicy: configured(remoteEvaluationPolicy),
   });
 
   return {
