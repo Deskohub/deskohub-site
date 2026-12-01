@@ -3,7 +3,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import {
   getCoworkBookingPasses,
   noCoworkBookingPasses,
-} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Effect, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";

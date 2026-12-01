@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { DotyposCustomerId } from "@deskohub/dotypos";
-import { getCoworkBookingPasses } from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
+import { getCoworkBookingPasses } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { and, inArray, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import {

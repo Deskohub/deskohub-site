@@ -1,12 +1,12 @@
 import type { WorkspaceCoworkCurrentTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import type { HeldEntryPack } from "@deskohub/workspace-domain/features/passes/held-entry-pack";
 import type {
   EntryPackSize,
   PassTier,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import type { HeldEntryPack } from "../passes/backend/held-entry-packs";
 
 export type BookableEntryPack = {
   readonly id: OrderId;

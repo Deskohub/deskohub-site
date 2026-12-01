@@ -4,7 +4,7 @@ import {
   getEntryPackCoworkTier,
   type InitialCoworkEntryPack,
   noCoworkBookingPasses,
-} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Effect, Layer } from "effect";
 import { redirect } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";

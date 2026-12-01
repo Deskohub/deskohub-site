@@ -4,7 +4,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import {
   getCoworkBookingPasses,
   noCoworkBookingPasses,
-} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";

@@ -7,7 +7,7 @@ import {
   getEntryPackCoworkTier,
   getOfferedEntryPack,
   type InitialCoworkEntryPack,
-} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import {
   AlertTriangle,
   Clock3,

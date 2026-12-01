@@ -1,12 +1,5 @@
 import "server-only";
 
-import {
-  type BookableEntryPack,
-  entryPackCoversDate,
-  firstEntryPackDate,
-  getCoworkBookingPasses,
-  getOfferedEntryPack,
-} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import type {
   CustomerBookableCoworkTier,
@@ -20,6 +13,13 @@ import type {
   CustomerReservationOrderId,
   CustomerUnlimitedAccess,
 } from "@deskohub/workspace-customer-api";
+import {
+  type BookableEntryPack,
+  entryPackCoversDate,
+  firstEntryPackDate,
+  getCoworkBookingPasses,
+  getOfferedEntryPack,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { and, eq, inArray } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";

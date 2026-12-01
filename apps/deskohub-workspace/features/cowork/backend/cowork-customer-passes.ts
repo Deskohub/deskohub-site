@@ -1,11 +1,11 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import {
   type CoworkEntryPacks,
   getCoworkBookingPasses,
   noCoworkBookingPasses,
-} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
-import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Effect, Option } from "effect";
 import {
   WorkspaceDatabase,
