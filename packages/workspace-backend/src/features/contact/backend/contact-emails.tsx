@@ -3,14 +3,14 @@ import {
   ContactBusinessEmail,
   type ContactBusinessEmailProps,
   contactBusinessEmailSubject,
-} from "@/emails/contact-business";
+} from "../../../emails/contact-business";
 import {
   ContactConfirmationEmail,
   type ContactConfirmationEmailProps,
   contactConfirmationEmailSubject,
-} from "@/emails/contact-confirmation";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { workspaceEmailEnvironment } from "@/shared/backend/email/workspace-email-recipients";
+} from "../../../emails/contact-confirmation";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { workspaceEmailEnvironment } from "../../../shared/backend/email/workspace-email-recipients";
 
 /** Renders the staff notification of a contact form submission. */
 export const renderContactBusinessEmail = Effect.fn(

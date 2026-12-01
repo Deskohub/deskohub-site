@@ -1,9 +1,9 @@
+import type { CampaignTemplateKey } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import type { ReactElement } from "react";
 import {
   WorkspaceCampaignEmail,
   type WorkspaceCampaignEmailProps,
-} from "@/emails/workspace-campaign";
-import type { CampaignTemplateKey } from "./campaign-content";
+} from "../../../emails/workspace-campaign";
 
 /** Props every campaign template accepts. */
 type CampaignTemplateProps = WorkspaceCampaignEmailProps;

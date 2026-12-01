@@ -5,27 +5,26 @@ import {
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
+import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
+import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Context, Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   ContractWithdrawalNoticeEmail,
   contractWithdrawalNoticeEmailSubject,
-} from "@/emails/contract-withdrawal-notice";
+} from "../../../emails/contract-withdrawal-notice";
 import {
   ContractWithdrawalReceiptEmail,
   contractWithdrawalReceiptEmailSubject,
-} from "@/emails/contract-withdrawal-receipt";
-import { env } from "@/env";
-import { readPassWithdrawalLabel } from "@/features/passes/backend/pass-withdrawal-label";
-import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
+} from "../../../emails/contract-withdrawal-receipt";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
 import {
   internalWorkspaceEmailRecipientFor,
   internalWorkspaceEmailSubject,
   workspaceEmailRecipient,
-} from "@/shared/backend/email/workspace-email-recipients";
-import { staffLocale } from "@/shared/backend/staff-locale";
-import { getWorkspaceCanonicalUrl } from "@/shared/utils";
+} from "../../../shared/backend/email/workspace-email-recipients";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
+import { readPassWithdrawalLabel } from "../../passes/backend/pass-withdrawal-label";
 import type { ContractWithdrawal } from "./withdrawal.repository";
 
 type WithdrawalEmailError = EmailSendError | EmailServiceError;
@@ -54,9 +53,12 @@ export class WithdrawalEmails extends Context.Service<
       const emailService = yield* EmailServiceTag;
       const emailConfig = yield* EmailConfigTag;
       const { db } = yield* WorkspaceDatabase;
+      const deploymentEnvironment = yield* deploymentStageConfig.pipe(
+        Effect.orDie
+      );
 
       const metadataOf = (withdrawal: ContractWithdrawal) => ({
-        deploymentEnvironment: env.VERCEL_ENV,
+        deploymentEnvironment,
         source: "workspace-contract-withdrawal",
         withdrawalId: withdrawal.id,
         contractKind: withdrawal.contract.kind,
@@ -151,6 +153,4 @@ export class WithdrawalEmails extends Context.Service<
       } satisfies IWithdrawalEmails;
     })
   );
-
-  static Live = this.Default.pipe(Layer.provide(WorkspaceEmailLayer));
 }
