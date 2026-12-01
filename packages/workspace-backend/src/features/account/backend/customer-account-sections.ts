@@ -248,11 +248,6 @@ export class CustomerAccountSections extends Context.Service<
       )
     )
   );
-
-  /**
-   * The sections reading the session through the `CustomerAuthentication`
-   * the caller provides later, such as a customer API request's.
-   */
 }
 
 class SectionFailure<E> extends Data.TaggedError(
