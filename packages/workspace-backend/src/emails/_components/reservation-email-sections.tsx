@@ -1,13 +1,14 @@
-import { Img, Link, Section, Text } from "react-email";
-import { type Locale, m } from "@/features/i18n";
-import type { CustomerReservationPlacement } from "@/features/reservation/backend/customer-reservation-placement";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
-  getWorkspaceCanonicalUrl,
   workspaceFormattedAddress,
   workspaceGoogleDirectionsUrl,
   workspaceLocationMapEmailWidth,
   workspaceLocationMapImagePath,
-} from "@/shared/utils";
+} from "@deskohub/workspace-domain/shared/utils/workspace-location-map";
+import { Img, Link, Section, Text } from "react-email";
+import type { CustomerReservationPlacement } from "../../features/reservation/backend/customer-reservation-placement";
 import { WorkspaceEmailLabel } from "./workspace-email-content";
 
 // The hosted map route serves the same image with long-lived caching, so every

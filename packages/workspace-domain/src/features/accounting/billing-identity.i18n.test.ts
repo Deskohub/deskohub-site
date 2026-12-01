@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { Result, Schema } from "effect";
-import { m } from "@/features/i18n";
-import { invoiceBuyerSchema } from "./billing-identity";
+import { invoiceBuyerSchema } from "./billing-identity.i18n";
 
 const address = {
   line1: "Synthetic street 1",

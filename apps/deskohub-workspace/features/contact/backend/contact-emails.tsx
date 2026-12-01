@@ -13,23 +13,22 @@ import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email"
 import { workspaceEmailEnvironment } from "@/shared/backend/email/workspace-email-recipients";
 
 /** Renders the staff notification of a contact form submission. */
-export const renderContactBusinessEmail = (
-  submission: Omit<ContactBusinessEmailProps, "environment">
-) => {
+export const renderContactBusinessEmail = Effect.fn(
+  "renderContactBusinessEmail"
+)(function* (submission: Omit<ContactBusinessEmailProps, "environment">) {
   const props: ContactBusinessEmailProps = {
     name: submission.name,
     email: submission.email,
     phone: submission.phone,
     message: submission.message,
     submittedAt: submission.submittedAt,
-    environment: workspaceEmailEnvironment(),
+    environment: yield* workspaceEmailEnvironment,
   };
-
-  return Effect.map(
-    renderWorkspaceEmail(<ContactBusinessEmail {...props} />),
-    (rendered) => ({ subject: contactBusinessEmailSubject(props), ...rendered })
+  const rendered = yield* renderWorkspaceEmail(
+    <ContactBusinessEmail {...props} />
   );
-};
+  return { subject: contactBusinessEmailSubject(props), ...rendered };
+});
 
 /** Renders the visitor's confirmation of a contact form submission. */
 export const renderContactConfirmationEmail = (

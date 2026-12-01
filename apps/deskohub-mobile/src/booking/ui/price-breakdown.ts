@@ -28,8 +28,12 @@ export type PriceLineSubject =
       readonly dailySeatRate?: Money;
     }
   | { readonly _tag: "Coffee" }
-  | { readonly _tag: "TeamTableBase" }
-  | { readonly _tag: "TeamTableUsage" }
+  /** A Team Table booking of at least an hour: its first hour. */
+  | { readonly _tag: "TeamTableFirstHour" }
+  /** A Team Table booking's time after its first hour. */
+  | { readonly _tag: "TeamTableAdditionalTime"; readonly minutes: number }
+  /** A Team Table booking shorter than an hour, whole. */
+  | { readonly _tag: "TeamTableShortBooking"; readonly minutes: number }
   /** The monitor workstation, with the monitor setup it is configured with. */
   | {
       readonly _tag: "Workstation";
@@ -178,24 +182,65 @@ const earlySetupLines = ({
         },
       ];
 
+const teamTableFirstHourMinutes = 60;
+
+/** The booked minutes in a Team Table product key, `product:table:<seats>:<minutes>`. */
+const teamTableMinutes = (key: string) => {
+  const [prefix, kind, , minutes] = key.split(":");
+  if (prefix !== "product" || kind !== "table") return undefined;
+  const value = Number(minutes);
+  return Number.isInteger(value) && value > 0 ? value : undefined;
+};
+
+/**
+ * A Team Table product line before discounts, priced as its first hour and
+ * the time after it, or as one line when shorter than an hour. The base fee
+ * belongs to the first hour; the usage fee is split by minutes, the
+ * remainder going to the additional time, so the lines keep the exact sum.
+ */
 const teamTableCharges = ({
   key,
   baseAmount,
   usageAmount,
 }: CustomerCheckoutSummaryItem): ReadonlyArray<PriceLine> | undefined => {
-  if (baseAmount === undefined || usageAmount === undefined) return undefined;
+  const minutes = teamTableMinutes(key);
+  if (
+    baseAmount === undefined ||
+    usageAmount === undefined ||
+    minutes === undefined
+  ) {
+    return undefined;
+  }
+  if (minutes < teamTableFirstHourMinutes) {
+    return [
+      {
+        _tag: "Charge",
+        key: `${key}:short`,
+        subject: { _tag: "TeamTableShortBooking", minutes },
+        amount: { ...usageAmount, value: baseAmount.value + usageAmount.value },
+      },
+    ];
+  }
+  const firstHourUsage = Math.round(
+    (usageAmount.value * teamTableFirstHourMinutes) / minutes
+  );
+  const firstHour: PriceLine = {
+    _tag: "Charge",
+    key: `${key}:first-hour`,
+    subject: { _tag: "TeamTableFirstHour" },
+    amount: { ...usageAmount, value: baseAmount.value + firstHourUsage },
+  };
+  if (minutes === teamTableFirstHourMinutes) return [firstHour];
   return [
+    firstHour,
     {
       _tag: "Charge",
-      key: `${key}:base`,
-      subject: { _tag: "TeamTableBase" },
-      amount: baseAmount,
-    },
-    {
-      _tag: "Charge",
-      key: `${key}:usage`,
-      subject: { _tag: "TeamTableUsage" },
-      amount: usageAmount,
+      key: `${key}:additional-time`,
+      subject: {
+        _tag: "TeamTableAdditionalTime",
+        minutes: minutes - teamTableFirstHourMinutes,
+      },
+      amount: { ...usageAmount, value: usageAmount.value - firstHourUsage },
     },
   ];
 };

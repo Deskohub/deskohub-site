@@ -1,3 +1,4 @@
+import { cancelPassUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
@@ -271,6 +272,8 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
               .update(passPurchases)
               .set({ validUntil })
               .where(eq(passPurchases.id, passId));
+            // Shortening validity cannot advance a renewal charge earlier without fresh agreement (VOP §16.7).
+            yield* cancelPassUnlimitedAutoRenewal(passId, now);
             return yield* insertPassChange(input, actor, now, "pending");
           }
           const tomorrow = passValidityEnd(plainDateStringSchema.make(today));
@@ -285,6 +288,7 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
             .update(passPurchases)
             .set({ status: "cancelled", accessEndsOn })
             .where(eq(passPurchases.id, passId));
+          yield* cancelPassUnlimitedAutoRenewal(passId, now);
           return yield* insertPassChange(
             input,
             actor,

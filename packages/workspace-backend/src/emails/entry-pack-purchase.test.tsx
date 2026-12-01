@@ -1,17 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { locales } from "@deskohub/i18n/paraglide/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect } from "effect";
-import { type Locale, locales, m } from "@/features/i18n";
-import { orderIdSchema } from "@/features/order";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   getEntryPackPrice,
   getEntryPackValidity,
   getUnlimitedPassPrice,
-} from "@/features/passes/pass-offer";
-import { getUnlimitedPassEndDate } from "@/features/passes/unlimited-pass";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { currencyCZK } from "@/shared/money/currencies";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/features/passes/pass-offer";
+import { getUnlimitedPassEndDate } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
+import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Effect } from "effect";
+import { renderWorkspaceEmail } from "../shared/backend/email/render-react-email";
 import { EntryPackGiftInvitationEmail } from "./entry-pack-gift-invitation";
 import { EntryPackPurchaseEmail } from "./entry-pack-purchase";
 
