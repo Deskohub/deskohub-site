@@ -21,7 +21,6 @@ import { CheckoutAnalyticsLive } from "./backend/analytics/checkout-analytics-li
 import { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
 import { LatePaymentVerificationService } from "./backend/payment/late-payment-verification.service";
-import { checkoutPaymentProviderMode } from "./backend/payment/payment-provider-selection";
 import { ProviderPaymentFinalizationService } from "./backend/payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
@@ -51,8 +50,8 @@ const inventory = AdvisoryAvailabilityInventory.Provider.pipe(
  */
 export const ContainerCheckoutStatus = Layer.unwrap(
   Effect.gen(function* () {
-    const mode = yield* checkoutPaymentProviderMode;
-    const { providers, timeout } = yield* getProviderRuntime(mode);
+    // The API has no preview bypass secret, so mock payments stay off.
+    const { providers, timeout } = yield* getProviderRuntime("nexi");
     const verificationTimeout = Duration.millis(timeout);
     const payments = Layer.mergeAll(
       orderHandlers(ConfiguredCloudTasksPublisher),
