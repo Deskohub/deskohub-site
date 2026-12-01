@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Match, Option, Schema } from "effect";
 import { fulfillmentStates, paymentStates } from "@/db/schema";
 import {
@@ -23,7 +24,6 @@ import {
   defineSignedInAgentTool,
   getAgentToolLocale,
 } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import { agentToolMoneySchema, toAgentToolMoney } from "./agent-tool-money";
 
 const inputSchema = Schema.Struct({
