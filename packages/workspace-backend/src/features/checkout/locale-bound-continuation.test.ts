@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Logger } from "effect";
+import { Data, Effect, Logger } from "effect";
 import {
   findLocaleBoundContinuation,
   type LocaleBoundContinuation,
@@ -24,6 +24,10 @@ const apply = async (
   return { applied, warnings };
 };
 
+class SyntheticVerifierFailure extends Data.TaggedError(
+  "SyntheticVerifierFailure"
+) {}
+
 describe("preferenceApplyingTo", () => {
   test.each([
     {
@@ -34,7 +38,7 @@ describe("preferenceApplyingTo", () => {
     },
     {
       name: "fails",
-      verify: () => Effect.fail(new Error("synthetic runtime failure")),
+      verify: () => Effect.fail(new SyntheticVerifierFailure()),
     },
     {
       name: "dies",
