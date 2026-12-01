@@ -1,5 +1,6 @@
 import "server-only";
 
+import { accountStateCapabilitiesForRun } from "@deskohub/workspace-backend/features/account/backend/account-state-capabilities";
 import { answerFileDownload } from "@deskohub/workspace-backend/features/customer-api/customer-file-download";
 import {
   type AccountPasskey,
@@ -24,7 +25,6 @@ import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { AccountDataExportService } from "@/features/account/backend/account-data-export.service";
 import { loadAccountState } from "@/features/account/backend/account-state";
-import { accountStateCapabilitiesForRun } from "@/features/account/backend/account-state-capabilities";
 import { CustomerAgentConnections } from "@/features/account/backend/auth/customer-agent-connections.service";
 import { requestCurrentAccountDeletion } from "@/features/account/backend/current-account-deletion";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
