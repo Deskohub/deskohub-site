@@ -5,10 +5,12 @@ import {
   type EmailMessage,
   EmailServiceTag,
 } from "@deskohub/email";
+import { testEmailAddress } from "@deskohub/test-email";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer } from "effect";
+import { workspaceDefaultFromAddress } from "../../../shared/backend/config/email.config";
 import {
   sendUnlimitedAutoRenewalCancellationEmail,
   unlimitedAutoRenewalCancellationEmailKind,
@@ -24,10 +26,11 @@ const lastPaidDay = plainDateStringSchema.make("2026-12-30");
 describe("sendUnlimitedAutoRenewalCancellationEmail", () => {
   test("sends a transactional confirmation email with idempotency key and Prague timestamp", async () => {
     const sent: EmailMessage[] = [];
+    const recipientEmail = testEmailAddress("customer");
     const emailLayer = Layer.mergeAll(
       Layer.succeed(EmailConfigTag, {
         defaultFrom: {
-          email: "reservations@workspace.deskohub.cz",
+          email: workspaceDefaultFromAddress,
           name: "Deskohub Workspace",
         },
         apiKey: undefined,
@@ -50,7 +53,7 @@ describe("sendUnlimitedAutoRenewalCancellationEmail", () => {
       sendUnlimitedAutoRenewalCancellationEmail({
         orderId,
         paymentAttemptId,
-        recipient: { email: "customer@deskohub.test", name: "Ada Lovelace" },
+        recipient: { email: recipientEmail, name: "Ada Lovelace" },
         locale: "en-US",
         cancelledAt,
         lastPaidDay,
@@ -61,11 +64,11 @@ describe("sendUnlimitedAutoRenewalCancellationEmail", () => {
     expect(sent).toHaveLength(1);
     const [message] = sent;
     expect(message?.from).toEqual({
-      email: "reservations@workspace.deskohub.cz",
+      email: workspaceDefaultFromAddress,
       name: "Deskohub Workspace",
     });
     expect(message?.to).toEqual({
-      email: "customer@deskohub.test",
+      email: recipientEmail,
       name: "Ada Lovelace",
     });
     expect(message?.idempotencyKey).toBe(
