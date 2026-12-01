@@ -4,6 +4,12 @@ import type {
   DotyposReservationId,
 } from "@deskohub/dotypos";
 import {
+  type AdministrationBookingDetail,
+  type AdministrationBookingListInput,
+  type AdministrationBookingPage,
+  makeAdministrationBookingReads,
+} from "@deskohub/workspace-backend/features/administration/administration-booking-reads";
+import {
   type AdministrationCustomerActivity,
   type AdministrationCustomerExportInput,
   type AdministrationCustomerListInput,
@@ -11,6 +17,11 @@ import {
   type CustomerReservationsInput,
   makeAdministrationCustomerReads,
 } from "@deskohub/workspace-backend/features/administration/administration-customer-reads";
+import {
+  type AdministrationOverview,
+  type AdministrationOverviewSource,
+  makeAdministrationOverviewReads,
+} from "@deskohub/workspace-backend/features/administration/administration-overview-reads";
 import {
   type AdministrationCustomerSummary,
   type AdministrationReservationActivity,
@@ -28,17 +39,6 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
-  type AdministrationBookingDetail,
-  type AdministrationBookingListInput,
-  type AdministrationBookingPage,
-  makeAdministrationBookingReads,
-} from "./administration-booking-reads";
-import {
-  type AdministrationOverview,
-  type AdministrationOverviewSource,
-  makeAdministrationOverviewReads,
-} from "./administration-overview-reads";
-import {
   type AdministrationReservationDetail,
   type AdministrationReservationExportInput,
   type AdministrationReservationPage,
@@ -55,6 +55,11 @@ import type { AdministrationListSourceUnavailableError } from "./provider-read-p
 import type { AdministrationReservationProduct } from "./reservation-product";
 
 export type {
+  AdministrationBookingDetail,
+  AdministrationBookingListInput,
+  AdministrationBookingPage,
+} from "@deskohub/workspace-backend/features/administration/administration-booking-reads";
+export type {
   AdministrationCustomerActivity,
   AdministrationCustomerExportInput,
   AdministrationCustomerListInput,
@@ -63,6 +68,12 @@ export type {
   AdministrationCustomerReservationActivityCategory,
   AdministrationCustomerTransaction,
 } from "@deskohub/workspace-backend/features/administration/administration-customer-reads";
+export {
+  type AdministrationOverview,
+  type AdministrationOverviewMetric,
+  type AdministrationOverviewSource,
+  getAdministrationReservationOverview,
+} from "@deskohub/workspace-backend/features/administration/administration-overview-reads";
 export type {
   AdministrationBookingSummary,
   AdministrationCustomerSummary,
@@ -71,17 +82,6 @@ export type {
   AdministrationReservationActivityDate,
   AdministrationReservationSummary,
 } from "@deskohub/workspace-backend/features/administration/administration-read-core";
-export type {
-  AdministrationBookingDetail,
-  AdministrationBookingListInput,
-  AdministrationBookingPage,
-} from "./administration-booking-reads";
-export {
-  type AdministrationOverview,
-  type AdministrationOverviewMetric,
-  type AdministrationOverviewSource,
-  getAdministrationReservationOverview,
-} from "./administration-overview-reads";
 export type {
   AdministrationReservationAccessGrant,
   AdministrationReservationDetail,
