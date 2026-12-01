@@ -1,5 +1,7 @@
 import "server-only";
 
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { toClosedStandardJSONSchemaV1 } from "@deskohub/workspace-domain/shared/utils/closed-json-schema";
 import { Effect, Schema } from "effect";
 import { customerPassesAgentScope } from "@/features/account/agent-scopes";
 import type { Locale } from "@/features/i18n";
@@ -8,9 +10,7 @@ import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes
 import type { QuoteSelection } from "@/features/reservation/backend/booking-selection";
 import { buildEntryPackBookingQuote } from "@/features/reservation/backend/entry-pack-booking";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
-import { toClosedStandardJSONSchemaV1 } from "@/shared/utils/closed-json-schema";
 import { type AgentTool, hasAgentToolArgument } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 
 export const passFundingScope = {
   argument: "pass_id",

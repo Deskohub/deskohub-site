@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Schema, Struct } from "effect";
 import bookingWidgetHtml from "@/features/agent-tools/booking-widget/generated/booking-widget.html" with {
   type: "text",
@@ -10,7 +11,6 @@ import {
   defineAgentTool,
   getAgentToolLocale,
 } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import type { AgentToolView } from "./agent-tool-view";
 import { loadAgentOfferings } from "./list-offerings.tool";
 import { completeSelectionFields } from "./quote-selection";

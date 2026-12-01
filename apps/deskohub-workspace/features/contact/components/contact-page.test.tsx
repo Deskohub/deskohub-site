@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { renderToStaticMarkup } from "react-dom/server";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import { locales, m } from "@/features/i18n";
 
 mock.module("@/features/contact/components/contact-form", () => ({
@@ -15,6 +15,5 @@ for (const locale of locales) {
 
     expect(html).toContain(m.contactOpeningHoursLabel({}, { locale }));
     expect(html).toContain(getPublicOpeningHours(locale));
-    expect(html).toContain("17:00");
   });
 }

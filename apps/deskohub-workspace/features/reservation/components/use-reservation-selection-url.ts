@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  type ReservationSelectionSearchParams,
+  setReservationSelectionSearchParams,
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
 import { Struct } from "effect";
 import { useEffect, useEffectEvent, useRef } from "react";
 import {
@@ -8,10 +12,6 @@ import {
   type FieldValues,
   useWatch,
 } from "react-hook-form";
-import {
-  type ReservationSelectionSearchParams,
-  setReservationSelectionSearchParams,
-} from "@/features/reservation/reservation-checkout-query";
 
 /** The form's current selection: the fields its selection link names. */
 export function useWatchedSelection<

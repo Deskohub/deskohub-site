@@ -9,16 +9,16 @@ import {
   type CustomerOffering,
   customerAvailabilityReplacementHeader,
 } from "@deskohub/workspace-customer-api";
-import { Data, Effect, Layer, Match, Option, Struct } from "effect";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import type { AdvertisedPrice } from "@/features/checkout/advertised-price";
-import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
-import { loadPublicOfferings } from "@/features/checkout/backend/checkout/public-offerings";
-import { getMeetingRoomCheckoutSummary } from "@/features/checkout/checkout-summary-meeting-room";
+import type { AdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getPublicOpeningHours,
   type PublicOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Data, Effect, Layer, Match, Option, Struct } from "effect";
+import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
+import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
+import { loadPublicOfferings } from "@/features/checkout/backend/checkout/public-offerings";
+import { getMeetingRoomCheckoutSummary } from "@/features/checkout/checkout-summary-meeting-room";
 import { getReservationQuoteDiscount } from "@/features/checkout/reservation-quote-schema";
 import type { Locale } from "@/features/i18n";
 import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
@@ -35,10 +35,11 @@ import {
 } from "@/features/reservation/backend/workspace-availability-loader";
 import { getBookableDates } from "@/features/reservation/bookable-dates";
 import {
+  canCoworkTierHaveOvernightStay,
   getOvernightStayTimes,
-  overnightCoworkStayTier,
 } from "@/features/reservation/cowork-stay";
 import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
+import { getCoworkDayHours } from "@/features/reservation/open-space-hours";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import {
@@ -423,8 +424,9 @@ const toCustomerOffering = (
         advertisedPrice,
         bookableDates,
         addOns: cowork.addOns,
+        dayHours: getCoworkDayHours(cowork.tier),
         ...(overnightStayOffered &&
-          cowork.tier === overnightCoworkStayTier && {
+          canCoworkTierHaveOvernightStay(cowork.tier) && {
             overnightStay: getOvernightStayTimes(),
           }),
       }),

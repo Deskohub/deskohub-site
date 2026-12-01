@@ -11,11 +11,11 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { Schema } from "effect";
 import type { MeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
-import { getOfficeReservationIntervalInput } from "@/features/reservation/office-reservation";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import { outcomeOf } from "@/shared/testing/promise-outcome.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";

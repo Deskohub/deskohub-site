@@ -1,3 +1,4 @@
+import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
 import "server-only";
 
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
@@ -48,7 +49,6 @@ import { recoverEntryPackGiftClaims } from "./entry-pack-gift";
 import { getHeldEntryPackStatus, listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
 import { readBoughtPassGifts, readHeldPassGiftBuyers } from "./pass-gift-reads";
-import { loadUnlimitedAccess } from "./unlimited-access";
 import { getUnlimitedPassCoverageTiers } from "./unlimited-pass-window";
 
 export class CustomerPassesClosed extends Data.TaggedError(
@@ -240,10 +240,7 @@ export const getCustomerPassBookingOptions = Effect.fn(
         )
       : [];
   const usablePacks = booking.packs.filter(
-    (pack) =>
-      entryPackCoversDate(pack, date) &&
-      !coveredTiers.has(pack.tier) &&
-      (selection.stay !== "overnight" || pack.tier !== "open-space")
+    (pack) => entryPackCoversDate(pack, date) && !coveredTiers.has(pack.tier)
   );
   const canUseEntry = date >= today && !booking.claimedDates.includes(date);
   const suggested = canUseEntry
@@ -296,7 +293,7 @@ export const getCustomerUnlimitedAccessPath = Effect.fn(
 export const getCustomerUnlimitedAccess = Effect.fn("CustomerPasses.todayCode")(
   function* (passId: OrderId) {
     yield* requireCustomerPassAccount();
-    const access = yield* loadUnlimitedAccess(passId);
+    const access = yield* loadCurrentCustomerUnlimitedAccess(passId);
     if (access.state === "not-found" || access.state === "sign-in") {
       return yield* new HeldPassNotFound({});
     }

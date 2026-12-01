@@ -13,6 +13,7 @@ import type {
   CustomerProfileSave,
 } from "@deskohub/workspace-customer-api";
 import { Context, Data, Effect, Layer, Option, Schedule } from "effect";
+import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import { MissingDotyposId } from "../../../shared/backend/missing-dotypos-id";
 
 /** A profile update or reactivation addressed a Dotypos customer that does not exist. */
@@ -347,4 +348,7 @@ export class CustomerDotyposAdapter extends Context.Service<
       } satisfies ICustomerDotyposAdapter;
     })
   );
+
+  /** The adapter over the Workspace's Dotypos connection. */
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDotyposLayer));
 }

@@ -18,6 +18,7 @@ import type {
 } from "@deskohub/dotypos/generated";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import { parsePhoneNumber } from "@deskohub/phone-number";
+import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
 import { Effect, Layer, Logger, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { splitCustomerName } from "@/features/checkout/backend/reservation/dotypos-customer-policy";
@@ -28,7 +29,6 @@ import {
   workspaceTableReservationTableTag,
 } from "@/features/checkout/backend/reservation/workspace-table-selection";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
-import { getOfficeReservationSeatCapacity } from "@/features/office/backend/office-reservation-capacity";
 import { decodeTeamTableCandidates } from "@/features/team-table/backend/team-table-capacity";
 import type { DatasourceConfig } from "../config";
 import {

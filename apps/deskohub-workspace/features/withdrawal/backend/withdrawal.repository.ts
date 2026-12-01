@@ -1,6 +1,5 @@
 export {
   type ContractWithdrawal,
-  toContractWithdrawal,
   type WithdrawalSettlementStep,
   withdrawalSettlementSteps,
   withdrawalStepDoneAt,

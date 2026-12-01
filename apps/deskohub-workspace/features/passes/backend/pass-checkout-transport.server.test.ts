@@ -85,7 +85,9 @@ mock.module(
     }),
   })
 );
+const passPaymentTermsModule = await import("./pass-payment-terms.server");
 mock.module("./pass-payment-terms.server", () => ({
+  ...passPaymentTermsModule,
   passCheckoutTerms: () => [],
 }));
 const referralModule = await import(

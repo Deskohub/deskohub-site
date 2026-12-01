@@ -16,6 +16,9 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -36,8 +39,6 @@ import {
 } from "@/features/customer-api/customer-api.test-utils";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { ReservationAccessService } from "@/features/reservation-access";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
@@ -50,7 +51,6 @@ import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { PassTier } from "../pass-offer";
 import { unlimitedAccessTokenQueryParam } from "../unlimited-access";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
-import { loadUnlimitedAccess } from "./unlimited-access";
 import {
   createUnlimitedAccessUrl,
   exchangeUnlimitedAccessToken,
@@ -59,7 +59,6 @@ import {
 const firstDay = "2030-03-31"; // Prague moves to summer time on this date.
 const nextDay = "2030-04-01";
 const during = Temporal.Instant.from("2030-03-31T11:00Z");
-const openSpaceClosing = Temporal.Instant.from("2030-03-31T15:00Z");
 const nextMidnight = Temporal.Instant.from("2030-03-31T22:00Z");
 const syntheticPin = AlgoPinSchema.make("246813579");
 
@@ -177,7 +176,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
 
       return Effect.runPromise(
-        loadUnlimitedAccess(orderId, provider.accessCookie).pipe(
+        loadCurrentCustomerUnlimitedAccess(orderId, provider.accessCookie).pipe(
           Effect.provide(
             Layer.mergeAll(
               database.layer,
@@ -304,7 +303,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           Temporal.Instant.from("2030-03-30T22:59:59Z"),
           provider
         )
-      ).toMatchObject({ state: "closed", day: 30, totalDays: 30 });
+        // The fixture books only the first two days, so day 30 asks to retry.
+      ).toMatchObject({
+        state: "retry",
+        day: 30,
+        totalDays: 30,
+        validUntil: firstDay,
+        continuesTomorrow: false,
+      });
       expect(reads).toEqual([]);
 
       expect(
@@ -739,7 +745,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ).toMatchObject({
         state: "available",
         code: syntheticPin,
-        endsAt: openSpaceClosing,
+        endsAt: nextMidnight,
       });
       await reassignToHolder(orderId);
 
@@ -856,7 +862,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         state: "available",
         day: 1,
         code: syntheticPin,
-        endsAt: openSpaceClosing,
+        endsAt: nextMidnight,
       });
       expect(
         await load(
@@ -868,8 +874,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       ).toMatchObject({ state: "available", code: syntheticPin });
       expect(
-        await load(orderId, "open-space", buyer, openSpaceClosing, provider)
-      ).toMatchObject({ state: "closed", continuesTomorrow: true });
+        await load(
+          orderId,
+          "open-space",
+          buyer,
+          nextMidnight.subtract({ nanoseconds: 1 }),
+          provider
+        )
+      ).toMatchObject({ state: "available", day: 1, code: syntheticPin });
       expect(issued).toBe(1);
       expect(
         await load(orderId, "open-space", buyer, nextMidnight, provider)
@@ -882,21 +894,42 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(rows).toHaveLength(2);
     });
 
-    test("withholds a code when issuance completes across the closing boundary", async () => {
+    test("withholds a code when issuance crosses midnight into the next pass day", async () => {
       const { orderId } = await seedPass("open-space");
       const access = await load(
         orderId,
         "open-space",
         buyer,
-        openSpaceClosing.subtract({ seconds: 1 }),
+        nextMidnight.subtract({ seconds: 1 }),
         {
           issue: () =>
-            TestClock.setTime(openSpaceClosing.epochMilliseconds).pipe(
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
               Effect.andThen(issue())
             ),
         }
       );
-      expect(access).toMatchObject({ state: "closed" });
+      expect(access).toMatchObject({ state: "retry" });
+      expect(access).not.toHaveProperty("code");
+    });
+
+    test("withholds a code when issuance completes across the final midnight", async () => {
+      const { orderId } = await seedPass("open-space", false, {
+        start: firstDay,
+        end: nextDay,
+      });
+      const access = await load(
+        orderId,
+        "open-space",
+        buyer,
+        nextMidnight.subtract({ seconds: 1 }),
+        {
+          issue: () =>
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
+              Effect.andThen(issue())
+            ),
+        }
+      );
+      expect(access).toMatchObject({ state: "ended", validUntil: nextDay });
       expect(access).not.toHaveProperty("code");
     });
 
@@ -918,17 +951,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(access).not.toHaveProperty("code");
     });
 
-    test("shows closed when the venue read fails at the Open Space cutoff", async () => {
-      const { orderId } = await seedPass("open-space");
+    test("shows ended when the venue read fails at the final Open Space midnight", async () => {
+      const { orderId } = await seedPass("open-space", false, {
+        start: firstDay,
+        end: nextDay,
+      });
       const access = await load(
         orderId,
         "open-space",
         buyer,
-        openSpaceClosing.subtract({ seconds: 1 }),
+        nextMidnight.subtract({ seconds: 1 }),
         {
           issue: () => Effect.die("Unexpected issuance"),
           readReservation: () =>
-            TestClock.setTime(openSpaceClosing.epochMilliseconds).pipe(
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
               Effect.andThen(
                 new DotyposRejected({
                   operation: "getReservationWithoutCustomer",
@@ -940,10 +976,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             ),
         }
       );
-      expect(access).toMatchObject({
-        state: "closed",
-        continuesTomorrow: true,
-      });
+      expect(access).toMatchObject({ state: "ended", validUntil: nextDay });
       expect(access).not.toHaveProperty("code");
     });
 

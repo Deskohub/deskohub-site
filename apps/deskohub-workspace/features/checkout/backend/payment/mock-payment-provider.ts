@@ -4,7 +4,13 @@ import {
   type MockPaymentCapability,
   makeMockPaymentProvider as make,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
-import { isMockPaymentPreview } from "./payment-provider-selection";
+import { Effect } from "effect";
+import { paymentProviderSettings } from "./payment-provider-selection";
+
+const isMockPaymentPreview = Effect.map(
+  paymentProviderSettings,
+  ({ mockPreview }) => mockPreview
+);
 
 export {
   isMockPaymentCapability,

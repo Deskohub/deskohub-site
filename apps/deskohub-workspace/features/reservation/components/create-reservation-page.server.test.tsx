@@ -1,16 +1,27 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import {
   getCoworkBookingPasses,
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  type NormalizedCoworkReservationOrder,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import type {
+  CustomerLastReservationForKind,
+  ReservationCheckoutAccount,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import { makeOfficePayRouteFixture } from "@/features/checkout/backend/checkout/office-pay-route.test-utils";
 import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import type { CoworkCustomerPasses } from "@/features/cowork/backend/cowork-customer-passes";
@@ -20,17 +31,6 @@ import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate
 import { orderIdSchema } from "@/features/order";
 import type { HeldEntryPack } from "@/features/passes/backend/held-entry-packs";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
-import type {
-  CustomerLastReservationForKind,
-  ReservationCheckoutAccount,
-} from "@/features/reservation/reservation-existing-customer";
-import { normalizedTableReservationOrderSchema } from "@/features/reservation/table-reservation";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
@@ -183,7 +183,7 @@ const {
   "@/features/reservation/backend/checkout-contact-return-state"
 );
 const { checkoutContactQueryParam } = await import(
-  "@/features/reservation/reservation-checkout-contact"
+  "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact"
 );
 
 const checkoutAccount = {

@@ -1,14 +1,14 @@
 "use client";
 
-import { useQueries } from "@tanstack/react-query";
-import { Array as EffectArray } from "effect";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceKeys,
   advertisedPriceRequestBatchSize,
   advertisedPriceRequestEquals,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { useQueries } from "@tanstack/react-query";
+import { Array as EffectArray } from "effect";
 import { getAdvertisedPrices } from "@/features/reservation/actions/get-advertised-price";
 
 type PendingAdvertisedPrice = {

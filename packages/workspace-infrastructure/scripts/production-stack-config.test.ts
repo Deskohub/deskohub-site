@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import { productionStackConfig } from "./production-stack-config";
+import {
+  backendPlainVariables,
+  optionalSecrets,
+  productionStackConfig,
+} from "./production-stack-config";
 
 const inputs = {
   stateBucket: "deskohub-workspace-production-workspace-state",
@@ -307,4 +311,23 @@ test("fails the deploy job on an accounting key ID without its version", () => {
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
   });
   expect(result.exitCode).not.toBe(0);
+});
+
+test("the production deploy job passes every optional secret version and plain setting to the stack config", async () => {
+  const workflow = await Bun.file(
+    new URL(
+      "../../../.github/workflows/deploy-workspace-production.yml",
+      import.meta.url
+    )
+  ).text();
+  const passed = (name: string) =>
+    workflow.includes(`      ${name}: \${{ vars.${name} }}\n`);
+  for (const name of [
+    ...optionalSecrets.map((secret) => secret.versionVariable),
+    ...backendPlainVariables,
+    "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+    "GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION",
+  ]) {
+    expect({ name, passed: passed(name) }).toEqual({ name, passed: true });
+  }
 });

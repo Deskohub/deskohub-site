@@ -10,6 +10,13 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import { officeReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type {
+  ReservationCheckoutCustomerForm,
+  ReservationExistingCustomerForm,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -36,14 +43,7 @@ import {
   preparePayStateInputSchema,
 } from "@/features/reservation/actions/prepare-pay-state.schema";
 import type { CheckoutSubmission } from "@/features/reservation/components/use-reservation-checkout";
-import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
-import { officeReservationDefaultValues } from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import type {
-  ReservationCheckoutCustomerForm,
-  ReservationExistingCustomerForm,
-} from "@/features/reservation/reservation-existing-customer";
-import { reservationOrderIssuanceSchema } from "@/features/reservation/reservation-order";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { moneyWithValue } from "@/shared/money/money";
 import {

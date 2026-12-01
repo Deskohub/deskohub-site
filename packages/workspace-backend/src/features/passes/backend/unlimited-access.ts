@@ -5,6 +5,7 @@ import type { UnlimitedAccessView } from "@deskohub/workspace-domain/features/pa
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import { holdsOpenSpaceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
@@ -19,6 +20,7 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { hasVerifiedActiveLogin } from "../../account/backend/verified-active-login";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import { ReservationAccessService } from "../../reservation-access/backend/reservation-access.service";
@@ -312,8 +314,8 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
       record?.status === "CONFIRMED" &&
       record.id === access.dotyposId &&
       record._tableId === access.tableId &&
-      booked?.startsAt.equals(access.bounds.startsAt) &&
-      booked.endsAt.equals(access.bounds.endsAt);
+      booked !== undefined &&
+      holdsOpenSpaceDayOrExact(access.view.tier, access.bounds, booked);
 
     const deskLabel =
       !matchesBooking || access.view.tier === "open-space"
@@ -362,3 +364,22 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     };
   }
 );
+
+/** Whether a booked day holds the expected bounds, legacy Open Space days included. */
+const holdsOpenSpaceDayOrExact = (
+  tier: string,
+  expected: Parameters<typeof holdsOpenSpaceDay>[0],
+  booked: Parameters<typeof holdsOpenSpaceDay>[1]
+) =>
+  tier === "open-space"
+    ? holdsOpenSpaceDay(expected, booked)
+    : booked.startsAt.equals(expected.startsAt) &&
+      booked.endsAt.equals(expected.endsAt);
+
+export const loadCurrentCustomerUnlimitedAccess = (
+  orderId: OrderId,
+  accessCookie?: string
+) =>
+  Effect.flatMap(CurrentCustomerAccount, ({ requireActive }) =>
+    loadUnlimitedAccess(orderId, accessCookie, requireActive)
+  );

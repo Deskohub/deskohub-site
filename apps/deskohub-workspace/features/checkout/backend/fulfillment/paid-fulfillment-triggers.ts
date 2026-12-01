@@ -1,5 +1,5 @@
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Layer } from "effect";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { FulfillmentLedger } from "./fulfillment-ledger.repository";
 import { processPaidFulfillmentMessage } from "./paid-fulfillment-queue-consumer";
 import { reconcileStalledPaidFulfillments } from "./paid-fulfillment-reconciliation";

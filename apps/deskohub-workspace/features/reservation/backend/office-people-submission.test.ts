@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Schema } from "effect";
 import {
   type ReservationOrderData,
   reservationOrderSchema,
-} from "@/features/reservation/reservation-order";
+} from "@deskohub/workspace-domain/features/reservation/reservation-order";
+import { Effect, Schema } from "effect";
 import { validateSubmittedOfficePeople } from "./office-people-submission";
 
 const officeDay = Temporal.Now.plainDateISO().add({ days: 7 }).toString();

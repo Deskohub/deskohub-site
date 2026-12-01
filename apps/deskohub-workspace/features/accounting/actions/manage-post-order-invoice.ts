@@ -1,8 +1,8 @@
 "use server";
 
+import { managePostOrderInvoiceSchema } from "@deskohub/workspace-domain/features/accounting/post-order-invoice";
 import { Effect } from "effect";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
-import { managePostOrderInvoiceSchema } from "@/features/accounting/post-order-invoice";
 import { m } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";

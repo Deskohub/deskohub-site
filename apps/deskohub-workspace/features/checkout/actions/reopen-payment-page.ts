@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 import { updateTag } from "next/cache";
 import { liveCheckoutPaymentPage } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
-import { isMockPaymentEnabled } from "@/features/checkout/backend/payment/payment-provider-selection";
+import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -34,12 +34,13 @@ const reopenPaymentPageAction = defineWorkspaceAction(
       yield* currentRequestHeaders,
       input.locale
     );
+    const { mockEnabled } = yield* paymentProviderSettings;
     const { result, invalidated } = yield* withWorkspaceRpcClient(
       caller,
       preview,
       (client) =>
         client.reopenPaymentPage(
-          isMockPaymentEnabled()
+          mockEnabled
             ? { orderId: input.orderId, mockPayments: true }
             : { orderId: input.orderId }
         ),

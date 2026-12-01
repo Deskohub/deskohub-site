@@ -96,7 +96,6 @@ export const getFaqGroups = (
   { occupancy, officesOffered }: FaqFacts
 ): ReadonlyArray<FaqGroup> => {
   const { address } = workspaceSiteConstants.location;
-  const until = workspaceSiteConstants.openingHours.openSpaceUsableUntil;
   const dayPrice = (tier: "open-space" | "reserved-desk") =>
     formatMoney(getWorkspaceProductByTier(tier).price, locale);
 
@@ -108,7 +107,7 @@ export const getFaqGroups = (
         paragraph(
           "desks",
           m.faqQuestionDesks({}, { locale }),
-          m.faqAnswerDesks({ until }, { locale })
+          m.faqAnswerDesks({}, { locale })
         ),
         paragraph(
           "price",
@@ -124,7 +123,7 @@ export const getFaqGroups = (
         paragraph(
           "opening-hours",
           m.faqQuestionOpeningHours({}, { locale }),
-          m.faqAnswerOpeningHours({ until }, { locale })
+          m.faqAnswerOpeningHours({}, { locale })
         ),
         paragraph(
           "several-days",

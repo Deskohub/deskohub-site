@@ -1,10 +1,10 @@
 import {
   getPublicCatalogOfferings,
   type PublicCatalogOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { joinSentences } from "@deskohub/workspace-domain/shared/utils/sentences";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { type Locale, m } from "@/features/i18n";
-import { joinSentences } from "@/shared/utils/sentences";
 import {
   type WorkspaceOpeningHours,
   workspaceSiteConstants,

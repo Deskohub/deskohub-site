@@ -8,6 +8,13 @@ import {
   disclosedCredentials,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import {
+  AgentToolError,
+  administrationAgentToolErrorResultSchema,
+  decodeAdministrationError,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { toClosedStandardJSONSchemaV1 } from "@deskohub/workspace-domain/shared/utils/closed-json-schema";
+import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   Context,
@@ -36,14 +43,7 @@ import {
   type AgentToolAttachment,
   AgentToolReply,
 } from "@/features/agent-tools/agent-tool";
-import {
-  AgentToolError,
-  administrationAgentToolErrorResultSchema,
-  decodeAdministrationError,
-} from "@/features/agent-tools/agent-tool-error";
 import type { CustomerAgentCaller } from "@/features/agent-tools/customer-agent-caller";
-import { toClosedStandardJSONSchemaV1 } from "@/shared/utils/closed-json-schema";
-import { getFirstInvalidFieldPath } from "@/shared/utils/schema-issue";
 import {
   AdministrationAgentDocuments,
   type AdministrationDocumentLink,

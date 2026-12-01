@@ -9,6 +9,14 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type AdvertisedPrice,
+  type AdvertisedPriceRequest,
+  advertisedPriceKeys,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import { coworkReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getCoworkPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -28,11 +36,6 @@ import {
   mockAgentToolEndpoint,
   publishedQuoteTool,
 } from "@/features/agent-tools/webmcp/webmcp.test-utils";
-import {
-  type AdvertisedPrice,
-  type AdvertisedPriceRequest,
-  advertisedPriceKeys,
-} from "@/features/checkout/advertised-price";
 import {
   buildCoworkCheckoutSummary,
   buildCoworkReservationQuote,
@@ -56,10 +59,7 @@ import {
   mockReservationCheckoutStep,
 } from "@/features/reservation/components/reservation-checkout-step.test-utils";
 import { mockCheckoutEmailVerification } from "@/features/reservation/components/use-checkout-email-verification.test-utils";
-import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import { coworkReservationDefaultValues } from "@/features/reservation/cowork-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { getCoworkPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import {
   getCoworkAvailabilityQueries,
   getWorkspaceAvailabilityRange,
@@ -3014,12 +3014,12 @@ describe("CoworkReservationForm advertised pricing", () => {
       expect(overnightTimes(view)).toBeNull();
     });
 
-    test("offers the stay choice for a Reserved Desk only", async () => {
+    test("offers the stay choice for Open Space and Reserved Desk", async () => {
       const view = renderForm({
         overnightStayOffered: true,
         initialValues: { ...reservedDeskFormValues(), entryTier: "open-space" },
       });
-      expect(overnightSwitch(view)).toBeNull();
+      expect(overnightSwitch(view)).not.toBeNull();
 
       await act(async () => fireEvent.click(tierRadio(view, "reserved-desk")));
 
@@ -3205,7 +3205,7 @@ describe("CoworkReservationForm advertised pricing", () => {
       }
     });
 
-    test("switching to Open Space drops the stay from the link, the availability and the order", async () => {
+    test("switching to Open Space keeps the overnight stay in the link, the availability and the order", async () => {
       window.history.replaceState(
         null,
         "",
@@ -3219,25 +3219,25 @@ describe("CoworkReservationForm advertised pricing", () => {
 
       await act(async () => fireEvent.click(tierRadio(view, "open-space")));
 
-      expect(overnightSwitch(view)).toBeNull();
-      expect(overnightTimes(view)).toBeNull();
+      expect(isOvernight(view)).toBe(true);
       await waitFor(() => {
         expect(
           new URL(window.location.href).searchParams.get("entryTier")
         ).toBe("open-space");
+        expect(
+          availabilityRequests.some(
+            (params) =>
+              params.get("entryTier") === "open-space" &&
+              params.get("stay") === "overnight"
+          )
+        ).toBe(true);
       });
-      expect(linkedStay()).toBeNull();
-      const openSpaceRequests = availabilityRequests.filter(
-        (params) => params.get("entryTier") === "open-space"
-      );
-      expect(openSpaceRequests.length).toBeGreaterThan(0);
-      expect(openSpaceRequests.some((params) => params.has("stay"))).toBe(
-        false
-      );
+      expect(linkedStay()).toBe("overnight");
 
-      const reservation = await submitReservation(view);
-      expect(reservation).toMatchObject({ entryTier: "open-space" });
-      expect(reservation?.stay).toBeUndefined();
+      expect(await submitReservation(view)).toMatchObject({
+        entryTier: "open-space",
+        stay: "overnight",
+      });
     });
   });
 

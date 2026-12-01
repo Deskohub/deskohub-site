@@ -1,4 +1,3 @@
-export type { SalesCalendarId } from "./google-calendar.config";
 export {
   CalendarResourceConfig,
   CalendarResourceConfigLive,

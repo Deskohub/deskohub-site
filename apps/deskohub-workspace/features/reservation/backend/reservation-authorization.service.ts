@@ -1,8 +1,10 @@
+import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { ReservationAuthorizationUnavailableError } from "@deskohub/workspace-backend/features/reservation/backend/reservation-authorization-error";
 import {
   authorizeReservationCustomer,
   unlessReservationAccountDenied,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-customer-authorization";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { CustomerAccountReservationOwnership } from "@/features/account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
@@ -18,12 +20,10 @@ import {
   openReservationAccessCookie,
   type ReservationAccessCookieOptions,
 } from "./reservation-access-cookie";
-import { openReservationAccessToken } from "./reservation-access-token";
 import {
   openReservationInvitationCookie,
   openReservationInvitationToken,
 } from "./reservation-invitation-capability";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 export { ReservationAuthorizationUnavailableError };
 

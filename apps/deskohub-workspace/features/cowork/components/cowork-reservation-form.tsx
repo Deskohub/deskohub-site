@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   type CoworkEntryPacks,
   entryPackIsAvailableOn,
@@ -9,7 +10,23 @@ import {
   type InitialCoworkEntryPack,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import {
+  getCoworkAddOnAmount,
+  getCoworkTierOptionPrice,
+} from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  type CoworkReservationData,
+  type CoworkReservationInput,
+  coworkReservationSchema,
+  getAllowedMonitorOptionsForCoworkTier,
+  getCoworkCurrentReservationOrder,
+  getCoworkReservationDefaultValues,
+  type NormalizedCoworkReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import {
   AlertTriangle,
+  Armchair,
   Clock3,
   Coffee,
   Monitor,
@@ -21,7 +38,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
 import { preload } from "react-dom";
 import { type Control, useForm } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import {
   getWorkspaceProductCoffeeLinePriceForTier,
@@ -73,26 +89,11 @@ import {
   useReservationSelectionUrl,
   useWatchedSelection,
 } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  getCoworkAddOnAmount,
-  getCoworkTierOptionPrice,
-} from "@/features/reservation/cowork-advertised-price";
-import {
-  type CoworkReservationData,
-  type CoworkReservationInput,
-  coworkReservationSchema,
-  getAllowedMonitorOptionsForCoworkTier,
-  getCoworkCurrentReservationOrder,
-  getCoworkReservationDefaultValues,
-  type NormalizedCoworkReservationOrder,
-} from "@/features/reservation/cowork-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import {
   formatReservationInputDate,
   getCurrentWorkspaceDate,
 } from "@/features/reservation/reservation-date";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import {
   FormControl,
@@ -242,7 +243,7 @@ export function CoworkReservationForm({
     stay: selectedStay,
   } = selection;
   const offersStayChoice =
-    overnightStayOffered && selectedTier === overnightCoworkStayTier;
+    overnightStayOffered && canCoworkTierHaveOvernightStay(selectedTier);
   const isOvernightStay = offersStayChoice && selectedStay === "overnight";
   useReservationSelectionUrl(coworkSelectionLink, selection);
   const allowedMonitorOptions =
@@ -463,8 +464,8 @@ export function CoworkReservationForm({
                 onChange={(tier) => {
                   const change = () => {
                     field.onChange(tier);
-                    // Only a Reserved Desk offers an overnight stay.
-                    if (tier !== overnightCoworkStayTier) {
+                    // Only Open Space and Reserved Desk offer an overnight stay.
+                    if (!canCoworkTierHaveOvernightStay(tier)) {
                       form.setValue("stay", undefined);
                     }
                     onTierChange(tier);
@@ -788,8 +789,8 @@ function CoworkTierPerks({
   const content: WorkspaceProductTierCardMessages =
     workspaceProductTierCardMessages[tier];
   const perkIcons = {
-    "open-space": [Wifi],
-    "reserved-desk": [Clock3, Coffee, Monitor],
+    "open-space": [Clock3, Wifi],
+    "reserved-desk": [Armchair, Coffee, Monitor],
   }[tier];
   const perksLabelId = `cowork-tier-perks-label-${tier}`;
 
