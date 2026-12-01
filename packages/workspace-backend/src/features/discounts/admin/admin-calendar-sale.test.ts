@@ -1,13 +1,11 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import {
   GoogleCalendarEventIdSchema,
   GoogleCalendarICalUidSchema,
 } from "@deskohub/google-calendar";
-import { storedDiscountIdSchema } from "../persistence-contracts";
+import { untitledCalendarEventTitle } from "@deskohub/workspace-domain/features/discounts/admin/calendar-sale-title";
+import { storedDiscountIdSchema } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import { toAdminCalendarSale } from "./admin-calendar-sale";
-import { untitledCalendarEventTitle } from "./calendar-sale-title";
 import type { AdminDiscount } from "./discount-administration.service";
 
 const calendarUrl = "https://calendar.google.com/";
@@ -51,7 +49,7 @@ describe("toAdminCalendarSale", () => {
         },
       })
     ).toEqual({
-      eventReference: "sale-event",
+      eventReference: GoogleCalendarEventIdSchema.make("sale-event"),
       title: "Summer sale",
       description: discountId.toUpperCase(),
       start: "2026-08-01",
