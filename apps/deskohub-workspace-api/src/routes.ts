@@ -12,6 +12,11 @@ import { Config, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
+import {
+  emailAutomationsRoute,
+  emailAutomationUnitRoute,
+  emailCampaignSendRoute,
+} from "./email-campaign-routes";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
 import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
 import {
@@ -147,6 +152,8 @@ export const workspaceRoutes = <E, R>(
         role === "tasks-worker"
           ? Layer.mergeAll(
               cacheInvalidationRoute(stage === "preview"),
+              emailAutomationUnitRoute(stage === "preview"),
+              emailCampaignSendRoute(stage === "preview"),
               fioAccountPollRoute(stage === "preview"),
               latePaymentRecoveryRoute(stage === "preview"),
               paidFulfillmentQueueRoute(stage === "preview"),
@@ -156,6 +163,7 @@ export const workspaceRoutes = <E, R>(
         role === "scheduler-worker"
           ? Layer.mergeAll(
               authCleanupRoute(),
+              emailAutomationsRoute(),
               reservationInviteeRetentionRoute(),
               reservationInviteeNoticesRoute(),
               paidFulfillmentReconciliationRoute(),
