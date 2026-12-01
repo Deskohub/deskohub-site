@@ -4,7 +4,7 @@ import type { PaymentReturnTarget } from "@/features/checkout/payment-return-tar
 import type { OrderId } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import { appendVercelPreviewProtectionBypass } from "./vercel-preview-protection-bypass";
+import { withVercelPreviewProtectionBypass } from "./vercel-preview-protection-bypass";
 
 /**
  * Where a hosted payment's return sends the customer of an app checkout, and
@@ -34,11 +34,12 @@ export const getPaymentReturnDestination = Effect.fn(
     ),
     Match.when("web-app", () =>
       getWorkspaceRuntimeCallbackOrigin.pipe(
-        Effect.map((origin) => {
-          const url = new URL(`/app/${path}`, origin);
-          appendVercelPreviewProtectionBypass(url, { setBypassCookie: true });
-          return url.toString();
-        })
+        Effect.flatMap((origin) =>
+          withVercelPreviewProtectionBypass(new URL(`/app/${path}`, origin), {
+            setBypassCookie: true,
+          })
+        ),
+        Effect.map((url) => url.toString())
       )
     ),
     Match.exhaustive

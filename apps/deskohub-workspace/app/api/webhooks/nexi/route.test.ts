@@ -1,8 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import type { PaymentProviderMode } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { Effect, Layer } from "effect";
-import { env } from "@/env";
 import type { INexiWebhookService } from "@/features/checkout/backend/payment/nexi-webhook.service";
 
 const nexiWebhookModule = await import(
@@ -41,23 +41,38 @@ mock.module("@/features/checkout/backend/payment/nexi-webhook.service", () => ({
   nexiWebhookServiceLive: fakeNexiWebhookService,
 }));
 
+let configuredMode: PaymentProviderMode = "nexi";
+const selectionModule = await import(
+  "@/features/checkout/backend/payment/payment-provider-selection"
+);
+mock.module(
+  "@/features/checkout/backend/payment/payment-provider-selection",
+  () => ({
+    ...selectionModule,
+    paymentProviderSettings: Effect.sync(() => ({
+      mockPreview: true,
+      mode: configuredMode,
+      mockEnabled: configuredMode !== "nexi",
+    })),
+  })
+);
+
 const { GET, POST } = await import("./route");
 
 test("reports the configured provider mode to preview readiness checks", async () => {
-  const previous = env.WORKSPACE_PAYMENT_PROVIDER;
   try {
-    for (const mode of [undefined, "mock", "fallback"] as const) {
-      Object.assign(env, { WORKSPACE_PAYMENT_PROVIDER: mode });
+    for (const mode of ["nexi", "mock", "fallback"] as const) {
+      configuredMode = mode;
       const response = await GET();
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         status: "ok",
         endpoint: "/api/webhooks/nexi",
-        paymentProvider: mode ?? "nexi",
+        paymentProvider: mode,
       });
     }
   } finally {
-    Object.assign(env, { WORKSPACE_PAYMENT_PROVIDER: previous });
+    configuredMode = "nexi";
   }
 });
 

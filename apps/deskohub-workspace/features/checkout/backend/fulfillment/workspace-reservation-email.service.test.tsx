@@ -1,6 +1,7 @@
 import "@/shared/polyfills/temporal";
 import { NoReservationInvitations } from "@/features/reservation-invitees/backend/reservation-invitees.test-utils";
 import "@/shared/testing/workspace-test-env";
+import "@/shared/testing/deployment-config.test-utils";
 
 import { describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
@@ -40,6 +41,10 @@ import {
   workspaceReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceDefaultFromAddress } from "@/shared/backend/config/email.config";
+import {
+  resetDeploymentConfig,
+  setDeploymentConfig,
+} from "@/shared/testing/deployment-config.test-utils";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import {
@@ -169,9 +174,7 @@ const sendPaidReservationEmail = async (
       name: "Deskohub Workspace",
     },
   };
-  const { env } = await import("@/env");
-  const previousPreviewBypassSecret = env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  Object.assign(env, {
+  setDeploymentConfig({
     VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
   });
 
@@ -200,9 +203,7 @@ const sendPaidReservationEmail = async (
       Effect.runPromise
     );
   } finally {
-    Object.assign(env, {
-      VERCEL_AUTOMATION_BYPASS_SECRET: previousPreviewBypassSecret,
-    });
+    resetDeploymentConfig();
   }
 
   const customerMessage = sentMessages.find((message) =>
@@ -557,9 +558,7 @@ describe("workspace reservation email details", () => {
       },
     };
 
-    const { env } = await import("@/env");
-    const previousPreviewBypassSecret = env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
     });
     try {
@@ -588,9 +587,7 @@ describe("workspace reservation email details", () => {
         Effect.runPromise
       );
     } finally {
-      Object.assign(env, {
-        VERCEL_AUTOMATION_BYPASS_SECRET: previousPreviewBypassSecret,
-      });
+      resetDeploymentConfig();
     }
 
     expect(sentMessages).toHaveLength(3);
@@ -1194,9 +1191,7 @@ describe("sendPaidReservationEmails idempotency", () => {
       },
     };
 
-    const { env } = await import("@/env");
-    const previousPreviewBypassSecret = env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
     });
     try {
@@ -1227,9 +1222,7 @@ describe("sendPaidReservationEmails idempotency", () => {
         Effect.runPromise
       );
     } finally {
-      Object.assign(env, {
-        VERCEL_AUTOMATION_BYPASS_SECRET: previousPreviewBypassSecret,
-      });
+      resetDeploymentConfig();
     }
 
     expect(sentMessages).toHaveLength(2);
@@ -1283,10 +1276,8 @@ describe("sendPaidReservationEmails idempotent retry stability", () => {
       },
     };
 
-    const { env } = await import("@/env");
-    const previousPreviewBypassSecret = env.VERCEL_AUTOMATION_BYPASS_SECRET;
     const originalDateNow = Date.now;
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
     });
     try {
@@ -1324,9 +1315,7 @@ describe("sendPaidReservationEmails idempotent retry stability", () => {
       await sendOnce();
     } finally {
       Date.now = originalDateNow;
-      Object.assign(env, {
-        VERCEL_AUTOMATION_BYPASS_SECRET: previousPreviewBypassSecret,
-      });
+      resetDeploymentConfig();
     }
 
     expect(sentMessages).toHaveLength(4);
@@ -1704,9 +1693,7 @@ const runCustomerNoticeScenario = async (
     },
   };
 
-  const { env } = await import("@/env");
-  const previousPreviewBypassSecret = env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  Object.assign(env, {
+  setDeploymentConfig({
     VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
   });
   try {
@@ -1731,9 +1718,7 @@ const runCustomerNoticeScenario = async (
     );
     return { exit, sentMessages, reads: customerEmailLocaleReads };
   } finally {
-    Object.assign(env, {
-      VERCEL_AUTOMATION_BYPASS_SECRET: previousPreviewBypassSecret,
-    });
+    resetDeploymentConfig();
   }
 };
 
