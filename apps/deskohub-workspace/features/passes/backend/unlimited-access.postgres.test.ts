@@ -59,7 +59,6 @@ import {
 const firstDay = "2030-03-31"; // Prague moves to summer time on this date.
 const nextDay = "2030-04-01";
 const during = Temporal.Instant.from("2030-03-31T11:00Z");
-const openSpaceClosing = Temporal.Instant.from("2030-03-31T15:00Z");
 const nextMidnight = Temporal.Instant.from("2030-03-31T22:00Z");
 const syntheticPin = AlgoPinSchema.make("246813579");
 
@@ -304,7 +303,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           Temporal.Instant.from("2030-03-30T22:59:59Z"),
           provider
         )
-      ).toMatchObject({ state: "closed", day: 30, totalDays: 30 });
+      ).toMatchObject({
+        day: 30,
+        totalDays: 30,
+        validUntil: firstDay,
+        continuesTomorrow: false,
+      });
       expect(reads).toEqual([]);
 
       expect(
@@ -721,7 +725,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ).toMatchObject({
         state: "available",
         code: syntheticPin,
-        endsAt: openSpaceClosing,
+        endsAt: nextMidnight,
       });
       await reassignToHolder(orderId);
 
@@ -838,7 +842,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         state: "available",
         day: 1,
         code: syntheticPin,
-        endsAt: openSpaceClosing,
+        endsAt: nextMidnight,
       });
       expect(
         await load(
@@ -850,8 +854,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       ).toMatchObject({ state: "available", code: syntheticPin });
       expect(
-        await load(orderId, "open-space", buyer, openSpaceClosing, provider)
-      ).toMatchObject({ state: "closed", continuesTomorrow: true });
+        await load(
+          orderId,
+          "open-space",
+          buyer,
+          nextMidnight.subtract({ nanoseconds: 1 }),
+          provider
+        )
+      ).toMatchObject({ state: "available", day: 1, code: syntheticPin });
       expect(issued).toBe(1);
       expect(
         await load(orderId, "open-space", buyer, nextMidnight, provider)
@@ -864,21 +874,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(rows).toHaveLength(2);
     });
 
-    test("withholds a code when issuance completes across the closing boundary", async () => {
-      const { orderId } = await seedPass("open-space");
+    test("withholds a code when issuance completes across the final midnight", async () => {
+      const { orderId } = await seedPass("open-space", false, {
+        start: firstDay,
+        end: nextDay,
+      });
       const access = await load(
         orderId,
         "open-space",
         buyer,
-        openSpaceClosing.subtract({ seconds: 1 }),
+        nextMidnight.subtract({ seconds: 1 }),
         {
           issue: () =>
-            TestClock.setTime(openSpaceClosing.epochMilliseconds).pipe(
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
               Effect.andThen(issue())
             ),
         }
       );
-      expect(access).toMatchObject({ state: "closed" });
+      expect(access).toMatchObject({ state: "ended", validUntil: nextDay });
       expect(access).not.toHaveProperty("code");
     });
 
@@ -900,17 +913,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(access).not.toHaveProperty("code");
     });
 
-    test("shows closed when the venue read fails at the Open Space cutoff", async () => {
-      const { orderId } = await seedPass("open-space");
+    test("shows ended when the venue read fails at the final Open Space midnight", async () => {
+      const { orderId } = await seedPass("open-space", false, {
+        start: firstDay,
+        end: nextDay,
+      });
       const access = await load(
         orderId,
         "open-space",
         buyer,
-        openSpaceClosing.subtract({ seconds: 1 }),
+        nextMidnight.subtract({ seconds: 1 }),
         {
           issue: () => Effect.die("Unexpected issuance"),
           readReservation: () =>
-            TestClock.setTime(openSpaceClosing.epochMilliseconds).pipe(
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
               Effect.andThen(
                 new DotyposRejected({
                   operation: "getReservationWithoutCustomer",
@@ -922,10 +938,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             ),
         }
       );
-      expect(access).toMatchObject({
-        state: "closed",
-        continuesTomorrow: true,
-      });
+      expect(access).toMatchObject({ state: "ended", validUntil: nextDay });
       expect(access).not.toHaveProperty("code");
     });
 

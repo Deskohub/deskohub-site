@@ -2088,7 +2088,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     test("an Unlimited draft loses its resume link when the first service day ends before its hold", async () => {
       const db = requireTestDatabase(database);
-      const cutoff = Temporal.Instant.from("2030-01-15T16:00:00Z");
+      const cutoff = Temporal.Instant.from("2030-01-15T23:00:00Z");
       const purchase = await integration(
         db,
         2_000,
@@ -2098,7 +2098,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         `update pass_purchases
          set product = 'unlimited', entry_count = null, unlimited_coffee = false,
              valid_from = '2030-01-15', valid_until = '2030-02-14',
-             holds_expire_at = '2030-01-15T16:10:00Z'
+             holds_expire_at = '2030-01-15T23:10:00Z'
          where id = $1`,
         [purchase.orderId]
       );
