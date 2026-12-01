@@ -3,7 +3,7 @@ import {
   getMarketingPreferencesPlaceholderUrl,
 } from "@deskohub/workspace-domain/features/legal/marketing-preferences-access-url";
 import { Effect } from "effect";
-import { vercelPreviewProtectionBypassSecret } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
+import { readVercelPreviewProtectionBypassSecret } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import type { Locale } from "@/features/i18n";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 
@@ -18,7 +18,7 @@ export const getMarketingPreferencesAccessUrl = (
 ): string =>
   getAccessUrl(token, origin, {
     locale,
-    bypassSecret: vercelPreviewProtectionBypassSecret(),
+    bypassSecret: readVercelPreviewProtectionBypassSecret(),
   });
 
 /** The marketing preferences link on the running deployment's origin. */

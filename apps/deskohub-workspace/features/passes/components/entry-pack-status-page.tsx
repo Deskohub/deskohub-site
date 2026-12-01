@@ -1,3 +1,4 @@
+import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { Check, CircleAlert, Clock, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
@@ -12,7 +13,6 @@ import {
   formatInstantDateTime,
   formatPlainDateRange,
 } from "@/shared/utils/date-time-format";
-import type { EntryPackStatus } from "../backend/entry-pack-status";
 import { getEntryPackDetailsPath } from "../entry-pack-checkout";
 import { getEntryPackLastUsableDate } from "../pass-offer";
 import { getPassTierName } from "../pass-offer.i18n";
