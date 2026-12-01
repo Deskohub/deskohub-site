@@ -119,7 +119,7 @@ const providerInventory = AdvisoryAvailabilityInventory.Provider.pipe(
   )
 );
 
-/** Reads the provider inventory, built from configuration when first read. */
+/** Reads the provider inventory, built from configuration on each read. */
 const readInventory = <A, E>(
   operation: string,
   read: (
@@ -396,7 +396,9 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
         pricing: withBackend(anonymousPricing),
         inventory,
         availability: withBackend(
-          Layer.mergeAll(availabilityService, payableCheckout)
+          Layer.mergeAll(availabilityService, payableCheckout).pipe(
+            Layer.provide(releases.coworkPasses)
+          )
         ),
         availabilityLoads: localWorkspaceAvailabilityLoads,
         sealedStateKeys: SealedStateKeys.Default,
