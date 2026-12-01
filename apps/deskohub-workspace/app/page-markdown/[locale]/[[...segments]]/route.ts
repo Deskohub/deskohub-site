@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { loadGlobalRelease } from "@/features/feature-flags/backend/global-release.server";
 import { getWorkspaceAlternates, type Locale } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { offersUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal";
 import { PublishedPublicPagesService } from "@/features/public-pages/backend";
 import {
@@ -66,14 +67,25 @@ export const GET = defineWorkspaceRoute(
       }
 
       const markdown = yield* Effect.tryPromise(async () => {
-        const passesOpen =
-          page.pathname === "/pricing" &&
-          (await loadGlobalRelease(CoworkPassesReleaseGate.flag)) === "on";
+        const [passesOpen, unlimitedAutoRenewalEnabled] = await Promise.all([
+          page.pathname === "/pricing"
+            ? loadGlobalRelease(CoworkPassesReleaseGate.flag).then(
+                (release) => release === "on"
+              )
+            : Promise.resolve(false),
+          loadGlobalRelease(CoworkUnlimitedAutoRenewalReleaseGate.flag).then(
+            (release) => release === "on"
+          ),
+        ]);
         return renderPublicPageMarkdown(page.locale, page.pathname, {
           ...releases,
+          unlimitedAutoRenewalEnabled,
           ...(passesOpen && {
             pricingPasses: {
-              offersAutoRenewal: offersUnlimitedAutoRenewal(page.locale),
+              offersAutoRenewal: offersUnlimitedAutoRenewal(
+                page.locale,
+                unlimitedAutoRenewalEnabled
+              ),
             },
           }),
         });

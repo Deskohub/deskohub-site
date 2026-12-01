@@ -5,15 +5,17 @@ import {
   markdownParagraph,
 } from "@/shared/markdown/markdown";
 import { getServedLegalDocument } from "./content.server";
+import type { LegalDocumentVersionOptions } from "./document-version";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 import { legalNodeToPhrasing } from "./legal-node-phrasing";
 
 /** A legal page as Markdown, from the same document its HTML page renders. */
 export const legalPageMarkdown = (
   locale: Locale,
-  documentKey: LegalDocumentKey
+  documentKey: LegalDocumentKey,
+  options?: LegalDocumentVersionOptions
 ): MarkdownBlocks => {
-  const document = getServedLegalDocument(locale, documentKey);
+  const document = getServedLegalDocument(locale, documentKey, options);
 
   return [
     markdownHeading(1, document.title),

@@ -4,7 +4,6 @@ import {
   unlimitedAutoRenewalPreviewDocumentVersions,
 } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { Locale } from "@/features/i18n";
-import { isUnlimitedAutoRenewalPreviewEnabled } from "@/features/passes/backend/unlimited-auto-renewal-preview.server";
 import { supportsUnlimitedAutoRenewalTerms } from "./unlimited-auto-renewal-terms";
 
 // Checkout, account and administration services load this module, so it reads
@@ -12,13 +11,18 @@ import { supportsUnlimitedAutoRenewalTerms } from "./unlimited-auto-renewal-term
 
 export { legalDocumentHashAlgorithm } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 
-const previewVersionOf = (
+export type LegalDocumentVersionOptions = {
+  readonly unlimitedAutoRenewalEnabled?: boolean;
+};
+
+const autoRenewalVersionOf = (
   locale: Locale,
-  documentKey: LegalDocumentKey
+  documentKey: LegalDocumentKey,
+  unlimitedAutoRenewalEnabled: boolean
 ): string | undefined => {
   if (
+    !unlimitedAutoRenewalEnabled ||
     !supportsUnlimitedAutoRenewalTerms(locale) ||
-    !isUnlimitedAutoRenewalPreviewEnabled() ||
     documentKey === "cookie-policy" ||
     documentKey === "marketing-communications"
   ) {
@@ -31,10 +35,14 @@ const previewVersionOf = (
 /** The version of the served document: the hash of its canonical text. */
 export function getLegalDocumentVersion(
   locale: Locale,
-  documentKey: LegalDocumentKey
+  documentKey: LegalDocumentKey,
+  options?: LegalDocumentVersionOptions
 ): string {
   return (
-    previewVersionOf(locale, documentKey) ??
-    publishedLegalDocumentVersions[locale][documentKey]
+    autoRenewalVersionOf(
+      locale,
+      documentKey,
+      options?.unlimitedAutoRenewalEnabled ?? false
+    ) ?? publishedLegalDocumentVersions[locale][documentKey]
   );
 }

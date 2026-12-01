@@ -23,6 +23,7 @@ import { LatePaymentVerificationService } from "../../checkout/backend/payment/l
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
 import { readEntryPackGiftState } from "./entry-pack-gift";
 import { hasPassQuoteExpired } from "./entry-pack-settlement";
+import { findActiveUnlimitedAutoRenewal } from "./unlimited-auto-renewals";
 
 const readOrderForViewer = Effect.fnUntraced(function* (
   orderId: OrderId,
@@ -230,7 +231,15 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
       validUntil,
     } as const;
     if (row.holderAccountId === accountId) {
-      return { ...paid, gift: false } as const;
+      const autoRenewal =
+        entryCount === null
+          ? yield* findActiveUnlimitedAutoRenewal(accountId, orderId)
+          : undefined;
+      return {
+        ...paid,
+        gift: false,
+        ...(autoRenewal && { autoRenewal }),
+      } as const;
     }
 
     const { invitation, claimed } = yield* readEntryPackGiftState(orderId);

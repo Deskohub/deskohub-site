@@ -1,5 +1,6 @@
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
+import { isCoworkUnlimitedAutoRenewalEnabled } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
 import { DocumentPage } from "@/shared/components/document-page";
 import { getServedLegalDocument } from "../content.server";
 import type { LegalDocumentKey } from "../legal-document-summaries";
@@ -10,8 +11,12 @@ type LegalPageProps = {
   documentKey: LegalDocumentKey;
 };
 
-export function LegalPage({ locale, documentKey }: LegalPageProps) {
-  const document = getServedLegalDocument(locale, documentKey);
+export async function LegalPage({ locale, documentKey }: LegalPageProps) {
+  const unlimitedAutoRenewalEnabled =
+    await isCoworkUnlimitedAutoRenewalEnabled();
+  const document = getServedLegalDocument(locale, documentKey, {
+    unlimitedAutoRenewalEnabled,
+  });
 
   return (
     <DocumentPage
