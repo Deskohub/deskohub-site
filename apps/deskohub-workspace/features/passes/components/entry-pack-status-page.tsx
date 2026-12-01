@@ -68,7 +68,7 @@ export function EntryPackStatusPage({
   readonly locale: Locale;
   readonly status: OrderStatus;
   readonly presentation: "page" | "modal";
-  readonly today?: PlainDate;
+  readonly today?: PlainDate | Temporal.PlainDate;
   readonly withdrawal?: ContractWithdrawalEntry;
 }) {
   const withdrawn = withdrawal?.status === "withdrawn" ? withdrawal : undefined;
