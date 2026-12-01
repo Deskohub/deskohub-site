@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
+import { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
 import { getTeamTableSeatCapacities } from "./team-table-capacity";
 
 export const loadAdvisoryTeamTableSeatCapacities =
