@@ -1,5 +1,4 @@
 export {
-  addCalendarDuration,
   ceilToWholeHour,
   currentInstant,
   currentPlainDate,
@@ -7,7 +6,6 @@ export {
   floorToWholeHour,
   getPlainDatesBetween,
   type Instant,
-  instantFromIsoStringSchema,
   instantStringSchema,
   isFuturePlainDateTime,
   isMidnight,

@@ -1,6 +1,6 @@
 import type { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import type { DotyposService } from "@deskohub/dotypos";
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { WorkspaceCloudinaryFromConfig } from "../../../shared/cloudinary";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
 import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
@@ -20,14 +20,6 @@ import {
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 
 /**
- * Better Auth's beforeDelete already identified the account, so the section
- * rechecks only that it is present and reads no session.
- */
-const noSession = Layer.succeed(CustomerAuthentication, {
-  currentUser: Effect.succeed(null),
-});
-
-/**
  * Provider-first account deletion on `providers`, the media and point-of-sale
  * providers, and on the database and advisory lock the caller provides.
  */
@@ -44,7 +36,11 @@ export const makeContainerAccountDeletion = <E, R>(
         ),
         ReviewAccounts.Default,
         AnalyticsPersonAnonymisation.DeferredToWebsite,
-        CustomerAccountSections.Default.pipe(Layer.provide(noSession)),
+        // Better Auth's beforeDelete already identified the account, so the
+        // section rechecks only that it is present and reads no session.
+        CustomerAccountSections.Default.pipe(
+          Layer.provide(CustomerAuthentication.NoSession)
+        ),
         ReservationInvitees.Live.pipe(
           Layer.provide(ReservationInviteeEmailKeys.Live),
           Layer.provide(SealedStateKeys.Default)
