@@ -1,10 +1,10 @@
 import type { DotyposTable } from "@deskohub/dotypos";
+import { Data, Effect } from "effect";
 import {
   getWorkspaceTableCandidates,
   getWorkspaceTableSeatCapacity,
   workspaceOfficeReservationTableTag,
-} from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-selection";
-import { Data, Effect } from "effect";
+} from "../../checkout/backend/reservation/workspace-table-selection";
 
 /** Workspace's Dotypos tables don't hold exactly one assignable office table. */
 class OfficeTableUnconfigured extends Data.TaggedError(

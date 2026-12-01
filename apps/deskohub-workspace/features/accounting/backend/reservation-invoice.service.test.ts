@@ -7,6 +7,7 @@ import {
   DotyposVersionConflict,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import { Effect, Layer, Schema } from "effect";
 import {
@@ -22,7 +23,6 @@ import {
   createReservationAccessCookieCapability,
   sealReservationAccessCookie,
 } from "@/features/reservation/backend/reservation-access-cookie";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {

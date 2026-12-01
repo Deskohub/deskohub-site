@@ -31,7 +31,7 @@ mock.module("server-only", () => ({}));
 
 const { NexiWebhookService } = await import("./nexi-webhook.service");
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const { CheckoutAnalytics } = await import(
   "../analytics/checkout-analytics.service"

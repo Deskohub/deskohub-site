@@ -1,5 +1,6 @@
 "use server";
 
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { RedirectType, redirect } from "next/navigation";
 import { env } from "@/env";
@@ -17,7 +18,6 @@ import {
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import type { Locale } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";

@@ -1,9 +1,11 @@
 import { AvailabilityClaims } from "@deskohub/workspace-backend/features/reservation/backend/availability-claims";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import {
   AvailabilityGates,
   WorkspaceAvailabilityService as AvailabilityService,
   WorkspaceAvailabilityLive,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -15,8 +17,6 @@ import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-r
 import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SharedAvailabilityInventoryLive } from "./availability-inventory-cache.server";
-import { GoogleCalendarWorkspaceLimitationsLive } from "./google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 export {
   AvailabilityQueryInvalid,
@@ -61,7 +61,7 @@ export class WorkspaceAvailabilityService extends AvailabilityService {
   /** Serves advisory availability from the shared inventory snapshot. */
   static Live = this.Default.pipe(
     Layer.provide(SharedAvailabilityInventoryLive),
-    Layer.provide(GoogleCalendarWorkspaceLimitationsLive),
+    Layer.provide(GoogleCalendarWorkspaceLimitationsService.Live),
     Layer.provide(WorkspaceDotyposLayer),
     Layer.provide(CoworkPassesReleaseGateForRun),
     Layer.provide(TeamTableReleaseGateForRun),

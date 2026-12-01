@@ -1,14 +1,11 @@
-import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
-import "@/shared/polyfills/temporal";
-import "@/shared/testing/workspace-test-env";
-
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import { DotyposService } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
+import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   meetingRoomAdvertisedPriceReservationSchema,
   normalizedMeetingRoomReservationOrderSchema,
@@ -23,6 +20,7 @@ import {
   sectionAccountId,
 } from "@/features/account/backend/customer-account-sections.test-utils";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
+import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { AdministrationService } from "@/features/administration/administration.service";
 import { PaymentAdministrationServiceMock } from "@/features/administration/payment-administration.service.mock";
 import { PostHogReservationHistory } from "@/features/administration/posthog-reservation-history";
@@ -51,7 +49,6 @@ import {
   BookingAgent,
 } from "@/features/reservation/backend/booking-agent";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   getReviewPaymentDisabledPath,
@@ -67,6 +64,8 @@ import {
   plainDateStringSchema,
 } from "@/shared/utils/temporal";
 import type { PreparePayStateInput } from "./prepare-pay-state.schema";
+import "@/shared/polyfills/temporal";
+import "@/shared/testing/workspace-test-env";
 
 mock.module("server-only", () => ({}));
 const nextHeaders = await import("next/headers");

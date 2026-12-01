@@ -14,6 +14,7 @@ import {
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdministrationReservationAuthor } from "@deskohub/workspace-admin-api";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import {
   type ReservationAuthor,
@@ -25,7 +26,6 @@ import {
   customerAccountIdSchema,
 } from "@/features/account/customer-account";
 import { checkoutSessionKeySchema } from "@/features/checkout/checkout-identifiers";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { NextControlFlowPassthroughLive } from "@/shared/backend/workspace-effect";

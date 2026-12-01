@@ -14,6 +14,11 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import {
+  WorkspaceReservationRepository,
+  WorkspaceReservationSessionTakenError,
+  WorkspaceReservationStateError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { NodeCrypto } from "@effect/platform-node";
 import { and, asc, eq } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
@@ -52,11 +57,6 @@ import {
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { makeTestReservationAuditAttempt } from "./reservation-audit.test-utils";
-import {
-  WorkspaceReservationRepository,
-  WorkspaceReservationSessionTakenError,
-  WorkspaceReservationStateError,
-} from "./workspace-reservation.repository";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
