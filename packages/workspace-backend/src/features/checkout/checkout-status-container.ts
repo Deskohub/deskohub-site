@@ -17,7 +17,7 @@ import { WorkspaceReservationRepository } from "../reservation/backend/workspace
 import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
-import { CheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
+import { CheckoutAnalyticsLive } from "./backend/analytics/checkout-analytics-live";
 import { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
 import { LatePaymentVerificationService } from "./backend/payment/late-payment-verification.service";
@@ -44,23 +44,6 @@ const inventory = AdvisoryAvailabilityInventory.Provider.pipe(
 );
 
 /**
- * The API process has no product analytics sink; payment events a status
- * refresh records are dropped.
- */
-const unrecordedAnalytics = Layer.succeed(CheckoutAnalytics, {
-  reservationStarted: () => Effect.void,
-  reservationAbandoned: () => Effect.void,
-  reservationCompleted: () => Effect.void,
-  reservationFulfilled: () => Effect.void,
-  paymentStarted: () => Effect.void,
-  paymentCompleted: () => Effect.void,
-  paymentAbandoned: () => Effect.void,
-  paymentFailed: () => Effect.void,
-  availabilityResult: () => Effect.void,
-  prePaymentOutcome: () => Effect.void,
-});
-
-/**
  * The checkout status service in the API process. Provider settings are read
  * when the layer is built and Nexi only when a payment is read, so importing
  * this builds nothing. Queue messages go to Cloud Tasks; the seating map gate
@@ -74,7 +57,7 @@ export const ContainerCheckoutStatus = Layer.unwrap(
     const payments = Layer.mergeAll(
       orderHandlers(ConfiguredCloudTasksPublisher),
       PaymentPageProviderStatus.withVerificationTimeout(verificationTimeout),
-      unrecordedAnalytics
+      CheckoutAnalyticsLive
     ).pipe(
       Layer.provide(queueServices(ConfiguredCloudTasksPublisher)),
       Layer.provideMerge(providers)

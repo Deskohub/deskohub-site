@@ -150,10 +150,9 @@ const checkoutStatus = Layer.effect(
   Effect.service(CheckoutStatusService)
 ).pipe(Layer.provide(withFlagSources(ContainerCheckoutStatus)));
 
-const reviewSandboxHistory = Layer.effect(
-  ReviewSandboxHistory,
-  Effect.map(ReviewSandbox, (sandbox) => ({ history: sandbox.history }))
-).pipe(Layer.provide(ReviewSandbox.Default));
+const reviewSandboxHistory = ReviewSandboxHistory.FromSandbox.pipe(
+  Layer.provide(ReviewSandbox.Default)
+);
 
 const noticeWorker = ReservationInviteeNoticeWorker.Default.pipe(
   Layer.provide(
