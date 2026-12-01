@@ -1,5 +1,3 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import { formatCorrectiveDocumentNumber } from "./corrective-document";
 import {
