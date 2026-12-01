@@ -10,6 +10,7 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -20,7 +21,6 @@ import {
   getUnobservedOpenSpaceMoveBookings,
   isTeamTableCapacityClaim,
 } from "@/features/reservation/backend/open-space-move-capacity";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationIntervalSchema } from "@/features/reservation/reservation-interval";

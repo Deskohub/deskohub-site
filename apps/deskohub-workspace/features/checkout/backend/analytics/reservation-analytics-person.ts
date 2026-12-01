@@ -1,5 +1,6 @@
 import "server-only";
 
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
@@ -8,7 +9,6 @@ import {
   type AnalyticsConsentUnavailable,
 } from "@/features/legal/backend/analytics-consent-ledger";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 
 export interface IReservationAnalyticsPerson {

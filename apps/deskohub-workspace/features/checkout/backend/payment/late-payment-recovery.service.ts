@@ -5,6 +5,10 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Data, Effect, Layer, Option, Predicate } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import type { LatePaymentRecovery } from "@/db/schema";
@@ -12,10 +16,6 @@ import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import {
   hasReservationIntervalEnded,

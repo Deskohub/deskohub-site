@@ -9,6 +9,11 @@ import {
   type ReservationRecord,
   toReservationRecord,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+  type WorkspaceReservationSessionTakenError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import {
   Context,
@@ -36,11 +41,6 @@ import {
   type ReservationAuditAttempt,
   startReservationAudit,
 } from "@/features/reservation/backend/reservation-audit";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-  type WorkspaceReservationSessionTakenError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   getDotyposReservationAccessTiming,
   WorkspaceReservationService,

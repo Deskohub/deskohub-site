@@ -1,4 +1,5 @@
 import { type DotyposReservation, DotyposService } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Effect, Layer } from "effect";
 import {
   type WorkspaceCheckoutNetworkDetails,
@@ -16,7 +17,6 @@ import {
   getCustomerReservationPlacement,
 } from "./customer-reservation-placement";
 import { loadOpenSpaceTableExclusions } from "./open-space-table-exclusions";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 /**
  * What a booked customer needs on site, as the confirmation email tells

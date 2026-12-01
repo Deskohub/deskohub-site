@@ -10,10 +10,10 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
+import * as limitationsModule from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { Effect, Layer, Schema } from "effect";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import { availabilityTags } from "@/shared/utils/cache-tags";
-import * as limitationsModule from "./google-calendar-workspace-limitations.service";
 
 const {
   GoogleCalendarWorkspaceLimitationsService,
@@ -67,13 +67,18 @@ mock.module("@/shared/backend/config/dotypos.config", () => ({
     listActiveReservationsOverlapping,
   }),
 }));
-mock.module("./google-calendar-workspace-limitations.service", () => ({
-  ...limitationsModule,
-  GoogleCalendarWorkspaceLimitationsLive: Layer.succeed(
-    GoogleCalendarWorkspaceLimitationsService,
-    { listLimitations }
-  ),
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service",
+  () => ({
+    ...limitationsModule,
+    GoogleCalendarWorkspaceLimitationsService: class extends GoogleCalendarWorkspaceLimitationsService {
+      static override Live = Layer.succeed(
+        GoogleCalendarWorkspaceLimitationsService,
+        { listLimitations }
+      );
+    },
+  })
+);
 
 const {
   loadSharedActiveReservations,

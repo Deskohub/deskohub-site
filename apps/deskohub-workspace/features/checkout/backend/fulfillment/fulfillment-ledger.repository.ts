@@ -1,5 +1,11 @@
 import type { EmailDeliveryId } from "@deskohub/email";
 import {
+  decodeOptionalWorkspaceReservation,
+  ensureUpdated,
+  type WorkspaceReservation,
+  type WorkspaceReservationStateError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
   and,
   asc,
   eq,
@@ -24,12 +30,6 @@ import {
 } from "@/db/schema";
 import type { Locale } from "@/features/i18n";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
-import {
-  decodeOptionalWorkspaceReservation,
-  ensureUpdated,
-  type WorkspaceReservation,
-  type WorkspaceReservationStateError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,

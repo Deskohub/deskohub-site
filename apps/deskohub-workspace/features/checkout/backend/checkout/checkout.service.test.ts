@@ -23,6 +23,7 @@ import {
 } from "@deskohub/dotypos";
 import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   ConfigProvider,
@@ -67,7 +68,6 @@ import {
 } from "@/features/discounts/errors";
 import type { Locale } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import type { IWorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   payableReservationFixture,
@@ -682,7 +682,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
     "../fulfillment/reservation-fulfillment.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
 
   const createdAttempt = makeAttempt({
@@ -4214,7 +4214,9 @@ describe("a Pay state whose entered code was removed", () => {
       import("./pay-state-discount-code"),
       import("./pay-state-price-acceptance"),
       import("./payable-checkout.service.mock"),
-      import("@/features/reservation/backend/workspace-reservation.repository"),
+      import(
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
+      ),
     ]);
     const clearedQuote = buildCoworkReservationQuote(reservationData, {
       discountQuote: undiscountedQuote,

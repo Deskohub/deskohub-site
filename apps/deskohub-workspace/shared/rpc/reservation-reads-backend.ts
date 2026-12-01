@@ -1,9 +1,9 @@
 import type { DotyposTable } from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
 import type { CalendarSalesSourceResult } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
+import type { WorkspaceCalendarLimitation } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { type Cause, type Config, Context, Effect, type Option } from "effect";
-import type { WorkspaceCalendarLimitation } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 
 /** Public reservation reads answered by a remote Workspace backend. */
 export interface RemoteReservationReads {
