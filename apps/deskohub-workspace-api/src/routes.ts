@@ -13,6 +13,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
+import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
 import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
 import {
   previewRpcPath,
@@ -133,9 +134,10 @@ export const workspaceRoutes = <E, R>(
       const health = HttpServerResponse.text("ok");
       const healthRoutes = Layer.mergeAll(
         role === "tasks-worker"
-          ? Layer.merge(
+          ? Layer.mergeAll(
               cacheInvalidationRoute(stage === "preview"),
-              fioAccountPollRoute(stage === "preview")
+              fioAccountPollRoute(stage === "preview"),
+              latePaymentRecoveryRoute(stage === "preview")
             )
           : Layer.empty,
         role === "scheduler-worker"

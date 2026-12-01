@@ -88,3 +88,17 @@ export const call = (
 export const bearer = async (claims: Record<string, unknown> = {}) => ({
   authorization: `Bearer ${await tokenFor(claims)}`,
 });
+
+const tasksAudience = "https://tasks-worker.workspace.test";
+const tasksInvoker = "tasks-invoker";
+
+/** A production tasks worker's invoker settings. */
+export const tasksEnvironment = {
+  WORKSPACE_DEPLOYMENT_STAGE: "production",
+  WORKSPACE_TASKS_AUDIENCE: tasksAudience,
+  WORKSPACE_TASKS_INVOKER_EMAIL: tasksInvoker,
+};
+
+/** Headers carrying a tasks-invoker token with `claims`. */
+export const tasksBearer = (claims: Record<string, unknown> = {}) =>
+  bearer({ aud: tasksAudience, email: tasksInvoker, ...claims });
