@@ -106,7 +106,7 @@ Counts use plural messages. Never pick a noun form in code or write "1 hodina(y)
 
 ## 10. Legal documents
 
-- The Czech originals live in `features/legal/locales/cs-CZ/` (`documents.tsx` for headings and prose, `summaries.ts` for titles); each target locale has its own folder beside it. Translate headings, defined terms and prose. Keep section numbering and dates.
+- The Czech originals live in `apps/deskohub-workspace/features/legal/locales/cs-CZ/documents.tsx` (headings and prose) and `packages/workspace-domain/src/features/legal/locales/cs-CZ/summaries.ts` (titles); each target locale has its own folder beside each. Translate headings, defined terms and prose. Keep section numbering and dates.
 - Defined terms (Poskytovatel, Klient, Spotřebitel, Prostory, Služby, Tarif, Ceník, Přístupový PIN kód, Rezervace, Provozovatel, Uživatel, VOP) are capitalised in Czech. Each gets one fixed target term from the glossary, capitalised as a defined term where the language allows. Use it identically everywhere.
 - These are Czech-law documents: keep the Czech statute citations, the controller identity and the Czech ADR body. Don't adapt them to German, Ukrainian or Slovak law.
 - Each translated locale carries a translation notice: the text is a translation of the Czech original, and the Czech version prevails if they conflict. Keep that meaning when editing the notice.

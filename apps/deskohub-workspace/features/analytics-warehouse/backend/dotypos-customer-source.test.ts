@@ -13,6 +13,12 @@ import {
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
+  RequestBudget,
+  type RequestBudgetPolicy,
+  type RequestBudgetSpend,
+  RequestBudgetUnavailable,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
+import {
   DateTime,
   Duration,
   Effect,
@@ -22,12 +28,6 @@ import {
   Redacted,
   Schema,
 } from "effect";
-import {
-  RequestBudget,
-  type RequestBudgetPolicy,
-  type RequestBudgetSpend,
-  RequestBudgetUnavailable,
-} from "@/shared/backend/request-budget/request-budget.service";
 import {
   dotyposCustomerExportBudget,
   respondWithDotyposCustomerSource,

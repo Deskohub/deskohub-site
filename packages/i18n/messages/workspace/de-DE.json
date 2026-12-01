@@ -1960,6 +1960,13 @@
   "accountUnlimitedAutoRenewalStopped": "Die automatische Verlängerung ist gestoppt.",
   "accountUnlimitedAutoRenewalScope": "Der Stopp betrifft künftige Zeiträume. Du behältst den Zugang für den bezahlten Zeitraum. Der gesetzliche Widerruf läuft separat.",
   "accountUnlimitedAutoRenewalError": "Die Verlängerung konnte nicht gestoppt werden. Versuch es erneut.",
+  "accountUnlimitedAutoRenewalCancelUnavailable": "Diese automatische Verlängerung lässt sich hier nicht mehr stoppen. Wenn du Hilfe brauchst, schreib an <emailLink>workspace@deskohub.cz</emailLink>.",
+  "accountUnlimitedAutoRenewalManualRenewNote": "Wenn du vorher manuell verlängerst, ersetzt das diese automatische Verlängerung.",
+  "accountUnlimitedAutoRenewalStoppedUntil": "Die automatische Verlängerung ist gestoppt. Dein bezahlter Zugang gilt bis zum {date}.",
+  "accountUnlimitedAutoRenewalStoppedEnded": "Die automatische Verlängerung wurde gestoppt. Dieser bezahlte Zeitraum endete am {date}.",
+  "accountUnlimitedAutoRenewalReplaced": "Die automatische Verlängerung wurde durch deine neuere Mitgliedschaft ersetzt. Dein aktueller bezahlter Zeitraum endet am {date}.",
+  "accountUnlimitedAutoRenewalReplacedEnded": "Die automatische Verlängerung wurde durch deine neuere Mitgliedschaft ersetzt. Dieser bezahlte Zeitraum endete am {date}.",
+  "accountUnlimitedAutoRenewalReplacedNoDate": "Die automatische Verlängerung wurde durch deine neuere Mitgliedschaft ersetzt.",
   "accountUnlimitedAutoRenewalUnavailable": "Der Status der automatischen Verlängerung konnte nicht geladen werden. Wenn du sie stoppen möchtest, schreib an <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {

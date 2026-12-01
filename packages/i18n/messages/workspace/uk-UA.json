@@ -2000,6 +2000,13 @@
   "accountUnlimitedAutoRenewalStopped": "Автоматичне поновлення скасовано.",
   "accountUnlimitedAutoRenewalScope": "Скасування поновлення стосується майбутніх періодів. Доступ діє протягом оплаченого періоду. Законне право на відмову від договору реалізується окремо.",
   "accountUnlimitedAutoRenewalError": "Не вдалося скасувати поновлення. Спробуйте ще раз.",
+  "accountUnlimitedAutoRenewalCancelUnavailable": "Це автоматичне поновлення більше не можна скасувати тут. Якщо вам потрібна допомога, напишіть на <emailLink>workspace@deskohub.cz</emailLink>.",
+  "accountUnlimitedAutoRenewalManualRenewNote": "Якщо ви поновите членство вручну раніше, це замінить заплановане автоматичне поновлення.",
+  "accountUnlimitedAutoRenewalStoppedUntil": "Автоматичне поновлення скасовано. Ваш оплачений доступ діє до {date}.",
+  "accountUnlimitedAutoRenewalStoppedEnded": "Автоматичне поновлення було скасовано. Цей оплачений період закінчився {date}.",
+  "accountUnlimitedAutoRenewalReplaced": "Автоматичне поновлення замінено вашим новішим членством. Поточний оплачений період закінчується {date}.",
+  "accountUnlimitedAutoRenewalReplacedEnded": "Автоматичне поновлення замінено вашим новішим членством. Цей оплачений період закінчився {date}.",
+  "accountUnlimitedAutoRenewalReplacedNoDate": "Автоматичне поновлення замінено вашим новішим членством.",
   "accountUnlimitedAutoRenewalUnavailable": "Не вдалося завантажити стан автоматичного поновлення. Щоб скасувати поновлення, напишіть на <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
