@@ -1,6 +1,5 @@
 export {
   type DiscountApplicationId,
-  type DiscountCodeClaimId,
   type DiscountCodeId,
   discountApplicationIdSchema,
   discountCodeClaimIdSchema,
@@ -9,7 +8,6 @@ export {
   promotionCodeIdSchema,
   type StoredDiscountId,
   storedDiscountIdSchema,
-  type VoucherClaimId,
   type VoucherId,
   voucherClaimIdSchema,
   voucherIdSchema,

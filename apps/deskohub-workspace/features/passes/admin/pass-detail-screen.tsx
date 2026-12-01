@@ -166,7 +166,7 @@ export function AdminPassDetailView({
                   ? m.passesGranted
                   : purchaseDateLabel)({}, { locale })}
                 value={formatAdministrationDateTime(
-                  (detail.paidAt ?? detail.createdAt).toString(),
+                  detail.paidAt ?? detail.createdAt,
                   locale
                 )}
               />
@@ -298,10 +298,7 @@ function UnlimitedDays({ detail, locale }: PassDetailProps) {
                     : "—"}
                 </p>
                 <p className="text-xs text-navy-blue/65">
-                  {formatAdministrationDateTime(
-                    move.requestedAt.toString(),
-                    locale
-                  )}
+                  {formatAdministrationDateTime(move.requestedAt, locale)}
                 </p>
               </>,
               m.passesMoveDesks(
@@ -354,10 +351,7 @@ function PaymentAttempts({ detail, locale }: PassDetailProps) {
                 )}
               </p>
               <p className="text-sm text-navy-blue/70">
-                {formatAdministrationDateTime(
-                  attempt.createdAt.toString(),
-                  locale
-                )}
+                {formatAdministrationDateTime(attempt.createdAt, locale)}
               </p>
               {attempt.provider === "nexi" && attempt.providerOrderId && (
                 <p className="break-all text-sm">
@@ -404,10 +398,7 @@ function PaymentAttempts({ detail, locale }: PassDetailProps) {
                     <>
                       {" "}
                       ·{" "}
-                      {formatAdministrationDateTime(
-                        attempt.refundedAt.toString(),
-                        locale
-                      )}
+                      {formatAdministrationDateTime(attempt.refundedAt, locale)}
                     </>
                   )}
                 </p>
@@ -438,7 +429,7 @@ function Consent({ detail, locale }: PassDetailProps) {
                 { locale }
               )}
               {" · "}
-              {formatAdministrationDateTime(item.acceptedAt.toString(), locale)}
+              {formatAdministrationDateTime(item.acceptedAt, locale)}
             </p>
             {(item.acknowledgements?.entryPackEarlyStartRequested ||
               item.acknowledgements?.unlimitedPassEarlyStartRequested) && (
@@ -459,18 +450,12 @@ function PassAudit({ detail, locale }: PassDetailProps) {
       <dl className="space-y-4">
         <AdministrationFact
           label={m.passesWithdrawalSubmitted({}, { locale })}
-          value={formatAdministrationDateTime(
-            withdrawal.submittedAt.toString(),
-            locale
-          )}
+          value={formatAdministrationDateTime(withdrawal.submittedAt, locale)}
         />
         {withdrawal.cancelledAt && (
           <AdministrationFact
             label={m.passesWithdrawalCompleted({}, { locale })}
-            value={formatAdministrationDateTime(
-              withdrawal.cancelledAt.toString(),
-              locale
-            )}
+            value={formatAdministrationDateTime(withdrawal.cancelledAt, locale)}
           />
         )}
       </dl>

@@ -34,6 +34,25 @@ import type {
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
 import type {
+  AdminCustomerExportRequest,
+  AdminCustomerListRequest,
+  AdminCustomerRequest,
+  AdminCustomerReservationsRequest,
+  AdminCustomerSearchQuery,
+} from "./admin-customers";
+import type {
+  AdminDiscountCodeRequest,
+  AdminDiscountCustomerRequest,
+  AdminDiscountMutationRequest,
+  AdminVoucherRequest,
+} from "./admin-discounts";
+import type {
+  AdminCustomerPassesRequest,
+  AdminPassListRequest,
+  AdminPassRequest,
+  AdminReservationPassLinksRequest,
+} from "./admin-passes";
+import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
@@ -484,6 +503,83 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminPayments.recordFioManualRefund", payload)
         ),
+      listAdministrationCustomers: (
+        payload: typeof AdminCustomerListRequest.Type
+      ) => withBackendFailures(client("AdminCustomers.listCustomers", payload)),
+      searchAdministrationCustomers: (
+        payload: typeof AdminCustomerSearchQuery.Type
+      ) =>
+        withBackendFailures(client("AdminCustomers.searchCustomers", payload)),
+      getAdministrationCustomer: (payload: typeof AdminCustomerRequest.Type) =>
+        withBackendFailures(client("AdminCustomers.getCustomer", payload)),
+      getAdministrationCustomerActivity: (
+        payload: typeof AdminCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminCustomers.getCustomerActivity", payload)
+        ),
+      getAdministrationCustomerReservationActivity: (
+        payload: typeof AdminCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminCustomers.getCustomerReservationActivity", payload)
+        ),
+      listAdministrationCustomerReservations: (
+        payload: typeof AdminCustomerReservationsRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminCustomers.listCustomerReservations", payload)
+        ),
+      exportAdministrationCustomers: (
+        payload: typeof AdminCustomerExportRequest.Type
+      ) =>
+        withBackendFailures(client("AdminCustomers.exportCustomers", payload)),
+      listAdministrationPasses: (payload: typeof AdminPassListRequest.Type) =>
+        withBackendFailures(client("AdminPasses.listPasses", payload)),
+      getAdministrationPass: (payload: typeof AdminPassRequest.Type) =>
+        withBackendFailures(client("AdminPasses.getPass", payload)),
+      listAdministrationCustomerPasses: (
+        payload: typeof AdminCustomerPassesRequest.Type
+      ) =>
+        withBackendFailures(client("AdminPasses.listCustomerPasses", payload)),
+      listAdministrationReservationPassLinks: (
+        payload: typeof AdminReservationPassLinksRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminPasses.listReservationPassLinks", payload)
+        ),
+      getAdministrationDiscountDashboard: () =>
+        withBackendFailures(client("AdminDiscounts.dashboard", {})),
+      getAdministrationDiscountCodesPage: () =>
+        withBackendFailures(client("AdminDiscounts.codesPage", {})),
+      getAdministrationDiscountSalesPage: () =>
+        withBackendFailures(client("AdminDiscounts.salesPage", {})),
+      getAdministrationDiscountVouchersPage: () =>
+        withBackendFailures(client("AdminDiscounts.vouchersPage", {})),
+      getAdministrationDiscountCode: (
+        payload: typeof AdminDiscountCodeRequest.Type
+      ) => withBackendFailures(client("AdminDiscounts.getCode", payload)),
+      getAdministrationVoucher: (payload: typeof AdminVoucherRequest.Type) =>
+        withBackendFailures(client("AdminDiscounts.getVoucher", payload)),
+      getAdministrationCustomerCodeCreation: (
+        payload: typeof AdminDiscountCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminDiscounts.customerCodeCreation", payload)
+        ),
+      getAdministrationCustomerVoucherCreation: (
+        payload: typeof AdminDiscountCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminDiscounts.customerVoucherCreation", payload)
+        ),
+      getAdministrationCustomerDiscountSections: (
+        payload: typeof AdminDiscountCustomerRequest.Type
+      ) =>
+        withBackendFailures(client("AdminDiscounts.customerSections", payload)),
+      mutateAdministrationDiscounts: (
+        payload: typeof AdminDiscountMutationRequest.Type
+      ) => withBackendFailures(client("AdminDiscounts.mutate", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>

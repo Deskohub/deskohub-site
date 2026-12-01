@@ -2,12 +2,12 @@ import type {
   GoogleCalendarEventId,
   GoogleCalendarICalUid,
 } from "@deskohub/google-calendar";
-import { Option, Schema } from "effect";
+import { untitledCalendarEventTitle } from "@deskohub/workspace-domain/features/discounts/admin/calendar-sale-title";
 import {
   type StoredDiscountId,
   storedDiscountIdSchema,
-} from "../persistence-contracts";
-import { untitledCalendarEventTitle } from "./calendar-sale-title";
+} from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
+import { Option, Schema } from "effect";
 import type {
   AdminCalendarSale,
   AdminDiscount,

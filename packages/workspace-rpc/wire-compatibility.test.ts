@@ -18,8 +18,20 @@ import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
   type: "json",
 };
+import { readAdminCustomersBaseline } from "./fixtures/admin-customers-baseline";
+import adminCustomersRecorded from "./fixtures/admin-customers-baseline.json" with {
+  type: "json",
+};
+import { readAdminDiscountsBaseline } from "./fixtures/admin-discounts-baseline";
+import adminDiscountsRecorded from "./fixtures/admin-discounts-baseline.json" with {
+  type: "json",
+};
 import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
+  type: "json",
+};
+import { readAdminPassesBaseline } from "./fixtures/admin-passes-baseline";
+import adminPassesRecorded from "./fixtures/admin-passes-baseline.json" with {
   type: "json",
 };
 import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
@@ -115,10 +127,15 @@ import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
 };
 import {
   AdminCliUnavailable,
+  AdminCustomerExportUnavailable,
+  AdminCustomersUnavailable,
+  AdminDiscountMutationRefused,
+  AdminDiscountsUnavailable,
   AdminEmailImageUploadUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPassesUnavailable,
   AdminPaymentsUnavailable,
   CallerHeaders,
   CampaignUnsubscribeRejected,
@@ -171,6 +188,9 @@ const baseline: Readonly<Record<string, string>> = {
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
   ...adminPaymentsRecorded,
+  ...adminCustomersRecorded,
+  ...adminPassesRecorded,
+  ...adminDiscountsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -602,7 +622,542 @@ const staffOrder = {
     updatedAt: "2026-09-11T08:00:00.000Z",
   },
 } as const;
+const adminCustomer = {
+  id: "customer-synthetic",
+  displayName: "Synthetic Customer",
+  hasName: true,
+  lifecycle: "active",
+  email: null,
+  phone: "+420000000000",
+} as const;
+const adminCustomerSummary = {
+  customer: adminCustomer,
+  customerId: "customer-synthetic",
+  marketingConsent: "active",
+  reservationCount: 3,
+  lastActivityAt: "2026-09-10T09:00:00.000Z",
+} as const;
+const adminMoney = { value: 125_000, exponent: 2, currency: "CZK" };
+const adminPaymentAttempt = {
+  id: "synthetic-payment-attempt",
+  state: "paid",
+  refundState: "required",
+  providerOrderId: "synthetic-order",
+  provider: "nexi",
+  providerLabel: "Nexi",
+  stateLabel: "Paid",
+  failureCode: null,
+  amount: adminMoney,
+  refundTarget: adminMoney,
+  refundedAmount: null,
+  refundedAt: null,
+  createdAt: "2026-09-01T09:00:00.000Z",
+  providerOrderCreatedAt: null,
+  updatedAt: "2026-09-01T09:05:00.000Z",
+} as const;
+const adminReservation = {
+  id: "synthetic-reservation",
+  withdrawal: {
+    refundAmount: adminMoney,
+    refundAmountDue: adminMoney,
+    settlement: "in_progress",
+  },
+  dotyposReservationId: "dotypos-synthetic",
+  customerId: "customer-synthetic",
+  customer: adminCustomer,
+  liveDetailsAvailable: true,
+  startsAt: "2026-09-10T08:00:00.000Z",
+  endsAt: "2026-09-10T16:00:00.000Z",
+  setupStartsAt: null,
+  date: "2026-09-10",
+  type: "cowork",
+  product: { kind: "cowork", tier: "open-space" },
+  typeLabel: "Cowork Open-space",
+  purpose: "business",
+  status: {
+    group: "attention",
+    code: "refund_required",
+    label: "Refund required",
+  },
+  statusNote: "Needs refund",
+  statusNoteCode: "needs_refund",
+  createdAt: "2026-09-01T09:00:00.000Z",
+  latestPayment: adminPaymentAttempt,
+  updatedAt: "2026-09-01T09:05:00.000Z",
+} as const;
+
+const adminPassId = "00000000-0000-4000-8000-000000000003";
+const adminPassSummary = {
+  id: adminPassId,
+  product: "entry-pack",
+  tier: "open-space",
+  entryCount: 10,
+  entriesLeft: 7,
+  status: "active",
+  validFrom: "2026-09-01",
+  validUntil: "2027-09-01",
+  accessEndsOn: null,
+  day: null,
+  complimentary: false,
+  claimed: true,
+  holder: {
+    customerId: "customer-synthetic",
+    name: {
+      displayName: "Synthetic Customer",
+      hasName: true,
+      lifecycle: "active",
+    },
+    email: null,
+    deleted: false,
+  },
+  buyer: null,
+  paid: adminMoney,
+} as const;
+const adminPassDetail = {
+  pass: {
+    ...adminPassSummary,
+    product: "unlimited",
+    entryCount: null,
+    entriesLeft: null,
+    day: 3,
+  },
+  storedStatus: "active",
+  today: "2026-09-12",
+  accessEndsOn: null,
+  paymentState: "paid",
+  fulfillmentState: "fulfilled",
+  activePaymentAttemptId: "synthetic-payment-attempt",
+  createdAt: "2026-09-09T08:00:00Z",
+  paidAt: "2026-09-09T08:02:00.5Z",
+  coffee: true,
+  monitor: "2x27-qhd",
+  attempts: [
+    {
+      id: "synthetic-payment-attempt",
+      state: "paid",
+      provider: "nexi",
+      providerOrderId: "synthetic-order",
+      refundState: "not_required",
+      refundTargetValue: null,
+      refundedAmountValue: null,
+      refundedAt: null,
+      value: 125_000,
+      exponent: 2,
+      currency: "CZK",
+      createdAt: "2026-09-09T08:01:00Z",
+    },
+  ],
+  consent: [
+    {
+      id: "synthetic-evidence",
+      documentKey: "terms",
+      documentPath: "/terms",
+      accepted: true,
+      acceptedAt: "2026-09-09T08:00:30Z",
+      acknowledgements: { unlimitedPassEarlyStartRequested: true },
+    },
+  ],
+  withdrawal: {
+    submittedAt: "2026-09-10T08:00:00Z",
+    cancelledAt: null,
+    value: 0,
+    currency: "CZK",
+    exponent: 2,
+  },
+  claims: [
+    {
+      date: "2026-09-10",
+      reservationId: "reservation-synthetic",
+      status: "consumed",
+    },
+  ],
+  days: [
+    {
+      id: "reservation-synthetic",
+      date: "2026-09-10",
+      tableId: "table-synthetic",
+      accessIssued: true,
+      status: "confirmed",
+    },
+  ],
+  moves: [
+    {
+      id: "synthetic-move",
+      date: "2026-09-10",
+      sourceTableId: "table-synthetic",
+      targetTableId: "table-synthetic-2",
+      requestedAt: "2026-09-10T07:00:00Z",
+      attachedAt: "2026-09-10T07:00:05Z",
+      ambiguousAt: null,
+      settledAt: null,
+    },
+  ],
+  deskLabels: [{ tableId: "table-synthetic", label: "Desk 1" }],
+} as const;
+
+const adminDiscountId = "00000000-0000-4000-8000-000000000004";
+const adminDiscountLabels = {
+  "en-US": "Synthetic sale",
+  "cs-CZ": "Synteticka sleva",
+};
+const adminDiscount = {
+  id: adminDiscountId,
+  labels: adminDiscountLabels,
+  adjustment: { kind: "percentage", basisPoints: 1500 },
+  products: [
+    { kind: "cowork", tier: "open-space" },
+    { kind: "entry-pack", tier: "reserved-desk", size: 10 },
+    { kind: "unlimited" },
+  ],
+  codeCount: 1,
+  createdAt: "2026-09-01T08:00:00Z",
+  updatedAt: "2026-09-02T08:00:00.5Z",
+} as const;
+const adminDiscountCode = {
+  id: "code-synthetic",
+  discountId: adminDiscountId,
+  code: "SYNTHETIC15",
+  enabled: true,
+  validFrom: "2026-09-01T00:00:00Z",
+  validUntil: null,
+  maxUses: 10,
+  maxUsesPerCustomer: null,
+  audienceSize: 1,
+  audienceCustomerIds: ["customer-synthetic"],
+  reservedUses: 1,
+  redeemedUses: 2,
+  releasedUses: 0,
+  remainingUses: 7,
+  createdAt: "2026-09-01T08:00:00Z",
+  updatedAt: "2026-09-01T08:00:00Z",
+  serviceDateFrom: "2026-09-10",
+  serviceDateUntil: "2026-09-20",
+} as const;
+const adminVoucher = {
+  id: "voucher-synthetic",
+  issuedCredit: adminMoney,
+  remainingCredit: { ...adminMoney, value: 25_000 },
+  code: "CREDIT-SYNTHETIC",
+  enabled: true,
+  validFrom: null,
+  validUntil: "2027-09-01T00:00:00Z",
+  audienceSize: 0,
+  audienceCustomerIds: [],
+  reservedUses: 0,
+  redeemedUses: 1,
+  releasedUses: 1,
+  createdAt: "2026-09-01T08:00:00Z",
+  updatedAt: "2026-09-03T08:00:00Z",
+} as const;
+const adminDiscountClaim = {
+  dotyposCustomerId: "customer-synthetic",
+  state: "released",
+  paymentAttemptId: "synthetic-payment-attempt",
+  workspaceReservationId: null,
+  appliedAmount: adminMoney,
+  reservationExpiresAt: "2026-09-10T08:15:00Z",
+  reservedAt: "2026-09-10T08:00:00Z",
+  redeemedAt: null,
+  releasedAt: "2026-09-10T08:16:00Z",
+  releaseReason: "expired",
+} as const;
+const adminDiscountCustomer = {
+  ...adminCustomer,
+  discountGroupId: "discount-group-synthetic",
+} as const;
+const adminCalendarSales = {
+  events: [
+    {
+      eventReference: "event-synthetic",
+      title: "Synthetic sale",
+      description: `discount:${adminDiscountId}`,
+      start: "2026-09-10",
+      end: "2026-09-11",
+      status: "confirmed",
+      eventUrl: "https://calendar.invalid/event-synthetic",
+      association: {
+        kind: "associated",
+        discountId: adminDiscountId,
+        discountLabel: "Synthetic sale",
+      },
+    },
+    {
+      title: "Untagged sale",
+      description: "",
+      start: "2026-09-12",
+      end: "2026-09-13",
+      status: "tentative",
+      eventUrl: "https://calendar.invalid/event-untagged",
+      association: { kind: "missing-description" },
+    },
+  ],
+  unavailable: false,
+  calendarUrl: "https://calendar.invalid",
+  from: "2026-09-01",
+  to: "2026-10-01",
+} as const;
+const emptyCalendarSales = {
+  events: [],
+  unavailable: true,
+  calendarUrl: "https://calendar.invalid",
+  from: "2026-09-01",
+  to: "2026-10-01",
+} as const;
+
 const successValues = {
+  "AdminDiscounts.dashboard": [
+    { discounts: [], codes: [], vouchers: [], calendar: emptyCalendarSales },
+    {
+      discounts: [adminDiscount],
+      codes: [adminDiscountCode],
+      vouchers: [adminVoucher],
+      calendar: adminCalendarSales,
+    },
+  ],
+  "AdminDiscounts.codesPage": [
+    { codes: [], discounts: [] },
+    { codes: [adminDiscountCode], discounts: [adminDiscount] },
+  ],
+  "AdminDiscounts.salesPage": [
+    { calendar: emptyCalendarSales, discounts: [] },
+    { calendar: adminCalendarSales, discounts: [adminDiscount] },
+  ],
+  "AdminDiscounts.vouchersPage": [
+    { vouchers: [] },
+    { vouchers: [adminVoucher] },
+  ],
+  "AdminDiscounts.getCode": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: {
+        code: adminDiscountCode,
+        discountLabel: "Synthetic sale",
+        discountLabels: adminDiscountLabels,
+        customers: [
+          { customerId: "customer-synthetic", customer: adminDiscountCustomer },
+          { customerId: "customer-gone", customer: null },
+        ],
+        claims: [
+          {
+            id: "code-claim-synthetic",
+            codeId: "code-synthetic",
+            ...adminDiscountClaim,
+          },
+        ],
+      },
+    },
+  ],
+  "AdminDiscounts.getVoucher": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: {
+        voucher: adminVoucher,
+        customers: [],
+        claims: [
+          {
+            id: "voucher-claim-synthetic",
+            voucherId: "voucher-synthetic",
+            ...adminDiscountClaim,
+            state: "redeemed",
+            workspaceReservationId: "reservation-synthetic",
+            redeemedAt: "2026-09-10T08:05:00Z",
+            releasedAt: null,
+            releaseReason: null,
+          },
+        ],
+      },
+    },
+  ],
+  "AdminDiscounts.customerCodeCreation": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: {
+        customer: adminDiscountCustomer,
+        discounts: [{ id: adminDiscountId, labels: adminDiscountLabels }],
+      },
+    },
+  ],
+  "AdminDiscounts.customerVoucherCreation": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: { customer: { ...adminDiscountCustomer, discountGroupId: null } },
+    },
+  ],
+  "AdminDiscounts.customerSections": [
+    {
+      discountGroups: [],
+      codes: [],
+      claims: [],
+      vouchers: [],
+      voucherClaims: [],
+    },
+    {
+      discountGroups: [
+        {
+          id: "discount-group-synthetic",
+          name: "Synthetic group",
+          basisPoints: 1000,
+        },
+      ],
+      codes: [
+        {
+          ...adminDiscountCode,
+          discountAdjustment: {
+            kind: "fixed",
+            amount: { value: 10_000, exponent: 2, currency: "CZK" },
+          },
+          discountLabel: "Synthetic sale",
+          discountLabels: adminDiscountLabels,
+          eligible: true,
+        },
+      ],
+      claims: [
+        {
+          id: "code-claim-synthetic",
+          codeId: "code-synthetic",
+          ...adminDiscountClaim,
+        },
+      ],
+      vouchers: [{ ...adminVoucher, eligible: false }],
+      voucherClaims: [
+        {
+          id: "voucher-claim-synthetic",
+          voucherId: "voucher-synthetic",
+          ...adminDiscountClaim,
+        },
+      ],
+    },
+  ],
+  "AdminDiscounts.mutate": [
+    {
+      result: {
+        kind: "create-discount",
+        createdDiscountId: adminDiscountId,
+        createdCodeId: null,
+        createdVoucherId: null,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        kind: "add-code-customer",
+        createdDiscountId: null,
+        createdCodeId: null,
+        createdVoucherId: null,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminPasses.listPasses": [
+    { passes: [], total: 0, hasNextPage: false, searchIncomplete: true },
+    {
+      passes: [adminPassSummary],
+      total: 26,
+      hasNextPage: true,
+      searchIncomplete: false,
+    },
+  ],
+  "AdminPasses.getPass": [
+    { kind: "absent" },
+    { kind: "found", pass: adminPassDetail },
+  ],
+  "AdminPasses.listCustomerPasses": [
+    { held: [], boughtForOthers: [], spent: [] },
+    {
+      held: [adminPassSummary],
+      boughtForOthers: [adminPassSummary],
+      spent: [adminMoney],
+    },
+  ],
+  "AdminPasses.listReservationPassLinks": [
+    [],
+    [
+      {
+        reservationId: "reservation-synthetic",
+        product: "unlimited",
+        passId: adminPassId,
+      },
+    ],
+  ],
+  "AdminCustomers.listCustomers": [
+    {
+      dateFilterUnavailable: true,
+      items: [],
+      page: 1,
+      pageCount: 1,
+      total: 0,
+    },
+    {
+      dateFilterUnavailable: false,
+      items: [
+        adminCustomerSummary,
+        { ...adminCustomerSummary, customer: null, marketingConsent: "absent" },
+      ],
+      page: 2,
+      pageCount: 3,
+      total: 50,
+    },
+  ],
+  "AdminCustomers.searchCustomers": [
+    { kind: "not-found", customers: [] },
+    { kind: "matched", customers: [adminCustomer] },
+  ],
+  "AdminCustomers.getCustomer": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      customer: {
+        ...adminCustomer,
+        discountGroupId: "discount-group-synthetic",
+      },
+    },
+  ],
+  "AdminCustomers.getCustomerActivity": [
+    {
+      reservations: [adminReservation],
+      reservationHistoryTruncated: true,
+      transactions: [
+        {
+          attempt: adminPaymentAttempt,
+          reservation: {
+            id: "synthetic-reservation",
+            typeLabel: "Meeting Room",
+            product: { kind: "meeting-room" },
+          },
+        },
+      ],
+      transactionHistoryTruncated: false,
+      stats: {
+        reservationCount: 1,
+        favoriteProduct: "Cowork Open-space",
+        favoriteReservationProduct: { kind: "cowork", tier: "open-space" },
+        revenue: [adminMoney],
+        discountSavings: [],
+      },
+      marketingConsent: {
+        documentHash: "synthetic-hash",
+        locale: "cs-CZ",
+        grantedAt: "2026-08-01T09:00:00.000Z",
+        withdrawnAt: null,
+      },
+    },
+  ],
+  "AdminCustomers.getCustomerReservationActivity": [
+    { from: "2025-09-11", to: "2026-09-10", dates: null },
+    {
+      from: "2025-09-11",
+      to: "2026-09-10",
+      dates: [{ date: "2026-09-10", count: 2, category: "cowork-open-space" }],
+    },
+  ],
+  "AdminCustomers.listCustomerReservations": [
+    { items: [adminReservation], page: 1, pageCount: 1, total: 1 },
+  ],
+  "AdminCustomers.exportCustomers": [[], [adminCustomerSummary]],
   "Avatar.prepareUpload": [
     {
       token: avatarToken,
@@ -2485,6 +3040,110 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
       };
+    case "AdminDiscounts.dashboard":
+    case "AdminDiscounts.codesPage":
+    case "AdminDiscounts.salesPage":
+    case "AdminDiscounts.vouchersPage":
+      return { request: {}, rejected: new AdminDiscountsUnavailable() };
+    case "AdminDiscounts.getCode":
+      return {
+        request: { codeId: "code-synthetic" },
+        rejected: new AdminDiscountsUnavailable(),
+      };
+    case "AdminDiscounts.getVoucher":
+      return {
+        request: { voucherId: "voucher-synthetic" },
+        rejected: new AdminDiscountsUnavailable(),
+      };
+    case "AdminDiscounts.customerCodeCreation":
+    case "AdminDiscounts.customerVoucherCreation":
+    case "AdminDiscounts.customerSections":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminDiscountsUnavailable(),
+      };
+    case "AdminDiscounts.mutate":
+      return {
+        request: {
+          mutation: {
+            kind: "create-discount",
+            discount: {
+              labels: adminDiscountLabels,
+              adjustment: { kind: "percentage", basisPoints: 1500 },
+              products: [
+                { kind: "cowork", tier: "open-space" },
+                { kind: "entry-pack", tier: "reserved-desk", size: 10 },
+              ],
+            },
+          },
+        },
+        rejected: new AdminDiscountMutationRefused({
+          kind: "conflict",
+          code: "discount-referenced",
+          message: "The discount is still referenced.",
+        }),
+      };
+    case "AdminPasses.listPasses":
+      return {
+        request: {
+          product: "unlimited",
+          tier: "reserved-desk",
+          status: "scheduled",
+          source: "gift",
+          query: "synthetic",
+          page: 2,
+        },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.getPass":
+      return {
+        request: { passId: adminPassId },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.listCustomerPasses":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.listReservationPassLinks":
+      return {
+        request: { reservationIds: ["reservation-synthetic"] },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminCustomers.listCustomers":
+      return {
+        request: {
+          direction: "asc",
+          from: "2026-09-01",
+          to: "2026-09-30",
+          marketingConsent: "withdrawn",
+          page: 2,
+          sort: "reservations",
+        },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.searchCustomers":
+      return {
+        request: { query: "synthetic" },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.getCustomer":
+    case "AdminCustomers.getCustomerActivity":
+    case "AdminCustomers.getCustomerReservationActivity":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.listCustomerReservations":
+      return {
+        request: { customerId: "customer-synthetic", page: 2 },
+        rejected: new AdminCustomersUnavailable(),
+      };
+    case "AdminCustomers.exportCustomers":
+      return {
+        request: { sort: "activity", marketingConsent: "active" },
+        rejected: new AdminCustomerExportUnavailable(),
+      };
     case "AdminPayments.listOrders":
       return {
         request: {
@@ -3126,6 +3785,12 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminAccessBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
+      } else if (sample.tag.startsWith("AdminCustomers.")) {
+        reader = readAdminCustomersBaseline;
+      } else if (sample.tag.startsWith("AdminPasses.")) {
+        reader = readAdminPassesBaseline;
+      } else if (sample.tag.startsWith("AdminDiscounts.")) {
+        reader = readAdminDiscountsBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
