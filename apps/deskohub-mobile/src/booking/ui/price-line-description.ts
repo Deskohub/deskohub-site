@@ -1,3 +1,4 @@
+import { formatHoursAndMinutes } from "@deskohub/i18n/duration";
 import type {
   CustomerDiscountAdjustment,
   CustomerMonitorOption,
@@ -114,10 +115,22 @@ const chargeDescription = (
       };
     case "Coffee":
       return { label: m.booking_checkout_line_coffee({}, { locale }) };
-    case "TeamTableBase":
-      return { label: m.booking_team_table_base_fee({}, { locale }) };
-    case "TeamTableUsage":
-      return { label: m.booking_team_table_usage_fee({}, { locale }) };
+    case "TeamTableFirstHour":
+      return { label: m.booking_team_table_first_hour_line({}, { locale }) };
+    case "TeamTableAdditionalTime":
+      return {
+        label: m.booking_team_table_additional_time_line(
+          { duration: formatTeamTableDuration(subject.minutes, locale) },
+          { locale }
+        ),
+      };
+    case "TeamTableShortBooking":
+      return {
+        label: m.booking_team_table_short_booking_line(
+          { duration: formatTeamTableDuration(subject.minutes, locale) },
+          { locale }
+        ),
+      };
     case "Workstation":
       return {
         label: m.booking_checkout_line_workstation({}, { locale }),
@@ -200,3 +213,12 @@ export const describeOfficePriceLine =
     line._tag === "Reduction"
       ? reductionDescription(line, locale)
       : chargeDescription(line.subject, () => undefined, locale, productName);
+
+/** A Team Table booking length in hours, with minutes only for a remainder. */
+const formatTeamTableDuration = (minutes: number, locale: AppLocale) =>
+  formatHoursAndMinutes(minutes, {
+    hours: (count) =>
+      m.booking_team_table_duration_hours({ count }, { locale }),
+    minutes: (count) =>
+      m.booking_team_table_duration_minutes({ count }, { locale }),
+  });

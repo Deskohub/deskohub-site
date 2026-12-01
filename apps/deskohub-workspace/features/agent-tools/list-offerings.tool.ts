@@ -158,7 +158,7 @@ const loadAgentTeamTableOfferings = ({
     Effect.flatMap((rows) =>
       Effect.forEach(
         rows.filter((row) => row.discountsComplete),
-        ({ product, name, price, advertisedPrice }) =>
+        ({ product, name, price, advertisedPrice, followingHourPrice }) =>
           getShareableReservationUrl({
             kind: product.kind,
             seats: product.seats,
@@ -174,6 +174,7 @@ const loadAgentTeamTableOfferings = ({
                 price: toAgentToolMoney(price),
                 price_unit: "booking",
                 ...getAdvertisedPrice({ advertisedPrice }),
+                following_hour_price: toAgentToolMoney(followingHourPrice),
                 add_ons: [],
                 reservation_url: reservationUrl,
               })

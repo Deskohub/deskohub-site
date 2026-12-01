@@ -11,7 +11,7 @@ import {
 } from "./payment-submit-evidence";
 
 const termsHash =
-  "e62853f945ddd26fba13ce2741649a9c959869832bfd86599e1f221168db4834";
+  "a92b11c406d051d68cb2dc5e0105a2e455bc77c014df80d65ea453a58fab8450";
 const operatingRulesHash =
   "5f86f935f8d3f4d9bce7c5dc5fc966cf162a6da942a1ffcb0aeba5180d861cbf";
 const acceptedAt = "2026-12-01T10:00:00Z";
