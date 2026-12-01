@@ -1,3 +1,5 @@
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -13,8 +15,6 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { DiscountService } from "@/features/discounts/discount.service";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { ReferralReleaseGateForRun } from "@/features/referrals/referral-release-gate-run";
-import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { CoworkPassesReleaseGateForRun } from "./cowork-passes-release-gate";
@@ -37,7 +37,7 @@ const availability = Layer.mergeAll(
   WorkspaceDatabase.Default,
   WorkspaceFeatureFlagService.Default,
   WorkspaceDotyposLayer,
-  GoogleCalendarWorkspaceLimitationsLive,
+  GoogleCalendarWorkspaceLimitationsService.Live,
   WorkspaceDatabaseAdvisoryLock.Default,
   WorkspaceReservationRepository.Default.pipe(
     Layer.provide(WorkspaceDatabase.Default)

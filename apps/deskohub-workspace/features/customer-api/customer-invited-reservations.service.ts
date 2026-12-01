@@ -4,6 +4,7 @@ import {
   DotyposService,
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type {
   CustomerInvitedReservation,
   CustomerInvitedReservations,
@@ -26,7 +27,6 @@ import { decodeBookedReservation } from "@/features/reservation/backend/booked-r
 import { getCustomerReservationPlacement } from "@/features/reservation/backend/customer-reservation-placement";
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "@/features/reservation/backend/workspace-reservation.service";
 import { isOpenOnCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";

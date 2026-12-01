@@ -237,4 +237,18 @@ export class CustomerAccountContactService extends Context.Service<
       } satisfies ICustomerAccountContactService;
     })
   );
+
+  /**
+   * The service reading the customer through the `CustomerAuthentication`
+   * the caller provides, over the same standing and profile service those
+   * services build.
+   */
+  static ForProvidedAuthentication = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CurrentCustomerAccount.ForProvidedAuthentication,
+        CustomerProfileService.ForProvidedAuthentication
+      )
+    )
+  );
 }

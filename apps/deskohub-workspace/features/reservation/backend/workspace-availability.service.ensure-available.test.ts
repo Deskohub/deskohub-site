@@ -8,15 +8,15 @@ import {
   DotyposService,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import {
   type AvailabilityReservation,
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
 } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 
 const meetingRoomTable = Schema.decodeUnknownSync(DotyposTableSchema)({
   _cloudId: "cloud",

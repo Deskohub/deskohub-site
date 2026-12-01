@@ -5,13 +5,13 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { InviteeEmail } from "@/features/office/office-people";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
@@ -145,7 +145,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "0198c1a2-cc76-7c23-83b3-0a10457ef2cb";
@@ -213,7 +213,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "review-sample-order";
@@ -282,7 +282,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "0198c1a2-cc76-7c23-83b3-0a10457ef2cb";
@@ -356,7 +356,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -533,7 +533,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -745,7 +745,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -899,7 +899,7 @@ describe("CheckoutStatusService", () => {
         "../payment/provider-payment-finalization.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { PaymentAttemptRepository } = await import(
         "../repositories/payment-attempt.repository"
@@ -1050,7 +1050,7 @@ describe("CheckoutStatusService", () => {
         "../payment/provider-payment-finalization.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { PaymentAttemptRepository } = await import(
         "../repositories/payment-attempt.repository"
@@ -1569,7 +1569,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1658,7 +1658,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1732,7 +1732,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1883,7 +1883,7 @@ describe("CheckoutStatusService retry selection", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"

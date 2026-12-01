@@ -1,5 +1,4 @@
 export {
-  entryPackGiftSignInHash,
   entryPackGiftSignInModeParam,
   entryPackGiftSignInSecretPattern,
   isEntryPackGiftSignInHash,

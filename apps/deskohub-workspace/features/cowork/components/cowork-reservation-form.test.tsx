@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { coworkReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -57,7 +58,6 @@ import {
 } from "@/features/reservation/components/reservation-checkout-step.test-utils";
 import { mockCheckoutEmailVerification } from "@/features/reservation/components/use-checkout-email-verification.test-utils";
 import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import { coworkReservationDefaultValues } from "@/features/reservation/cowork-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { getCoworkPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import {

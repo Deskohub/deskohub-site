@@ -1,10 +1,10 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { reservationCustomerQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
 import { Effect, Option, Schema } from "effect";
 import { formatDiscountAdjustment } from "@/features/checkout/format-discount-adjustment";
 import { m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { reservationCustomerQueryParam } from "@/features/reservation/reservation-checkout-query";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { openPage, readPageUrl } from "../browser";
 import type { E2EBrowserSession } from "../browser-session";

@@ -1,3 +1,4 @@
+import { getCoworkAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Match } from "effect";
 import {
   type CoworkAdvertisedPrice,
@@ -17,7 +18,6 @@ import type {
   AdvertisedOptionFamily,
   AdvertisedOptionPrices,
 } from "@/features/reservation/advertised-option-prices";
-import { getCoworkAdvertisedPriceReservation } from "@/features/reservation/cowork-reservation";
 
 type CoworkAdvertisedPriceOfferSelection = {
   readonly entryTier: WorkspaceCoworkCurrentTier;

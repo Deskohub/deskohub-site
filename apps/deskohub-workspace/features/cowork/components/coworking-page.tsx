@@ -1,4 +1,5 @@
 import { CloudinaryImage } from "@deskohub/cloudinary-image";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import Interpolate from "@doist/react-interpolate";
 import { ArrowDown, ArrowUpRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
@@ -15,7 +16,6 @@ import {
   getCoworkReservationPath,
   getMeetingRoomReservationPath,
 } from "@/features/reservation/routes";
-import { getSelectionPath } from "@/features/reservation/selection-path";
 import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
 import { formatMoney } from "@/shared/money/money";

@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import type { NexiService as NexiServiceTag } from "@deskohub/nexi";
+import type { IWorkspaceReservationRepository as WorkspaceReservationRepositoryType } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type Context,
   Effect,
@@ -12,7 +13,6 @@ import {
   type Schema,
 } from "effect";
 import type { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
-import type { IWorkspaceReservationRepository as WorkspaceReservationRepositoryType } from "@/features/reservation/backend/workspace-reservation.repository";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
 import {
   type IReservationFulfillment,
@@ -81,7 +81,7 @@ const buildWebhookEffect = async (
 ) => {
   const { NexiService } = await import("@deskohub/nexi");
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { recordCheckoutAnalytics } = await import(
     "@/features/checkout/backend/analytics/checkout-analytics.service.mock"

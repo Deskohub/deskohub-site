@@ -5,6 +5,8 @@ import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/f
 import { DotyposTableSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAvailabilityReplacementHeader } from "@deskohub/workspace-customer-api";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Layer, Schema } from "effect";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import { openAdvertisedPriceState } from "@/features/checkout/backend/checkout/advertised-price-state";
@@ -46,9 +48,7 @@ import {
   WorkspaceAvailabilityService,
 } from "@/features/reservation/backend/workspace-availability.service";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import {
   getWorkspaceAvailabilityRange,
   type MeetingRoomStartTimes,

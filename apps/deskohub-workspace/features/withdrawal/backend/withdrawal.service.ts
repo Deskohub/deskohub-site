@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import {
   Context,
@@ -11,7 +10,6 @@ import {
 } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
-  type CustomerAccountAccessError,
   CustomerAccountContactService,
   CustomerAccountSections,
   HeldCustomerAccount,
@@ -19,24 +17,17 @@ import {
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
-import type { Locale } from "@/features/i18n";
 import { EntryPackWithdrawals } from "@/features/passes/backend/entry-pack-withdrawals";
-import { decodePassWithdrawalOrderId } from "@/features/passes/backend/pass-withdrawal-payment";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
 import { ReservationWithdrawals } from "@/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
-import type { Money } from "@/shared/money/money";
 import type {
   ContractCancellationError,
-  WithdrawableContract,
-  WithdrawableContractFamily,
   WithdrawableContractRef,
 } from "../withdrawable-contract";
-import type { WithdrawalAssessment } from "../withdrawal-assessment";
 import type {
   WithdrawalQuote,
   WithdrawalReceipt,
-  WithdrawalRefusal,
 } from "../withdrawal-read-model";
 import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
 import {

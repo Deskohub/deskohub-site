@@ -1,13 +1,13 @@
-import { Effect, Schema } from "effect";
-import { loadOfficeReservationSeatCapacity } from "@/features/office/backend/office-reservation-capacity.server";
-import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
-import { getOfficeSeatAdvertisedPriceRequests } from "@/features/reservation/office-advertised-price";
 import {
   getOfficeReservationDefaultValues,
   getOfficeReservationEndsOn,
   type OfficeReservationInput,
-} from "@/features/reservation/office-reservation";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import { Effect, Schema } from "effect";
+import { loadOfficeReservationSeatCapacity } from "@/features/office/backend/office-reservation-capacity.server";
+import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
+import { getOfficeSeatAdvertisedPriceRequests } from "@/features/reservation/office-advertised-price";
 import { getOfficePageOfferings } from "@/features/reservation/reservation-page-offerings";
 import { officeReservationPath } from "@/features/reservation/routes";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";

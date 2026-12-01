@@ -52,7 +52,7 @@ const { ReservationFulfillment, WorkspacePaidFulfillmentError } = await import(
   "../fulfillment/reservation-fulfillment.service"
 );
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const { CheckoutAnalytics } = await import(
   "../analytics/checkout-analytics.service"

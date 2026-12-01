@@ -1,7 +1,11 @@
 import "@/shared/testing/workspace-test-env";
+import "@/shared/testing/deployment-config.test-utils";
 
 import { expect, mock, test } from "bun:test";
-import { env } from "@/env";
+import {
+  resetDeploymentConfig,
+  setDeploymentConfig,
+} from "@/shared/testing/deployment-config.test-utils";
 import { POST } from "./route";
 
 test.each([
@@ -13,12 +17,8 @@ test.each([
 ] as const)(
   "returns 404 before reading the body when mock payments are disabled",
   async (mode) => {
-    const previous = {
-      VERCEL_ENV: env.VERCEL_ENV,
-      WORKSPACE_PAYMENT_PROVIDER: env.WORKSPACE_PAYMENT_PROVIDER,
-      VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-    };
-    Object.assign(env, mode, {
+    setDeploymentConfig({
+      ...mode,
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-test-protection",
     });
     try {
@@ -39,7 +39,7 @@ test.each([
       expect((await POST(request)).status).toBe(404);
       expect(json).not.toHaveBeenCalled();
     } finally {
-      Object.assign(env, previous);
+      resetDeploymentConfig();
     }
   }
 );
