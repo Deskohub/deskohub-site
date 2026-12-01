@@ -1,15 +1,15 @@
+import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import { Effect } from "effect";
 import {
   InvoiceCancellationNoticeEmail,
   type InvoiceCancellationNoticeEmailProps,
   invoiceCancellationNoticeEmailTitle,
-} from "@/emails/invoice-cancellation-notice";
-import type { CorrectiveDocument } from "@/features/accounting/corrective-document";
-import { getInvoiceEmailReference } from "@/features/accounting/invoice";
-import type { InvoiceEmailDeliveryAudience } from "@/features/accounting/invoice-email-delivery";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { internalWorkspaceEmailSubject } from "@/shared/backend/email/workspace-email-recipients";
-import type { Invoice } from "./invoice.repository";
+} from "../../../emails/invoice-cancellation-notice";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { internalWorkspaceEmailSubject } from "../../../shared/backend/email/workspace-email-recipients";
+import type { CorrectiveDocument } from "../corrective-document-schema";
+import type { Invoice } from "../invoice.repository";
+import { getInvoiceEmailReference } from "../invoice-email-reference";
 
 /**
  * Renders the notice that a cancelled invoice's corrective document carries

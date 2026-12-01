@@ -1,15 +1,14 @@
 import type { EmailRecipient } from "@deskohub/email";
 import { Context, Effect, Layer } from "effect";
-import { internalWorkspaceEmailRecipientFor } from "@/shared/backend/email/workspace-email-recipients";
-import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
-import { type Invoice, InvoiceRepository } from "./invoice.repository";
-import { InvoiceCancellationNotices } from "./invoice-cancellation-notices";
+import { internalWorkspaceEmailRecipientFor } from "../../../shared/backend/email/workspace-email-recipients";
+import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import { type Invoice, InvoiceRepository } from "../invoice.repository";
+import { InvoiceCancellationNotices } from "../invoice-cancellation-notices";
+import { InvoiceEmailDeliveryRepository } from "../invoice-email-delivery.repository";
 import { renderInvoiceDeliveryEmail } from "./invoice-delivery-email";
-import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.repository";
 import {
   deliveryError,
   InvoiceEmailDeliveryError,
-  invoiceEmailDependencies,
   invoiceEmailLookupId,
   makeClaimedInvoiceEmailSender,
   resolveInvoiceEmailRecipient,
@@ -277,15 +276,5 @@ export class InvoiceEmailDeliveryService extends Context.Service<
         }),
       } satisfies IInvoiceEmailDeliveryService;
     })
-  );
-
-  static Live = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        invoiceEmailDependencies(),
-        InvoiceEmailDeliveryRepository.Live,
-        InvoiceCancellationNotices.Live
-      )
-    )
   );
 }
