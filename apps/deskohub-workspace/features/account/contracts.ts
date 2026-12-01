@@ -7,7 +7,6 @@ import {
 import { Option, Schema } from "effect";
 import type { CorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
 import type { CustomerInvoiceSummary } from "@/features/accounting/customer-invoice";
-import type { WorkspaceCoworkProductTier } from "@/features/checkout/product-catalog";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import type { RebookingSelection } from "@/features/reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "@/features/reservation/backend/reservation-on-site-details";
@@ -59,12 +58,9 @@ export type CustomerReservationStatus =
   | "pending"
   | "requires-attention";
 
-export type CustomerReservationProduct =
-  | { readonly kind: "cowork"; readonly tier: WorkspaceCoworkProductTier }
-  | { readonly kind: "meeting-room" }
-  | { readonly kind: "office" }
-  | { readonly kind: "table" }
-  | { readonly kind: "other" };
+import type { CustomerReservationProduct } from "./reservation-product-name";
+
+export type { CustomerReservationProduct };
 
 /**
  * The other party of a reservation in the account history: the customer the
