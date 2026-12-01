@@ -228,7 +228,7 @@ export const loadStayTiers = (
 /**
  * Selects `workspace_reservations` rows whose stored tier can give the
  * stay, as `mayBeOfTriggerStay` judges a tier: cowork reservations, and
- * for an overnight stay only Reserved Desk ones.
+ * for an overnight stay only Open Space and Reserved Desk ones.
  */
 export const stayTierCondition = (stay: ReservationStay): SQL => {
   const tiers =

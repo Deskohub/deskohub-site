@@ -2,6 +2,7 @@ import "@/shared/polyfills/temporal";
 
 import type { DotyposReservationBooking } from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { holdsOpenSpaceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { tableDurationMinutesSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Data, Effect, Match, Option, Schema } from "effect";
 import type { AccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
@@ -70,6 +71,25 @@ const sameInstant = (left: Temporal.Instant, right: Temporal.Instant) =>
   Temporal.Instant.compare(left, right) === 0;
 
 const isTableDuration = Schema.is(tableDurationMinutesSchema);
+
+/**
+ * Whether a held cowork interval matches its tier's hours, accepting an Open
+ * Space day booked 00:00-17:00 before Open Space became 24/7.
+ */
+const holdsCoworkDay = (
+  tier: string,
+  expected: Pick<ReservationInterval, "startsAt" | "endsAt">,
+  actual: BookedInterval
+) =>
+  tier === "open-space"
+    ? holdsOpenSpaceDay(
+        {
+          startsAt: Temporal.Instant.from(expected.startsAt),
+          endsAt: Temporal.Instant.from(expected.endsAt),
+        },
+        actual
+      )
+    : sameInterval(expected, actual);
 
 const sameInterval = (
   expected: Pick<ReservationInterval, "startsAt" | "endsAt">,
@@ -176,7 +196,8 @@ const storedDetailChanges = (
   Match.value(details).pipe(
     Match.discriminatorsExhaustive("kind")({
       cowork: ({ entryTier }) => [
-        ...(sameInterval(
+        ...(holdsCoworkDay(
+          entryTier,
           getCoworkReservationInterval(
             entryTier,
             getWorkspaceDate(held.startsAt).toString(),
