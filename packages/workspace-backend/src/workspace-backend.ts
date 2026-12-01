@@ -4,7 +4,6 @@ import { WorkspaceDatabase } from "./db/database.service";
 import { databaseClient, databasePostgresLayer } from "./db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "./db/postgres-advisory-lock";
 import { ContainerAuthLive } from "./features/account/auth/container-auth";
-import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 
@@ -39,6 +38,5 @@ const database = Layer.merge(
 export const WorkspaceBackendLive = Layer.mergeAll(
   CampaignUnsubscribeService.Configured,
   ContainerAuthLive,
-  CustomerApiGateway.Unserved,
   ReviewAccounts.Default
 ).pipe(Layer.provideMerge(database));

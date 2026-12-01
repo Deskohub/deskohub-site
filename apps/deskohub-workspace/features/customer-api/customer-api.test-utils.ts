@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { makeWorkspaceCustomerApiLayer } from "@deskohub/workspace-backend/features/customer-api/customer-api";
 import { localWorkspaceAvailabilityLoads } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -83,6 +84,7 @@ import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.serv
 import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
+import { WorkspaceRouterRequestContext } from "@/shared/backend/workspace-router-request-context";
 import { makeMeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
@@ -91,7 +93,6 @@ import {
   type CustomerAccountServiceLayers,
   websiteAccountHost,
 } from "./customer-account-layers";
-import { makeWorkspaceCustomerApiLayer } from "./customer-api.server";
 import {
   type CustomerBookingCatalogLayerSet,
   CustomerBookingCatalogLayers,
@@ -228,7 +229,9 @@ export const makeCustomerApiTestServer = (
 
   const handle = continueMutationsAfterDisconnect(
     toWorkspaceWebHandler(
-      makeWorkspaceCustomerApiLayer().pipe(Layer.provide(fakes))
+      makeWorkspaceCustomerApiLayer(WorkspaceRouterRequestContext).pipe(
+        Layer.provide(fakes)
+      )
     )
   );
 

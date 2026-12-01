@@ -10,6 +10,7 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
+  CustomerApiGatewayContainer,
   CustomerInvoicesRpcHandlers,
   EdgeGatewayRpcHandlers,
   GalleryRpcHandlers,
@@ -108,7 +109,14 @@ const rpcRoutes = RpcServer.layerHttp({
       fixtureHandlers
     )
   ),
-  Layer.provide(Layer.merge(WorkspaceBackendLive, rejectPreviewGeneration))
+  Layer.provide(
+    Layer.merge(
+      CustomerApiGatewayContainer.pipe(
+        Layer.provideMerge(WorkspaceBackendLive)
+      ),
+      rejectPreviewGeneration
+    )
+  )
 );
 
 const sandbox = Layer.unwrap(

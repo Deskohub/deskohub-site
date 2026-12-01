@@ -1,6 +1,6 @@
+export { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
 export { AccountDataExportRpcHandlers } from "./features/account/account-data-export-rpc-handlers";
 export { AccountRpcHandlers } from "./features/account/account-rpc-handlers";
-export { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";
 export { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoices-rpc-handlers";
@@ -9,6 +9,7 @@ export { AdminCustomersRpcHandlers } from "./features/administration/admin-custo
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
 export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
+export { CustomerApiGatewayContainer } from "./features/customer-api/customer-api-container";
 export { AdminEmailsRpcHandlers } from "./features/email-campaigns/admin-emails-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
 export { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";

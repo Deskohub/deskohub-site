@@ -26,10 +26,14 @@ type Handler = (request: Request) => Promise<Response>;
 const unusedAuth: Handler = async () => new Response(null, { status: 500 });
 
 const gateways = ({
-  auth = { publicOrigin, handler: unusedAuth },
+  auth = {
+    publicOrigin,
+    handler: unusedAuth,
+    isTrustedOrigin: async () => true,
+  },
   customerApi = null,
 }: {
-  readonly auth?: { publicOrigin: string; handler: Handler } | null;
+  readonly auth?: Context.Service.Shape<typeof ContainerAuthGateway>;
   readonly customerApi?: Handler | null;
 }) =>
   Layer.succeedContext(

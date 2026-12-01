@@ -43,6 +43,8 @@ import type { RunAuthEffect, RunAuthEffectOrElse } from "./run-auth-effect";
 interface WorkspaceAuthGateway {
   readonly publicOrigin: string;
   readonly handler: (request: Request) => Promise<Response>;
+  /** Whether Better Auth trusts `origin` for its own endpoints. */
+  readonly isTrustedOrigin: (origin: string) => Promise<boolean>;
 }
 
 export class ContainerAuthGateway extends Context.Service<
@@ -212,6 +214,8 @@ export const ContainerAuthLive = Layer.effectContext(
     return Context.make(ContainerAuthGateway, {
       publicOrigin,
       handler: auth.handler,
+      isTrustedOrigin: async (origin) =>
+        (await auth.$context).isTrustedOrigin(origin),
     }).pipe(
       Context.add(WorkspaceSessionAuthority, {
         getSession: (input) => auth.api.getSession(input),

@@ -10,6 +10,7 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
+  CustomerApiGatewayContainer,
   CustomerInvoicesRpcHandlers,
   EdgeGatewayRpcHandlers,
   GalleryRpcHandlers,
@@ -84,7 +85,9 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
         WorkspaceRpcSerialization
       )
     ),
-    Layer.provide(WorkspaceBackendLive)
+    Layer.provide(
+      CustomerApiGatewayContainer.pipe(Layer.provideMerge(WorkspaceBackendLive))
+    )
   );
 
 runWorkspaceServer(
