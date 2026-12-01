@@ -15,7 +15,7 @@ import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/fea
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema, normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Ref, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -34,7 +34,6 @@ import {
   createReservationAccessCookieCapability,
   sealReservationAccessCookie,
 } from "@/features/reservation/backend/reservation-access-cookie";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";

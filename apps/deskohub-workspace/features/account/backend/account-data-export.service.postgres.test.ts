@@ -20,7 +20,7 @@ import {
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema, normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -61,7 +61,6 @@ import { discountIdSchema } from "@/features/discounts/contracts";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "@/features/reservation/backend/customer-booked-reservations";
 import { countedDotyposReservationReads } from "@/features/reservation/backend/reservation-visits.test-utils";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";

@@ -55,7 +55,7 @@ import { WorkspaceAvailabilityService } from "@/features/reservation/backend/wor
 import {
   meetingRoomAdvertisedPriceReservationSchema,
   normalizedMeetingRoomReservationOrderSchema,
-} from "@/features/reservation/meeting-room-reservation";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
