@@ -1,9 +1,7 @@
 export {
   type CreateCustomerDiscountCodeAdminInput,
-  type CreateCustomerVoucherAdminInput,
   type CreateDiscountAdminInput,
   type CreateDiscountCodeAdminRequest,
-  type CreateManagedDiscountCodeAdminInput,
   type CreateVoucherAdminInput,
   type CreateVoucherAdminRequest,
   type DiscountAdminMutation,
@@ -11,7 +9,4 @@ export {
   type DiscountCodeConfigurationAdminRequest,
   discountAdminMutationSchema,
   discountAdminMutationStandardSchema,
-  type UpdateDiscountAdminInput,
-  type UpdateDiscountCodeAdminInput,
-  type UpdateVoucherAdminInput,
 } from "@deskohub/workspace-domain/features/discounts/admin/contracts";

@@ -1,10 +1,5 @@
-export {
-  type AutomationPreviewOutcome,
-  type AutomationRunOutcome,
-  type AutomationRunPhase,
-  type AutomationRunSkipReason,
-  type AutomationSendDeferralCause,
-  type AutomationTriggerDisposition,
-  type AutomationTriggerKind,
-  automationPreviewOutcomes,
+export type {
+  AutomationRunOutcome,
+  AutomationRunPhase,
+  AutomationTriggerKind,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
