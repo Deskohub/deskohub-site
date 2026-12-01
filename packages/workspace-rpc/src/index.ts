@@ -53,10 +53,41 @@ export {
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
 export {
+  AdminCustomerActivity,
+  AdminCustomerExportRequest,
+  AdminCustomerExportUnavailable,
+  AdminCustomerListRequest,
+  AdminCustomerLookup,
+  AdminCustomerPage,
+  AdminCustomerReservationActivity,
+  AdminCustomerReservationPage,
+  AdminCustomerReservationsRequest,
+  AdminCustomerSearchResult,
+  AdminCustomerSummary,
+  AdminCustomersRpcs,
+  AdminCustomersUnavailable,
+  AdminCustomerView,
+  AdminReservationSummary,
+} from "./admin-customers";
+export {
   AdminEmailImageUploadUnavailable,
   AdminEmailsRpcs,
   EmailImageUploadAuthorization,
 } from "./admin-emails";
+export {
+  AdminCustomerPasses,
+  AdminCustomerPassesRequest,
+  AdminPassDetail,
+  AdminPassesRpcs,
+  AdminPassesUnavailable,
+  AdminPassListRequest,
+  AdminPassLookup,
+  AdminPassPage,
+  AdminPassRequest,
+  AdminPassSummary,
+  AdminReservationPassLink,
+  AdminReservationPassLinksRequest,
+} from "./admin-passes";
 export {
   AdminPaymentsRpcs,
   AdminPaymentsUnavailable,
