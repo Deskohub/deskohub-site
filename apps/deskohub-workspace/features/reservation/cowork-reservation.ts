@@ -18,7 +18,6 @@ import {
   getAllowedMonitorOptionsForCoworkTier,
   getCoworkReservationProductIssues,
   normalizeCoworkReservationProduct,
-  type WorkspaceCoworkProductTier,
 } from "@/features/reservation/cowork-reservation-product";
 import { coworkStaySchema } from "@/features/reservation/cowork-stay";
 import {

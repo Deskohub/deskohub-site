@@ -1,5 +1,4 @@
 export type {
-  WorkspaceCoworkProductTier,
   WorkspaceProductMonitorOption,
 } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 export {
