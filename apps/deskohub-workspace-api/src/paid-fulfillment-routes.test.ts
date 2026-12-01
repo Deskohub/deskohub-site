@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { Effect, Layer } from "effect";
+import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
+import { Effect, Layer, Option } from "effect";
 import {
   paidFulfillmentQueueRoute,
   paidFulfillmentReconciliationRoute,
@@ -11,38 +12,43 @@ import {
   disposeServers,
   schedulerEnvironment,
   serve,
+  tasksBearer,
+  tasksEnvironment,
 } from "./worker-route.test-utils";
 
 const cronPath = "/api/cron/workspace/paid-fulfillment";
 const queuePath = "/api/queues/workspace/paid-fulfillment";
-const tasksAudience = "https://tasks-worker.workspace.test";
-const tasksInvoker = "tasks-invoker";
-const tasksEnvironment = {
-  WORKSPACE_DEPLOYMENT_STAGE: "production",
-  WORKSPACE_TASKS_AUDIENCE: tasksAudience,
-  WORKSPACE_TASKS_INVOKER_EMAIL: tasksInvoker,
-};
-const tasksBearer = () => bearer({ aud: tasksAudience, email: tasksInvoker });
 const orderId = "00000000-0000-4000-8000-000000000001";
 const summary = { attempted: 1, failed: 0 };
 
 const runs: { now: Temporal.Instant; limit: number }[] = [];
 const messages: { orderId: string }[] = [];
+/** Whether each run could queue the website's cache refresh. */
+const invalidations: boolean[] = [];
+const withInvalidationProbe = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.flatMap(Effect.serviceOption(CacheInvalidation), (cache) => {
+    invalidations.push(Option.isSome(cache));
+    return effect;
+  });
 
 const reconcile =
   (fail = false) =>
   (input: { readonly now: Temporal.Instant; readonly limit: number }) => {
     runs.push(input);
-    return fail ? Effect.die("database unavailable") : Effect.succeed(summary);
+    return withInvalidationProbe(
+      fail ? Effect.die("database unavailable") : Effect.succeed(summary)
+    );
   };
 
 const fulfill =
   (fail = false) =>
   (message: { readonly orderId: string }) => {
     messages.push(message);
-    return fail
-      ? Effect.fail("fulfillment unavailable")
-      : Effect.succeed("fulfillment_settled" as const);
+    return withInvalidationProbe(
+      fail
+        ? Effect.fail("fulfillment unavailable")
+        : Effect.succeed("fulfillment_settled" as const)
+    );
   };
 
 const deliver = async (
@@ -61,6 +67,7 @@ const deliver = async (
 afterEach(async () => {
   runs.length = 0;
   messages.length = 0;
+  invalidations.length = 0;
   await disposeServers();
 });
 
@@ -76,6 +83,7 @@ test("reconciles stalled paid fulfillments for the scheduler invoker", async () 
   expect(await response.json()).toEqual(summary);
   expect(runs).toHaveLength(1);
   expect(runs[0]?.limit).toBe(25);
+  expect(invalidations).toEqual([true]);
   expect(
     Temporal.Instant.compare(runs[0]?.now ?? before, before)
   ).toBeGreaterThanOrEqual(0);
@@ -119,6 +127,7 @@ test("fulfills the order a paid-fulfillment task names", async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ status: "handled" });
   expect(messages).toEqual([{ orderId }]);
+  expect(invalidations).toEqual([true]);
 });
 
 test("acknowledges a paid-fulfillment task whose payload is invalid", async () => {
@@ -164,7 +173,7 @@ test("rejects a paid-fulfillment task without the tasks invoker's identity", asy
     (
       await call(queuePath, handler, {
         method: "POST",
-        headers: await bearer({ aud: tasksAudience, email: "other-invoker" }),
+        headers: await tasksBearer({ email: "other-invoker" }),
         body: JSON.stringify({ orderId }),
       })
     ).status

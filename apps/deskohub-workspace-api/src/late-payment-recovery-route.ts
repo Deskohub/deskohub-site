@@ -2,6 +2,7 @@ import type { LatePaymentRecoveryService } from "@deskohub/workspace-backend/fea
 import { latePaymentRecoveryTopic } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { processLatePaymentRecoveryMessage } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue-consumer";
 import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { LatePaymentRecoveryWorkerLive } from "@deskohub/workspace-backend/workers/late-payment-recovery-live";
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
 import { Effect, Layer } from "effect";
@@ -26,7 +27,9 @@ export const latePaymentRecoveryRoute = (
     path: "/api/queues/workspace/late-payment-recovery",
     topic: latePaymentRecoveryTopic.topic,
     consume: latePaymentRecoveryTopic.consume((message) =>
-      processLatePaymentRecoveryMessage(message).pipe(Effect.provide(recovery))
+      processLatePaymentRecoveryMessage(message).pipe(
+        Effect.provide(Layer.merge(recovery, WorkerCacheInvalidation))
+      )
     ),
     preview,
   });

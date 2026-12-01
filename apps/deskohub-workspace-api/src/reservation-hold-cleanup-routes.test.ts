@@ -13,19 +13,13 @@ import {
   disposeServers,
   schedulerEnvironment,
   serve,
+  tasksBearer,
+  tasksEnvironment,
 } from "./worker-route.test-utils";
 
 const cronPath = "/api/cron/workspace/reservation-holds";
 const queuePath = "/api/queues/workspace/reservation-hold-cleanup";
 const counts = { cancelled: 2, skipped: 1, failed: 0 };
-
-/** The test invoker's identity, configured as the tasks invoker. */
-const tasksEnvironment = {
-  WORKSPACE_DEPLOYMENT_STAGE: "production",
-  WORKSPACE_TASKS_AUDIENCE: schedulerEnvironment.WORKSPACE_SCHEDULER_AUDIENCE,
-  WORKSPACE_TASKS_INVOKER_EMAIL:
-    schedulerEnvironment.WORKSPACE_SCHEDULER_INVOKER_EMAIL,
-};
 
 const sweeps: { now: Temporal.Instant; limit: number }[] = [];
 const cancellations: { orderId: string }[] = [];
@@ -68,7 +62,7 @@ const deliver = async (
     serve(reservationHoldCleanupRoute(false, layer), tasksEnvironment),
     {
       method: "POST",
-      headers: { ...(await bearer()), "x-cloudtasks-taskname": "task-1" },
+      headers: { ...(await tasksBearer()), "x-cloudtasks-taskname": "task-1" },
       body,
     }
   );
