@@ -1,8 +1,6 @@
 export {
-  type AdministrationLifecycleCondition,
   type AdministrationLifecycleStage,
   type AdministrationReservationLifecycle,
-  type AdministrationReservationStatusCode,
   type AdministrationReservationStatusNote,
   type AdministrationStatusGroup,
   canRestoreReservation,
