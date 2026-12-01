@@ -2011,6 +2011,7 @@
   "unlimitedPassCheckoutAutoRenewSchedule": "Lần gia hạn đầu tiên vào {date} lúc 00:00 giờ Praha. Việc gia hạn tiếp tục vô thời hạn cho đến khi bị hủy, không có cam kết tối thiểu tiếp theo. Nếu còn chỗ, mức giá thông thường {amount} sẽ được tự động thu mỗi {days} ngày.",
   "unlimitedPassCheckoutAutoRenewReminder": "Chúng tôi sẽ gửi email cho bạn trước mỗi lần gia hạn bảy ngày. Bạn có thể hủy tự động gia hạn trước 00:00 giờ Praha vào ngày gia hạn trong <account>Tài khoản → Gói lượt vào và gói thành viên</account>. Xem <terms>điều khoản tự động gia hạn</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Để tự động gia hạn, bạn cần thanh toán kỳ đầu bằng thẻ. Hãy chọn mua một lần hoặc xóa mã giảm giá nếu bạn đã nhập mã.",
+  "unlimitedPassCheckoutSwitchToOneTime": "Chuyển sang mua một lần",
   "unlimitedPassCheckoutAutoRenewConsent": "Tôi đồng ý tự động gia hạn và cho phép thu khoản thanh toán định kỳ qua thẻ như nêu trên.",
   "unlimitedPassCheckoutCoffee": "Cà phê trong {days} ngày",
   "unlimitedPassCheckoutCoffeeNote": "Có cà phê mỗi ngày trong thời hạn của gói thành viên. Ưu đãi không áp dụng cho dịch vụ bổ sung.",
