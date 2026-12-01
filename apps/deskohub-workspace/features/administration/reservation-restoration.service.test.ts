@@ -58,7 +58,7 @@ import type { RestorationRefundAttempt } from "./reservation-restoration-refund"
 // getRestorationBooking is a plain function, so the test swaps it per case and
 // otherwise delegates, keeping every other importer on the real one.
 const restorationBookingModule = await import(
-  "@/features/checkout/backend/reservation/restoration-booking"
+  "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking"
 );
 const realGetRestorationBooking =
   restorationBookingModule.getRestorationBooking;
@@ -66,7 +66,7 @@ let getRestorationBooking:
   | typeof restorationBookingModule.getRestorationBooking
   | undefined;
 mock.module(
-  "@/features/checkout/backend/reservation/restoration-booking",
+  "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking",
   () => ({
     ...restorationBookingModule,
     getRestorationBooking: (

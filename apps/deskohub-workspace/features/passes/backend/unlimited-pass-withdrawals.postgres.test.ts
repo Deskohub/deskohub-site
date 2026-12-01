@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
+import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -30,7 +31,6 @@ import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { PassTier } from "../pass-offer";
 import { getUnlimitedPassEndDate } from "../unlimited-pass";
 import { requireUnlimitedPassWindow } from "./unlimited-pass-orders";
-import { UnlimitedPassWithdrawals } from "./unlimited-pass-withdrawals";
 
 const testDatabase = await createWorkspacePostgresSuiteDatabase(
   "unlimited_pass_withdrawals"

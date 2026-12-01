@@ -1,3 +1,4 @@
+import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
 import { Data, Effect, Match, Option, Schema } from "effect";
 import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import {
@@ -62,7 +63,6 @@ import {
   getTableReservationInterval,
   isTableReservationBookable,
 } from "@/features/reservation/table-reservation-time";
-import { loadAdvisoryTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-advisory-capacity";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import {
   getPlainDatesBetween,

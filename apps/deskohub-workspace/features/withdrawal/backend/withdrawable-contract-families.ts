@@ -1,6 +1,6 @@
+import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { Context, Effect, Layer } from "effect";
 import { EntryPackWithdrawals } from "@/features/passes/backend/entry-pack-withdrawals";
-import { UnlimitedPassWithdrawals } from "@/features/passes/backend/unlimited-pass-withdrawals";
 import { ReservationWithdrawals } from "@/features/reservation/backend/reservation-withdrawals";
 import type { WithdrawableContractFamily } from "../withdrawable-contract";
 import type { WithdrawableContractKind } from "../withdrawal-identifiers";
