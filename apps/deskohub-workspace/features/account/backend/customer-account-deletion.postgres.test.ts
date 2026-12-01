@@ -15,6 +15,7 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
+import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
@@ -489,10 +490,20 @@ describe.skipIf(!testDatabase)(
       await Effect.runPromise(
         Effect.gen(function* () {
           const { db } = yield* WorkspaceDatabase;
+          const price = {
+            value: 290_000,
+            exponent: 2,
+            currency: "CZK",
+          } as const;
+          const zero = { value: 0, exponent: 2, currency: "CZK" } as const;
           yield* db.insert(orders).values({
             id: orderId,
             kind: "pass-purchase",
+            dotyposCustomerId: syntheticDotyposCustomerId(),
             paymentState: "paid",
+            fulfillmentState: "fulfilled",
+            paidAt: now,
+            fulfilledAt: now,
             createdAt: now,
             updatedAt: now,
           });
@@ -500,11 +511,12 @@ describe.skipIf(!testDatabase)(
             id: attemptId,
             orderId,
             provider: "nexi",
+            providerOrderId: uniqueId(),
             state: "paid",
             refundState: "not_required",
-            amountValue: 290_000,
-            amountExponent: 2,
-            currency: "CZK",
+            amountValue: price.value,
+            amountExponent: price.exponent,
+            currency: price.currency,
             createdAt: now,
             updatedAt: now,
             paidAt: now,
@@ -524,9 +536,20 @@ describe.skipIf(!testDatabase)(
             holderVersion: 1,
             validFrom,
             validUntil,
-            coffeeAddon: false,
+            unlimitedCoffee: false,
+            quote: Schema.encodeSync(passPurchaseQuoteCodec)({
+              product: {
+                kind: "unlimited",
+                tier: "open-space",
+                coffee: false,
+              },
+              discountableSubtotal: price,
+              discountedSubtotal: price,
+              totalDiscount: zero,
+              discounts: [],
+            }),
+            locale: "en-US",
             createdAt: now,
-            updatedAt: now,
           });
           yield* db.insert(unlimitedAutoRenewalAuthorizations).values({
             paymentAttemptId: attemptId,
