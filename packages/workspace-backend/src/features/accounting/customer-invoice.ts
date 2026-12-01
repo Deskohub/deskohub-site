@@ -1,6 +1,7 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { WorkspaceCoworkProductTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import {
@@ -19,6 +20,7 @@ import {
   type InvoiceDocument,
   isLineItemInvoiceDocument,
 } from "./invoice-document-schema";
+import type { Invoice } from "./invoice-record";
 import {
   getInvoicePaymentStatus,
   getInvoiceSettlement,
@@ -26,8 +28,6 @@ import {
   type InvoicePaymentStatus,
   type InvoiceTotal,
 } from "./invoice-settlement";
-import type { Invoice } from "./invoice-record";
-import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
 
 /** The product an invoiced reservation booked. */
 type InvoicedProduct =
