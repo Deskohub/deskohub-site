@@ -13,6 +13,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
+import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
 import {
   previewRpcPath,
   type WorkspaceRpcPath,
@@ -137,7 +138,9 @@ export const workspaceRoutes = <E, R>(
               fioAccountPollRoute(stage === "preview")
             )
           : Layer.empty,
-        role === "scheduler-worker" ? authCleanupRoute() : Layer.empty,
+        role === "scheduler-worker"
+          ? Layer.merge(authCleanupRoute(), reservationInviteeRetentionRoute())
+          : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),
         HttpRouter.add("GET", "/health", health)
       );
