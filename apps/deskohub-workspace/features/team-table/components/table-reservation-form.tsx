@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
 import { useId } from "react";
@@ -34,7 +35,6 @@ import {
 } from "@/features/reservation/components/use-reservation-selection-url";
 import { getReservationCheckoutAvailability } from "@/features/reservation/reservation.i18n";
 import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
-import { tableSelectionLink } from "@/features/reservation/table-selection-link";
 import {
   getTableAvailabilityQuery,
   getTableSlotsQuery,

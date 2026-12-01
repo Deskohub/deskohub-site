@@ -2,6 +2,12 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  RequestBudget,
+  type RequestBudgetPolicy,
+  RequestBudgetSpend,
+  RequestBudgetUnavailable,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import { DateTime, Duration, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -16,12 +22,6 @@ import {
   waitForPostgresLockWaiter,
 } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  RequestBudget,
-  type RequestBudgetPolicy,
-  RequestBudgetSpend,
-  RequestBudgetUnavailable,
-} from "./request-budget.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

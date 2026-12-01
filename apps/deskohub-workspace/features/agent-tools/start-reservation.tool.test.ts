@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Data, Effect, Layer, Option, type Schema } from "effect";
-import type { CustomerAgentScope } from "@/features/account";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import {
   type CustomerAgentGrant,
   customerAgentClientIdSchema,

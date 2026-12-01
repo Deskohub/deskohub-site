@@ -4,6 +4,10 @@ import {
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
+import {
+  renderContactBusinessEmail,
+  renderContactConfirmationEmail,
+} from "@deskohub/workspace-backend/features/contact/backend/contact-emails";
 import { Context, Effect, Layer } from "effect";
 import { contactSubmissionLogFields } from "@/features/contact/schemas/contact";
 import { type Locale, m } from "@/features/i18n";
@@ -12,10 +16,6 @@ import {
   workspaceEmailRecipient,
 } from "@/shared/backend/email/workspace-email-recipients";
 import { StorageError } from "@/shared/backend/errors";
-import {
-  renderContactBusinessEmail,
-  renderContactConfirmationEmail,
-} from "./contact-emails";
 
 interface ContactSubmission {
   name: string;

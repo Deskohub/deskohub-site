@@ -4,7 +4,6 @@ export {
   type CustomerAccountAccessFailure,
   CustomerAccountFailureCause,
   type CustomerAccountId,
-  type CustomerAccountLinkFailure,
   type CustomerSessionReadDiagnostic,
   customerAccountIdSchema,
   customerAccountUnavailable,

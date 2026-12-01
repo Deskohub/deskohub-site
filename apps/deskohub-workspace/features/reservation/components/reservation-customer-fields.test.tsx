@@ -7,12 +7,12 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { type UseFormReturn, useForm } from "react-hook-form";
-import { m } from "@/features/i18n";
 import type {
   ReservationContactValues,
   ReservationExistingCustomerForm,
-} from "@/features/reservation/reservation-existing-customer";
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import { type UseFormReturn, useForm } from "react-hook-form";
+import { m } from "@/features/i18n";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,

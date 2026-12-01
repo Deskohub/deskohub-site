@@ -1,3 +1,4 @@
+import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import type {
   AdvertisedPrice,
   PreloadedAdvertisedPrice,
@@ -33,7 +34,6 @@ import {
   getOfficeAdvertisedPriceRequest,
   officeSeatOptions,
 } from "@/features/reservation/office-advertised-price";
-import type { NormalizedOfficeReservationOrder } from "@/features/reservation/office-reservation";
 import { moneyWithValue } from "@/shared/money/money";
 
 type ReservationPageOfferingsInput = {

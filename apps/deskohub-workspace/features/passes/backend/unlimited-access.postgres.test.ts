@@ -16,6 +16,8 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -37,7 +39,6 @@ import {
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { ReservationAccessService } from "@/features/reservation-access";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
@@ -50,7 +51,6 @@ import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { PassTier } from "../pass-offer";
 import { unlimitedAccessTokenQueryParam } from "../unlimited-access";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
-import { loadUnlimitedAccess } from "./unlimited-access";
 import {
   createUnlimitedAccessUrl,
   exchangeUnlimitedAccessToken,
@@ -177,7 +177,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
 
       return Effect.runPromise(
-        loadUnlimitedAccess(orderId, provider.accessCookie).pipe(
+        loadCurrentCustomerUnlimitedAccess(orderId, provider.accessCookie).pipe(
           Effect.provide(
             Layer.mergeAll(
               database.layer,

@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect, Layer } from "effect";
 import { CustomerAccountAccessError } from "@/features/account";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
@@ -11,7 +12,6 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { liveInvoiceStanding } from "@/features/accounting/admin/invoice-administration.service.test-utils";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import {
   type WorkspaceReservation,

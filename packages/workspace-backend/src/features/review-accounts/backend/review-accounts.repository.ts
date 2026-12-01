@@ -61,4 +61,7 @@ export class ReviewAccounts extends Context.Service<
       return { isReviewAccount, register } satisfies IReviewAccounts;
     })
   );
+
+  /** The repository over the Workspace database. */
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

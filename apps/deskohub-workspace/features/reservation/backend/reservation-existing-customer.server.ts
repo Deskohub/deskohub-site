@@ -1,5 +1,11 @@
 import "server-only";
 
+import type { CoworkReservationInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import type { MeetingRoomReservationInput } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import type {
+  ReservationCheckoutAccount,
+  ReservationExistingCustomer,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Effect, Layer, Result } from "effect";
 import { cache } from "react";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -9,14 +15,8 @@ import {
 } from "@/features/account/backend/customer-account-contact.service";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
-import type { CoworkReservationInput } from "@/features/reservation/cowork-reservation";
-import type { MeetingRoomReservationInput } from "@/features/reservation/meeting-room-reservation";
 import { getMeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
-import type {
-  ReservationCheckoutAccount,
-  ReservationExistingCustomer,
-} from "@/features/reservation/reservation-existing-customer";
 import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import {
   getMeetingRoomAvailabilityQuery,

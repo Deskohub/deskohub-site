@@ -1,4 +1,7 @@
 import type { CheckoutSummaryDiscount } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
+import { getCoworkAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { officeReservationMaximumDurationHours } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
 import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/meeting-room-product-catalog";
@@ -31,15 +34,12 @@ import {
   type ReservationQuotePayment,
 } from "@/features/checkout/reservation-quote-schema";
 import { type Locale, m } from "@/features/i18n";
-import { getCoworkAdvertisedPriceReservation } from "@/features/reservation/cowork-reservation";
 import { getMeetingRoomDurationAdvertisedPriceRequests } from "@/features/reservation/meeting-room-advertised-price";
 import {
   getMeetingRoomReservationDurationKey,
   type MeetingRoomReservationDuration,
 } from "@/features/reservation/meeting-room-reservation-duration";
 import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
-import { officeReservationMaximumDurationHours } from "@/features/reservation/office-reservation";
-import type { ReservationSelection } from "@/features/reservation/selection-path";
 import type { Money } from "@/shared/money/money";
 import { joinSentences } from "@/shared/utils/sentences";
 import {
