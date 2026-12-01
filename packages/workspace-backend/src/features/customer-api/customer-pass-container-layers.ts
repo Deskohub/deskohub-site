@@ -46,7 +46,7 @@ import {
   orderHandlers,
   queueServices,
 } from "../checkout/checkout-payment-runtime";
-import { decideDiscountReleaseGates } from "../discounts/discount-release-flags";
+import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
