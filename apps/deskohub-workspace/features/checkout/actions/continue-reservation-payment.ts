@@ -7,6 +7,7 @@ import { publicReservationPaymentStatusServices } from "@/features/checkout/back
 import { continueReservationPaymentRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -17,7 +18,7 @@ import {
 const continueReservationPaymentServices = Layer.merge(
   CheckoutService.Live,
   publicReservationPaymentStatusServices
-);
+).pipe(Layer.provide(VercelQueuePublisher));
 
 const continueReservationPaymentAction = defineWorkspaceAction(
   {

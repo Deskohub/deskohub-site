@@ -12,6 +12,7 @@ import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import {
   CheckoutServicesUnavailable,
   CustomerCheckoutOperations,
@@ -37,6 +38,7 @@ const runOperations = <A, E>(
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(CustomerAuthentication, {}),
+              Layer.mock(QueuePublisher, {}),
               CustomerReferralUpdates.fromClient(undefined),
               ReferralReleaseGate.fromDecision(false),
               OfficeReleaseGate.fromDecision(false),

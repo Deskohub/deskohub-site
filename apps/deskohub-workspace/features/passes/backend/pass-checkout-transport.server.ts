@@ -48,6 +48,7 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -108,7 +109,7 @@ const payLayer = Layer.mergeAll(
   CheckoutAnalytics.Live,
   PaymentProvidersLive,
   WorkspaceDotyposLayer
-);
+).pipe(Layer.provide(VercelQueuePublisher));
 
 /** The referral the buyer's browser remembers, as a canonical code. */
 const rememberedReferralCode = Effect.gen(function* () {
@@ -207,7 +208,7 @@ const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
       capturePaymentAnalytics(effects.analytics),
       fulfillPassPurchases(
         effects.fulfillments.map((id) => orderIdSchema.make(id))
-      ),
+      ).pipe(Effect.provide(VercelQueuePublisher)),
     ],
     { concurrency: "unbounded", mode: "result" }
   );
