@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Match, Schema } from "effect";
 import { loadPublicOfferings } from "@/features/checkout/backend/checkout/public-offerings";
 import {
@@ -15,7 +16,6 @@ import {
   defineAgentTool,
   getAgentToolLocale,
 } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import { toAgentToolMoney } from "./agent-tool-money";
 import {
   type AgentOffering,

@@ -1,5 +1,6 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
+import type { AgentToolErrorResult } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Cause, Match, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useState } from "react";
@@ -18,7 +19,6 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
-import type { AgentToolErrorResult } from "../agent-tool-error";
 import type { AgentToolMoney } from "../agent-tool-money";
 import type { CheckAvailabilityResult } from "../check-availability.schema";
 import type { GetQuoteResult } from "../get-quote.schema";
