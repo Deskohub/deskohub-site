@@ -207,4 +207,19 @@ export class CustomerProfileService extends Context.Service<
       } satisfies ICustomerProfileService;
     })
   );
+
+  /**
+   * The service whose sections read the session through the
+   * `CustomerAuthentication` the caller provides.
+   */
+  static ForProvidedAuthentication = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CustomerAccountLinkRepository.Live,
+        CustomerAccountSections.ForProvidedAuthentication,
+        CustomerDotyposAdapter.Live,
+        ReviewAccounts.Live
+      )
+    )
+  );
 }

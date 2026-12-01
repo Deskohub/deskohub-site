@@ -238,6 +238,19 @@ export class CustomerAccountSections extends Context.Service<
 
   /**
    * The sections reading the session through the `CustomerAuthentication`
+   * the caller provides.
+   */
+  static ForProvidedAuthentication = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CustomerAccountLinkRepository.Live,
+        WorkspaceDatabaseAdvisoryLock.Default
+      )
+    )
+  );
+
+  /**
+   * The sections reading the session through the `CustomerAuthentication`
    * the caller provides later, such as a customer API request's.
    */
 }
