@@ -77,4 +77,9 @@ export class CompanyLookupService extends Context.Service<
       return { lookup };
     })
   );
+
+  /** The lookup under the standing the caller provides. */
+  static ForCurrentAccount = this.Default.pipe(
+    Layer.provide(AresLookupService.Live)
+  );
 }

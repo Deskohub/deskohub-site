@@ -2,7 +2,7 @@ import { makeCheckoutCallbackUrls } from "@deskohub/workspace-backend/features/c
 import type { Locale } from "@/features/i18n";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { CheckoutStatusReturnOutcome } from "./checkout-status.service";
-import { vercelPreviewProtectionBypassSecret } from "./vercel-preview-protection-bypass";
+import { readVercelPreviewProtectionBypassSecret } from "./vercel-preview-protection-bypass";
 
 export const getReservationStatusPath = (input: {
   readonly locale: Locale | string;
@@ -12,5 +12,5 @@ export const getReservationStatusPath = (input: {
 }) =>
   makeCheckoutCallbackUrls({
     origin: "https://deskohub.local",
-    bypassSecret: vercelPreviewProtectionBypassSecret(),
+    bypassSecret: readVercelPreviewProtectionBypassSecret(),
   }).reservationStatusPath(input);

@@ -1,4 +1,5 @@
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -7,7 +8,6 @@ import { AccountingStorage } from "@/features/accounting/backend/accounting-stor
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import type { OrderId } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
 import {
   makeEntryPackOrderPaymentHandler,
   makePassPurchaseFulfillment,

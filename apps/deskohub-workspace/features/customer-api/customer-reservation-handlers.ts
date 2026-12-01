@@ -1,5 +1,6 @@
 import "server-only";
 
+import { answerFileDownload } from "@deskohub/workspace-backend/features/customer-api/customer-file-download";
 import {
   CurrentCustomerSession,
   CustomerAccessCodeUnavailable,
@@ -30,14 +31,14 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import {
-  currentReservationHistoryAccount,
-  type CustomerReservationHistory as ReservationHistoryRecord,
-  type CustomerReservationSummary as ReservationSummaryRecord,
-} from "@/features/account";
 import { requireAccountFeature } from "@/features/account/backend/account-feature-withheld";
+import { currentReservationHistoryAccount } from "@/features/account/backend/current-reservation-history-account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerReservationHistoryWithAccessService } from "@/features/account/backend/customer-reservation-history-with-access.service";
+import type {
+  CustomerReservationHistory as ReservationHistoryRecord,
+  CustomerReservationSummary as ReservationSummaryRecord,
+} from "@/features/account/contracts";
 import { getReservationSummaryStay } from "@/features/account/reservation-summary-stay";
 import { ReservationInvoicePdfService } from "@/features/accounting/backend/reservation-invoice-pdf.service";
 import { loadAuthorizedCheckoutStatus } from "@/features/checkout/backend/checkout/authorized-checkout-status";
@@ -93,7 +94,6 @@ import {
   type PossibleFailureAnswer,
 } from "./customer-api-failure";
 import { toCustomerCheckout } from "./customer-checkout-view";
-import { answerFileDownload } from "./customer-file-download";
 import { CustomerInvitedReservationsService } from "./customer-invited-reservations.service";
 import {
   CustomerReservationLayers,
