@@ -8,6 +8,7 @@ import {
   type PaymentVerificationResult,
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -16,7 +17,6 @@ import { workspaceAccountingSupplier } from "@/features/accounting/accounting-do
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import type { OrderId } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
 import { currencyCZK } from "@/shared/money/currencies";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
