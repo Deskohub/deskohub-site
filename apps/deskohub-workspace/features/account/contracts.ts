@@ -29,10 +29,7 @@ export type {
   CustomerProfileSave,
   ProfileCompletionReferralOutcome,
 } from "@deskohub/workspace-customer-api";
-export type {
-  AccountDeletion,
-  CustomerAvatarPresentation,
-} from "@deskohub/workspace-domain/features/account/account-presentation";
+export type { CustomerAvatarPresentation } from "@deskohub/workspace-domain/features/account/account-presentation";
 export type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 
 const customerProfileContracts = (locale: Locale) =>

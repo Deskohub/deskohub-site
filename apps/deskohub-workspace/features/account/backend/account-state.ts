@@ -4,7 +4,6 @@ import { accountReferralOverview } from "./current-referral-overview";
 
 export {
   AccountReferralOverviewLoader,
-  type CustomerAccountState,
   type CustomerAccountStateWithHistory,
 } from "@deskohub/workspace-backend/features/account/backend/account-state";
 

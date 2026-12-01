@@ -24,7 +24,6 @@ export {
   type AccountReleaseLayers,
   type AccountStateCapabilities,
   accountStateCapabilities,
-  replayBuildFailure,
   unavailableUntilUsed,
 } from "@deskohub/workspace-backend/features/account/backend/account-state-capabilities";
 

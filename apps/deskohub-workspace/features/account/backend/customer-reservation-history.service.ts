@@ -14,9 +14,6 @@ export type { ReservationHistoryAccount } from "@deskohub/workspace-backend/feat
 export {
   getLocalReservationStatus,
   getReservationStatus,
-  type LiveReservationHistoryAccessLookup,
-  type LiveReservationHistoryOrder,
-  makeCustomerReservationHistory,
   type ReservationHistoryOptions,
 } from "@deskohub/workspace-backend/features/account/backend/customer-reservation-history.service";
 
