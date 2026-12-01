@@ -178,9 +178,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
         ).pipe(
           Effect.map((status) => ({ status })),
           providePerRequest(
-            Layer.mergeAll(passReads, layers.giftInvitation).pipe(
-              Layer.provide(authentication)
-            )
+            layers.giftInvitation.pipe(Layer.provideMerge(passReads))
           ),
           answerPassFailure("customerApi.resendPassInvitation")
         )
