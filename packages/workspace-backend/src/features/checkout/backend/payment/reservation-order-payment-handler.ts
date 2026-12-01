@@ -10,8 +10,10 @@ import {
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
+import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
+import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import type { AdmittingOrderPaymentHandler } from "./order-payment-handler";
 
 type ReservationPaymentAdmissionDetails = Pick<
@@ -136,3 +138,13 @@ export const makeReservationOrderPaymentHandler = Effect.fnUntraced(
     return handler;
   }
 );
+
+/** The reservation handler, fulfilling through the running services. */
+export const reservationOrderPaymentHandler = Effect.gen(function* () {
+  const fulfillment = yield* ReservationFulfillment;
+  const recoveryQueue = yield* LatePaymentRecoveryQueueService;
+  return yield* makeReservationOrderPaymentHandler({
+    fulfill: fulfillment.run,
+    enqueueRecovery: recoveryQueue.enqueue,
+  });
+});

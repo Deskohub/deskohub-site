@@ -1,4 +1,5 @@
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
+import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/reservation-order-payment-handler";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -21,7 +22,6 @@ import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.s
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { livePaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
-import { makeReservationOrderPaymentHandler } from "./reservation-order-payment-handler";
 
 export type { PaymentAdmissionDetailsFor } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
 export { OrderPaymentHandlers };
@@ -30,7 +30,7 @@ const orderPaymentHandlers = Layer.effect(
   OrderPaymentHandlers,
   Effect.gen(function* () {
     const database = yield* WorkspaceDatabase;
-    const reservation = yield* makeReservationOrderPaymentHandler;
+    const reservation = yield* reservationOrderPaymentHandler;
     const passPurchase = yield* makeEntryPackOrderPaymentHandler;
     return OrderPaymentHandlers.make(
       { reservation, "pass-purchase": passPurchase },
