@@ -35,8 +35,13 @@
   "accountReferralsHowCompound": "За кожну запрошену людину, яка відвідала нас за останні {duration}, ви отримуєте додаткову знижку {discount}. Знижки сумуються!",
   "accountReferralsHowBenchmark": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Тобто лише {count} запрошення — і ви отримуєте знижку понад {benchmark}!",
         "countPlural=few": "Тобто лише {count} запрошення — і ви отримуєте знижку понад {benchmark}!",
@@ -579,7 +584,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "Приватний офіс — {dayCount} день",
         "dayCountPlural=few": "Приватний офіс — {dayCount} дні",
@@ -598,8 +605,13 @@
   "reservationOfficeSeatCountLabel": "Скільки місць в офісі вам потрібно?",
   "reservationOfficeSeatCountOption": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} місце",
         "countPlural=few": "{count} місця",
@@ -789,7 +801,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "{dayCount} день",
         "dayCountPlural=few": "{dayCount} дні",
@@ -1084,8 +1098,13 @@
   "reservationValidationOfficeMaximumEnd": "Останній день бронювання має бути не пізніше ніж через місяць від сьогодні.",
   "reservationValidationOfficeMaximumDuration": [
     {
-      "declarations": ["input hours", "local hoursPlural = hours: plural"],
-      "selectors": ["hoursPlural"],
+      "declarations": [
+        "input hours",
+        "local hoursPlural = hours: plural"
+      ],
+      "selectors": [
+        "hoursPlural"
+      ],
       "match": {
         "hoursPlural=one": "Бронювання офісу не може перевищувати {hours} годину.",
         "hoursPlural=few": "Бронювання офісу не може перевищувати {hours} години.",
@@ -1101,8 +1120,13 @@
   "reservationSecurityInvalidOrigin": "Не вдалося перевірити запит на бронювання. Перезавантажте сторінку й спробуйте ще раз.",
   "contactValidationNameMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Імʼя має містити щонайменше {min} символ.",
         "minPlural=few": "Імʼя має містити щонайменше {min} символи.",
@@ -1113,8 +1137,13 @@
   ],
   "contactValidationNameMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Імʼя може містити не більше ніж {max} символ.",
         "maxPlural=few": "Імʼя може містити не більше ніж {max} символи.",
@@ -1127,8 +1156,13 @@
   "contactValidationEmailInvalid": "Введіть правильну електронну адресу.",
   "contactValidationEmailMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Електронна адреса може містити не більше ніж {max} символ.",
         "maxPlural=few": "Електронна адреса може містити не більше ніж {max} символи.",
@@ -1143,8 +1177,13 @@
   "contactValidationPhoneInvalid": "Введіть дійсний номер телефону. Номер у міжнародному форматі, що починається з +, підійде завжди.",
   "contactValidationPhoneMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Номер телефону може містити не більше ніж {max} символ.",
         "maxPlural=few": "Номер телефону може містити не більше ніж {max} символи.",
@@ -1156,8 +1195,13 @@
   "contactValidationPhoneRequired": "Номер телефону обовʼязковий.",
   "contactValidationMessageMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Повідомлення має містити щонайменше {min} символ.",
         "minPlural=few": "Повідомлення має містити щонайменше {min} символи.",
@@ -1168,8 +1212,13 @@
   ],
   "contactValidationMessageMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Повідомлення може містити не більше ніж {max} символ.",
         "maxPlural=few": "Повідомлення може містити не більше ніж {max} символи.",
@@ -1365,8 +1414,13 @@
   "accountReservationOtherProduct": "Бронювання в коворкінгу Workspace",
   "accountReservationSeats": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} місце",
         "countPlural=few": "{count} місця",
@@ -1604,8 +1658,13 @@
   "bookingWidgetTableSizeRequired": "Оберіть розмір стола з запропонованих.",
   "bookingWidgetDayCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Кількість днів: від 1 до {max}.",
         "maxPlural=few": "Кількість днів: від 1 до {max}.",
@@ -1616,8 +1675,13 @@
   ],
   "bookingWidgetSeatCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Кількість місць: від 1 до {max}.",
         "maxPlural=few": "Кількість місць: від 1 до {max}.",
@@ -1726,8 +1790,13 @@
   "emailContentOfferValidUntil": "Діє до {date}",
   "emailContentOfferUses": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} використання",
         "countPlural=few": "{count} використання",
@@ -1739,8 +1808,13 @@
   "emailPassOfferEntryPackBenefit": "Платіть менше за кожне відвідування",
   "emailPassOfferUnlimitedBenefit": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Безлімітний доступ на {count} день",
         "countPlural=few": "Безлімітний доступ на {count} дні",
@@ -1811,7 +1885,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "Єдине місце зайняте. Щоб додати ще когось, видаліть когось зі списку.",
         "maximumPlural=few": "Усі {maximum} місця зайняті. Щоб додати ще когось, видаліть когось зі списку.",
@@ -1828,7 +1904,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "У цьому офісі {maximum} місце. Щоб продовжити, видаліть когось зі списку.",
         "maximumPlural=few": "У цьому офісі {maximum} місця. Щоб продовжити, видаліть когось зі списку.",
@@ -1840,8 +1918,13 @@
   "officePeoplePriceLabel": "Ціна",
   "officePeoplePriceSeatLine": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} особа × {seatPrice}",
         "countPlural=few": "{count} особи × {seatPrice}",
@@ -1984,8 +2067,13 @@
   "accountUnlimitedAutoRenewalUnavailable": "Не вдалося завантажити стан автоматичного поновлення. Щоб скасувати поновлення, напишіть на <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Залишився {count} день разом із сьогоднішнім",
         "countPlural=few": "Залишилося {count} дні разом із сьогоднішнім",
@@ -2127,5 +2215,9 @@
   "coworkTeamTableCtaHeading": "Потрібен цілий стіл?",
   "coworkTeamTableCtaAction": "Командний стіл",
   "coworkTeamTableCtaFromPrice": "від {price}",
-  "coworkTeamTableCtaSeatsLabel": "Місць: {seats}"
+  "coworkTeamTableCtaSeatsLabel": "Місць: {seats}",
+  "unlimitedAutoRenewalCancelledEmailSubject": "Автоматичне продовження членства Unlimited скасовано",
+  "unlimitedAutoRenewalCancelledEmailBody": "Підтверджуємо, що автоматичне продовження вашого членства Unlimited скасовано. Жодних подальших списань за продовження не буде, а доступ зберігається до кінця оплаченого періоду.",
+  "unlimitedAutoRenewalCancelledAtLabel": "Скасовано",
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Останній день оплаченого доступу"
 }

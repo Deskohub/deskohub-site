@@ -15,6 +15,7 @@ import {
   databasePostgresLayer,
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { ServerAnalytics } from "../../shared/backend/analytics/server-analytics.service";
 import { SealedStateTokenError } from "../../shared/sealed-state-error";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { RequireCustomerLive } from "../account/auth/rpc-session";
@@ -65,7 +66,12 @@ const callPasses = <A, E>(
       Effect.provide(
         Layer.mergeAll(
           makePassesRpcHandlers(overrides).pipe(
-            Layer.provide(ReviewAccounts.Default)
+            Layer.provide(
+              Layer.merge(
+                ReviewAccounts.Default,
+                Layer.succeed(ServerAnalytics, { capture: () => Effect.void })
+              )
+            )
           ),
           CallerContextLive,
           RequireCustomerLive,
