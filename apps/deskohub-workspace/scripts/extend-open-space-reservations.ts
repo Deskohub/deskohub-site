@@ -3,9 +3,10 @@
  * midnight. Dry run by default; pass `--apply` to write. `--from=YYYY-MM-DD`
  * picks the first service date (default 2026-12-01). Prints a JSON report.
  */
-import "@/shared/polyfills/temporal";
+import "../shared/polyfills/temporal";
 
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import {
   extendOpenSpaceReservations,
   OpenSpaceExtensionStore,
@@ -13,7 +14,7 @@ import {
 import { Effect, Layer } from "effect";
 import { ReservationAccessService } from "@/features/reservation-access/backend/reservation-access.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { runStandaloneWorkspaceEffect } from "../shared/backend/standalone-workspace-effect";
 
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
@@ -32,10 +33,11 @@ const report = await extendOpenSpaceReservations({ apply, fromDate }).pipe(
       OpenSpaceExtensionStore.Default.pipe(
         Layer.provide(WorkspaceDatabase.Default)
       ),
+      WorkspaceDatabaseAdvisoryLock.Default,
       WorkspaceDotyposLayer,
       ReservationAccessService.Live
     )
   ),
-  runWorkspaceEffect("reservation.extendOpenSpaceReservations")
+  runStandaloneWorkspaceEffect("reservation.extendOpenSpaceReservations")
 );
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

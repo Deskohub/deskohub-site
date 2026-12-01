@@ -21,7 +21,12 @@ import {
   reservationAccessGrantIdSchema,
 } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import { Effect, Layer, Schema } from "effect";
-import { ReservationAccessService } from "../../reservation-access/backend/reservation-access.service";
+import { TestClock } from "effect/testing";
+import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import {
+  ReservationAccessIssuanceError,
+  ReservationAccessService,
+} from "../../reservation-access/backend/reservation-access.service";
 import {
   extendOpenSpaceReservations,
   type OpenSpaceExtensionRow,
@@ -81,6 +86,11 @@ const makeHarness = (input: {
   grants?: Map<WorkspaceReservationId, ReservationAccessGrant>;
   /** Fails the Dotypos operation's first call with an unavailable error. */
   failOnce?: DotyposOperation;
+  /** The Prague wall-clock time the run starts at. */
+  nowLocal?: string;
+  /** Moves the row to another booking before the re-seat's guarded update. */
+  moveRowBeforeUpdate?: boolean;
+  failLoadGrant?: boolean;
 }) => {
   const rows: Array<{
     id: WorkspaceReservationId;
@@ -116,22 +126,37 @@ const makeHarness = (input: {
     selectConfirmedOpenSpaceReservations: () => Effect.succeed(rows),
     updateReseatedReservation: ({
       reservationId: targetId,
+      previousDotyposReservationId,
       dotyposReservationId: nextDotyposId,
       passDayTableId,
     }) =>
       Effect.sync(() => {
         const target = rows.find((row) => row.id === targetId);
-        if (target) {
-          target.dotyposReservationId = nextDotyposId;
-          if (passDayTableId !== undefined) {
-            target.passDayTableId = passDayTableId;
-          }
+        if (target && input.moveRowBeforeUpdate) {
+          target.dotyposReservationId = dotyposReservationId("dot-elsewhere");
         }
+        if (target?.dotyposReservationId !== previousDotyposReservationId) {
+          return false;
+        }
+        target.dotyposReservationId = nextDotyposId;
+        if (passDayTableId !== undefined) {
+          target.passDayTableId = passDayTableId;
+        }
+        return true;
       }),
   });
 
   const accessLayer = Layer.mock(ReservationAccessService, {
-    loadGrant: (targetId) => Effect.succeed(grants.get(targetId) ?? null),
+    loadGrant: (targetId) =>
+      input.failLoadGrant
+        ? Effect.fail(
+            new ReservationAccessIssuanceError({
+              reservationId: targetId,
+              outcome: "uncertain",
+              message: "grant store unavailable",
+            })
+          )
+        : Effect.succeed(grants.get(targetId) ?? null),
     issueForReservation: (req) =>
       Effect.sync(() => {
         reissued.push({
@@ -158,14 +183,39 @@ const makeHarness = (input: {
       }),
   });
 
-  const run = (apply: boolean) =>
+  const lockedDates: string[] = [];
+  const lockLayer = Layer.succeed(WorkspaceDatabaseAdvisoryLock, {
+    withTransactionPermit: (effect) => effect,
+    withLock: (key, effect) => {
+      lockedDates.push(String(key[1]));
+      return effect;
+    },
+    withLocks: (keys, effect) => {
+      lockedDates.push(...keys.map((key) => String(key[1])));
+      return effect;
+    },
+  });
+
+  const run = (apply: boolean, fromDate = "2026-12-01") =>
     Effect.runPromise(
-      extendOpenSpaceReservations({ apply, fromDate: "2026-12-01" }).pipe(
-        Effect.provide(Layer.mergeAll(storeLayer, dotypos.layer, accessLayer))
+      TestClock.setTime(
+        Temporal.Instant.from(pragueIso(input.nowLocal ?? "2026-12-01T08:00"))
+          .epochMilliseconds
+      ).pipe(
+        Effect.andThen(extendOpenSpaceReservations({ apply, fromDate })),
+        Effect.provide(
+          Layer.mergeAll(
+            storeLayer,
+            dotypos.layer,
+            accessLayer,
+            lockLayer,
+            TestClock.layer()
+          )
+        )
       )
     );
 
-  return { run, dotypos, rows, reissued };
+  return { run, dotypos, rows, reissued, lockedDates };
 };
 
 const makeIssuedGrant = (
@@ -517,5 +567,180 @@ describe("extendOpenSpaceReservations", () => {
     expect(
       harness.dotypos.reservations.get(dotyposReservationId("dot-1"))?.status
     ).toBe("CONFIRMED");
+  });
+
+  const singleRow = (
+    input: Partial<OpenSpaceExtensionRow> = {}
+  ): OpenSpaceExtensionRow => ({
+    id: reservationId("res-1"),
+    passId: null,
+    serviceDate: "2026-12-03",
+    passDayTableId: null,
+    dotyposCustomerId: dotyposCustomerId("cust-1"),
+    dotyposReservationId: dotyposReservationId("dot-1"),
+    ...input,
+  });
+
+  const eveningOnT1 = makeDotyposReservation({
+    id: "dot-evening",
+    tableId: "t-1",
+    customerId: "cust-2",
+    startLocal: "2026-12-03T17:00",
+    endLocal: "2026-12-03T22:00",
+  });
+
+  const legacyBooking = (tableId = "t-1") =>
+    makeDotyposReservation({
+      id: "dot-1",
+      tableId,
+      startLocal: "2026-12-03T00:00",
+      endLocal: "2026-12-03T17:00",
+    });
+
+  test("holds the service date's capacity lock for each applied booking", async () => {
+    const harness = makeHarness({
+      rows: [singleRow()],
+      tables: [makeTable("t-1", ["cowork:open-space"], 1)],
+      reservations: [legacyBooking()],
+    });
+
+    await harness.run(false);
+    expect(harness.lockedDates).toEqual([]);
+
+    await harness.run(true);
+    expect(harness.lockedDates).toEqual(["2026-12-03"]);
+  });
+
+  test("re-seats onto an ordinary Open Space table before a Team Table", async () => {
+    const harness = makeHarness({
+      rows: [singleRow()],
+      tables: [
+        makeTable("t-1", ["cowork:open-space"], 1),
+        makeTable("t-0", ["cowork:open-space", "reservation:table"], 1),
+        makeTable("t-2", ["cowork:open-space"], 1),
+      ],
+      reservations: [legacyBooking(), eveningOnT1],
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items[0]).toMatchObject({
+      outcome: "reseated-and-extended",
+      toTableId: "t-2",
+    });
+  });
+
+  test("cancels the new booking when the row moved before the guarded update", async () => {
+    const harness = makeHarness({
+      rows: [singleRow()],
+      tables: [
+        makeTable("t-1", ["cowork:open-space"], 1),
+        makeTable("t-2", ["cowork:open-space"], 1),
+      ],
+      reservations: [legacyBooking(), eveningOnT1],
+      moveRowBeforeUpdate: true,
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items[0]).toMatchObject({
+      outcome: "failed",
+      failure: "OpenSpaceReservationChanged",
+    });
+    const created = [...harness.dotypos.reservations.values()].filter(
+      ({ id }) => id !== "dot-1" && id !== "dot-evening"
+    );
+    expect(created.map(({ status }) => status)).toEqual(["CANCELLED"]);
+    expect(
+      harness.dotypos.reservations.get(dotyposReservationId("dot-1"))?.status
+    ).toBe("CONFIRMED");
+  });
+
+  test("reports the old booking as an orphan when its cancel fails after a re-seat", async () => {
+    const harness = makeHarness({
+      rows: [singleRow()],
+      tables: [
+        makeTable("t-1", ["cowork:open-space"], 1),
+        makeTable("t-2", ["cowork:open-space"], 1),
+      ],
+      reservations: [legacyBooking(), eveningOnT1],
+      failOnce: "cancelReservation",
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items[0]).toMatchObject({
+      outcome: "failed",
+      failure: "DotyposUnavailable",
+      orphanDotyposReservationId: "dot-1",
+    });
+    expect(report.items[0]?.dotyposReservationId).not.toBe("dot-1");
+    expect(harness.rows[0]?.dotyposReservationId).toBe(
+      report.items[0]?.dotyposReservationId
+    );
+  });
+
+  test("reports a failed grant load as a failed item", async () => {
+    const harness = makeHarness({
+      rows: [singleRow()],
+      tables: [makeTable("t-1", ["cowork:open-space"], 1)],
+      reservations: [legacyBooking()],
+      failLoadGrant: true,
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items[0]).toMatchObject({
+      outcome: "failed",
+      failure: "ReservationAccessIssuanceError",
+    });
+    expect(
+      harness.dotypos.reservations.get(dotyposReservationId("dot-1"))?.endDate
+    ).toBe(pragueIso("2026-12-03T17:00"));
+  });
+
+  test("skips a booking that does not span 00:00 to 17:00", async () => {
+    const harness = makeHarness({
+      rows: [singleRow()],
+      tables: [makeTable("t-1", ["cowork:open-space"], 1)],
+      reservations: [
+        makeDotyposReservation({
+          id: "dot-1",
+          tableId: "t-1",
+          startLocal: "2026-12-03T08:00",
+          endLocal: "2026-12-03T12:00",
+        }),
+      ],
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items[0]?.outcome).toBe("skipped-unexpected-bounds");
+    expect(
+      harness.dotypos.reservations.get(dotyposReservationId("dot-1"))?.endDate
+    ).toBe(pragueIso("2026-12-03T12:00"));
+  });
+
+  test("skips a booking whose service date has ended, even after an earlier --from", async () => {
+    const harness = makeHarness({
+      rows: [singleRow({ serviceDate: "2026-12-01" })],
+      tables: [makeTable("t-1", ["cowork:open-space"], 1)],
+      reservations: [
+        makeDotyposReservation({
+          id: "dot-1",
+          tableId: "t-1",
+          startLocal: "2026-12-01T00:00",
+          endLocal: "2026-12-01T17:00",
+        }),
+      ],
+      nowLocal: "2026-12-02T09:00",
+    });
+
+    const report = await harness.run(true, "2026-11-01");
+
+    expect(report.items[0]?.outcome).toBe("skipped-ended");
+    expect(
+      harness.dotypos.reservations.get(dotyposReservationId("dot-1"))?.endDate
+    ).toBe(pragueIso("2026-12-01T17:00"));
   });
 });
