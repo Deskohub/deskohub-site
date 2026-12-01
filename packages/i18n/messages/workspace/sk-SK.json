@@ -1376,7 +1376,7 @@
     }
   ],
   "accountDeletionTitle": "Odstrániť účet",
-  "accountDeletionDescription": "Odstránením účtu zrušíš prihlasovanie aj všetky relácie a deaktivuješ svoj zákaznícky profil. Rezervácie, platby a faktúry zostávajú zachované tam, kde to vyžaduje prevádzka, účtovníctvo a právne predpisy.",
+  "accountDeletionDescription": "Odstránením účtu zrušíš prihlasovanie aj všetky relácie, zrušíš aktívne automatické obnovovanie neobmedzeného členstva a deaktivuješ svoj zákaznícky profil. Rezervácie, platby a faktúry zostávajú zachované tam, kde to vyžaduje prevádzka, účtovníctvo a právne predpisy.",
   "accountDeletionPendingTitle": "Odstránenie účtu čaká na dokončenie",
   "accountDeletionPendingDescription": "Účet sa nepodarilo úplne odstrániť, pretože náš rezervačný systém neodpovedal. Môžeš sa odhlásiť alebo skúsiť odstránenie znova.",
   "accountDeletionButton": "Odstrániť môj účet",

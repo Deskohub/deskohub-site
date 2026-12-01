@@ -1340,7 +1340,7 @@
     }
   ],
   "accountDeletionTitle": "Xóa tài khoản",
-  "accountDeletionDescription": "Khi xóa tài khoản, bạn sẽ mất quyền đăng nhập, mọi phiên đăng nhập bị gỡ bỏ và hồ sơ khách hàng bị vô hiệu hóa. Đặt chỗ, khoản thanh toán và hóa đơn vẫn được lưu giữ trong phạm vi mà hoạt động vận hành, kế toán và pháp luật yêu cầu.",
+  "accountDeletionDescription": "Khi xóa tài khoản, bạn sẽ mất quyền đăng nhập, mọi phiên đăng nhập bị gỡ bỏ, mọi gia hạn tự động Unlimited đang hoạt động sẽ bị hủy và hồ sơ khách hàng bị vô hiệu hóa. Đặt chỗ, khoản thanh toán và hóa đơn vẫn được lưu giữ trong phạm vi mà hoạt động vận hành, kế toán và pháp luật yêu cầu.",
   "accountDeletionPendingTitle": "Việc xóa tài khoản đang chờ hoàn tất",
   "accountDeletionPendingDescription": "Không thể xóa hoàn toàn tài khoản vì hệ thống đặt chỗ của chúng tôi không phản hồi. Bạn có thể đăng xuất hoặc thử xóa lại.",
   "accountDeletionButton": "Xóa tài khoản của tôi",

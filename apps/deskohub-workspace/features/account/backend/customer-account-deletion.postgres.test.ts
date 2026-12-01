@@ -6,11 +6,27 @@ import {
   DotyposCustomerSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import {
+  type PaymentAttemptId,
+  paymentAttemptIdSchema,
+} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
+import { plainDateSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { customerAccounts } from "@/db/schema";
+import {
+  customerAccounts,
+  orders,
+  passPurchases,
+  paymentAttempts,
+  unlimitedAutoRenewalAuthorizations,
+} from "@/db/schema";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
@@ -455,6 +471,140 @@ describe.skipIf(!testDatabase)(
         account,
       ]);
       expect(row.rows[0]?.dotypos_customer_id).toBeNull();
+    });
+
+    test("cancels open Unlimited auto-renewal authorizations atomically with tombstoning and excludes tombstoned accounts from renewal eligibility", async () => {
+      const account = Schema.decodeSync(customerAccountIdSchema)(uniqueId());
+      const orderId: OrderId = Schema.decodeSync(orderIdSchema)(
+        `ord-${uniqueId()}`
+      );
+      const attemptId: PaymentAttemptId = Schema.decodeSync(
+        paymentAttemptIdSchema
+      )(`att-${uniqueId()}`);
+      const validFrom = Schema.decodeSync(plainDateSchema)("2026-12-01");
+      const validUntil = Schema.decodeSync(plainDateSchema)("2026-12-31");
+      const now = Temporal.Instant.from("2026-12-01T10:00:00Z");
+      const hash = "a".repeat(64);
+
+      await insertAuthUser(account, testEmailAddress(`renew-${account}`));
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* WorkspaceDatabase;
+          yield* db.insert(orders).values({
+            id: orderId,
+            kind: "pass-purchase",
+            paymentState: "paid",
+            createdAt: now,
+            updatedAt: now,
+          });
+          yield* db.insert(paymentAttempts).values({
+            id: attemptId,
+            orderId,
+            provider: "nexi",
+            state: "paid",
+            refundState: "not_required",
+            amountValue: 290_000,
+            amountExponent: 2,
+            currency: "CZK",
+            createdAt: now,
+            updatedAt: now,
+            paidAt: now,
+          });
+          yield* db
+            .update(orders)
+            .set({ activePaymentAttemptId: attemptId })
+            .where(eq(orders.id, orderId));
+          yield* db.insert(passPurchases).values({
+            id: orderId,
+            product: "unlimited",
+            tier: "open-space",
+            autoRenew: true,
+            status: "active",
+            buyerAccountId: account,
+            holderAccountId: account,
+            holderVersion: 1,
+            validFrom,
+            validUntil,
+            coffeeAddon: false,
+            createdAt: now,
+            updatedAt: now,
+          });
+          yield* db.insert(unlimitedAutoRenewalAuthorizations).values({
+            paymentAttemptId: attemptId,
+            holderVersion: 1,
+            nextRenewalOn: validUntil,
+            amountValue: 290_000,
+            amountExponent: 2,
+            currency: "CZK",
+            termsPath: "/en-US/terms-and-conditions",
+            termsHash: hash,
+            quoteFingerprint: hash,
+            acceptedAt: now,
+          });
+        }).pipe(Effect.provide(database().layer))
+      );
+
+      // Before deletion, the renewal is active and pending.
+      const before = await Effect.runPromise(
+        listUnlimitedAutoRenewals(account).pipe(
+          Effect.provide(database().layer)
+        )
+      );
+      expect(before.get(orderId)?.status).toBe("pending");
+
+      // Delete the account through the real repository and sections.
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const links = yield* CustomerAccountLinkRepository;
+          const accounts = yield* CustomerAccountRepository;
+          const reviewAccounts = yield* ReviewAccounts;
+          const sections = yield* CustomerAccountSections;
+          return yield* expireLinkedDotyposProfile({
+            isReviewAccount: reviewAccounts.isReviewAccount,
+            markDeletionRequested: links.markDeletionRequested,
+            findLink: links.find,
+            expireCustomer,
+            destroyAvatar: () => Effect.void,
+            deleteInvitations: () => Effect.void,
+            tombstone: accounts.tombstone,
+            withActiveAccount: sections.withActiveAccount,
+            anonymiseAnalyticsPerson: () => Effect.void,
+          })(account);
+        }).pipe(Effect.provide(makeRepositoryLayer()))
+      );
+
+      const deletedAt = await readDeletedAt(account);
+      expect(deletedAt).not.toBeNull();
+
+      // The open authorization was stamped cancelledAt atomically with tombstoning.
+      const [authRow] = await database()
+        .db.select({
+          cancelledAt: unlimitedAutoRenewalAuthorizations.cancelledAt,
+        })
+        .from(unlimitedAutoRenewalAuthorizations)
+        .where(
+          eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
+        )
+        .pipe(Effect.runPromise);
+      expect(authRow?.cancelledAt?.toString()).toBe(deletedAt);
+
+      // Defense-in-depth: even if cancelledAt were cleared, eligibleUnlimitedRenewalSource
+      // excludes tombstoned accounts.
+      await database()
+        .db.update(unlimitedAutoRenewalAuthorizations)
+        .set({ cancelledAt: null })
+        .where(
+          eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
+        )
+        .pipe(Effect.runPromise);
+
+      const afterTombstone = await Effect.runPromise(
+        listUnlimitedAutoRenewals(account).pipe(
+          Effect.provide(database().layer)
+        )
+      );
+      expect(afterTombstone.size).toBe(0);
     });
   }
 );

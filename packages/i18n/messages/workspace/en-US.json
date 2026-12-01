@@ -1352,7 +1352,7 @@
     }
   ],
   "accountDeletionTitle": "Delete account",
-  "accountDeletionDescription": "Deleting your account removes your login and every session, and expires your customer profile. Reservations, payments, and invoices stay retained where service, accounting, and the law require them.",
+  "accountDeletionDescription": "Deleting your account removes your login and every session, cancels any active Unlimited automatic renewal, and expires your customer profile. Reservations, payments, and invoices stay retained where service, accounting, and the law require them.",
   "accountDeletionPendingTitle": "Account deletion is pending",
   "accountDeletionPendingDescription": "We could not finish deleting your account because our reservation system did not respond. You can sign out, or try deleting it again.",
   "accountDeletionButton": "Delete my account",
