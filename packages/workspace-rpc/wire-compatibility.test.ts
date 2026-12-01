@@ -699,7 +699,8 @@ const adminInvoiceCancellation = {
   actor: adminEmail,
   correctiveDocumentNumber: "WS-2099-900001",
   correctiveDocumentIssuedAt: "2026-09-12T09:00:00.000Z",
-  correctiveDocumentPdfUrl: "https://invoices.example.invalid/corrective.pdf",
+  correctiveDocumentPdfUrl:
+    "/admin/invoices/00000000-0000-4000-8000-000000000001/corrective-document",
   notices: adminInvoiceNotices,
 } as const;
 const adminInvoiceListItem = {
@@ -769,7 +770,7 @@ const adminInvoiceDetail = {
     legalName: "Synthetic Customer",
     address: adminInvoiceAddress,
   },
-  pdfUrl: "https://invoices.example.invalid/invoice.pdf",
+  pdfUrl: "/admin/invoices/00000000-0000-4000-8000-000000000001/pdf",
 } as const;
 
 const successValues = {

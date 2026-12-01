@@ -36,6 +36,20 @@ const CalendarDate = Schema.String.check(
   })
 );
 
+type AdministrationHref =
+  | "/admin"
+  | `/admin/${string}`
+  | `/admin?${string}`
+  | `/admin#${string}`;
+
+const isAdministrationHref = (path: string): path is AdministrationHref =>
+  /^\/admin(?:$|[/?#])/.test(path);
+
+/** An administration path without a locale prefix. */
+const AdministrationHref = Schema.String.pipe(
+  Schema.refine(isAdministrationHref)
+);
+
 const invoiceText = (maximumLength: number) =>
   Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(maximumLength));
 
@@ -167,7 +181,7 @@ export const AdminInvoiceCancellation = Schema.Struct({
   actor: Schema.String,
   correctiveDocumentNumber: Schema.String,
   correctiveDocumentIssuedAt: Schema.String,
-  correctiveDocumentPdfUrl: Schema.String,
+  correctiveDocumentPdfUrl: AdministrationHref,
   notices: AdminInvoiceNotices,
 });
 
@@ -293,7 +307,7 @@ export const AdminInvoiceDetail = Schema.Struct({
     Schema.Struct({ description: Schema.String, price: Schema.String })
   ),
   buyer: AdminInvoiceBuyer,
-  pdfUrl: Schema.String,
+  pdfUrl: AdministrationHref,
   settlement: AdminInvoiceSettlement,
 });
 
