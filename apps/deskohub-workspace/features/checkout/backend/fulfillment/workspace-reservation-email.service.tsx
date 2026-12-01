@@ -17,7 +17,7 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { env } from "@/env";
 import {
   CustomerEmailLocaleService,
@@ -29,22 +29,20 @@ import {
   getReservationInvoicePath,
 } from "@/features/reservation/backend/reservation-access-url";
 import type { WorkspaceReservationDetails } from "@/features/reservation/backend/workspace-reservation.service";
-import {
-  type WorkspaceReservationId,
-  workspaceReservationIdSchema,
-} from "@/features/reservation/persistence-contracts";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitations } from "@/features/reservation-invitees/backend/reservation-invitations.service";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import {
-  type EmailKind,
-  emailKindTags,
-} from "@/shared/backend/email/email-kind";
+import { emailKindTags } from "@/shared/backend/email/email-kind";
 import type { RenderedWorkspaceEmail } from "@/shared/backend/email/render-react-email";
 import {
   internalWorkspaceEmailRecipientFor,
   workspaceEmailRecipient,
 } from "@/shared/backend/email/workspace-email-recipients";
 import { getReservationStatusPath } from "../checkout/reservation-status-url";
+import {
+  customerAccessEmailKind,
+  paidFulfillmentSource,
+} from "./customer-access-email-kind";
 import {
   createWorkspaceCheckoutWifiQrPayload,
   type WorkspaceCheckoutNetworkDetails,
@@ -90,23 +88,6 @@ export interface IWorkspaceReservationEmailService {
   }) => Effect.Effect<void, EmailSendError>;
 }
 
-const paidFulfillmentSource = "workspace-paid-fulfillment" as const;
-
-const CustomerAccessEmailMetadata = Schema.Struct({
-  source: Schema.Literal(paidFulfillmentSource),
-  workspaceReservationId: workspaceReservationIdSchema,
-});
-
-/**
- * The customer confirmation. Its delivery reports settle the reservation's
- * fulfillment, and its idempotency keys derive from its category.
- */
-export const customerAccessEmailKind: EmailKind<
-  typeof CustomerAccessEmailMetadata.Type
-> = {
-  category: "workspace-paid-reservation-access",
-  metadata: Schema.toStandardSchemaV1(CustomerAccessEmailMetadata),
-};
 const authorConfirmationCategory = "workspace-reservation-author-confirmation";
 const workspaceNetworkQrContentId = "workspace-wifi-qr";
 

@@ -64,10 +64,10 @@ const findPaymentSession = Effect.fn("mockPayment.findSession")(function* (
 export const authorizeMockPaymentSession = Effect.fn(
   "mockPayment.authorizeSession"
 )(function* (
-  isMockPaymentPreview: () => boolean,
+  isMockPaymentPreview: Effect.Effect<boolean>,
   capability: MockPaymentCapability
 ) {
-  if (!isMockPaymentPreview() || !isMockPaymentCapability(capability))
+  if (!(yield* isMockPaymentPreview) || !isMockPaymentCapability(capability))
     return false;
 
   const { db } = yield* WorkspaceDatabase;
@@ -79,7 +79,7 @@ export const authorizeMockPaymentSession = Effect.fn(
 
 export const decideMockPaymentSession = Effect.fn("mockPayment.decideSession")(
   function* (
-    isMockPaymentPreview: () => boolean,
+    isMockPaymentPreview: Effect.Effect<boolean>,
     capability: MockPaymentCapability,
     decision: MockPaymentDecision
   ) {
@@ -109,14 +109,14 @@ export const decideMockPaymentSession = Effect.fn("mockPayment.decideSession")(
 );
 
 export const makeMockPaymentProvider = Effect.fnUntraced(function* (
-  isMockPaymentPreview: () => boolean
+  isMockPaymentPreview: Effect.Effect<boolean>
 ) {
   const { db } = yield* WorkspaceDatabase;
 
   const requireSession = Effect.fn("mockPayment.requireSession")(function* ({
     providerOrderId,
   }: PaymentReference) {
-    if (isMockPaymentPreview()) {
+    if (yield* isMockPaymentPreview) {
       const session = yield* findPaymentSession(db, providerOrderId);
       if (session) return session;
     }
@@ -132,7 +132,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
   ) {
     const { email } = input.customer;
     if (
-      !isMockPaymentPreview() ||
+      !(yield* isMockPaymentPreview) ||
       !email ||
       !isSyntheticE2EEmailRecipient(email)
     ) {

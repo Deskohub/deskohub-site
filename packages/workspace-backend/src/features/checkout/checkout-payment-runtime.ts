@@ -239,7 +239,9 @@ export const getProviderRuntime = Effect.fnUntraced(function* (
       ),
   };
   const mock =
-    mode === "nexi" ? undefined : yield* makeMockPaymentProvider(() => true);
+    mode === "nexi"
+      ? undefined
+      : yield* makeMockPaymentProvider(Effect.succeed(true));
   const providers = Layer.succeed(PaymentProviders, {
     activeProviders: mock ? ["nexi", "mock"] : ["nexi"],
     selectForCustomer: (customer, retried) =>

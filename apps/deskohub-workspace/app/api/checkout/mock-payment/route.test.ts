@@ -1,18 +1,17 @@
 import "@/shared/testing/workspace-test-env";
+import "@/shared/testing/deployment-config.test-utils";
 
 import { expect, mock, test } from "bun:test";
-import { env } from "@/env";
+import {
+  resetDeploymentConfig,
+  setDeploymentConfig,
+} from "@/shared/testing/deployment-config.test-utils";
 import { GET, POST } from "./route";
 
 test.each(["nexi", "mock", "fallback"] as const)(
   "returns 404 from the hosted payment route in production with mode %s",
   async (mode) => {
-    const previous = {
-      VERCEL_ENV: env.VERCEL_ENV,
-      WORKSPACE_PAYMENT_PROVIDER: env.WORKSPACE_PAYMENT_PROVIDER,
-      VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-    };
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_ENV: "production",
       WORKSPACE_PAYMENT_PROVIDER: mode,
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-test-protection",
@@ -37,7 +36,7 @@ test.each(["nexi", "mock", "fallback"] as const)(
       expect((await POST(request)).status).toBe(404);
       expect(formData).not.toHaveBeenCalled();
     } finally {
-      Object.assign(env, previous);
+      resetDeploymentConfig();
     }
   }
 );
