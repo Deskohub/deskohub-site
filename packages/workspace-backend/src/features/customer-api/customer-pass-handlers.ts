@@ -7,18 +7,18 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
-import { defaultLocale } from "@/features/i18n";
-import { orderIdSchema } from "@/features/order";
+import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
+import { checkoutSubmitDeadline } from "../checkout/backend/checkout/checkout-submit-deadline";
+import { defaultLocale } from "@deskohub/i18n/locale-routing";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   CustomerPassesClosed,
   HeldPassNotFound,
-} from "@/features/passes/backend/customer-pass-reads";
-import { CustomerPasses } from "@/features/passes/backend/customer-passes.service";
-import { EntryPackPurchaseError } from "@/features/passes/backend/entry-pack-purchase";
-import { providePerRequest } from "@/shared/backend/provide-per-request";
-import { runToCompletion } from "@/shared/backend/run-to-completion";
+} from "../passes/backend/customer-pass-reads";
+import { CustomerPasses } from "../passes/backend/customer-passes.service";
+import { EntryPackPurchaseError } from "../passes/backend/entry-pack-purchase";
+import { providePerRequest } from "../../shared/backend/provide-per-request";
+import { runToCompletion } from "../../shared/backend/run-to-completion";
 import {
   answerCustomerApiFailure,
   type CustomerAccountApiFailure,
@@ -32,7 +32,6 @@ import {
   submitCustomerPassPurchase,
   updateCustomerPassPurchasePrice,
 } from "./customer-pass-purchase-operations";
-import { CustomerReservationLayers } from "./customer-reservation-layers";
 
 type PassReadFailure = CustomerAccountApiFailure | CustomerPassesUnavailable;
 
@@ -87,12 +86,11 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
   "passes",
   Effect.fn(function* (handlers) {
     const layers = yield* CustomerPassLayers;
-    const reservations = yield* CustomerReservationLayers;
     const authentication = Layer.succeed(
       CustomerAuthentication,
       yield* CustomerAuthentication
     );
-    const currentAccount = reservations.currentAccount.pipe(
+    const currentAccount = layers.currentAccount.pipe(
       Layer.provide(authentication)
     );
     const shared = Layer.mergeAll(

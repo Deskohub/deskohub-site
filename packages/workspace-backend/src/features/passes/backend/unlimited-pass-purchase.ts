@@ -11,6 +11,8 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   getEntryPackLastUsableDate,
@@ -52,6 +54,7 @@ import { AccountingDocumentSnapshots } from "../../accounting/accounting-documen
 import { splitCustomerName } from "../../checkout/backend/reservation/dotypos-customer-policy";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
+import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
 import {
   findOwnedPassPurchaseOrder,
   hasPassPurchasePaymentStarted,
@@ -752,4 +755,17 @@ export const loadUnlimitedCheckoutContinuation = Effect.fn(
       ).toString(),
     },
   };
+});
+
+/** The terms an Unlimited payment discloses before the buyer pays. */
+export const getUnlimitedPassPaymentDisclosure = (
+  locale: Locale,
+  earlyStartRequired: boolean,
+  renewal?: UnlimitedAutoRenewalDisclosure
+) => ({
+  documents: getPaymentSubmitLegalDocuments(locale),
+  ...(earlyStartRequired && {
+    earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
+  }),
+  ...(renewal && { renewal }),
 });
