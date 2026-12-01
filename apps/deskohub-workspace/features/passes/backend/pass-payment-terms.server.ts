@@ -1,10 +1,10 @@
 import "server-only";
 
 import { PaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { Effect, Layer } from "effect";
 import { type Locale, locales } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
 import { offersUnlimitedAutoRenewal } from "./unlimited-auto-renewal";
 
 const document = (

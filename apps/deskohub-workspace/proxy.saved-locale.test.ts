@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect } from "effect";
 import { NextRequest } from "next/server";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
@@ -8,7 +9,6 @@ import type { Locale } from "@/features/i18n";
 import { localeCookieName } from "@/features/i18n/routing";
 import type { OrderId } from "@/features/order";
 import { getReservationAccessCookieName } from "@/features/reservation/backend/reservation-access-cookie";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationAccessTokenQueryParam } from "@/features/reservation/reservation-access-token";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";

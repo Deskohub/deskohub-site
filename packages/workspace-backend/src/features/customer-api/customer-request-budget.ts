@@ -1,5 +1,3 @@
-import "server-only";
-
 import {
   CustomerRateLimited,
   CustomerServiceUnavailable,
@@ -11,8 +9,8 @@ import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   RequestBudget,
   type RequestBudgetPolicy,
-} from "@/shared/backend/request-budget/request-budget.service";
-import { budgetKeyDigest } from "@/shared/backend/request-budget/request-budget-key";
+} from "../../shared/backend/request-budget/request-budget.service";
+import { budgetKeyDigest } from "../../shared/backend/request-budget/request-budget-key";
 
 /**
  * What an endpoint costs beyond its general request budget:
