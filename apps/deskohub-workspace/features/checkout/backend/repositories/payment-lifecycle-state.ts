@@ -1,5 +1,4 @@
 export {
-  lifecycleStateError,
   PaymentLifecycleStateError,
   type PaymentLifecycleTransition,
   paymentAbandonedAfterProviderCutoffFailureCode,

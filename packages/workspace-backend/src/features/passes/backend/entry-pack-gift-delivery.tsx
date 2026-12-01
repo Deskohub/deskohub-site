@@ -1,33 +1,31 @@
-import "server-only";
-
 import { createHash } from "node:crypto";
 import {
   EmailConfigTag,
   type EmailMessage,
   EmailServiceTag,
 } from "@deskohub/email";
-import { and, eq } from "drizzle-orm";
-import { Effect, Result } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { entryPackGiftInvitations } from "@/db/schema";
-import {
-  EntryPackGiftInvitationEmail,
-  entryPackGiftInvitationSubject,
-} from "@/emails/entry-pack-gift-invitation";
-import { findEntryPackPurchasePartyContacts } from "@/features/account/backend/customer-account-by-email";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import { getAccountSignInPath } from "@/features/account/routes";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
-import type { OrderId } from "@/features/order";
+import { getLocalizedRoutePath } from "@deskohub/i18n/locale-routing";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import {
   entryPackGiftSignInHash,
   entryPackGiftSignInModeParam,
-} from "@/features/passes/entry-pack-gift-sign-in";
-import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import { currentInstant } from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/features/passes/entry-pack-gift-sign-in";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { and, eq } from "drizzle-orm";
+import { Effect, Result } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { entryPackGiftInvitations } from "../../../db/schema";
+import {
+  EntryPackGiftInvitationEmail,
+  entryPackGiftInvitationSubject,
+} from "../../../emails/entry-pack-gift-invitation";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { workspaceCallbackOriginConfig } from "../../../shared/deployment/workspace-url.config";
+import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
+import { findEntryPackPurchasePartyContacts } from "../../account/backend/customer-account-by-email";
+import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import {
   makeEntryPackInvitationContext,
   readPendingEntryPackInvitation,
@@ -133,8 +131,11 @@ export const deliverPendingEntryPackInvitation = Effect.fn(
     const context = yield* makeEntryPackInvitationContext(invitation, key);
     const origin =
       invitation.callbackOrigin ??
-      (yield* getWorkspaceRuntimeCallbackOrigin).origin;
-    const claimUrl = new URL(getAccountSignInPath(locale), origin);
+      (yield* workspaceCallbackOriginConfig).origin;
+    const claimUrl = new URL(
+      getLocalizedRoutePath(locale, "/[locale]/auth/sign-in"),
+      origin
+    );
     claimUrl.searchParams.set(entryPackGiftSignInModeParam, "1");
     claimUrl.hash = entryPackGiftSignInHash(context);
     const rendered = yield* renderWorkspaceEmail(
