@@ -19,6 +19,11 @@ import {
   paidFulfillmentQueueRoute,
   paidFulfillmentReconciliationRoute,
 } from "./paid-fulfillment-routes";
+import { paymentRefundsRoute } from "./payment-refunds-route";
+import {
+  reservationHoldCleanupRoute,
+  reservationHoldsRoute,
+} from "./reservation-hold-cleanup-routes";
 import { reservationInviteeRetentionRoute } from "./reservation-invitee-retention-route";
 import {
   previewRpcPath,
@@ -143,7 +148,8 @@ export const workspaceRoutes = <E, R>(
               cacheInvalidationRoute(stage === "preview"),
               fioAccountPollRoute(stage === "preview"),
               latePaymentRecoveryRoute(stage === "preview"),
-              paidFulfillmentQueueRoute(stage === "preview")
+              paidFulfillmentQueueRoute(stage === "preview"),
+              reservationHoldCleanupRoute(stage === "preview")
             )
           : Layer.empty,
         role === "scheduler-worker"
@@ -151,7 +157,9 @@ export const workspaceRoutes = <E, R>(
               authCleanupRoute(),
               reservationInviteeRetentionRoute(),
               reservationInviteeNoticesRoute(),
-              paidFulfillmentReconciliationRoute()
+              paidFulfillmentReconciliationRoute(),
+              reservationHoldsRoute(),
+              paymentRefundsRoute()
             )
           : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),
