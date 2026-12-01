@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { ReservationAnalyticsPerson } from "@deskohub/workspace-backend/features/checkout/backend/analytics/reservation-analytics-person";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { accountAnalyticsConsentDecisions } from "@/db/schema";
@@ -19,7 +20,6 @@ import {
   CheckoutAnalytics,
   type ICheckoutAnalytics,
 } from "./checkout-analytics.service";
-import { ReservationAnalyticsPerson } from "./reservation-analytics-person";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 const describePostgres = describe.skipIf(!testDatabase);

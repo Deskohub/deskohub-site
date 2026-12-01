@@ -1,15 +1,15 @@
-import "server-only";
-
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { publishedLegalDocumentVersions } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
   AnalyticsConsentLedger,
   type AnalyticsConsentUnavailable,
-} from "@/features/legal/backend/analytics-consent-ledger";
-import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+} from "../../../legal/backend/analytics-consent-ledger";
+import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
+import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 
 export interface IReservationAnalyticsPerson {
   /**
@@ -66,8 +66,12 @@ export class ReservationAnalyticsPerson extends Context.Service<
   static Live = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        WorkspaceReservationRepository.Live,
-        AnalyticsConsentLedger.Live
+        WorkspaceReservationRepository.Default.pipe(
+          Layer.provide(WorkspaceDatabase.Default)
+        ),
+        AnalyticsConsentLedger.liveForPrivacyDocument(
+          (locale) => publishedLegalDocumentVersions[locale]["privacy-policy"]
+        )
       )
     )
   );
