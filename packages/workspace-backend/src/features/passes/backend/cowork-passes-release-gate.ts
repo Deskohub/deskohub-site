@@ -1,7 +1,15 @@
-import { Context } from "effect";
-import type { IReleaseGate } from "../../feature-flags/backend/release-gate";
+import { ReleaseGate } from "../../feature-flags/backend/release-gate";
+import { releaseGateForRun } from "../../feature-flags/backend/release-gate-run";
 
-export class CoworkPassesReleaseGate extends Context.Service<
+export class CoworkPassesReleaseGate extends ReleaseGate<CoworkPassesReleaseGate>()(
+  "@deskohub-workspace/passes/CoworkPassesReleaseGate",
+  "cowork_passes"
+) {}
+
+export const CoworkPassesReleaseGateForRun = releaseGateForRun(
   CoworkPassesReleaseGate,
-  IReleaseGate
->()("@deskohub-workspace/passes/CoworkPassesReleaseGate") {}
+  {
+    whenRunFails: "close",
+    failureCode: "passes.cowork-passes-release-gate",
+  }
+);
