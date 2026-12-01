@@ -625,7 +625,9 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             productKind: "unlimited",
             accepted: true,
             billing,
-            acceptedDocuments: getPaymentSubmitLegalDocuments(purchase.locale),
+            acceptedDocuments: getPaymentSubmitLegalDocuments(purchase.locale, {
+              unlimitedAutoRenewalEnabled: renewalPreviewEnabled(),
+            }),
             displayedPriceFingerprint,
             ...(renewalAuthorization && { renewalAuthorization }),
           }).pipe(
