@@ -23,11 +23,19 @@ type SiteHeaderMenuItemId =
   | "faq"
   | "contact";
 
-export type SiteHeaderMenuItem = {
+export type SiteHeaderLink = {
   readonly id: SiteHeaderMenuItemId;
   readonly label: string;
   readonly href: string;
 };
+
+export type SiteHeaderMenuItem =
+  | SiteHeaderLink
+  | {
+      readonly id: "reserve";
+      readonly label: string;
+      readonly items: readonly SiteHeaderLink[];
+    };
 
 export type DisabledSiteHeaderMenuItems = Partial<
   Record<SiteHeaderMenuItemId, boolean>
@@ -42,31 +50,45 @@ export const createSiteHeaderLinks = (
   disabledMenuItems: DisabledSiteHeaderMenuItems = {}
 ): SiteHeaderMenuItem[] => {
   const localePath = `/${locale}`;
-  const links = [
+  const reservationLinks = (
+    [
+      {
+        id: "coworking",
+        label: m.landingNavCoworking({}, { locale }),
+        href: `${localePath}/coworking`,
+      },
+      {
+        id: "meetingRoom",
+        label: m.landingNavMeetingRoom({}, { locale }),
+        href: `${localePath}/meeting-room`,
+      },
+      {
+        id: "office",
+        label: m.landingNavPrivateOffice({}, { locale }),
+        href: getOfficeReservationPath(locale),
+      },
+      {
+        id: "teamTable",
+        label: m.reservationTableProductTitle({}, { locale }),
+        href: getReservationStartPath(locale, "table"),
+      },
+    ] satisfies SiteHeaderLink[]
+  ).filter(({ id }) => disabledMenuItems[id] !== true);
+
+  const items: SiteHeaderMenuItem[] = [
+    ...(reservationLinks.length > 0
+      ? [
+          {
+            id: "reserve" as const,
+            label: m.bookingWidgetReserve({}, { locale }),
+            items: reservationLinks,
+          },
+        ]
+      : []),
     {
       id: "locationMap",
       label: m.landingNavWhereToFindUs({}, { locale }),
       href: `${localePath}#${siteHeaderSectionIds.locationMap}`,
-    },
-    {
-      id: "coworking",
-      label: m.landingNavCoworking({}, { locale }),
-      href: `${localePath}/coworking`,
-    },
-    {
-      id: "meetingRoom",
-      label: m.landingNavMeetingRoom({}, { locale }),
-      href: `${localePath}/meeting-room`,
-    },
-    {
-      id: "office",
-      label: m.landingNavPrivateOffice({}, { locale }),
-      href: getOfficeReservationPath(locale),
-    },
-    {
-      id: "teamTable",
-      label: m.reservationTableProductTitle({}, { locale }),
-      href: getReservationStartPath(locale, "table"),
     },
     {
       id: "pricing",
@@ -93,7 +115,9 @@ export const createSiteHeaderLinks = (
       label: m.landingNavContactLabel({}, { locale }),
       href: `${localePath}/contact`,
     },
-  ] satisfies SiteHeaderMenuItem[];
+  ];
 
-  return links.filter(({ id }) => disabledMenuItems[id] !== true);
+  return items.filter(
+    (item) => "items" in item || disabledMenuItems[item.id] !== true
+  );
 };
