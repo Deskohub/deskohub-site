@@ -5,6 +5,7 @@ import {
   type InitialCoworkEntryPack,
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
   type CoworkReservationInput,
   getCoworkReservationDefaultValues,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";

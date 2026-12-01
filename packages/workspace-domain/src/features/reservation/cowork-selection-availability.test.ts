@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  WorkspaceAvailability,
-  WorkspaceAvailabilityState,
-} from "@/features/reservation/workspace-availability";
 import {
   evaluateCoworkSelectionAvailability,
   getCoworkWorkstationNormalization,
   getCoworkWorkstationOrigin,
 } from "./cowork-selection-availability";
+import type {
+  WorkspaceAvailability,
+  WorkspaceAvailabilityState,
+} from "./workspace-availability";
 
 const date = "2099-06-10";
 const otherDate = "2099-06-11";

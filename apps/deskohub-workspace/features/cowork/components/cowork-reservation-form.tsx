@@ -8,6 +8,7 @@ import {
   getOfferedEntryPack,
   type InitialCoworkEntryPack,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
   type CoworkReservationData,
   type CoworkReservationInput,
   coworkReservationSchema,
