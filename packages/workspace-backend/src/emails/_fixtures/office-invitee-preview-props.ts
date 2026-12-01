@@ -1,4 +1,3 @@
-import "@/shared/polyfills/temporal";
 import type { OfficeInvitationEmailProps } from "../office-invitation";
 import type { OfficeInviteeCancellationEmailProps } from "../office-invitee-cancellation";
 import type { OfficeInviteeRestorationEmailProps } from "../office-invitee-restoration";

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { locales } from "@deskohub/i18n/paraglide/runtime";
+import { formatReservationDisplayDateTimeRange } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { render } from "react-email";
-import { type Locale, locales } from "@/features/i18n";
-import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
-import { staffLocale } from "@/shared/backend/staff-locale";
 import { reservationEmailDetails } from "./_components/reservation-email-details";
 import {
   contactBusinessPreviewProps,
@@ -13,7 +14,6 @@ import {
   createReservationRestorationPreviewProps,
   invoiceCancellationNoticePreviewProps,
   invoiceDeliveryPreviewProps,
-  workspaceCampaignPreviewProps,
 } from "./_fixtures/preview-props";
 import { ContactBusinessEmail } from "./contact-business";
 import { ContactConfirmationEmail } from "./contact-confirmation";
@@ -33,20 +33,8 @@ import {
   ReservationRestorationEmail,
   reservationRestorationEmailSubject,
 } from "./reservation-restoration";
-import { WorkspaceCampaignEmail } from "./workspace-campaign";
 
 describe("Workspace React Email templates", () => {
-  test("includes the campaign headline and marketing preferences link", async () => {
-    const campaign = await render(
-      <WorkspaceCampaignEmail {...workspaceCampaignPreviewProps} />
-    );
-
-    expect(campaign).toContain("Podzim ve Workspace");
-    expect(campaign).toContain(
-      `href="${workspaceCampaignPreviewProps.footer.marketingPreferencesUrl}"`
-    );
-  });
-
   test("renders the author confirmation with only its status link", async () => {
     const html = await render(
       <ReservationAuthorEmail {...createReservationAuthorPreviewProps()} />
@@ -283,7 +271,7 @@ describe("reservation emails", () => {
       reservationDetails: {
         kind: "cowork",
         entryTier: "reserved-desk",
-        coffee: false,
+        coffee: true,
       },
       reservedFrom: Temporal.Instant.from("2026-06-12T10:00:00Z"),
       reservedUntil: Temporal.Instant.from("2026-06-13T10:00:00Z"),

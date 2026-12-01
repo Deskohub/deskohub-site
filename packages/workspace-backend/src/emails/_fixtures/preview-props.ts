@@ -1,11 +1,6 @@
-import "@/shared/polyfills/temporal";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { createElement } from "react";
-import { CampaignBodyContent } from "@/features/email-campaigns/body/campaign-body-content";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { workspaceSiteConstants } from "@/shared/utils";
-import { WorkspaceCampaignFooter } from "../_components/workspace-campaign-footer";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { ContactBusinessEmailProps } from "../contact-business";
 import type { ContactConfirmationEmailProps } from "../contact-confirmation";
 import type { ContractWithdrawalNoticeEmailProps } from "../contract-withdrawal-notice";
@@ -17,7 +12,6 @@ import type { ReservationAuthorEmailProps } from "../reservation-author";
 import type { ReservationCancellationEmailProps } from "../reservation-cancellation";
 import type { ReservationNotificationEmailProps } from "../reservation-notification";
 import type { ReservationRestorationEmailProps } from "../reservation-restoration";
-import type { WorkspaceCampaignEmailProps } from "../workspace-campaign";
 
 const customerEmail = testEmailAddress("customer");
 
@@ -147,55 +141,3 @@ export const invoiceCancellationNoticePreviewProps = {
   settlement: { settlement: "refund_due", total: "-450.00", currency: "CZK" },
   recipient: { audience: "customer", locale: "en-US" },
 } satisfies InvoiceCancellationNoticeEmailProps;
-
-const text = (value: string) => ({ type: "text", text: value });
-
-const paragraph = (value: string) => ({
-  type: "paragraph",
-  content: [text(value)],
-});
-
-export const workspaceCampaignPreviewProps = {
-  locale: "cs-CZ",
-  preview: "Nové zasedačky a podzimní akce ve Workspace",
-  body: createElement(CampaignBodyContent, {
-    locale: "cs-CZ",
-    body: {
-      formatVersion: 1,
-      doc: {
-        type: "doc",
-        content: [
-          {
-            type: "heading",
-            attrs: { level: 1 },
-            content: [text("Podzim ve Workspace")],
-          },
-          paragraph(
-            "Otevřeli jsme dvě nové zasedací místnosti a prodloužili otevírací dobu."
-          ),
-          {
-            type: "bulletList",
-            content: [
-              {
-                type: "listItem",
-                content: [paragraph("Zasedačka pro 8 lidí")],
-              },
-              { type: "listItem", content: [paragraph("Otevřeno do 22:00")] },
-            ],
-          },
-          { type: "horizontalRule" },
-          {
-            type: "ctaButton",
-            attrs: {
-              label: "Rezervovat",
-              href: `https://${workspaceSiteConstants.brand.domain}/cs-CZ/meeting-room`,
-            },
-          },
-        ],
-      },
-    },
-  }),
-  footer: WorkspaceCampaignFooter.Marketing({
-    marketingPreferencesUrl: `https://${workspaceSiteConstants.brand.domain}/cs-CZ/marketing-preferences/access?token=preview`,
-  }),
-} satisfies WorkspaceCampaignEmailProps;
