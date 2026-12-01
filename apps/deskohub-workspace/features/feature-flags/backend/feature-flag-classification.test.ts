@@ -4,9 +4,9 @@ import {
   type PostHogFeatureFlagDefinition,
   PostHogFeatureFlagError,
 } from "@deskohub/analytics-posthog/feature-flags/management";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import type { PostHogFeatureFlagKey } from "../generated/contract";
 import {
   type ConstantFeatureFlagValues,
   featureFlagSnapshotMaxAge,

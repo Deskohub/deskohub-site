@@ -51,6 +51,9 @@ test.each([
     galleryImages.mockClear();
     const config = ConfigProvider.fromEnvRecord({
       VERCEL_ENV: "production",
+      NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "cloud",
+      CLOUDINARY_API_KEY: "api-key",
+      CLOUDINARY_API_SECRET: "api-secret",
       ...(setting && { WORKSPACE_GALLERY_TRANSPORT: setting }),
     });
 

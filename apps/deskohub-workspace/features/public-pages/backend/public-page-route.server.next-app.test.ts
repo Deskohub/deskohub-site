@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { testEmailAddress } from "@deskohub/test-email";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils";
-import { postHogFeatureFlags } from "../../feature-flags/generated/contract";
 
 // A production build of pages gated like the meeting-room page, served by
 // `next start`, against a synthetic PostHog that answers the flag-definition

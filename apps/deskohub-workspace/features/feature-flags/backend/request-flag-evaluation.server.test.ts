@@ -7,6 +7,10 @@ import {
 } from "@deskohub/analytics-posthog/feature-flags/node";
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import {
+  type PostHogFeatureFlagKey,
+  postHogFeatureFlags,
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import {
   Clock,
   type Context,
   Effect,
@@ -22,10 +26,6 @@ import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
-import {
-  type PostHogFeatureFlagKey,
-  postHogFeatureFlags,
-} from "../generated/contract";
 import { classifiedConstancy } from "./feature-flag-constancy.test-utils";
 import type { ReleaseGateClass } from "./release-gate";
 

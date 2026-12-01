@@ -5,9 +5,9 @@ import {
   PostHogFeatureFlagEvaluationError,
   type TypedPostHogFeatureFlagEvaluationSnapshot,
 } from "@deskohub/analytics-posthog/feature-flags/node";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { type Context, Effect, Logger, References } from "effect";
 import { WorkspaceFeatureFlagServiceMock } from "@/features/feature-flags/backend/workspace-feature-flag.service.mock";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 import { runReactServerFixture } from "@/shared/testing/react-server-fixture.test-utils";
 import { countWallClockReads } from "@/shared/testing/workspace-test-clock.test-utils";
 import { DiscountReleaseGateService } from "./discount-release-gate.service";

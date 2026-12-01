@@ -1,4 +1,5 @@
 import * as Duration from "effect/Duration";
+import type { WorkspaceWorkload } from "../config/stack-config";
 
 /**
  * Cloud Tasks platform bounds that every queue contract must respect
@@ -54,6 +55,12 @@ export interface QueueContract {
    * Tasks. The queue may exist earlier; it stays without producers.
    */
   readonly activationGate?: string;
+  /**
+   * The workloads that publish this topic to Cloud Tasks; each gets
+   * `roles/cloudtasks.enqueuer` on this queue alone. Empty while the topic
+   * has an open activation gate or is still published from the website.
+   */
+  readonly producers: ReadonlyArray<WorkspaceWorkload>;
 }
 
 const bounded = (maxRetryDuration: Duration.Duration) =>
@@ -63,6 +70,7 @@ const bounded = (maxRetryDuration: Duration.Duration) =>
 export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
     topic: "workspace-email-campaign-send",
+    producers: ["scheduler-worker"],
     queueId: "workspace-email-campaign-send",
     handlerPath: "/api/queues/workspace/email-campaign-send",
     // 48 h transport lifetime; the 23 h replay window inside the provider's
@@ -74,6 +82,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-email-automation-unit",
+    producers: [],
     queueId: "workspace-email-automation-unit",
     handlerPath: "/api/queues/workspace/email-automation-unit",
     transportLifetime: { kind: "provider-default" },
@@ -85,6 +94,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-fio-account-poll",
+    producers: ["tasks-worker"],
     queueId: "workspace-fio-account-poll",
     handlerPath: "/api/queues/workspace/fio-account-poll",
     transportLifetime: bounded(Duration.hours(24)),
@@ -95,6 +105,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-late-payment-recovery",
+    producers: ["tasks-worker"],
     queueId: "workspace-late-payment-recovery",
     handlerPath: "/api/queues/workspace/late-payment-recovery",
     transportLifetime: bounded(Duration.days(7)),
@@ -104,6 +115,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-paid-fulfillment",
+    producers: ["tasks-worker"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),
@@ -113,6 +125,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-reservation-hold-cleanup",
+    producers: [],
     queueId: "workspace-reservation-hold-cleanup",
     handlerPath: "/api/queues/workspace/reservation-hold-cleanup",
     // Retries for one hour after the hold's expiry, as the existing
@@ -129,6 +142,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-cache-invalidation",
+    producers: ["api", "tasks-worker", "scheduler-worker"],
     queueId: "workspace-cache-invalidation",
     handlerPath: "/api/queues/workspace/cache-invalidation",
     transportLifetime: bounded(Duration.hours(1)),

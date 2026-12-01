@@ -2,10 +2,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import type { IWorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { WorkspaceFeatureFlagServiceMock } from "@/features/feature-flags/backend/workspace-feature-flag.service.mock";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 import { renderServerComponents } from "@/shared/testing/react-server-render.test-utils";
 import {
   DiscountReleaseGateService,
