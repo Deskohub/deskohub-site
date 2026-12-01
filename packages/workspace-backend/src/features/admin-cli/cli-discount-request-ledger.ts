@@ -6,18 +6,17 @@ import {
   type LedgerOperationName,
 } from "@deskohub/workspace-admin-api";
 import { Effect } from "effect";
-import { startOperationSettlement } from "@/features/administration/administration-operation-settlement";
-import type { OperationLedger } from "@/features/administration/operation-port";
-import {
-  type DiscountRequestLedger,
-  discountOperationSettlements,
-} from "@/features/discounts/admin/discount-operations.service";
+import type { OperationLedger } from "../administration/operation-port";
+import type {
+  DiscountMutationSettlement,
+  DiscountRequestLedger,
+} from "../discounts/admin/discount-operations.service";
 import { discountMutationRecovery } from "./administration-mutation-recovery";
 import {
   type AdministrationRequestLedger,
   StoredResult,
 } from "./administration-request-ledger.service";
-import { toOperationLedgerFailure } from "./cli-administration-operations.server";
+import { toOperationLedgerFailure } from "./cli-administration-operations";
 
 type DiscountOperationRegistry =
   DiscountRequestLedger["Service"] extends OperationLedger<infer Ops>
@@ -39,8 +38,8 @@ const discountResults: DiscountResults = {
 /**
  * The administration API's discount ledger for one request: the caller's
  * channel keeps the request ID, so a retried request replays its first
- * result. The calendar refresh and customer-page revalidation the mutation
- * declares start best effort once a successful result is known, applied or
+ * result. The settlement's calendar refresh and customer-page revalidation
+ * start best effort once a successful result is known, applied or
  * replayed; a failure settles nothing.
  */
 export const cliDiscountRequestLedger = (
@@ -49,7 +48,8 @@ export const cliDiscountRequestLedger = (
   payload: {
     readonly requestId: CliMutationRequestIdType;
     readonly mutation: AdministrationDiscountMutationType;
-  }
+  },
+  settlement: DiscountMutationSettlement["Service"]
 ): DiscountRequestLedger["Service"] => ({
   applyOnce: (entry) =>
     ledger
@@ -58,10 +58,7 @@ export const cliDiscountRequestLedger = (
         mutation: payload.mutation,
         stored: StoredResult.unchanged(discountResults[entry.operation]),
         apply: entry.apply,
-        afterSettled: startOperationSettlement(
-          discountOperationSettlements.mutateDiscounts,
-          payload.mutation
-        ),
+        afterSettled: settlement.start(payload.mutation),
         recovery: discountMutationRecovery,
       })
       .pipe(

@@ -1,5 +1,4 @@
 export {
-  administrationCallerSupportsTeamTable,
   CliClientCompatibilityLive,
   collectMinimumDhwVersions,
   minimumDhwVersions,
