@@ -50,9 +50,8 @@ export const unlimitedAutoRenewalSection: LegalSection = {
       opakovat. Bez úhrady dalšího období přístup skončí s koncem zaplaceného
       období. Při výměně karty, včetně výměny kvůli končící platnosti, musí
       Klient zrušit obnovování a zadat novou objednávku s novou kartou. Během
-      zaplaceného období členství je sdílené místo (Open Space) dostupné denně
-      od 00:00 do 17:00 pražského času a vyhrazené místo (Reserved Desk)
-      nepřetržitě. Klient použije aktuální přístupový PIN, který se mění každý
+      zaplaceného období členství je sdílené místo (Open Space) i vyhrazené
+      místo (Reserved Desk) dostupné nepřetržitě. Klient použije aktuální přístupový PIN, který se mění každý
       den. Na přiděleném vyhrazeném místě může Klient ponechat své věci přes
       noc, dokud trvá zaplacený přístup. Při skončení přístupu věci odnese, i
       když se obnovení nezdařilo. Pokud na místě něco zůstane, může si Klient
