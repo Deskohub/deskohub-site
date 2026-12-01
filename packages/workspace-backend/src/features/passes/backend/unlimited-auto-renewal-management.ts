@@ -1,5 +1,6 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
   plainDateStringSchema,
@@ -48,6 +49,10 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
           if (!renewal) return { status: "unavailable" as const };
           if (!renewal.cancelledAt && !renewal.prepaidSuccessorOrderId) {
             const cancelledAt = yield* currentInstant;
+            const today = getCurrentWorkspaceDate(cancelledAt);
+            if (Temporal.PlainDate.compare(renewal.nextRenewalOn, today) <= 0) {
+              return { status: "unavailable" as const };
+            }
             yield* db
               .update(authorizations)
               .set({ cancelledAt })

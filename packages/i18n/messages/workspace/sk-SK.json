@@ -2003,6 +2003,13 @@
   "accountUnlimitedAutoRenewalStopped": "Automatické obnovovanie je zrušené.",
   "accountUnlimitedAutoRenewalScope": "Zrušenie obnovovania sa týka budúcich období. Prístup na zaplatené obdobie ti zostáva. Zákonné odstúpenie od zmluvy sa rieši samostatne.",
   "accountUnlimitedAutoRenewalError": "Obnovovanie sa nepodarilo zrušiť. Skús to znova.",
+  "accountUnlimitedAutoRenewalCancelUnavailable": "Toto automatické obnovovanie už tu nejde zrušiť. Ak potrebuješ pomôcť, napíš na <emailLink>workspace@deskohub.cz</emailLink>.",
+  "accountUnlimitedAutoRenewalManualRenewNote": "Ak si členstvo obnovíš ručne skôr, nahradí to toto automatické obnovenie.",
+  "accountUnlimitedAutoRenewalStoppedUntil": "Automatické obnovovanie je zrušené. Prístup na zaplatené obdobie ti zostáva do {date}.",
+  "accountUnlimitedAutoRenewalStoppedEnded": "Automatické obnovovanie bolo zrušené. Zaplatené obdobie skončilo {date}.",
+  "accountUnlimitedAutoRenewalReplaced": "Automatické obnovovanie nahradilo tvoje novšie členstvo. Aktuálne zaplatené obdobie končí {date}.",
+  "accountUnlimitedAutoRenewalReplacedEnded": "Automatické obnovovanie nahradilo tvoje novšie členstvo. Toto zaplatené obdobie skončilo {date}.",
+  "accountUnlimitedAutoRenewalReplacedNoDate": "Automatické obnovovanie nahradilo tvoje novšie členstvo.",
   "accountUnlimitedAutoRenewalUnavailable": "Stav automatického obnovovania sa nepodarilo načítať. Ak ho chceš zrušiť, napíš na <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
