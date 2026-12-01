@@ -85,7 +85,7 @@ describe("CliAuthenticationRequest", () => {
       "./cli-authentication-screen"
     );
     const { RouteLocaleProvider } = await import(
-      "@/features/i18n/route-locale"
+      "@/shared/i18n/route-locale"
     );
     const view = render(
       <RouteLocaleProvider locale="cs-CZ">

@@ -5,7 +5,7 @@ import type {
   ReservationProductPropertyCondition,
 } from "@deskohub/workspace-admin-api";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { reservationProductFamilies } from "@/features/reservation/reservation-product-descriptor";
 import {
   registerWorkspaceComponentTestEnv,

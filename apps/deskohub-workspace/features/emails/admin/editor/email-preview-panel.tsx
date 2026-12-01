@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type EmailDraftFormValues,
   useEmailDraftForm,

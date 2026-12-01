@@ -92,7 +92,7 @@ test("requires confirmation and submits only the session ID to the server action
 
 test("asks for confirmation in Czech on a Czech route", async () => {
   const { RevokeCliSession } = await import("./revoke-cli-session");
-  const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+  const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
   const view = render(
     <RouteLocaleProvider locale="cs-CZ">
       <RevokeCliSession

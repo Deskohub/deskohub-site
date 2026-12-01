@@ -61,13 +61,13 @@ export function PreferenceRow({
       aria-busy={busy || undefined}
       className={cn(
         className,
-        "flex min-w-0 items-start justify-between gap-5 rounded-2xl border border-navy-blue/10 bg-[#f8f6f1] p-5 sm:p-6"
+        "flex min-w-0 items-start justify-between gap-5 rounded-2xl border border-navy-blue/10 bg-paper-muted p-5 sm:p-6"
       )}
       data-slot="preference-row"
     >
       <div className="min-w-0 flex-1 space-y-2">
         <Heading
-          className="break-words text-lg font-semibold leading-6 text-[#1f2d43]"
+          className="break-words text-lg font-semibold leading-6 text-ink-strong"
           id={titleId}
         >
           {title}

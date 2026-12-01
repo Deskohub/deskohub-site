@@ -1,9 +1,10 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { baseLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type * as React from "react";
-import { baseLocale, type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
 

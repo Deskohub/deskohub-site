@@ -105,11 +105,9 @@ function FormLabel({
   return (
     <Label
       ref={ref}
-      className={cn(
-        error && "text-burned-orange",
-        required && "after:content-['_*']",
-        className
-      )}
+      className={className}
+      marker={required ? "required" : "none"}
+      state={error ? "error" : "default"}
       htmlFor={formItemId}
       id={formLabelId}
       {...props}

@@ -7,7 +7,7 @@ import {
 } from "@/features/administration/components";
 import { EmptyState } from "@/features/administration/empty-state";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import type { CliSessionAdministrationItem } from "./cli-authentication.service";
 import { RenameCliSession } from "./rename-cli-session";

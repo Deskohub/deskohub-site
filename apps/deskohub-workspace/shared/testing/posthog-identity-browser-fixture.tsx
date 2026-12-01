@@ -21,6 +21,8 @@ import {
   bindVisitorConsentRevision,
   useVisitorConsent,
 } from "@/features/cookie-consent/visitor-consent";
+import { Button } from "@/shared/components/ui/button";
+import { Input } from "@/shared/components/ui/input";
 import {
   CONSENT_COOKIE_NAME,
   getAcceptedConsentCategoriesFromCookie,
@@ -364,36 +366,36 @@ export function PostHogIdentityBrowserFixture() {
             {syntheticName} — {syntheticBilling} — {syntheticEmail} — PIN{" "}
             {syntheticPin}
           </p>
-          <input
+          <Input
             aria-label="Synthetic readonly email"
             data-fixture-readonly-input
             readOnly
             value={syntheticEmail}
           />
-          <button
+          <Button
             data-fixture-consent-off
             onClick={() => setAnalyticsConsent(false)}
             type="button"
           >
             Withdraw analytics consent
-          </button>
-          <button
+          </Button>
+          <Button
             data-fixture-consent-on
             onClick={() => setAnalyticsConsent(true)}
             type="button"
           >
             Grant analytics consent
-          </button>
-          <button
+          </Button>
+          <Button
             data-fixture-capture
             onClick={captureSensitiveEvent}
             type="button"
           >
             Capture synthetic event
-          </button>
-          <button data-fixture-navigate onClick={navigate} type="button">
+          </Button>
+          <Button data-fixture-navigate onClick={navigate} type="button">
             Navigate within fixture
-          </button>
+          </Button>
         </main>
       </PostHogAnalytics>
     </PostHogProvider>

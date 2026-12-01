@@ -3,7 +3,7 @@
 import type { NexiOrderId } from "@deskohub/nexi";
 import { useMemo } from "react";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { ReservationPassLink } from "@/features/passes/admin/pass-reads";
 import { ReservationPassBadge } from "@/features/passes/admin/reservation-pass-badge";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";

@@ -3,7 +3,7 @@
 import { ComboboxGroup, ComboboxGroupLabel } from "@ui-sdk/react/combobox";
 import type { ReactElement } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Badge } from "@/shared/components/ui/badge";
 import {
   SearchablePicker,

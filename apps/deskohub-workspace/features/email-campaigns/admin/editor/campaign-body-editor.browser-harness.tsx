@@ -2,7 +2,7 @@ import { campaignLocaleSchema } from "@deskohub/workspace-domain/features/email-
 import { Schema } from "effect";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { CampaignBodyNode } from "../../body/campaign-body-document";
 import { CampaignBodyEditor } from "./campaign-body-editor";
 

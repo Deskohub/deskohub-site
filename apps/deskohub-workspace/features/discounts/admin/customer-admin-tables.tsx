@@ -11,7 +11,7 @@ import { m } from "@/features/administration/i18n";
 import { formatDiscountAdjustment } from "@/features/checkout/format-discount-adjustment";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { formatMoney } from "@/shared/money/money";
 import { getClaimReleaseReasonLabel } from "./claim-release-reason";

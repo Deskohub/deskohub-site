@@ -3,7 +3,7 @@ import type * as React from "react";
 import { cn } from "@/shared/utils";
 
 const textareaVariants = cva(
-  "flex min-h-32 w-full rounded-[1.1rem] border bg-white px-4 py-3 text-base text-navy-blue outline-none transition placeholder:text-navy-blue/55 focus-visible:ring-2 focus-visible:ring-burned-orange disabled:cursor-not-allowed disabled:opacity-50",
+  "flex min-h-32 w-full rounded-field border bg-white px-4 py-3 text-base text-navy-blue outline-none transition placeholder:text-navy-blue/55 focus-visible:ring-2 focus-visible:ring-burned-orange disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {

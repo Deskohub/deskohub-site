@@ -1117,7 +1117,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     name: "design-system-no-template-classname", diagnostic: "className is built with a template literal",
     module: "apps/deskohub-workspace/features/reservation/probe.tsx",
     cases: [
-      ["rejects an interpolated className", "export const Box = ({ tone }: Props) => <div className={`p-4 ${tone}`} />;\n", true],
+      ["rejects an interpolated className", `export const Box = ({ tone }: Props) => <div className={\`p-4 \${tone}\`} />;\n`, true],
       ["permits cn", "export const Box = ({ tone }: Props) => <div className={cn(\"p-4\", tone)} />;\n", false],
     ],
   },

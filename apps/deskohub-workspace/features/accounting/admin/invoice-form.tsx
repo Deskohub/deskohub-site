@@ -21,7 +21,7 @@ import type { InvoiceAdministrationCustomer } from "@/features/accounting/admin/
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
 import { Button } from "@/shared/components/ui/button";

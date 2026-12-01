@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import "@/shared/polyfills/temporal";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import { isLocale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   DiscountCodeCreationDialog,
   VoucherCreationDialog,

@@ -8,7 +8,7 @@ import {
   getWorkspaceOfficeProductTitle,
   getWorkspaceTableProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { AdministrationLink as Link } from "./admin-link";
 import {

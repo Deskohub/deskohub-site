@@ -9,7 +9,7 @@ import { Match, Schema } from "effect";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type ReservationProductProperty,
   reservationProductFamilies,

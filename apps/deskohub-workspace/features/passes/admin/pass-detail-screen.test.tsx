@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { orderIdSchema } from "@/features/order";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { AdminPassDetail } from "./pass-reads";

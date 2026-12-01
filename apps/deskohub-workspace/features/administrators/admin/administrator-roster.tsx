@@ -11,7 +11,7 @@ import {
   type AdministrationNotice,
   AdministrationNoticeBanner,
 } from "@/features/administration/notice";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { GrantAdministratorForm } from "./grant-administrator-form";
 import type { AdministratorsPageData } from "./page-data.server";

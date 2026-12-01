@@ -18,7 +18,7 @@ import type { FioStaffQueue } from "@/features/administration/fio-settlement-pag
 import { m } from "@/features/administration/i18n";
 import { orderListQuery } from "@/features/administration/order-list-query";
 import type { loadAdministrationOrdersPage } from "@/features/administration/page-data.server";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

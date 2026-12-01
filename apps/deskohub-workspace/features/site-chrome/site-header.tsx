@@ -5,18 +5,18 @@ import { usePathname } from "next/navigation";
 import { Suspense, use, useState } from "react";
 import type { LocalePreferenceSaving } from "@/features/account/switch-locale";
 import type { Locale } from "@/features/i18n";
-import { GuardedLink as Link } from "@/shared/components/guarded-link";
-import { LanguageMenu } from "@/shared/components/locale-switcher";
+import { LanguageMenu } from "@/features/site-chrome/locale-switcher";
 import {
   AdministratorEntryButton,
   AdministratorEntryMenuButton,
-} from "@/shared/components/site-header-administrator-entry";
+} from "@/features/site-chrome/site-header-administrator-entry";
 import type {
   SiteHeaderAccountEntry,
   SiteHeaderAdministratorEntry,
-} from "@/shared/components/site-header-config";
-import type { SiteHeaderMenuItem } from "@/shared/components/site-header-links";
-import { SiteHeaderLogo } from "@/shared/components/site-header-logo";
+} from "@/features/site-chrome/site-header-config";
+import type { SiteHeaderMenuItem } from "@/features/site-chrome/site-header-links";
+import { SiteHeaderLogo } from "@/features/site-chrome/site-header-logo";
+import { GuardedLink as Link } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";
 import { NavItem } from "@/shared/components/ui/nav-item";
 import { cn } from "@/shared/utils";
@@ -181,7 +181,7 @@ export function SiteHeader({
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md">
-      <div className="mx-auto flex h-full w-full max-w-8xl items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6">
+      <div className="mx-auto flex size-full max-w-8xl items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6">
         <Link
           href={`/${currentLocale}`}
           aria-label="Deskohub Workspace"
@@ -253,9 +253,9 @@ export function SiteHeader({
             onClick={() => setMobileMenuOpen((open) => !open)}
           >
             {mobileMenuOpen ? (
-              <X className="h-5 w-5" />
+              <X className="size-5" />
             ) : (
-              <Menu className="h-5 w-5" />
+              <Menu className="size-5" />
             )}
           </Button>
         </div>

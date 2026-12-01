@@ -21,7 +21,7 @@ function Switch({ className, icon, ref, ...props }: SwitchProps) {
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-navy-blue/60 shadow-sm transition-transform data-[state=checked]:translate-x-5 data-[state=checked]:text-burned-orange [&>svg]:h-3 [&>svg]:w-3">
+      <SwitchPrimitive.Thumb className="flex size-5 items-center justify-center rounded-full bg-white text-navy-blue/60 shadow-sm transition-transform data-[state=checked]:translate-x-5 data-[state=checked]:text-burned-orange [&>svg]:size-3">
         {icon}
       </SwitchPrimitive.Thumb>
     </SwitchPrimitive.Root>

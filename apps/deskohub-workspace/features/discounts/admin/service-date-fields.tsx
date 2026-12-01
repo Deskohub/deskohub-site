@@ -2,7 +2,7 @@
 
 import { useFormContext } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
 import {
   FormField,

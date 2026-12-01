@@ -5,7 +5,7 @@ import { useId, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";

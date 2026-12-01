@@ -5,7 +5,7 @@ import { ArrowRight, Pencil } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { m } from "@/features/administration/i18n";
 import { m as customerMessages, type Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
 import {
   entryPackCheckoutPath,

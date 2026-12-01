@@ -107,7 +107,7 @@ test("reports an invalid duration in Czech on a Czech route", async () => {
   const { ApproveCliAuthenticationForm } = await import(
     "./approve-cli-authentication-form"
   );
-  const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+  const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
   const view = render(
     <RouteLocaleProvider locale="cs-CZ">
       <ApproveCliAuthenticationForm code={code} />

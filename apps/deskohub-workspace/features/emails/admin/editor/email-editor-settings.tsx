@@ -7,7 +7,7 @@ import {
 import { Schema } from "effect";
 import { Controller } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Label } from "@/shared/components/ui/label";
 import {
   Select,

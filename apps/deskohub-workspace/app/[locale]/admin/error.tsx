@@ -2,7 +2,7 @@
 
 import { m } from "@/features/administration/i18n";
 import { AdministrationRouteFallback } from "@/features/administration/route-fallback";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 
 export default function AdministrationErrorPage({

@@ -1,20 +1,16 @@
 import type { ComponentProps } from "react";
 
-const Understroke2 = ({ style, ...props }: ComponentProps<"svg">) => (
+const Understroke2 = (props: ComponentProps<"svg">) => (
   <svg
     aria-hidden="true"
     focusable="false"
     viewBox="0 0 542 57"
     version="1.1"
-    style={{
-      fillRule: "evenodd",
-      clipRule: "evenodd",
-      strokeLinejoin: "round",
-      strokeMiterlimit: "2",
-      strokeColor: "currentColor",
-      fill: "currentColor",
-      ...style,
-    }}
+    fillRule="evenodd"
+    clipRule="evenodd"
+    strokeLinejoin="round"
+    strokeMiterlimit="2"
+    fill="currentColor"
     {...props}
   >
     <g transform="matrix(1,0,0,1,-25,-29.523359)">

@@ -19,7 +19,7 @@ import { m } from "@/features/administration/i18n";
 import type { loadAdministrationOrder } from "@/features/administration/page-data.server";
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {

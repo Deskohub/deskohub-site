@@ -4,7 +4,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { within } from "@testing-library/react";
 import { prerender } from "react-dom/static";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,

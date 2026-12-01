@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { m } from "./i18n";
 import { AdministrationPage } from "./page-frame";

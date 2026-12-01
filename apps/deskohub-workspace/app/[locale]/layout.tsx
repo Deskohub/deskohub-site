@@ -8,7 +8,7 @@ import {
   getLocaleFontStyle,
   languageNameFontStyle,
 } from "@/features/i18n/locale-fonts";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   getPublicPageTitle,
   publicSiteShareImage,

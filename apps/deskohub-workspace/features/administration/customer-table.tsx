@@ -3,7 +3,7 @@
 import Interpolate from "@doist/react-interpolate";
 import { type ReactNode, useMemo } from "react";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { MarketingConsentStatus } from "@/features/legal/marketing-consent-status";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { AdministrationLink as Link } from "./admin-link";

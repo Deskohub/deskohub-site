@@ -20,7 +20,7 @@ import { toAdminDotyposCustomer } from "@/features/administration/customer-ident
 import { loadFixtureReservations } from "@/features/administration/fixtures";
 import type { AdministrationCustomerLookup } from "@/features/administration/page-data.server";
 import type { AdminCustomerDiscountSections } from "@/features/discounts/admin/discount-administration.service";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

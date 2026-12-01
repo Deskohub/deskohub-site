@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { NexiOperationIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   registerWorkspaceComponentTestEnv,

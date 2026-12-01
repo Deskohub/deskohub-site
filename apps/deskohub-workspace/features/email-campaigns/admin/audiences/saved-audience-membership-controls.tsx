@@ -4,7 +4,7 @@ import { AdministrationCampaignAudienceId } from "@deskohub/workspace-admin-api"
 import { ChevronDown } from "lucide-react";
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
 import {
   SearchablePicker,

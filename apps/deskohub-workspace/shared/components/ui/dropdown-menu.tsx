@@ -34,7 +34,7 @@ function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-sm outline-none transition data-[disabled]:pointer-events-none data-[highlighted]:bg-navy-blue/8 data-[disabled]:opacity-50",
+        "relative flex cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-sm outline-none transition aria-[current=true]:font-semibold [&[href]]:cursor-pointer data-[disabled]:pointer-events-none data-[highlighted]:bg-navy-blue/8 data-[disabled]:opacity-50",
         className
       )}
       {...props}
@@ -55,9 +55,9 @@ function DropdownMenuCheckboxItem({
       )}
       {...props}
     >
-      <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
+      <span className="absolute left-2 flex size-3.5 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
-          <Check className="h-4 w-4 text-burned-orange" aria-hidden />
+          <Check className="size-4 text-burned-orange" aria-hidden />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}
@@ -72,7 +72,7 @@ function DropdownMenuLabel({
   return (
     <DropdownMenuPrimitive.Label
       className={cn(
-        "px-2 pt-2 pb-1 font-semibold text-[0.7rem] text-navy-blue/55 uppercase tracking-[0.12em]",
+        "px-2 pt-2 pb-1 font-semibold text-2xs text-navy-blue/55 uppercase tracking-[0.12em]",
         className
       )}
       {...props}

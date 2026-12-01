@@ -26,7 +26,7 @@ export function Toast({ children, className, open }: ToastProps) {
       role="status"
     >
       {open && (
-        <div className="flex w-full max-w-md items-center gap-3 rounded-[14px] bg-[#00513E] px-5 py-4 text-base font-medium text-white shadow-[0_18px_48px_-18px_rgba(0,2,79,0.55)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2">
+        <div className="flex w-full max-w-md items-center gap-3 rounded-toast bg-success-strong px-5 py-4 text-base font-medium text-white shadow-toast motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2">
           <CircleCheck
             aria-hidden="true"
             className="size-6 shrink-0 text-aquamarine-green"

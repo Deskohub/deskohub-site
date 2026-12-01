@@ -10,7 +10,7 @@ function Card({ className, ref, ...props }: CardProps) {
     <div
       ref={ref}
       className={cn(
-        "rounded-2xl border border-navy-blue/10 bg-white shadow-[0_18px_40px_-28px_rgba(0,2,79,0.45)]",
+        "rounded-2xl border border-navy-blue/10 bg-white shadow-card",
         className
       )}
       {...props}

@@ -23,7 +23,7 @@ import { createElement } from "react";
 import type { InvoiceAdministrationCustomer } from "@/features/accounting/admin/invoice-administration.service";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {

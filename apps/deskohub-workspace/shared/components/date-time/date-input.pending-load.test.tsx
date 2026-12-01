@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Button } from "@/shared/components/ui/button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -43,7 +44,7 @@ const renderPickerWithPendingCalendar = async (moduleKey: string) => {
         onBlur={onBlur}
         value="2099-06-10"
       />
-      <button type="button">Elsewhere</button>
+      <Button type="button">Elsewhere</Button>
       <p>Outside text</p>
     </div>
   );
