@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type NormalizedOfficeReservationOrder,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect } from "effect";
 import {
   type AdvertisedPriceRequest,
@@ -15,10 +19,6 @@ import { m } from "@/features/i18n";
 import { advertiseOffice } from "@/features/reservation/advertised-price.test-utils";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
 import { getOfficeSeatAdvertisedPriceRequests } from "@/features/reservation/office-advertised-price";
-import {
-  type NormalizedOfficeReservationOrder,
-  normalizedOfficeReservationOrderSchema,
-} from "@/features/reservation/office-reservation";
 import { officeReservationKind } from "@/features/reservation/reservation-kind";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { currencyCZK } from "@/shared/money/currencies";

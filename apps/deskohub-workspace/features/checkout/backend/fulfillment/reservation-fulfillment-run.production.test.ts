@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   DotyposCustomerIdSchema,
   DotyposReservationIdSchema,
@@ -75,6 +75,23 @@ const { recordCheckoutAnalytics } = await import(
 );
 
 describe("ReservationFulfillment.run production email acceptance", () => {
+  // Fulfillment reads its deployment stage through Effect Config, which reads
+  // the process environment when the run starts.
+  const stageSettings = {
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    WORKSPACE_DEPLOYMENT_STAGE: process.env.WORKSPACE_DEPLOYMENT_STAGE,
+  };
+  beforeAll(() => {
+    process.env.VERCEL_ENV = "production";
+    delete process.env.WORKSPACE_DEPLOYMENT_STAGE;
+  });
+  afterAll(() => {
+    for (const [key, value] of Object.entries(stageSettings)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
   test("records the accepted delivery id and leaves fulfillment awaiting the webhook", async () => {
     const order = fulfillmentOrderFixture({
       activePaymentAttemptId: paymentAttemptIdSchema.make("payment-attempt-id"),

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { RequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -7,7 +8,6 @@ import { CustomerAccountServices } from "@/features/account/backend/customer-acc
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import { publicUrl } from "@/shared/deployment/public-origin";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
 import { CustomerAgentToolsLive } from "./customer-agent-tools";

@@ -3,16 +3,16 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getOfficeAdvertisedPriceReservation,
+  officeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect, Schema } from "effect";
 import { getWorkspaceOfficePrice } from "@/features/checkout/product-catalog";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";
 import { discountAdvertisementQuoteCodec } from "@/features/discounts/contracts";
 import type { DiscountService } from "@/features/discounts/discount.service";
 import { DiscountServiceMock } from "@/features/discounts/discount.service.mock";
-import {
-  getOfficeAdvertisedPriceReservation,
-  officeReservationOrderSchema,
-} from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { officeCheckoutPricing } from "./office-checkout-pricing";
 

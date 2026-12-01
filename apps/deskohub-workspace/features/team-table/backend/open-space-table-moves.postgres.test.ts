@@ -1,33 +1,21 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
-import {
-  DotyposCustomerIdSchema,
-  DotyposReservationIdSchema,
-  DotyposService,
-  DotyposTableSchema,
-  DotyposUncertain,
-} from "@deskohub/dotypos";
+import { DotyposCustomerIdSchema, DotyposReservationIdSchema, DotyposService, DotyposTableSchema, DotyposUncertain } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
-import {
-  getUnobservedOpenSpaceMoveBookings,
-  isTeamTableCapacityClaim,
-} from "@/features/reservation/backend/open-space-move-capacity";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
+import { getUnobservedOpenSpaceMoveBookings, isTeamTableCapacityClaim } from "@/features/reservation/backend/open-space-move-capacity";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationIntervalSchema } from "@/features/reservation/reservation-interval";
-import {
-  holdPostgresTransaction,
-  waitForAdvisoryLockWaiter,
-} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import { holdPostgresTransaction, waitForAdvisoryLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { OpenSpaceTableMoves } from "./open-space-table-moves";

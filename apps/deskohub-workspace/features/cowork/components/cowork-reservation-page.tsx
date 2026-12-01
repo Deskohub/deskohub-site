@@ -1,3 +1,15 @@
+import {
+  type CoworkEntryPacks,
+  firstEntryPackDate,
+  getEntryPackCoworkTier,
+  type InitialCoworkEntryPack,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
+  type CoworkReservationInput,
+  getCoworkReservationDefaultValues,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
 import { Effect, Layer } from "effect";
 import { redirect } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -14,11 +26,6 @@ import { isOvernightStayOfferedAfterConnection } from "@/features/reservation/ba
 import { isRememberedCoworkOfferAvailable } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
 import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import {
-  type CoworkReservationInput,
-  getCoworkReservationDefaultValues,
-} from "@/features/reservation/cowork-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
 import { getCoworkPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import {
@@ -41,13 +48,6 @@ import {
   loadCoworkCustomerPasses,
   unreadCoworkCustomerPasses,
 } from "../backend/cowork-customer-passes";
-import {
-  type CoworkEntryPacks,
-  firstEntryPackDate,
-  getEntryPackCoworkTier,
-  type InitialCoworkEntryPack,
-  noCoworkBookingPasses,
-} from "../cowork-entry-packs";
 import {
   CoworkReservationForm,
   CoworkReservationFormFallback,

@@ -8,6 +8,7 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer, Option } from "effect";
 import { CustomerAccountAccessError } from "@/features/account";
@@ -33,7 +34,6 @@ import {
   reservationAccessCookieMaxAgeMilliseconds,
   sealReservationAccessCookie,
 } from "./reservation-access-cookie";
-import { createReservationAccessToken } from "./reservation-access-token";
 import {
   type ReservationAuthorizationInput,
   ReservationAuthorizationService,

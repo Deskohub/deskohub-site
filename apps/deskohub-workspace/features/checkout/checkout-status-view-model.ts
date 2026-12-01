@@ -2,8 +2,8 @@ import type {
   bookedSelectionSourceSchema,
   CheckoutStatusSnapshot,
 } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
+import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import type { RebookingSelection } from "@/features/reservation/backend/booking-selection";
-import type { ReservationSelection } from "@/features/reservation/selection-path";
 
 export type BookedSelectionSource = typeof bookedSelectionSourceSchema.Type;
 

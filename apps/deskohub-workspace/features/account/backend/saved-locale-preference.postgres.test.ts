@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, spyOn, test } from "bun:test";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
+import { findSavedLocalePreference } from "@deskohub/workspace-backend/features/account/backend/saved-locale-preference";
 import { Effect } from "effect";
 import { makeAuthDatabase } from "@/db/auth-database-client";
 import { drizzleAuthTables } from "@/db/schema/auth";
@@ -20,7 +21,6 @@ import {
   CustomerAuthentication,
   makeAuthoritySessionRead,
 } from "./customer-authentication.service";
-import { findSavedLocalePreference } from "./saved-locale-preference";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 const database = () => requireTestDatabase(testDatabase);

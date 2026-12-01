@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
+  makeMemoryRequestBudget,
+  unavailableRequestBudget,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils";
+import {
   customerApiClientHeader,
   customerApiPathPrefix,
 } from "@deskohub/workspace-customer-api";
@@ -76,10 +80,6 @@ import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-r
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
-import {
-  makeMemoryRequestBudget,
-  unavailableRequestBudget,
-} from "@/shared/backend/request-budget/memory-request-budget.test-utils";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
 import { makeMeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";

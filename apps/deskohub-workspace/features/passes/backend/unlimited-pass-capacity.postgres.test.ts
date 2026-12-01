@@ -2,21 +2,18 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
-import assert from "node:assert/strict";
 import { DotyposService, DotyposTableSchema } from "@deskohub/dotypos";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Deferred, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { withWorkspaceReservationCapacity } from "@/features/checkout/backend/reservation/dotypos-reservation.adapter";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { waitForAdvisoryLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
-import {
-  createWorkspacePostgresSuiteDatabase,
-  requireTestDatabase,
-} from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { createWorkspacePostgresSuiteDatabase, requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
+import assert from "node:assert/strict";
 
 test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "a same-date ordinary booking waits for the Unlimited intent and sees it before Dotypos does",

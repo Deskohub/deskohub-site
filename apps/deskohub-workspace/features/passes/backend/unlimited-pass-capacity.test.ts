@@ -2,21 +2,11 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { expect, spyOn, test } from "bun:test";
-import assert from "node:assert/strict";
-import {
-  DotyposCustomerIdSchema,
-  type DotyposReservation,
-  DotyposReservationSchema,
-  DotyposService,
-  type DotyposTable,
-  DotyposTableSchema,
-} from "@deskohub/dotypos";
+import { DotyposCustomerIdSchema, type DotyposReservation, DotyposReservationSchema, DotyposService, type DotyposTable, DotyposTableSchema } from "@deskohub/dotypos";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
-import {
-  type PendingPassDayCapacity,
-  WorkspaceReservationRepository,
-} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { type PendingPassDayCapacity, WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
@@ -24,20 +14,11 @@ import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/prod
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
-import {
-  getBookableUnlimitedStartMatrix,
-  getBookableUnlimitedStarts,
-  withUnlimitedPassCapacity,
-} from "./unlimited-pass-capacity";
-import {
-  createUnlimitedPassDayHold,
-  hasUnlimitedPassDayMarker,
-  listUnlimitedPassDayHolds,
-  matchesUnlimitedPassDayHold,
-} from "./unlimited-pass-dotypos-holds";
+import { getBookableUnlimitedStartMatrix, getBookableUnlimitedStarts, withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
+import { createUnlimitedPassDayHold, hasUnlimitedPassDayMarker, listUnlimitedPassDayHolds, matchesUnlimitedPassDayHold } from "./unlimited-pass-dotypos-holds";
+import assert from "node:assert/strict";
 
 const startDate = Temporal.PlainDate.from("2099-03-29");
 const nextDate = startDate.add({ days: 1 });

@@ -1,19 +1,11 @@
 import "server-only";
 
-import {
-  type BeginEntryPackCheckoutInput,
-  type BeginUnlimitedCheckoutInput,
-  beginEntryPackCheckout,
-  beginUnlimitedCheckout,
-  type PayPassCheckoutInput,
-  payPassCheckout,
-  type RepricePassCheckoutInput,
-  repricePassCheckout,
-} from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
-import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { type BeginEntryPackCheckoutInput, type BeginUnlimitedCheckoutInput, beginEntryPackCheckout, beginUnlimitedCheckout, type PayPassCheckoutInput, payPassCheckout, type RepricePassCheckoutInput, repricePassCheckout } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
+import { GoogleCalendarWorkspaceLimitationsService, GoogleCalendarWorkspaceLimitationsLive } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
-import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { type PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -28,10 +20,7 @@ import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkou
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import { paymentRelease } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
-import {
-  fulfillPassPurchases,
-  liveOrderPaymentHandlers,
-} from "@/features/checkout/backend/payment/order-payment-handlers.service";
+import { fulfillPassPurchases, liveOrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
@@ -42,20 +31,13 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
-import {
-  RequestCaller,
-  withWorkspaceRpcClient,
-} from "@/shared/rpc/workspace-rpc-client.server";
-import {
-  CoworkUnlimitedAutoRenewalReleaseGate,
-  CoworkUnlimitedAutoRenewalReleaseGateForRun,
-} from "./cowork-unlimited-auto-renewal-release-gate";
+import { RequestCaller, withWorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
+import { CoworkUnlimitedAutoRenewalReleaseGate, CoworkUnlimitedAutoRenewalReleaseGateForRun } from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
 import { passCheckoutTerms } from "./pass-payment-terms.server";
 

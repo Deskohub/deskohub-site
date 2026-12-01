@@ -1,5 +1,5 @@
-import type { OfficeReservationInput } from "@/features/reservation/office-reservation";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
+import type { OfficeReservationInput } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
 
 // Compile-time fixtures for the restore contract: present, absent, and
 // possibly absent values, with the restored type given explicitly or not.

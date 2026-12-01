@@ -2,14 +2,14 @@ import { reviewSampleOrderId } from "@deskohub/workspace-backend/features/review
 
 export { isReviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
 
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getStoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   getWorkspaceMeetingRoomPriceForDuration,
   getWorkspaceProductByTier,
 } from "@/features/checkout/product-catalog";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { getStoredCoworkReservationDetails } from "@/features/reservation/cowork-reservation-product";
-import { getStoredMeetingRoomReservationDetails } from "@/features/reservation/meeting-room-reservation";
 import { getMeetingRoomReservationInterval } from "@/features/reservation/meeting-room-reservation-time";
 import type {
   StoredWorkspaceReservationDetails,

@@ -1,3 +1,4 @@
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { formatDiscountAdjustment } from "@/features/checkout/format-discount-adjustment";
 import type {
   DiscountAdjustment,
@@ -9,7 +10,6 @@ import {
   workspaceProductTargetsCoverFamily,
 } from "@/features/discounts/product-target";
 import { type Locale, m } from "@/features/i18n";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 import { getReservationStartPath } from "@/features/reservation/routes";
 import type {
   LandingPageSaleBannerContent,

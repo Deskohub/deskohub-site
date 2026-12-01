@@ -4,6 +4,12 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  type CustomerLastReservation,
+  type CustomerLastReservationForKind,
+  isCustomerLastReservationForKind,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Match, Option } from "effect";
@@ -18,13 +24,7 @@ import {
 import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
 import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
 import { findMeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-time";
-import { getOfficeReservationSelection } from "@/features/reservation/office-reservation";
 import type { StoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
-import {
-  type CustomerLastReservation,
-  type CustomerLastReservationForKind,
-  isCustomerLastReservationForKind,
-} from "@/features/reservation/reservation-existing-customer";
 import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 

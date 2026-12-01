@@ -1,89 +1,39 @@
 import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
-import "@/shared/polyfills/temporal";
 import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
-import "@/shared/testing/workspace-test-env";
-
-import {
-  describe,
-  expect,
-  type Mock,
-  mock,
-  setSystemTime,
-  test,
-} from "bun:test";
-import {
-  type DotyposConditionalWriteFailure,
-  DotyposCustomerIdSchema,
-  DotyposReservationIdSchema,
-  DotyposService,
-  DotyposUnavailable,
-  dotyposApiTimeoutDefaultMilliseconds,
-} from "@deskohub/dotypos";
+import { describe, expect, type Mock, mock, setSystemTime, test } from "bun:test";
+import { type DotyposConditionalWriteFailure, DotyposCustomerIdSchema, DotyposReservationIdSchema, DotyposService, DotyposUnavailable, dotyposApiTimeoutDefaultMilliseconds } from "@deskohub/dotypos";
 import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
-import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { type IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { type NormalizedCoworkReservationOrder, normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
+import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import {
-  ConfigProvider,
-  type Context,
-  Duration,
-  Effect,
-  Layer,
-  Logger,
-  References,
-  Schema,
-} from "effect";
+import { ConfigProvider, type Context, Duration, Effect, Layer, Logger, References, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  type CustomerAccountSectionsFixture,
-  makeCustomerAccountSections,
-} from "@/features/account/backend/customer-account-sections.test-utils";
+import { type CustomerAccountSectionsFixture, makeCustomerAccountSections } from "@/features/account/backend/customer-account-sections.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
-import {
-  checkoutSessionIdSchema,
-  paymentAttemptIdSchema,
-} from "@/features/checkout/checkout-identifiers";
+import { checkoutSessionIdSchema, paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
-import type { CheckoutSummaryChangedKeys } from "@/features/checkout/checkout-summary";
-import type { PaymentReturnTarget } from "@/features/checkout/payment-return-target";
-import type { CoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
+import { type CheckoutSummaryChangedKeys } from "@/features/checkout/checkout-summary";
+import { type PaymentReturnTarget } from "@/features/checkout/payment-return-target";
+import { type CoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
-import type {
-  CanonicalPromotionCode,
-  DiscountQuote,
-} from "@/features/discounts/contracts";
-import {
-  canonicalPromotionCodeSchema,
-  discountIdSchema,
-} from "@/features/discounts/contracts";
-import {
-  DiscountAffirmationUnavailableError,
-  DiscountClaimError,
-} from "@/features/discounts/errors";
-import type { Locale } from "@/features/i18n";
+import { type CanonicalPromotionCode, type DiscountQuote, canonicalPromotionCodeSchema, discountIdSchema } from "@/features/discounts/contracts";
+import { DiscountAffirmationUnavailableError, DiscountClaimError } from "@/features/discounts/errors";
+import { type Locale } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import {
-  dotyposHoldFixture,
-  payableReservationFixture,
-} from "@/features/reservation/backend/workspace-reservation.test-utils";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
+import { dotyposHoldFixture, payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
-import {
-  getStoredWorkspaceReservationDetails,
-  workspaceReservationIdSchema,
-} from "@/features/reservation/persistence-contracts";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
+import { getStoredWorkspaceReservationDetails, workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { getNexiRequestTimeoutMilliseconds } from "@/shared/backend/config/nexi.config";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
@@ -91,40 +41,23 @@ import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-uti
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import type { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
-import { WorkspacePaidFulfillmentError } from "../fulfillment/reservation-fulfillment.service";
+import { type ReservationFulfillment, WorkspacePaidFulfillmentError } from "../fulfillment/reservation-fulfillment.service";
 import { pendingNexiAttemptFixture } from "../holds/reservation-hold-cleanup.test-utils";
-import type {
-  IPaymentAttemptRepository,
-  PaymentAttempt,
-} from "../repositories/payment-attempt.repository";
-import type { IPaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
+import { type IPaymentAttemptRepository, type PaymentAttempt } from "../repositories/payment-attempt.repository";
+import { type IPaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import { CheckoutError } from "./checkout-error";
-import type {
-  ICheckoutPricingService,
-  PaymentRepricingInput,
-} from "./checkout-pricing.service";
-import {
-  CheckoutPricingServiceMock,
-  paymentPricingFrom,
-  type RepricedPayment,
-} from "./checkout-pricing.service.mock";
-import { getCheckoutSubmitDeadline } from "./checkout-submit-deadline";
-import {
-  CheckoutUnavailableError,
-  type CheckoutUnavailableReason,
-} from "./checkout-unavailable";
-import {
-  buildSignedPayState,
-  PayState,
-  payStateTokenQueryParam,
-  sealPayState,
-} from "./pay-state";
+import { type ICheckoutPricingService, type PaymentRepricingInput } from "./checkout-pricing.service";
+import { CheckoutPricingServiceMock, paymentPricingFrom, type RepricedPayment } from "./checkout-pricing.service.mock";
+import { CheckoutUnavailableError, type CheckoutUnavailableReason } from "./checkout-unavailable";
+import { buildSignedPayState, PayState, payStateTokenQueryParam, sealPayState } from "./pay-state";
 import { getSubmittedCodeMetadata } from "./pay-state-contract";
-import type { PayableReservation } from "./payable-checkout.service";
-import type { PayableCheckoutMock } from "./payable-checkout.service.mock";
-import type { PaymentPageProviderObservation } from "./payment-page-provider-status";
+import { type PayableReservation } from "./payable-checkout.service";
+import { type PayableCheckoutMock } from "./payable-checkout.service.mock";
+import { type PaymentPageProviderObservation } from "./payment-page-provider-status";
 import { withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
+import "@/shared/polyfills/temporal";
+import "@/shared/testing/workspace-test-env";
+
 
 /** Runs an effect with these variables over the test process environment. */
 const withEnvironment = (values: Record<string, string>) =>
@@ -1947,7 +1880,12 @@ describe("CheckoutService", () => {
         "@/shared/backend/workspace-action"
       );
       return await effect.pipe(
-        withActionDeadline(getCheckoutSubmitDeadline(deploymentEnvironment)),
+        withActionDeadline(
+          getCheckoutSubmitDeadline(
+            deploymentEnvironment,
+            dotyposApiTimeoutDefaultMilliseconds
+          )
+        ),
         Effect.exit,
         withInstantSleeps,
         Effect.runPromise
@@ -2046,7 +1984,10 @@ describe("CheckoutService", () => {
         return await effect.pipe(
           withActionDeadline(
             includeCalendarBudget
-              ? getCheckoutSubmitDeadline(deploymentEnvironment)
+              ? getCheckoutSubmitDeadline(
+                  deploymentEnvironment,
+                  dotyposApiTimeoutDefaultMilliseconds
+                )
               : // The deadline before Calendar retries: one Dotypos request,
                 // one Nexi request, and 10 seconds of other work.
                 Duration.sum(
@@ -4212,7 +4153,9 @@ describe("a Pay state whose entered code was removed", () => {
       { WorkspaceReservationRepository },
     ] = await Promise.all([
       import("./pay-state-discount-code"),
-      import("./pay-state-price-acceptance"),
+      import(
+        "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance"
+      ),
       import("./payable-checkout.service.mock"),
       import(
         "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"

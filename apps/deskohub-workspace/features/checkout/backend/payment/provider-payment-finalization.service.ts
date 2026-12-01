@@ -14,7 +14,6 @@ export {
   type IProviderPaymentFinalizationService,
   ProviderPaymentDeferral,
   type ProviderPaymentFinalizationResult,
-  providerPaymentFinalizationLogFields,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
 
 /** The backend's finalization service with Vercel's provider and fulfillment wiring. */

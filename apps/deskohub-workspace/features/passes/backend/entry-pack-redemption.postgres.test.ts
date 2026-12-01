@@ -1,14 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import assert from "node:assert/strict";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
-import {
-  CurrentCustomerAccount,
-  requireVerifiedIdentity,
-} from "@/features/account/backend/current-customer-account";
+import { CurrentCustomerAccount, requireVerifiedIdentity } from "@/features/account/backend/current-customer-account";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
@@ -18,29 +15,18 @@ import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repos
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { paymentAbandonedAfterProviderCutoffFailureCode } from "@/features/checkout/backend/repositories/payment-lifecycle-state";
 import { loadCoworkCustomerPasses } from "@/features/cowork/backend/cowork-customer-passes";
-import {
-  currentAccountResolving,
-  customerApiRequest,
-  makeCustomerApiTestServer,
-} from "@/features/customer-api/customer-api.test-utils";
+import { currentAccountResolving, customerApiRequest, makeCustomerApiTestServer } from "@/features/customer-api/customer-api.test-utils";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { orderIdSchema } from "@/features/order";
 import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { getStoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import {
-  holdPostgresTransaction,
-  waitForPostgresLockWaiter,
-} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
-import {
-  createWorkspacePostgresSuiteDatabase,
-  requireTestDatabase,
-  type WorkspacePostgresSuiteDatabase,
-} from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { holdPostgresTransaction, waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import { createWorkspacePostgresSuiteDatabase, requireTestDatabase, type WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
+import assert from "node:assert/strict";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack claims on disposable PostgreSQL",
