@@ -1,7 +1,5 @@
-import type {
-  AdministrationReservationListStatusFilter,
-  AdministrationReservationStatusFilter,
-} from "@deskohub/workspace-admin-api";
+import type { AdministrationReservationListStatusFilter } from "@deskohub/workspace-admin-api";
+import type { ReservationStatusRead } from "@deskohub/workspace-domain/features/administration/reservation-status-read";
 import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   and,
@@ -184,10 +182,7 @@ export const reservationStatusCondition = (
   );
 };
 
-/** A status group a reservation condition reads, or `booked` without one. */
-export type ReservationStatusRead =
-  | AdministrationReservationStatusFilter
-  | "booked";
+export type { ReservationStatusRead } from "@deskohub/workspace-domain/features/administration/reservation-status-read";
 
 /**
  * When the reservation last changed in a way the stored timestamps can't

@@ -1,9 +1,4 @@
-import type { SeatingMapReleaseGate as CheckoutGate } from "@deskohub/workspace-backend/features/reservation/backend/seating-map-release-gate";
-import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/** `seating_map`: table assignment from the seating map. */
-export type SeatingMapReleaseGate = CheckoutGate;
-export const SeatingMapReleaseGate = ReleaseGate<CheckoutGate>()(
-  "@deskohub-workspace/reservation/SeatingMapReleaseGate",
-  "seating_map"
-);
+export { SeatingMapReleaseGate } from "@deskohub/workspace-backend/features/reservation/backend/seating-map-release-gate";

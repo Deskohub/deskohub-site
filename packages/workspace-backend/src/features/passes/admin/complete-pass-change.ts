@@ -27,6 +27,7 @@ import { workspaceBookingSeatCount } from "../../checkout/backend/reservation/wo
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { pendingPassChange } from "../backend/pass-administration-pending";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
+import { syncPassUnlimitedAutoRenewalDate } from "../backend/unlimited-auto-renewal-ledger";
 import {
   attemptUnlimitedPassHolds,
   confirmUnlimitedPassDays,
@@ -442,6 +443,7 @@ const confirmPassChangeDays = Effect.fn("confirmPassChangeDays")(function* (
           .update(passPurchases)
           .set({ validUntil: range.until })
           .where(eq(passPurchases.id, record.passId));
+        yield* syncPassUnlimitedAutoRenewalDate(record.passId, range.until);
       }
       return yield* finishPassChange(record, "completed");
     })

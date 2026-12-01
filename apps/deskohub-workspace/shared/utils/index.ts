@@ -14,7 +14,6 @@ export {
   workspaceSiteOrigin,
 } from "./site-constants";
 export {
-  currentInstant,
   localDateTimeToTemporalInstantString,
   temporalInstantToDate,
   temporalInstantToLocalDateTimeString,
@@ -24,7 +23,6 @@ export type { VariableStyle } from "./variable-style";
 export {
   workspaceFormattedAddress,
   workspaceGoogleDirectionsUrl,
-  workspaceLocationMapEmailWidth,
   workspaceLocationMapImageOptions,
   workspaceLocationMapImagePath,
   workspaceLocationMapZoom,

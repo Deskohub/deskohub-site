@@ -43,8 +43,125 @@ const Settlement = Schema.Struct({
 });
 const paymentsUnavailable = tagged("AdminPaymentsUnavailable");
 
+const NexiOperation = Schema.Struct({
+  orderId: Schema.optional(Schema.String),
+  operationId: Schema.optional(Schema.String),
+  channel: Schema.optional(Schema.String),
+  operationType: Schema.optional(Schema.String),
+  operationResult: Schema.optional(Schema.String),
+  operationTime: Schema.optional(Schema.String),
+  amount: Schema.optional(Schema.String),
+  currency: Schema.optional(Schema.String),
+  cancelledOperationId: Schema.optional(Schema.String),
+});
+const Money = Schema.Struct({
+  value: Schema.Number,
+  exponent: Schema.Number,
+  currency: Schema.String,
+});
+const Order = Schema.Struct({
+  orderId: Schema.String,
+  provider: Schema.NullOr(
+    Schema.Struct({
+      orderId: Schema.String,
+      amount: Schema.optional(Schema.String),
+      currency: Schema.optional(Schema.String),
+      authorizedAmount: Schema.optional(Schema.String),
+      capturedAmount: Schema.optional(Schema.String),
+      lastOperationTime: Schema.optional(Schema.String),
+      lastOperationType: Schema.optional(Schema.String),
+      operations: Schema.Array(NexiOperation),
+    })
+  ),
+  providerAvailable: Schema.Boolean,
+  providerStatus: Schema.Literals([
+    "available",
+    "not_found",
+    "not_returned",
+    "unavailable",
+  ]),
+  link: Schema.NullOr(
+    Schema.Struct({
+      paymentAttemptId: Schema.String,
+      reservationId: Schema.String,
+      state: Schema.Literals([
+        "created",
+        "pending",
+        "paid",
+        "failed",
+        "cancelled",
+        "expired",
+      ]),
+      refundState: Schema.Literals(["not_required", "required", "refunded"]),
+      stateLabel: Schema.String,
+      failureCode: Schema.NullOr(Schema.String),
+      amount: Money,
+      refundTarget: Schema.NullOr(Money),
+      refundedAmount: Schema.NullOr(Money),
+      refundedAt: Schema.NullOr(Schema.String),
+      attemptCreatedAt: Schema.String,
+      providerOrderCreatedAt: Schema.NullOr(Schema.String),
+      providerOrderCreatedAtEstimated: Schema.Boolean,
+      updatedAt: Schema.String,
+    })
+  ),
+});
+const Operation = Schema.Struct({
+  ...NexiOperation.fields,
+  linkedReservationId: Schema.NullOr(Schema.String),
+});
+const listRange = {
+  fromTime: Schema.optionalKey(Schema.String),
+  toTime: Schema.optionalKey(Schema.String),
+  maxRecords: Schema.optionalKey(Schema.Number),
+};
+const page = <S extends Schema.Top>(item: S) =>
+  Schema.Struct({
+    items: Schema.Array(item),
+    providerAvailable: Schema.Boolean,
+    truncated: Schema.Boolean,
+  });
+
 const schemasFor = (tag: string) => {
   switch (tag) {
+    case "AdminPayments.listOrders":
+      return {
+        request: Schema.Struct(listRange),
+        success: page(Order),
+        error: paymentsUnavailable,
+      };
+    case "AdminPayments.loadOrder":
+      return {
+        request: Schema.Struct({ orderId: Schema.String }),
+        success: Order,
+        error: paymentsUnavailable,
+      };
+    case "AdminPayments.listOperations":
+      return {
+        request: Schema.Struct({
+          ...listRange,
+          channel: Schema.optionalKey(Schema.String),
+          operationType: Schema.optionalKey(Schema.String),
+        }),
+        success: page(Operation),
+        error: paymentsUnavailable,
+      };
+    case "AdminPayments.loadOperation":
+      return {
+        request: Schema.Struct({ operationId: Schema.String }),
+        success: Schema.Struct({
+          operationId: Schema.String,
+          operation: Schema.NullOr(NexiOperation),
+          providerAvailable: Schema.Boolean,
+          providerStatus: Schema.Literals([
+            "available",
+            "not_found",
+            "unavailable",
+          ]),
+          linkedReservationId: Schema.NullOr(Schema.String),
+        }),
+        error: paymentsUnavailable,
+      };
     case "AdminPayments.listFioOrderMovements":
       return {
         request: Schema.Struct({ orderId: Schema.String }),

@@ -25,6 +25,7 @@ import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
+  ConfigProvider,
   type Context,
   Duration,
   Effect,
@@ -34,7 +35,6 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { env } from "@/env";
 import {
   type CustomerAccountSectionsFixture,
   makeCustomerAccountSections,
@@ -125,6 +125,13 @@ import type { PayableReservation } from "./payable-checkout.service";
 import type { PayableCheckoutMock } from "./payable-checkout.service.mock";
 import type { PaymentPageProviderObservation } from "./payment-page-provider-status";
 import { withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
+
+/** Runs an effect with these variables over the test process environment. */
+const withEnvironment = (values: Record<string, string>) =>
+  Effect.provideService(
+    ConfigProvider.ConfigProvider,
+    ConfigProvider.fromEnv({ env: { ...process.env, ...values } })
+  );
 
 type LogAnnotations = Context.Service.Shape<
   typeof References.CurrentLogAnnotations
@@ -1774,33 +1781,21 @@ describe("CheckoutService", () => {
     });
 
     test("logs the encoded amount and sandbox currency on Nexi creation", async () => {
-      const originalOrigin = env.NEXI_API_ORIGIN;
-      const originalCurrency = env.NEXI_CHECKOUT_CURRENCY_OVERRIDE;
-      Object.assign(env, {
-        NEXI_API_ORIGIN: "https://xpaysandbox.nexigroup.com",
-        NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
-      } satisfies Pick<
-        typeof env,
-        "NEXI_API_ORIGIN" | "NEXI_CHECKOUT_CURRENCY_OVERRIDE"
-      >);
-
-      try {
-        const harness = await createCheckoutHarness({
-          orderId: "0198c1a2-fe36-79c9-8644-d2d9220d2d74",
-        });
-        const rows = await captureAnnotations(
-          harness.effect,
-          "Nexi hosted payment page creation started"
-        );
-        expect(rows).toEqual([
-          expect.objectContaining({ nexiAmount: "53000", nexiCurrency: "EUR" }),
-        ]);
-      } finally {
-        Object.assign(env, {
-          NEXI_API_ORIGIN: originalOrigin,
-          NEXI_CHECKOUT_CURRENCY_OVERRIDE: originalCurrency,
-        });
-      }
+      const harness = await createCheckoutHarness({
+        orderId: "0198c1a2-fe36-79c9-8644-d2d9220d2d74",
+      });
+      const rows = await captureAnnotations(
+        harness.effect.pipe(
+          withEnvironment({
+            NEXI_API_ORIGIN: "https://xpaysandbox.nexigroup.com",
+            NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
+          })
+        ),
+        "Nexi hosted payment page creation started"
+      );
+      expect(rows).toEqual([
+        expect.objectContaining({ nexiAmount: "53000", nexiCurrency: "EUR" }),
+      ]);
     });
 
     test("name a reused active attempt by its identifiers, never its record", async () => {
@@ -2530,29 +2525,28 @@ describe("CheckoutService", () => {
   });
 
   test("does not apply the sandbox currency override to a lookalike hostname", async () => {
-    const originalNexiOrigin = env.NEXI_API_ORIGIN;
-    Object.assign(env, {
-      NEXI_API_ORIGIN: "https://xpaysandbox.nexigroup.com.attacker.example/api",
-    } satisfies Pick<typeof env, "NEXI_API_ORIGIN">);
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-b057-7319-8deb-004e8e44f2e8",
+    });
 
-    try {
-      const harness = await createCheckoutHarness({
-        orderId: "0198c1a2-b057-7319-8deb-004e8e44f2e8",
-      });
-
-      await Effect.runPromise(harness.effect);
-
-      expect(harness.createPendingProviderAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          amount: expect.objectContaining({ currency: "CZK" }),
+    await Effect.runPromise(
+      harness.effect.pipe(
+        withEnvironment({
+          NEXI_API_ORIGIN:
+            "https://xpaysandbox.nexigroup.com.attacker.example/api",
+          NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
         })
-      );
-      expect(harness.createHostedPaymentPage).toHaveBeenCalledWith(
-        expect.objectContaining({ currency: "CZK" })
-      );
-    } finally {
-      Object.assign(env, { NEXI_API_ORIGIN: originalNexiOrigin });
-    }
+      )
+    );
+
+    expect(harness.createPendingProviderAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: expect.objectContaining({ currency: "CZK" }),
+      })
+    );
+    expect(harness.createHostedPaymentPage).toHaveBeenCalledWith(
+      expect.objectContaining({ currency: "CZK" })
+    );
   });
 
   test("completes a zero-total checkout internally without preparing Nexi", async () => {

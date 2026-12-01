@@ -3,6 +3,21 @@ import type {
   DotyposReadFailure,
   DotyposReservationId,
 } from "@deskohub/dotypos";
+import {
+  type AdministrationCustomerActivity,
+  type AdministrationCustomerExportInput,
+  type AdministrationCustomerListInput,
+  type AdministrationCustomerReservationActivity,
+  type CustomerReservationsInput,
+  makeAdministrationCustomerReads,
+} from "@deskohub/workspace-backend/features/administration/administration-customer-reads";
+import {
+  type AdministrationCustomerSummary,
+  type AdministrationReservationActivity,
+  type AdministrationReservationSummary,
+  makeAdministrationReadCore,
+  type ReservationFamilyExclusion,
+} from "@deskohub/workspace-backend/features/administration/administration-read-core";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -19,25 +34,10 @@ import {
   makeAdministrationBookingReads,
 } from "./administration-booking-reads";
 import {
-  type AdministrationCustomerActivity,
-  type AdministrationCustomerExportInput,
-  type AdministrationCustomerListInput,
-  type AdministrationCustomerReservationActivity,
-  type CustomerReservationsInput,
-  makeAdministrationCustomerReads,
-} from "./administration-customer-reads";
-import {
   type AdministrationOverview,
   type AdministrationOverviewSource,
   makeAdministrationOverviewReads,
 } from "./administration-overview-reads";
-import {
-  type AdministrationCustomerSummary,
-  type AdministrationReservationActivity,
-  type AdministrationReservationSummary,
-  makeAdministrationReadCore,
-  type ReservationFamilyExclusion,
-} from "./administration-read-core";
 import {
   type AdministrationReservationDetail,
   type AdministrationReservationExportInput,
@@ -55,11 +55,6 @@ import type { AdministrationListSourceUnavailableError } from "./provider-read-p
 import type { AdministrationReservationProduct } from "./reservation-product";
 
 export type {
-  AdministrationBookingDetail,
-  AdministrationBookingListInput,
-  AdministrationBookingPage,
-} from "./administration-booking-reads";
-export type {
   AdministrationCustomerActivity,
   AdministrationCustomerExportInput,
   AdministrationCustomerListInput,
@@ -67,13 +62,7 @@ export type {
   AdministrationCustomerReservationActivity,
   AdministrationCustomerReservationActivityCategory,
   AdministrationCustomerTransaction,
-} from "./administration-customer-reads";
-export {
-  type AdministrationOverview,
-  type AdministrationOverviewMetric,
-  type AdministrationOverviewSource,
-  getAdministrationReservationOverview,
-} from "./administration-overview-reads";
+} from "@deskohub/workspace-backend/features/administration/administration-customer-reads";
 export type {
   AdministrationBookingSummary,
   AdministrationCustomerSummary,
@@ -81,7 +70,18 @@ export type {
   AdministrationReservationActivity,
   AdministrationReservationActivityDate,
   AdministrationReservationSummary,
-} from "./administration-read-core";
+} from "@deskohub/workspace-backend/features/administration/administration-read-core";
+export type {
+  AdministrationBookingDetail,
+  AdministrationBookingListInput,
+  AdministrationBookingPage,
+} from "./administration-booking-reads";
+export {
+  type AdministrationOverview,
+  type AdministrationOverviewMetric,
+  type AdministrationOverviewSource,
+  getAdministrationReservationOverview,
+} from "./administration-overview-reads";
 export type {
   AdministrationReservationAccessGrant,
   AdministrationReservationDetail,
