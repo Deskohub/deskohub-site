@@ -5,11 +5,9 @@ import {
 } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import {
-  CustomerAccountContactService,
-  CustomerAccountSections,
-} from "@/features/account";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
+import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import {
   acceptPayStatePriceChange,

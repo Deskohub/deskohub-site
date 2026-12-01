@@ -7,11 +7,11 @@ import {
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import {
   type CustomerAgentGrant,
-  type CustomerAgentScope,
   customerAgentClientIdSchema,
-} from "@/features/account";
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   CheckoutStatusService,

@@ -3,7 +3,6 @@ import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { ConfigProvider, Effect } from "effect";
-import { env } from "@/env";
 import { m } from "@/features/i18n";
 import { getWorkspacePageUrl } from "@/features/i18n/page-url";
 import type { CampaignBodyNode } from "./body/campaign-body-document";
@@ -156,34 +155,25 @@ const placeholderPreferencesUrl = () =>
 const syntheticBypassSecret = "synthetic-campaign-bypass-secret";
 
 /**
- * Runs `effect` on a preview deployment that has an automation bypass secret,
- * both in the app's `env` and in the configuration backend modules read.
+ * Runs `effect` on a preview deployment that has an automation bypass secret
+ * in the configuration backend modules read.
  */
-const withPreviewBypassSecret = async <A, E>(effect: Effect.Effect<A, E>) => {
+const withPreviewBypassSecret = <A, E>(effect: Effect.Effect<A, E>) => {
   const preview = {
     VERCEL_ENV: "preview",
     VERCEL_AUTOMATION_BYPASS_SECRET: syntheticBypassSecret,
   } as const;
-  const previous = {
-    VERCEL_ENV: env.VERCEL_ENV,
-    VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-  };
   const { WORKSPACE_DEPLOYMENT_STAGE: _hostStage, ...processEnvironment } =
     process.env;
-  Object.assign(env, preview);
-  try {
-    return await Effect.runPromise(
-      effect.pipe(
-        Effect.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({ ...processEnvironment, ...preview })
-          )
+  return Effect.runPromise(
+    effect.pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ ...processEnvironment, ...preview })
         )
       )
-    );
-  } finally {
-    Object.assign(env, previous);
-  }
+    )
+  );
 };
 
 const operationalReason = "Píšeme vám kvůli změně provozní doby.";

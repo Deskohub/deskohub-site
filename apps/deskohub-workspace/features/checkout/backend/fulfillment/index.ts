@@ -4,7 +4,6 @@ export {
   consumePaidFulfillmentMessage,
   runStalledPaidFulfillmentReconciliation,
 } from "./paid-fulfillment-triggers";
-export { customerAccessDeliveryReports } from "./reservation-delivery-reports";
 export { ReservationFulfillment } from "./reservation-fulfillment.service";
 export {
   createReservationAuthorEmailPreviewHtml,

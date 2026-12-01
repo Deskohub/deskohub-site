@@ -1,6 +1,6 @@
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
-import { CustomerReservationHistoryService } from "@/features/account";
+import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { CheckoutStatusService } from "@/features/checkout/backend/checkout/checkout-status.service";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";

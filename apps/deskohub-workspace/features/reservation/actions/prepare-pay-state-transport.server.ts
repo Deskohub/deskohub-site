@@ -5,7 +5,7 @@ import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/featu
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
 import { reservationHoldCleanupScheduleSchema } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
-import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
+import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { WorkspaceActionDeadlineAt } from "@/shared/backend/workspace-action";

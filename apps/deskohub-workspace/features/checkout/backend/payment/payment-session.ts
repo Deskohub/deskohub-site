@@ -26,7 +26,7 @@ const callbackUrls = Effect.fn("getPaymentCallbackUrls")(
     const origin = yield* getWorkspaceRuntimeCallbackOrigin;
     return makeCheckoutCallbackUrls({
       origin,
-      bypassSecret: vercelPreviewProtectionBypassSecret(),
+      bypassSecret: yield* vercelPreviewProtectionBypassSecret,
     });
   },
   (effect) =>
