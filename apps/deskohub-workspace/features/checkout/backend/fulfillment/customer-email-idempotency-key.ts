@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EmailDeliveryId } from "@deskohub/email";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { customerAccessEmailKind } from "./workspace-reservation-email.service";
+import { customerAccessEmailKind } from "./customer-access-email-kind";
 
 const customerAccessRecoveryKeyPrefix = `${customerAccessEmailKind.category}-recovery-`;
 

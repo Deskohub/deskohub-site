@@ -1,7 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import type { IReservationAnalyticsPerson } from "@deskohub/workspace-backend/features/checkout/backend/analytics/reservation-analytics-person";
 import type { AnalyticsEventMessage } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { Effect, Logger, Option } from "effect";
 import {
   type CustomerAccountId,
@@ -13,14 +15,12 @@ import {
   unclassifiedTraffic,
 } from "@/shared/agent-traffic/agent-traffic";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
 import { reservationLifecycleEvents } from "../../reservation-lifecycle-events";
 import type { ICheckoutAnalytics } from "./checkout-analytics.service";
-import type { IReservationAnalyticsPerson } from "./reservation-analytics-person";
 
 const { CheckoutAnalytics } = await import("./checkout-analytics.service");
 const { recordCheckoutAnalytics } = await import(
