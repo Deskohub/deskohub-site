@@ -4,7 +4,28 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import { getAdministrationPagination } from "@deskohub/workspace-domain/features/administration/listing";
+import {
+  degradeProviderRead,
+  failProviderRead,
+  type ProviderReadPolicy,
+} from "@deskohub/workspace-domain/features/administration/provider-read-policy";
+import {
+  type AdministrationReservationDateRange,
+  getAdministrationReservationDateRange,
+} from "@deskohub/workspace-domain/features/administration/reservation-date-range";
+import {
+  type AdministrationReservationProduct,
+  getAdministrationReservationProduct,
+} from "@deskohub/workspace-domain/features/administration/reservation-product";
+import {
+  type WorkspaceCoworkProductTier,
+  workspaceCoworkTiers,
+} from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
+import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import {
   and,
   asc,
@@ -20,23 +41,16 @@ import {
   sum,
 } from "drizzle-orm";
 import { DateTime, Effect, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { equalsAny } from "@/db/equals-any";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { equalsAny } from "../../db/equals-any";
 import {
   customerMarketingConsents,
   discountApplications,
   paymentAttempts,
   workspaceReservations,
-} from "@/db/schema";
-import {
-  type WorkspaceCoworkProductTier,
-  workspaceCoworkTiers,
-} from "@/features/checkout/product-catalog";
-import { marketingConsentState } from "@/features/legal/backend/marketing-consent-ledger";
-import type { MarketingConsentStatus } from "@/features/legal/marketing-consent-status";
-import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
-import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
-import type { Money } from "@/shared/money/money";
+} from "../../db/schema";
+import { marketingConsentState } from "../legal/backend/marketing-consent-ledger";
+import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import type { AdministrationReadCore } from "./administration-read-core";
 import {
   type AdministrationCustomerSummary,
@@ -57,25 +71,11 @@ import {
 } from "./administration-read-core";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { describeAdministrationCustomer } from "./customer-identity";
-import { getAdministrationPagination } from "./listing";
-import {
-  degradeProviderRead,
-  failProviderRead,
-  type ProviderReadPolicy,
-} from "./provider-read-policy";
 import {
   getAdministrationReservationHeldRangeBounds,
   getReservationDate,
   isAdministrationDateInRange,
 } from "./reservation-booked-date";
-import {
-  type AdministrationReservationDateRange,
-  getAdministrationReservationDateRange,
-} from "./reservation-date-range";
-import {
-  type AdministrationReservationProduct,
-  getAdministrationReservationProduct,
-} from "./reservation-product";
 import { getAdministrationReservationStatus } from "./reservation-status";
 import { successfulReservationCondition } from "./reservation-status-condition";
 
