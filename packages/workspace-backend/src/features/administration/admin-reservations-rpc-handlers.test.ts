@@ -8,7 +8,7 @@ import {
   AdminReservationsRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Result } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
@@ -17,8 +17,12 @@ import {
 } from "../account/auth/rpc-session";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import { adminReservationsRpcHandlersOver } from "./admin-reservations-rpc-handlers";
+import {
+  adminReservationsRpcHandlersOver,
+  postHogHistoryConfig,
+} from "./admin-reservations-rpc-handlers";
 import { AdministrationReservationReads } from "./administration-reservation-reads.service";
+import { PostHogHistoryRuntimeConfig } from "./posthog-reservation-history";
 
 const reservationId = workspaceReservationIdSchema.make(
   "reservation-synthetic"
@@ -207,4 +211,26 @@ test("refuses a caller without an administrator grant", async () => {
   );
   expect(Result.isFailure(result)).toBe(true);
   expect(calls).toEqual([]);
+});
+
+const historyEnvironment = (env: Record<string, string>) =>
+  Effect.runPromise(
+    Effect.map(
+      PostHogHistoryRuntimeConfig,
+      (config) => config.environment
+    ).pipe(
+      Effect.provide(postHogHistoryConfig),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+    )
+  );
+
+test("queries PostHog history under the stage the container serves", async () => {
+  expect(
+    await historyEnvironment({
+      WORKSPACE_DEPLOYMENT_STAGE: "production",
+      POSTHOG_API_KEY: "synthetic-key",
+    })
+  ).toBe("production");
+  expect(await historyEnvironment({ VERCEL_ENV: "preview" })).toBe("preview");
+  expect(await historyEnvironment({})).toBe("development");
 });

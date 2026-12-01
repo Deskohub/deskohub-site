@@ -24,29 +24,33 @@ import {
 } from "./posthog-reservation-history";
 
 /** PostHog history settings, each optional: without them history reads as unavailable. */
-const postHogHistoryConfig = Layer.effect(
+export const postHogHistoryConfig = Layer.effect(
   PostHogHistoryRuntimeConfig,
   Effect.gen(function* () {
     const optional = (name: string) =>
       Config.option(Config.String(name)).pipe(
         Config.map(Option.getOrUndefined)
       );
-    const { apiKey, host, projectId, environment, serviceName } =
+    const { apiKey, host, projectId, stage, vercelEnvironment, serviceName } =
       yield* Config.all({
         apiKey: optional("POSTHOG_API_KEY"),
         host: optional("POSTHOG_API_HOST"),
         projectId: Config.option(
           Config.schema(PostHogProjectId, "POSTHOG_PROJECT_ID")
         ).pipe(Config.map(Option.getOrUndefined)),
-        environment: Config.String("VERCEL_ENV").pipe(
-          Config.withDefault("development")
+        // The stage the container serves, else Vercel's, as telemetry names it.
+        stage: Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+          Config.withDefault("")
+        ),
+        vercelEnvironment: Config.String("VERCEL_ENV").pipe(
+          Config.withDefault("")
         ),
         serviceName: Config.String("POSTHOG_SERVICE_NAME").pipe(
           Config.withDefault("deskohub-workspace")
         ),
       });
     return {
-      environment,
+      environment: stage || vercelEnvironment || "development",
       serviceName,
       ...(apiKey !== undefined && { apiKey }),
       ...(host !== undefined && { host }),
