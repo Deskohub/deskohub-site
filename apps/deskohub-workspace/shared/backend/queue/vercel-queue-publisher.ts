@@ -10,24 +10,23 @@ class DuplicateQueueMessageError extends Data.TaggedError(
 ) {}
 
 // Feature modules also expose Layers that a worker can build with another
-// publisher. Load the SDK only when the runtime selects this Layer.
-export const VercelQueuePublisher = Layer.effect(
-  QueuePublisher,
-  Effect.promise(() => import("@vercel/queue")).pipe(
-    Effect.map(({ DuplicateMessageError, send }) => ({
-      publish: ({ topic, message, options }) =>
+// publisher, and request boundaries provide this Layer to reads that never
+// publish. Building it stays synchronous; the SDK loads on the first publish.
+export const VercelQueuePublisher = Layer.succeed(QueuePublisher, {
+  publish: ({ topic, message, options }) =>
+    Effect.promise(() => import("@vercel/queue")).pipe(
+      Effect.flatMap(({ DuplicateMessageError, send }) =>
         Effect.tryPromise({
           try: () => send(topic, message, options),
           catch: (cause) =>
             cause instanceof DuplicateMessageError
               ? new DuplicateQueueMessageError()
               : new QueueMessageSendError({ topic, cause }),
-        }).pipe(
-          Effect.as<QueuePublishOutcome>("published"),
-          Effect.catchTag("DuplicateQueueMessageError", () =>
-            Effect.succeed<QueuePublishOutcome>("duplicate")
-          )
-        ),
-    }))
-  )
-);
+        })
+      ),
+      Effect.as<QueuePublishOutcome>("published"),
+      Effect.catchTag("DuplicateQueueMessageError", () =>
+        Effect.succeed<QueuePublishOutcome>("duplicate")
+      )
+    ),
+});

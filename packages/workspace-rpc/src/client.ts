@@ -34,6 +34,13 @@ import type {
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
 import type {
+  AdminCustomerExportRequest,
+  AdminCustomerListRequest,
+  AdminCustomerRequest,
+  AdminCustomerReservationsRequest,
+  AdminCustomerSearchQuery,
+} from "./admin-customers";
+import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
@@ -484,6 +491,37 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminPayments.recordFioManualRefund", payload)
         ),
+      listAdministrationCustomers: (
+        payload: typeof AdminCustomerListRequest.Type
+      ) => withBackendFailures(client("AdminCustomers.listCustomers", payload)),
+      searchAdministrationCustomers: (
+        payload: typeof AdminCustomerSearchQuery.Type
+      ) =>
+        withBackendFailures(client("AdminCustomers.searchCustomers", payload)),
+      getAdministrationCustomer: (payload: typeof AdminCustomerRequest.Type) =>
+        withBackendFailures(client("AdminCustomers.getCustomer", payload)),
+      getAdministrationCustomerActivity: (
+        payload: typeof AdminCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminCustomers.getCustomerActivity", payload)
+        ),
+      getAdministrationCustomerReservationActivity: (
+        payload: typeof AdminCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminCustomers.getCustomerReservationActivity", payload)
+        ),
+      listAdministrationCustomerReservations: (
+        payload: typeof AdminCustomerReservationsRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminCustomers.listCustomerReservations", payload)
+        ),
+      exportAdministrationCustomers: (
+        payload: typeof AdminCustomerExportRequest.Type
+      ) =>
+        withBackendFailures(client("AdminCustomers.exportCustomers", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>

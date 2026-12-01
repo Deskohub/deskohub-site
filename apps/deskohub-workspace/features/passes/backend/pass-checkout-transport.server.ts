@@ -48,12 +48,17 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
+import {
+  CoworkUnlimitedAutoRenewalReleaseGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun,
+} from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
 import { passCheckoutTerms } from "./pass-payment-terms.server";
 
@@ -108,7 +113,7 @@ const payLayer = Layer.mergeAll(
   CheckoutAnalytics.Live,
   PaymentProvidersLive,
   WorkspaceDotyposLayer
-);
+).pipe(Layer.provide(VercelQueuePublisher));
 
 /** The referral the buyer's browser remembers, as a canonical code. */
 const rememberedReferralCode = Effect.gen(function* () {
@@ -137,16 +142,25 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
 /** The release gates and documents every backend step reads. */
-const remoteContext = Effect.map(paymentRelease, (release) => ({
-  release: {
-    coworkPasses: release.coworkPasses,
-    calendarSales: release.calendarSales,
-    customerDiscounts: release.customerDiscounts,
-    discountCodes: release.discountCodes,
-    referrals: release.referrals,
-  },
-  terms: passCheckoutTerms(),
-})).pipe(Effect.provide(ReferralReleaseGateRequest));
+const remoteContext = Effect.all({
+  release: paymentRelease,
+  unlimitedAutoRenewalEnabled:
+    CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
+      Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun)
+    ),
+}).pipe(
+  Effect.map(({ release, unlimitedAutoRenewalEnabled }) => ({
+    release: {
+      coworkPasses: release.coworkPasses,
+      calendarSales: release.calendarSales,
+      customerDiscounts: release.customerDiscounts,
+      discountCodes: release.discountCodes,
+      referrals: release.referrals,
+    },
+    terms: passCheckoutTerms(unlimitedAutoRenewalEnabled),
+  })),
+  Effect.provide(ReferralReleaseGateRequest)
+);
 
 const paymentProvider = () =>
   isMockPaymentEnabled() ? configuredPaymentProvider() : ("nexi" as const);
@@ -207,7 +221,7 @@ const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
       capturePaymentAnalytics(effects.analytics),
       fulfillPassPurchases(
         effects.fulfillments.map((id) => orderIdSchema.make(id))
-      ),
+      ).pipe(Effect.provide(VercelQueuePublisher)),
     ],
     { concurrency: "unbounded", mode: "result" }
   );

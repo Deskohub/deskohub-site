@@ -21,6 +21,10 @@ export const postHogFeatureFlags = definePostHogFeatureFlags<
     payload: Schema.Undefined,
     value: Schema.Boolean,
   },
+  "cowork_unlimited_auto_renewal": {
+    payload: Schema.Undefined,
+    value: Schema.Boolean,
+  },
   "customer_discounts": {
     payload: Schema.Undefined,
     value: Schema.Boolean,
@@ -88,6 +92,10 @@ export interface PostHogFeatureFlagDefinitions {
     readonly payload: undefined;
   };
   readonly "cowork_passes": {
+    readonly value: boolean;
+    readonly payload: undefined;
+  };
+  readonly "cowork_unlimited_auto_renewal": {
     readonly value: boolean;
     readonly payload: undefined;
   };

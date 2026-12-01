@@ -12,6 +12,8 @@ import type { SingleInputActionFn } from "next-safe-action/hooks";
 import type { AdministrationPath } from "@/features/administration/administration-href";
 import type { Locale } from "@/features/i18n";
 import { revalidateLocalizedPath } from "@/features/i18n/server/revalidate-localized-path";
+import type { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import {
   defineWorkspaceAction,
   type WorkspaceActionContext,
@@ -60,12 +62,15 @@ class AdministrationRefreshError extends Data.TaggedError(
 }> {}
 
 const actingAs = <R, LE>(
-  capabilities: Layer.Layer<R, LE, CurrentAdministrator>,
+  capabilities: Layer.Layer<R, LE, CurrentAdministrator | QueuePublisher>,
   administrator: CurrentAdministrator["Service"]
 ) =>
   Layer.provideMerge(
     capabilities,
-    Layer.succeed(CurrentAdministrator, administrator)
+    Layer.merge(
+      Layer.succeed(CurrentAdministrator, administrator),
+      VercelQueuePublisher
+    )
   );
 
 /**
@@ -77,7 +82,7 @@ const callingFromAdminUi = <R, LE>(
   capabilities: Layer.Layer<
     R,
     LE,
-    CurrentAdministrator | CurrentAdministrationCaller
+    CurrentAdministrator | CurrentAdministrationCaller | QueuePublisher
   >,
   administrator: CurrentAdministrator["Service"]
 ) =>
@@ -88,7 +93,8 @@ const callingFromAdminUi = <R, LE>(
       Layer.succeed(CurrentAdministrationCaller, {
         actor: administrator,
         channel: { _tag: "AdminUi" },
-      })
+      }),
+      VercelQueuePublisher
     )
   );
 
@@ -106,7 +112,7 @@ export const runAdministrationPage = async <A, E, R, LE>(
     E | AdministrationRecordNotFound,
     R | CurrentAdministrator
   >,
-  capabilities: Layer.Layer<R, LE, CurrentAdministrator>
+  capabilities: Layer.Layer<R, LE, CurrentAdministrator | QueuePublisher>
 ): Promise<A> => {
   const administrator = await authorizeAdministratorPage();
   const found = await query.pipe(
@@ -132,7 +138,7 @@ export interface AdministrationActionOptions<
   readonly capabilities: Layer.Layer<
     R,
     LE,
-    CurrentAdministrator | CurrentAdministrationCaller
+    CurrentAdministrator | CurrentAdministrationCaller | QueuePublisher
   >;
   /**
    * The public message for a failure, in the action's locale, or undefined to

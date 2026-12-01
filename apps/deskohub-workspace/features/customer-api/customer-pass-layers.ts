@@ -7,9 +7,18 @@ import { CustomerPasses } from "@/features/passes/backend/customer-passes.servic
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { ReservationAccessService } from "@/features/reservation-access";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 
 const livePassLayers = {
-  purchases: customerPassPurchaseLayers,
+  purchases: {
+    ...customerPassPurchaseLayers,
+    payment: customerPassPurchaseLayers.payment.pipe(
+      Layer.provide(VercelQueuePublisher)
+    ),
+    status: customerPassPurchaseLayers.status.pipe(
+      Layer.provide(VercelQueuePublisher)
+    ),
+  },
   giftInvitation: CustomerAccountSections.ForProvidedAuthentication,
   passes: CustomerPasses.Default,
   release: CoworkPassesReleaseGateForRun,

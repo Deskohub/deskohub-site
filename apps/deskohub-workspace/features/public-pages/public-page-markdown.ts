@@ -48,6 +48,8 @@ export interface PublicPageMarkdownSources {
   readonly saleBanner: Effect.Effect<LandingPageSaleBannerContent | undefined>;
   /** Pass purchase options shown on the pricing page while released. */
   readonly pricingPasses?: { readonly offersAutoRenewal: boolean };
+  /** Whether legal pages include the Unlimited Pass automatic renewal terms. */
+  readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
 export interface PublicPageMarkdown {
@@ -61,7 +63,12 @@ export interface PublicPageMarkdown {
 
 const legalPage = (documentKey: LegalDocumentKey): PublicPageMarkdown => ({
   topic: "legal",
-  render: (locale) => Effect.succeed(legalPageMarkdown(locale, documentKey)),
+  render: (locale, sources) =>
+    Effect.succeed(
+      legalPageMarkdown(locale, documentKey, {
+        unlimitedAutoRenewalEnabled: sources.unlimitedAutoRenewalEnabled,
+      })
+    ),
 });
 
 const reservationPage = (

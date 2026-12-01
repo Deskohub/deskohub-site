@@ -20,6 +20,7 @@ import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.r
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import type { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
 import { WithdrawalReleaseGateForRun } from "@/features/withdrawal/backend/withdrawal-release-gate-run";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { CustomerInvitedReservationsService } from "./customer-invited-reservations.service";
 
 type AuthorizationLayerError = Layer.Error<
@@ -160,11 +161,14 @@ export class CustomerReservationLayers extends Context.Service<
     invitedReservations: CustomerInvitedReservationsService.withAccess,
     invitationResend: resendReservationInvitationServices,
     invitationAdd: addReservationInviteesServices,
-    checkoutStatus: CheckoutStatusService.Live,
+    checkoutStatus: CheckoutStatusService.Live.pipe(
+      Layer.provide(VercelQueuePublisher)
+    ),
     paymentPage: checkoutPaymentPageWithAuthorization,
     paymentRetry: (authorization) =>
       CheckoutPaymentRetryService.withAuthorization(authorization).pipe(
-        Layer.provide(ReferralReleaseGateForRun)
+        Layer.provide(ReferralReleaseGateForRun),
+        Layer.provide(VercelQueuePublisher)
       ),
     access: ReservationAccessService.withAuthorization,
     invoice: ReservationInvoicePdfService.withAuthorization,

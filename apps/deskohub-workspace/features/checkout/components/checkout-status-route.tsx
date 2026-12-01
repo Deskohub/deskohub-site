@@ -48,6 +48,7 @@ import {
   readPassWithdrawalEntry,
   readReservationWithdrawalEntry,
 } from "@/features/withdrawal/backend/withdrawal-entry.server";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import {
   runWorkspaceEffect,
   runWorkspaceEffectOrElse,
@@ -233,7 +234,7 @@ async function renderReservationStatus({
       Layer.mergeAll(
         CheckoutStatusService.Live,
         ReservationAuthorizationService.Live
-      )
+      ).pipe(Layer.provide(VercelQueuePublisher))
     )
   );
   const loadStatus = Effect.gen(function* () {

@@ -71,7 +71,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.3 Der Preis des Privatbüros wird für jeden gewählten Tag als Tagespreis für das Büro zuzüglich des Tagespreises für jeden bestätigten Platz berechnet. Der Preis des Meetingraums entspricht dem gewählten einstündigen, vierstündigen oder ganztägigen Produkt.",
       "5.4 Rabatte werden nur gewährt, wenn sie in der Bestellübersicht angegeben sind. Ändert sich vor Beginn der Zahlung der Preis oder ein anwendbarer Rabatt, zeigt der Anbieter eine neue Übersicht an und holt eine neue Bestätigung des Kunden ein.",
       "5.5 Der Preis für Räume für eine individuell vereinbarte Veranstaltung wird im Angebot je nach Art der Veranstaltung festgelegt.",
-      "5.6 Der Preis für den Teamtisch setzt sich aus einem Grundpreis und einem zeitabhängigen Entgelt zusammen. Grundpreis und Stundensatz richten sich nach der Tischgröße. Das zeitabhängige Entgelt wird anteilig je 15 Minuten berechnet. Kaffee ist im Preis nicht enthalten.",
+      "5.6 Der Preis für den Teamtisch richtet sich nach der Tischgröße und wird als Preis für die erste Stunde und als Satz für jede weitere Stunde angegeben. Der Preis für die erste Stunde besteht aus einem festen Reservierungsanteil und einem zeitabhängigen Entgelt für vier Viertelstunden. Jede weitere Viertelstunde kostet ein Viertel des Satzes für jede weitere Stunde. Bei einer Reservierung von weniger als einer Stunde werden der feste Reservierungsanteil und ihre Viertelstunden berechnet, sodass sie weniger kostet als der Preis für die erste Stunde. Kaffee ist im Preis nicht enthalten.",
     ],
   },
   {

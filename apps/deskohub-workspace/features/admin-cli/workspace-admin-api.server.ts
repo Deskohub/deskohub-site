@@ -86,6 +86,7 @@ import {
   type ReservationAccessGrant,
 } from "@/features/reservation-access";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { AdministrationActionLog } from "./administration-action-log.service";
 import { AdministrationActionRecordLive } from "./administration-action-record.server";
@@ -1205,6 +1206,7 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(CampaignOperations.Live),
     Layer.provide(calendarExpressionPhrasingLayer),
     Layer.provide(SharedAvailabilityInventoryLive),
+    Layer.provide(VercelQueuePublisher),
     Layer.provide(CliAuthenticationAdmission.Default),
     Layer.provide(CliAuthentication.Live)
   );
