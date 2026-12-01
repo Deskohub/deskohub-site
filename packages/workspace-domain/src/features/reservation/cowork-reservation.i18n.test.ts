@@ -1,5 +1,4 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import * as m from "@deskohub/i18n/paraglide/messages";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Result, Schema } from "effect";
 import { instantStringSchema } from "../../shared/utils/temporal";

@@ -1,5 +1,3 @@
-import type { WithdrawalAssessment } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
-import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   and,
   eq,
@@ -24,9 +22,6 @@ import { decodePassWithdrawalOrderId } from "./pass-withdrawal-payment";
 import { UnlimitedPassWithdrawalContracts } from "./unlimited-pass-withdrawal-contracts";
 
 const kind = "unlimited-pass" as const;
-
-type UnlimitedWithdrawalTerms = WithdrawalAssessment &
-  ({ readonly withdrawable: false } | { readonly accessEndsOn: PlainDate });
 
 export class UnlimitedPassWithdrawals extends Context.Service<
   UnlimitedPassWithdrawals,
