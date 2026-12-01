@@ -939,7 +939,10 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
 
         const activateAutoRenewPass = (purchase: typeof recipientPass) =>
           Effect.gen(function* () {
-            const disclosure = readUnlimitedAutoRenewalDisclosure(purchase);
+            const disclosure = readUnlimitedAutoRenewalDisclosure(
+              purchase,
+              renewalPreviewEnabled()
+            );
             if (!disclosure) throw new Error("Missing renewal disclosure");
             yield* createUnlimitedPassHolds(purchase);
             const attemptId = yield* recordAttempt(purchase.id, "paid", now);

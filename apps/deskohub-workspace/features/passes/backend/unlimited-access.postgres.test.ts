@@ -59,7 +59,6 @@ import {
 const firstDay = "2030-03-31"; // Prague moves to summer time on this date.
 const nextDay = "2030-04-01";
 const during = Temporal.Instant.from("2030-03-31T11:00Z");
-const openSpaceClosing = Temporal.Instant.from("2030-03-31T15:00Z");
 const nextMidnight = Temporal.Instant.from("2030-03-31T22:00Z");
 const syntheticPin = AlgoPinSchema.make("246813579");
 
@@ -304,7 +303,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           Temporal.Instant.from("2030-03-30T22:59:59Z"),
           provider
         )
-      ).toMatchObject({ state: "closed", day: 30, totalDays: 30 });
+        // The fixture books only the first two days, so day 30 asks to retry.
+      ).toMatchObject({
+        state: "retry",
+        day: 30,
+        totalDays: 30,
+        validUntil: firstDay,
+        continuesTomorrow: false,
+      });
       expect(reads).toEqual([]);
 
       expect(
@@ -454,28 +460,40 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         );
         return passes.find((pass) => pass.orderId === original.orderId);
       };
-      const renewalPath = `/en-US/passes/unlimited?renew=${original.orderId}`;
       const statusPath = `/en-US/reservation/status/${original.orderId}`;
-      expect(await accountPass()).toMatchObject({ renewalPath, statusPath });
+      const withdrawnAccountPass = await accountPass();
+      expect(withdrawnAccountPass).toMatchObject({ statusPath });
+      expect(withdrawnAccountPass).not.toHaveProperty("renewalPath");
       const reads: string[] = [];
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const endedPass = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
           reads,
-        })
-      ).toMatchObject({
+        }
+      );
+      expect(endedPass).toMatchObject({
         state: "ended",
         validUntil: "2030-03-28",
-        renewalOrderId: original.orderId,
       });
+      expect(endedPass).not.toHaveProperty("renewalOrderId");
 
       const accessCookie = await holderCookie(original.orderId, buyer);
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const endedWithCookie = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
           accessCookie,
-        })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
+        }
+      );
+      expect(endedWithCookie).toMatchObject({ state: "ended" });
+      expect(endedWithCookie).not.toHaveProperty("renewalOrderId");
       const capabilityOnly = await load(
         original.orderId,
         "open-space",
@@ -507,8 +525,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await load(original.orderId, "open-space", buyer, afterCutoff, {
           issue,
         })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
-      expect(await accountPass()).toMatchObject({ renewalPath });
+      ).not.toHaveProperty("renewalOrderId");
+      expect(await accountPass()).not.toHaveProperty("renewalPath");
 
       const pending = await seedPass("open-space", false, {
         start: firstDay,
@@ -523,11 +541,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         "update orders set payment_state = 'pending', paid_at = null where id = $1",
         [pending.orderId]
       );
-      expect(
-        await load(original.orderId, "open-space", buyer, afterCutoff, {
+      const withPendingRenewal = await load(
+        original.orderId,
+        "open-space",
+        buyer,
+        afterCutoff,
+        {
           issue,
-        })
-      ).toMatchObject({ state: "ended", renewalOrderId: original.orderId });
+        }
+      );
+      expect(withPendingRenewal).toMatchObject({ state: "ended" });
+      expect(withPendingRenewal).not.toHaveProperty("renewalOrderId");
 
       const afterOriginalEnd = Temporal.Instant.from("2030-04-01T11:00Z");
       const lapsed = await load(
@@ -721,7 +745,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ).toMatchObject({
         state: "available",
         code: syntheticPin,
-        endsAt: openSpaceClosing,
+        endsAt: nextMidnight,
       });
       await reassignToHolder(orderId);
 
@@ -838,7 +862,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         state: "available",
         day: 1,
         code: syntheticPin,
-        endsAt: openSpaceClosing,
+        endsAt: nextMidnight,
       });
       expect(
         await load(
@@ -850,8 +874,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       ).toMatchObject({ state: "available", code: syntheticPin });
       expect(
-        await load(orderId, "open-space", buyer, openSpaceClosing, provider)
-      ).toMatchObject({ state: "closed", continuesTomorrow: true });
+        await load(
+          orderId,
+          "open-space",
+          buyer,
+          nextMidnight.subtract({ nanoseconds: 1 }),
+          provider
+        )
+      ).toMatchObject({ state: "available", day: 1, code: syntheticPin });
       expect(issued).toBe(1);
       expect(
         await load(orderId, "open-space", buyer, nextMidnight, provider)
@@ -864,21 +894,42 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(rows).toHaveLength(2);
     });
 
-    test("withholds a code when issuance completes across the closing boundary", async () => {
+    test("withholds a code when issuance crosses midnight into the next pass day", async () => {
       const { orderId } = await seedPass("open-space");
       const access = await load(
         orderId,
         "open-space",
         buyer,
-        openSpaceClosing.subtract({ seconds: 1 }),
+        nextMidnight.subtract({ seconds: 1 }),
         {
           issue: () =>
-            TestClock.setTime(openSpaceClosing.epochMilliseconds).pipe(
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
               Effect.andThen(issue())
             ),
         }
       );
-      expect(access).toMatchObject({ state: "closed" });
+      expect(access).toMatchObject({ state: "retry" });
+      expect(access).not.toHaveProperty("code");
+    });
+
+    test("withholds a code when issuance completes across the final midnight", async () => {
+      const { orderId } = await seedPass("open-space", false, {
+        start: firstDay,
+        end: nextDay,
+      });
+      const access = await load(
+        orderId,
+        "open-space",
+        buyer,
+        nextMidnight.subtract({ seconds: 1 }),
+        {
+          issue: () =>
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
+              Effect.andThen(issue())
+            ),
+        }
+      );
+      expect(access).toMatchObject({ state: "ended", validUntil: nextDay });
       expect(access).not.toHaveProperty("code");
     });
 
@@ -900,17 +951,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(access).not.toHaveProperty("code");
     });
 
-    test("shows closed when the venue read fails at the Open Space cutoff", async () => {
-      const { orderId } = await seedPass("open-space");
+    test("shows ended when the venue read fails at the final Open Space midnight", async () => {
+      const { orderId } = await seedPass("open-space", false, {
+        start: firstDay,
+        end: nextDay,
+      });
       const access = await load(
         orderId,
         "open-space",
         buyer,
-        openSpaceClosing.subtract({ seconds: 1 }),
+        nextMidnight.subtract({ seconds: 1 }),
         {
           issue: () => Effect.die("Unexpected issuance"),
           readReservation: () =>
-            TestClock.setTime(openSpaceClosing.epochMilliseconds).pipe(
+            TestClock.setTime(nextMidnight.epochMilliseconds).pipe(
               Effect.andThen(
                 new DotyposRejected({
                   operation: "getReservationWithoutCustomer",
@@ -922,10 +976,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             ),
         }
       );
-      expect(access).toMatchObject({
-        state: "closed",
-        continuesTomorrow: true,
-      });
+      expect(access).toMatchObject({ state: "ended", validUntil: nextDay });
       expect(access).not.toHaveProperty("code");
     });
 

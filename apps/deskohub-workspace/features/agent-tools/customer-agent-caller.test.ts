@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeMemoryRequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -14,7 +15,6 @@ import {
 } from "@/features/account/backend/customer-account-services.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import { makeMemoryRequestBudget } from "@/shared/backend/request-budget/memory-request-budget.test-utils";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 

@@ -14,10 +14,10 @@ import {
 } from "@/features/reservation/cowork-reservation";
 import type { StoredCoworkReservationDetails } from "@/features/reservation/cowork-reservation-product";
 import {
+  canCoworkTierHaveOvernightStay,
   coworkStaySchema,
   getBookedCoworkStay,
   isOvernightCoworkStay,
-  overnightCoworkStayTier,
 } from "@/features/reservation/cowork-stay";
 import {
   decodeReservationCheckoutCustomer,
@@ -154,8 +154,10 @@ export const coworkSelectionLink = defineSelectionLink({
       ...(product.workstationAddon === "unavailable" && {
         monitorOption: undefined,
       }),
-      // Only a Reserved Desk offers an overnight stay.
-      ...(values.entryTier !== overnightCoworkStayTier && { stay: undefined }),
+      // Only Open Space and Reserved Desk offer an overnight stay.
+      ...(!canCoworkTierHaveOvernightStay(values.entryTier) && {
+        stay: undefined,
+      }),
     };
   },
   write: (selection: CoworkSelection) => ({

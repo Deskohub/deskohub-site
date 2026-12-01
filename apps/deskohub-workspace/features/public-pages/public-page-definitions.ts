@@ -70,22 +70,22 @@ export const publicPageDefinitions: Readonly<
   "/": {
     title: m.landingMetadataTitle,
     description: m.landingMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/coworking": {
     title: m.coworkingMetadataTitle,
     description: m.coworkingMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/contact": {
     title: m.contactMetadataTitle,
     description: m.contactMetadataDescription,
-    contentDate: "2026-10-25",
+    contentDate: "2026-12-01",
   },
   "/faq": {
     title: m.faqMetadataTitle,
     description: m.faqMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/ai-assistants": {
     title: m.aiAssistantsMetadataTitle,
@@ -100,7 +100,7 @@ export const publicPageDefinitions: Readonly<
   "/pricing": {
     title: m.pricingMetadataTitle,
     description: m.pricingMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
@@ -134,17 +134,17 @@ export const publicPageDefinitions: Readonly<
   "/reservation/cowork": {
     title: m.reservationCoworkMetadataTitle,
     description: m.reservationCoworkMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/reservation/meeting-room": {
     title: m.reservationMeetingRoomMetadataTitle,
     description: m.reservationMeetingRoomMetadataDescription,
-    contentDate: "2026-10-25",
+    contentDate: "2026-12-01",
   },
   "/reservation/office": {
     title: m.reservationOfficeMetadataTitle,
     description: m.reservationOfficeMetadataDescription,
-    contentDate: "2026-11-18",
+    contentDate: "2026-12-01",
     releaseGate: "office-page",
   },
   "/reservation/table": {

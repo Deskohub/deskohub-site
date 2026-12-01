@@ -4,6 +4,7 @@ import {
   type AccountUnlimitedPassHolding,
   readAccountUnlimitedPassHoldings,
 } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
+import type { UnlimitedAutoRenewalStopReason } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { Effect } from "effect";
 import { cache } from "react";
 import type { Locale } from "@/features/i18n";
@@ -30,7 +31,10 @@ export type AccountUnlimitedAutoRenewal =
       readonly nextRenewalOn: string;
       readonly amount: string;
     }
-  | { readonly status: "cancelled" }
+  | {
+      readonly status: "cancelled";
+      readonly reason?: UnlimitedAutoRenewalStopReason;
+    }
   | { readonly status: "unavailable" };
 
 export type AccountUnlimitedPass = {
@@ -39,6 +43,7 @@ export type AccountUnlimitedPass = {
   readonly boughtOn?: string;
   readonly boughtForYou: boolean;
   readonly period: string;
+  readonly endsOn?: string;
   readonly statusPath?: string;
   readonly renewalPath?: string;
   readonly autoRenewal?: AccountUnlimitedAutoRenewal;
@@ -63,6 +68,29 @@ export type AccountUnlimitedPasses =
 
 const timeZone = workspaceSiteConstants.location.timeZone;
 
+const formatAccountAutoRenewal = (
+  autoRenewal: NonNullable<AccountUnlimitedPassHolding["autoRenewal"]>,
+  locale: Locale
+): AccountUnlimitedAutoRenewal => {
+  if (autoRenewal.status === "pending") {
+    return {
+      status: "pending",
+      nextRenewalOn: formatPlainDate({
+        date: Temporal.PlainDate.from(autoRenewal.nextRenewalOn),
+        locale,
+      }),
+      amount: formatMoney(autoRenewal.amount, locale),
+    };
+  }
+  if (autoRenewal.status === "cancelled") {
+    return {
+      status: "cancelled",
+      ...(autoRenewal.reason && { reason: autoRenewal.reason }),
+    };
+  }
+  return { status: autoRenewal.status };
+};
+
 /** Formats the holdings for the account page in `locale`. */
 const formatAccountUnlimitedPass = (
   pass: AccountUnlimitedPassHolding,
@@ -85,6 +113,7 @@ const formatAccountUnlimitedPass = (
       Temporal.PlainDate.compare(start, lastDay) < 0
         ? formatPlainDateRange({ start, end: lastDay, locale })
         : formatPlainDate({ date: start, locale }),
+    endsOn: formatPlainDate({ date: lastDay, locale }),
     seating: pass.seating,
     ...(pass.canViewOrderStatus && {
       statusPath: getPassPurchaseStatusPath(locale, pass.orderId),
@@ -93,17 +122,7 @@ const formatAccountUnlimitedPass = (
       renewalPath: getUnlimitedRenewalPath(locale, pass.orderId),
     }),
     ...(pass.autoRenewal && {
-      autoRenewal:
-        pass.autoRenewal.status === "pending"
-          ? {
-              status: pass.autoRenewal.status,
-              nextRenewalOn: formatPlainDate({
-                date: Temporal.PlainDate.from(pass.autoRenewal.nextRenewalOn),
-                locale,
-              }),
-              amount: formatMoney(pass.autoRenewal.amount, locale),
-            }
-          : { status: pass.autoRenewal.status },
+      autoRenewal: formatAccountAutoRenewal(pass.autoRenewal, locale),
     }),
   };
   switch (pass.status) {

@@ -124,7 +124,16 @@ const fixtureFetch = (): typeof globalThis.fetch => {
       if (request.headers.get("If-Match") !== etag) {
         return new Response(null, { status: 412 });
       }
-      const patched = { ...record, ...(await request.json()) };
+      // Requests send dates as epoch milliseconds; records carry ISO strings.
+      const body = await request.json();
+      const { endDate } = decodePatchDates(body);
+      const patched = {
+        ...record,
+        ...body,
+        ...(endDate !== undefined && {
+          endDate: new Date(endDate).toISOString(),
+        }),
+      };
       records[index] = patched;
       versions.set(id, version + 1);
       return Response.json(patched, { headers: { ETag: `"v${version + 1}"` } });
@@ -180,6 +189,10 @@ const outcome = <A>(exit: Exit.Exit<A, DotyposFailure>) =>
         : { defect: String(cause) };
     },
   });
+
+const decodePatchDates = Schema.decodeUnknownSync(
+  Schema.Struct({ endDate: Schema.optional(Schema.Number) })
+);
 
 const agree = async <A, E extends DotyposFailure>(
   scenario: Effect.Effect<A, E, DotyposService>,
@@ -272,6 +285,25 @@ describe("in-memory Dotypos agrees with Live on recorded response shapes", () =>
               service
                 .getReservationStatus(confirmed.id)
                 .pipe(Effect.map((status) => [confirmed.status, status]))
+            )
+          )
+      )
+    );
+  });
+
+  test("moves a reservation end and reads it back", async () => {
+    await agree(
+      withService((service) =>
+        service
+          .updateReservation({
+            reservationId: reservationId("confirmed"),
+            endDate: new Date("2026-06-20T22:00:00.000Z"),
+          })
+          .pipe(
+            Effect.map(({ endDate }) =>
+              endDate === undefined
+                ? undefined
+                : new Date(endDate).toISOString()
             )
           )
       )

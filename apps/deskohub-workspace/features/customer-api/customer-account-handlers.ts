@@ -1,5 +1,6 @@
 import "server-only";
 
+import { answerFileDownload } from "@deskohub/workspace-backend/features/customer-api/customer-file-download";
 import {
   type AccountPasskey,
   CurrentCustomerSession,
@@ -67,7 +68,6 @@ import {
   answerUnavailable,
 } from "./customer-api-failure";
 import { customerAvatarUploadHandler } from "./customer-avatar-upload";
-import { answerFileDownload } from "./customer-file-download";
 
 /**
  * The account group's handlers. Each endpoint builds its operation's Layers

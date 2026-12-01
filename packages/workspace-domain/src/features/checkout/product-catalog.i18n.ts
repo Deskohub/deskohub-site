@@ -1,7 +1,6 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import { Match } from "effect";
-import { workspaceSiteConstants } from "../../shared/utils/site-constants";
 import {
   isMeetingRoomWholeDayReservationDuration,
   type MeetingRoomReservationDuration,
@@ -20,20 +19,6 @@ type WorkspaceProductMessage = (
 ) => string;
 type WorkspaceProductTierPerkMarker = "bullet" | "plus";
 
-/** A message naming the Open Space cut-off, filled in from the site constants. */
-const withOpenSpaceUsableUntil =
-  (
-    message: (
-      inputs: { readonly until: string },
-      options: { readonly locale: Locale }
-    ) => string
-  ): WorkspaceProductMessage =>
-  (_inputs, options) =>
-    message(
-      { until: workspaceSiteConstants.openingHours.openSpaceUsableUntil },
-      options
-    );
-
 export type WorkspaceProductTierCardMessages = {
   readonly description: WorkspaceProductMessage;
   readonly perksLabel: WorkspaceProductMessage;
@@ -47,7 +32,7 @@ export type WorkspaceProductTierCardMessages = {
 export const workspaceProductTierMessages = {
   "open-space": {
     title: m.reservationOpenSpaceTitle,
-    description: withOpenSpaceUsableUntil(m.reservationOpenSpaceDescription),
+    description: m.reservationOpenSpaceDescription,
   },
   "reserved-desk": {
     title: m.reservationReservedDeskTitle,
@@ -75,15 +60,18 @@ export const workspaceProductTierMessages = {
 
 export const workspaceProductTierCardMessages = {
   "open-space": {
-    description: withOpenSpaceUsableUntil(m.reservationOpenSpaceBulletDesk),
+    description: m.reservationOpenSpaceBulletDesk,
     perksLabel: m.reservationTierPerksLabel,
-    perks: [{ message: m.reservationOpenSpacePerkWifi }],
+    perks: [
+      { message: m.reservationOpenSpacePerkAccess, highlighted: true },
+      { message: m.reservationOpenSpacePerkWifi },
+    ],
   },
   "reserved-desk": {
     description: m.reservationReservedDeskBulletDesk,
     perksLabel: m.reservationTierPerksLabel,
     perks: [
-      { message: m.reservationReservedDeskPerkAccess, highlighted: true },
+      { message: m.reservationReservedDeskPerkOwnDesk, highlighted: true },
       { message: m.reservationReservedDeskPerkCoffee },
       { message: m.reservationReservedDeskPerkMonitor, marker: "plus" },
     ],
