@@ -7,13 +7,13 @@ import {
 export type { DiscountReleaseGates } from "@deskohub/workspace-backend/features/discounts/discount-release-gate.service";
 
 import { cached } from "@deskohub/workspace-backend/shared/cached";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Layer } from "effect";
 import {
   closeUnavailableRelease,
   releaseFromValue,
 } from "@/features/feature-flags/backend/release-gate";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { shareWithinRequest } from "@/shared/backend/share-within-request";
 
 const discountFlags = [

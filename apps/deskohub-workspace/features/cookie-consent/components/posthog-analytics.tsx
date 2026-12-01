@@ -2,10 +2,10 @@
 
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
 import { PostHogClientProvider } from "@deskohub/analytics-posthog/feature-flags/react";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
 import { getClientEnv } from "@/client-env";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";
 import {
   type BrowserAnalyticsSettings,

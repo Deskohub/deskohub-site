@@ -1,7 +1,7 @@
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { env } from "@/env";
 import { resolveFeatureFlagOverrides } from "@/features/feature-flags/feature-flag-overrides";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 
 export interface PostHogRuntimeConfigObj {
   readonly environment: string;

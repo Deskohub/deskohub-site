@@ -34,6 +34,7 @@ describe("httpExchangePolicies", () => {
       "POST",
     ]);
     expect(httpExchangePolicies["admin-api"].methods.size).toBe(7);
+    expect([...httpExchangePolicies["web-mcp"].methods]).toEqual(["POST"]);
   });
 
   test("caps every surface body below the 16 MiB RPC frame", () => {
@@ -105,6 +106,20 @@ describe("forwardedExchangeRequestHeaders", () => {
     expect(forwardedExchangeRequestHeaders("admin-api", headers)).toEqual([
       ["accept", "application/json, text/event-stream"],
     ]);
+  });
+
+  test("scopes web MCP to the customer cookie and headers", () => {
+    const headers = [
+      ["Cookie", callerCookie],
+      ["content-type", "application/json"],
+      ["authorization", "Bearer synthetic"],
+      ["mcp-session-id", "synthetic-session"],
+    ] as const;
+    const forwarded = forwardedExchangeRequestHeaders("web-mcp", headers);
+    expect(forwarded).toEqual(
+      forwardedExchangeRequestHeaders("customer-api", headers)
+    );
+    expect(forwarded.map(([name]) => name)).toEqual(["cookie", "content-type"]);
   });
 
   test("forwards admin CLI version headers", () => {

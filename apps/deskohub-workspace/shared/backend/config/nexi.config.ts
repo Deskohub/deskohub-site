@@ -1,13 +1,12 @@
-import {
-  getNexiRequestWorstCaseDuration,
-  NexiRuntimeConfig,
-  NexiService,
-} from "@deskohub/nexi";
+import { getNexiRequestWorstCaseDuration } from "@deskohub/nexi";
 import { getNexiRequestTimeoutMilliseconds } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-request-timeout";
-import { Duration, Layer } from "effect";
+import { Duration } from "effect";
 import { env } from "@/env";
-import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";
 
+export {
+  makeWorkspaceNexiLayer,
+  WorkspaceNexiLayer,
+} from "@deskohub/workspace-backend/shared/backend/config/nexi.config";
 export { getNexiRequestTimeoutMilliseconds };
 
 /** The per-request Nexi timeout of this deployment. */
@@ -21,18 +20,3 @@ export const nexiRequestTimeout = Duration.millis(
  */
 export const nexiRequestWorstCaseDuration =
   getNexiRequestWorstCaseDuration(nexiRequestTimeout);
-
-export const makeWorkspaceNexiLayer = (
-  deploymentEnvironment: DeploymentEnvironment
-) =>
-  NexiService.Live.pipe(
-    Layer.provide(
-      Layer.succeed(NexiRuntimeConfig, {
-        baseUrl: env.NEXI_API_ORIGIN,
-        apiKey: env.NEXI_API_KEY,
-        apiTimeout: getNexiRequestTimeoutMilliseconds(deploymentEnvironment),
-      })
-    )
-  );
-
-export const WorkspaceNexiLayer = makeWorkspaceNexiLayer(env.VERCEL_ENV);

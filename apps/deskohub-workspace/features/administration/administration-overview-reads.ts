@@ -5,6 +5,11 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import {
+  type AdministrationCustomerSummary,
+  type AdministrationReservationActivity,
+  getReservationActivityRange,
+} from "@deskohub/workspace-backend/features/administration/administration-read-core";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import { isNotNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
@@ -17,11 +22,6 @@ import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setu
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { workspaceSiteConstants } from "@/shared/utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import {
-  type AdministrationCustomerSummary,
-  type AdministrationReservationActivity,
-  getReservationActivityRange,
-} from "./administration-read-core";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { describeAdministrationCustomer } from "./customer-identity";
 import {

@@ -294,3 +294,27 @@ test.each([undefined, "production", "sandbox"])(
     }
   }
 );
+
+test.each([
+  ["tasks-worker", 401],
+  ["api", 404],
+  ["scheduler-worker", 404],
+])(
+  "the %s role answers the Fio account poll queue path with %i",
+  async (role, status) => {
+    const server = startRoutes({
+      WORKSPACE_DEPLOYMENT_STAGE: "production",
+      WORKSPACE_SERVICE_ROLE: role,
+    });
+    try {
+      const response = await server.handler(
+        new Request("http://localhost/api/queues/workspace/fio-account-poll", {
+          method: "POST",
+        })
+      );
+      expect(response.status).toBe(status);
+    } finally {
+      await server.dispose();
+    }
+  }
+);
