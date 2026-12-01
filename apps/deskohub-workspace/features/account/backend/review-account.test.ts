@@ -3,12 +3,12 @@ import "@/shared/polyfills/temporal";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { ReviewSandboxHistory } from "@deskohub/workspace-backend/features/account/backend/customer-reservation-history.service";
 import { Effect, Layer, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewAccountsMock } from "@/features/review-accounts/backend/review-accounts.repository.mock";
-import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { makeTestDatabaseClient } from "@/shared/testing/workspace-recording-database.test-utils";
 import {
   type CustomerReservationHistory,
@@ -201,7 +201,7 @@ describe("a review account's reservation history", () => {
               activeLinks,
               Layer.mock(ReservationAuthorDirectory, {}),
               reviewAccounts(true),
-              ReviewSandboxMock({ history })
+              Layer.succeed(ReviewSandboxHistory, { history })
             )
           )
         )
