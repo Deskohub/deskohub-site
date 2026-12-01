@@ -1,8 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { type DotyposTable, DotyposTableSchema } from "@deskohub/dotypos";
-import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import { Effect, Layer, Schema } from "effect";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
