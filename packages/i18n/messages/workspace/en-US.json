@@ -2015,6 +2015,7 @@
   "unlimitedPassCheckoutAutoRenewSchedule": "First renewal on {date} at 00:00 Prague time. Renewal continues indefinitely until cancelled, with no further minimum commitment. The regular price is {amount} every {days} days, charged automatically if capacity is available.",
   "unlimitedPassCheckoutAutoRenewReminder": "We’ll email you seven days before each renewal. Cancel before 00:00 Prague time on the renewal date under <account>Account → Packs and memberships</account>. See the <terms>auto-renewal terms</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Automatic renewal requires a card payment for the first period. Choose a one-time purchase, or remove your discount code if you entered one.",
+  "unlimitedPassCheckoutSwitchToOneTime": "Switch to one-time purchase",
   "unlimitedPassCheckoutAutoRenewConsent": "I agree to automatic renewal and authorize the recurring card charge shown above.",
   "unlimitedPassCheckoutCoffee": "Coffee for {days} days",
   "unlimitedPassCheckoutCoffeeNote": "Coffee every day of your membership. Discounts don’t apply to add-ons.",

@@ -2015,6 +2015,7 @@
   "unlimitedPassCheckoutAutoRenewSchedule": "Erste Verlängerung am {date} um 00:00 Uhr Prager Zeit. Die Verlängerung läuft auf unbestimmte Zeit bis zur Kündigung, ohne weitere Mindestlaufzeit. Der reguläre Preis von {amount} wird bei verfügbarer Kapazität alle {days} Tage automatisch abgebucht.",
   "unlimitedPassCheckoutAutoRenewReminder": "Sieben Tage vor jeder Verlängerung senden wir dir eine E-Mail. Kündige vor 00:00 Uhr Prager Zeit am Verlängerungstag unter <account>Konto → Pakete und Mitgliedschaften</account>. Lies die <terms>Bedingungen zur automatischen Verlängerung</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Für die automatische Verlängerung musst du den ersten Zeitraum mit Karte bezahlen. Wähle einen einmaligen Kauf oder entferne deinen Rabattcode, falls du einen eingegeben hast.",
+  "unlimitedPassCheckoutSwitchToOneTime": "Zu einmaligem Kauf wechseln",
   "unlimitedPassCheckoutAutoRenewConsent": "Ich stimme der automatischen Verlängerung zu und autorisiere die oben angegebene wiederkehrende Kartenzahlung.",
   "unlimitedPassCheckoutCoffee": "Kaffee für {days} Tage",
   "unlimitedPassCheckoutCoffeeNote": "Kaffee an jedem Tag deiner Mitgliedschaft. Rabatte gelten nicht für Extras.",

@@ -2035,6 +2035,7 @@
   "unlimitedPassCheckoutAutoRenewSchedule": "První obnovení proběhne {date} v 00:00 pražského času. Obnovování pokračuje na dobu neurčitou až do zrušení, bez dalšího minimálního závazku. Pokud bude volná kapacita, běžná cena {amount} se automaticky strhne každých {days} dní.",
   "unlimitedPassCheckoutAutoRenewReminder": "Sedm dní před každým obnovením ti pošleme e-mail. Obnovování můžeš zrušit před 00:00 pražského času v den obnovení v části <account>Účet → Balíčky a členství</account>. Přečti si <terms>podmínky automatického obnovování</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Při automatickém obnovování zaplať první období kartou. Jinak zvol jednorázový nákup nebo odeber slevový kód, pokud ho máš zadaný.",
+  "unlimitedPassCheckoutSwitchToOneTime": "Přepnout na jednorázový nákup",
   "unlimitedPassCheckoutAutoRenewConsent": "Souhlasím s automatickým obnovováním a povoluji opakovanou platbu kartou uvedenou výše.",
   "unlimitedPassCheckoutCoffee": "Káva na {days} dní",
   "unlimitedPassCheckoutCoffeeNote": "Káva na každý den tvého členství. Na doplňky se slevy nevztahují.",
