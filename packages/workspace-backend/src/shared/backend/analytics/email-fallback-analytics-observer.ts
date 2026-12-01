@@ -1,11 +1,9 @@
-import "server-only";
-
 import type { EmailDeliveryObserver } from "@deskohub/email";
-import { Effect } from "effect";
 import {
   agentTrafficProperties,
   unclassifiedTraffic,
-} from "@/shared/agent-traffic/agent-traffic";
+} from "@deskohub/workspace-domain/shared/agent-traffic/agent-traffic";
+import { Effect } from "effect";
 import { ServerAnalytics } from "./server-analytics.service";
 
 /**

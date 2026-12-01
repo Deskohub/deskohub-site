@@ -39,14 +39,11 @@ export const renderInvoiceDeliveryEmail = (input: {
   };
   const title = invoiceDeliveryEmailTitle(props);
 
-  return Effect.map(
+  return Effect.zipWith(
     renderWorkspaceEmail(<InvoiceDeliveryEmail {...props} />),
-    (rendered) => ({
-      subject:
-        input.audience === "customer"
-          ? title
-          : internalWorkspaceEmailSubject(title),
-      ...rendered,
-    })
+    input.audience === "customer"
+      ? Effect.succeed(title)
+      : internalWorkspaceEmailSubject(title),
+    (rendered, subject) => ({ subject, ...rendered })
   );
 };
