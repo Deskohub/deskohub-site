@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getCoworkBookingPasses,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
@@ -10,10 +14,6 @@ import type { PublicPriceListOffering } from "@/features/checkout/public-offerin
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import type { CoworkCustomerPasses } from "@/features/cowork/backend/cowork-customer-passes";
-import {
-  getCoworkBookingPasses,
-  noCoworkBookingPasses,
-} from "@/features/cowork/cowork-entry-packs";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import type { Locale } from "@/features/i18n";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";

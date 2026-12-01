@@ -1,8 +1,8 @@
 "use client";
 
+import type { BookableEntryPack } from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
 import { AlertTriangle, Check, Ticket, X } from "lucide-react";
 import { useRef } from "react";
-import type { BookableEntryPack } from "@/features/cowork/cowork-entry-packs";
 import { type Locale, m } from "@/features/i18n";
 import { EntryPackMeter } from "@/features/passes/components/entry-pack-meter";
 import { Button } from "@/shared/components/ui/button";

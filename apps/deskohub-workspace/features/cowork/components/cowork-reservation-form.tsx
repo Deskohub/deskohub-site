@@ -2,6 +2,13 @@
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import {
+  type CoworkEntryPacks,
+  entryPackIsAvailableOn,
+  getEntryPackCoworkTier,
+  getOfferedEntryPack,
+  type InitialCoworkEntryPack,
+} from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
+import {
   AlertTriangle,
   Clock3,
   Coffee,
@@ -98,13 +105,6 @@ import { Switch } from "@/shared/components/ui/switch";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
-import {
-  type CoworkEntryPacks,
-  entryPackIsAvailableOn,
-  getEntryPackCoworkTier,
-  getOfferedEntryPack,
-  type InitialCoworkEntryPack,
-} from "../cowork-entry-packs";
 import {
   CoworkEntryPackBanner,
   CoworkEntryPackCardDialog,

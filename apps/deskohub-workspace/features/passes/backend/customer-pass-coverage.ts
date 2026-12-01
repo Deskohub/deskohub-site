@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { getCoworkBookingPasses } from "@deskohub/workspace-backend/features/cowork/cowork-entry-packs";
 import { and, inArray, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import {
@@ -9,7 +10,6 @@ import {
 } from "@/db/database.service";
 import { customerAccounts } from "@/db/schema";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { getCoworkBookingPasses } from "@/features/cowork/cowork-entry-packs";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getUnlimitedPassAccessDay } from "../unlimited-pass-period";
