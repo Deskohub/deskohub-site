@@ -1,5 +1,4 @@
 export {
-  countedReservationCondition,
   InvalidDotyposReservationInterval,
   type ReservationVisit,
   ReservationVisits,
