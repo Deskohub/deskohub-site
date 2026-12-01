@@ -908,6 +908,160 @@ it.each([
   }
 );
 
+it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Unlimited pass covering their renewal date without affecting the buyer's renewal", async () => {
+  const now = Temporal.Instant.from("2027-05-01T08:00:00Z");
+  renewalPreviewEnabled.mockReturnValue(true);
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(now.epochMilliseconds);
+        const { db, transaction } = yield* WorkspaceDatabase;
+        const recipientPass = yield* recordPurchase(
+          now,
+          5,
+          "reserved-desk",
+          true
+        );
+        const buyerPass = yield* recordPurchase(now, 5, "open-space", true);
+
+        const activateAutoRenewPass = (purchase: typeof recipientPass) =>
+          Effect.gen(function* () {
+            const disclosure = readUnlimitedAutoRenewalDisclosure(purchase);
+            if (!disclosure) throw new Error("Missing renewal disclosure");
+            yield* createUnlimitedPassHolds(purchase);
+            const attemptId = yield* recordAttempt(purchase.id, "paid", now);
+            const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
+              purchase.quote
+            );
+            yield* transaction(
+              recordUnlimitedAutoRenewalAuthorization(
+                attemptId,
+                purchase.holderVersion,
+                disclosure,
+                getPassPurchasePriceFingerprint(quote),
+                now
+              )
+            );
+            yield* db
+              .update(orders)
+              .set({
+                paymentState: "paid",
+                activePaymentAttemptId: attemptId,
+                paidAt: now,
+              })
+              .where(eq(orders.id, purchase.id));
+            yield* settlePassPurchase(purchase.id);
+            yield* confirmUnlimitedPassDays(purchase);
+            expect(
+              (yield* settlePassPurchase(purchase.id, attemptId))?.status
+            ).toBe("active");
+            return attemptId;
+          });
+
+        const recipientAttempt = yield* activateAutoRenewPass(recipientPass);
+        const buyerAttempt = yield* activateAutoRenewPass(buyerPass);
+
+        expect(
+          (yield* listUnlimitedAutoRenewals(recipientPass.holderAccountId)).get(
+            recipientPass.id
+          )?.status
+        ).toBe("pending");
+        expect(
+          (yield* listUnlimitedAutoRenewals(buyerPass.holderAccountId)).get(
+            buyerPass.id
+          )?.status
+        ).toBe("pending");
+
+        const giftStart = Temporal.PlainDate.from(recipientPass.validUntil);
+        const gift = yield* transaction(
+          recordUnlimitedPassOrder({
+            orderId: orderIdSchema.make(crypto.randomUUID()),
+            buyer: { accountId: buyerPass.buyerAccountId, customerId },
+            holder: { accountId: recipientPass.holderAccountId, customerId },
+            locale: "en-US",
+            createdAt: now,
+            selection: {
+              tier: "open-space",
+              startDate: date(giftStart),
+              coffee: false,
+            },
+            quote: {
+              product: { kind: "unlimited", tier: "open-space" },
+              discountableSubtotal: price,
+              discounts: [],
+              totalDiscount: currencyCZK(0),
+              discountedSubtotal: price,
+            },
+            days: Array.from({ length: unlimitedPassDays }, (_, offset) => ({
+              serviceDate: date(giftStart.add({ days: offset })),
+              tableId,
+            })),
+          })
+        );
+        yield* createUnlimitedPassHolds(gift);
+        const giftAttempt = yield* recordAttempt(gift.id, "paid", now);
+        yield* db
+          .update(orders)
+          .set({
+            paymentState: "paid",
+            activePaymentAttemptId: giftAttempt,
+            paidAt: now,
+          })
+          .where(eq(orders.id, gift.id));
+        yield* settlePassPurchase(gift.id);
+        yield* confirmUnlimitedPassDays(gift);
+        expect((yield* settlePassPurchase(gift.id, giftAttempt))?.status).toBe(
+          "active"
+        );
+
+        expect(
+          (yield* listUnlimitedAutoRenewals(recipientPass.holderAccountId)).get(
+            recipientPass.id
+          )?.status
+        ).toBe("cancelled");
+        const [recipientAuth] = yield* db
+          .select()
+          .from(unlimitedAutoRenewalAuthorizations)
+          .where(
+            eq(
+              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+              recipientAttempt
+            )
+          );
+        expect(recipientAuth).toMatchObject({
+          prepaidSuccessorOrderId: gift.id,
+          cancelledAt: null,
+        });
+
+        expect(
+          (yield* listUnlimitedAutoRenewals(buyerPass.holderAccountId)).get(
+            buyerPass.id
+          )?.status
+        ).toBe("pending");
+        const [buyerAuth] = yield* db
+          .select()
+          .from(unlimitedAutoRenewalAuthorizations)
+          .where(
+            eq(
+              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+              buyerAttempt
+            )
+          );
+        expect(buyerAuth).toMatchObject({
+          prepaidSuccessorOrderId: null,
+          cancelledAt: null,
+        });
+      }).pipe(
+        Effect.provide(
+          Layer.merge(servicesFor(provider.service), TestClock.layer())
+        )
+      )
+    );
+  } finally {
+    renewalPreviewEnabled.mockReturnValue(false);
+  }
+});
+
 it("recovers a verified capture after an interrupted read of replacement holds", async () => {
   const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
   const purchase = await Effect.runPromise(

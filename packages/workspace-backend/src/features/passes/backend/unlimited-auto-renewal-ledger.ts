@@ -38,14 +38,29 @@ export const recordUnlimitedAutoRenewalAuthorization = Effect.fn(
   });
 });
 
-/** A newly activated self-purchase covers any planned renewal day inside its paid period. */
+export const cancelUnlimitedAutoRenewalAuthorization = Effect.fn(
+  "cancelUnlimitedAutoRenewalAuthorization"
+)(function* (
+  paymentAttemptId: PaymentAttemptId,
+  cancelledAt: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceTransaction;
+  yield* db
+    .update(authorizations)
+    .set({ cancelledAt })
+    .where(
+      and(
+        eq(authorizations.paymentAttemptId, paymentAttemptId),
+        unlimitedRenewalIntentOpen
+      )
+    );
+});
+
+/** A newly activated Unlimited pass covers any planned renewal day for its holder inside its paid period. */
 export const recordPrepaidRenewalCoverage = Effect.fn(
   "recordPrepaidRenewalCoverage"
 )(function* (purchase: typeof passPurchases.$inferSelect) {
-  if (
-    purchase.product !== "unlimited" ||
-    purchase.buyerAccountId !== purchase.holderAccountId
-  ) {
+  if (purchase.product !== "unlimited") {
     return;
   }
 
