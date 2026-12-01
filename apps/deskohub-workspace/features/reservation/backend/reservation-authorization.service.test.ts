@@ -5,6 +5,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer, Option } from "effect";
 import { CustomerAccountAccessError } from "@/features/account";
@@ -35,10 +39,6 @@ import {
   ReservationAuthorizationService,
 } from "./reservation-authorization.service";
 import { createReservationInvitationToken } from "./reservation-invitation-capability";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "./workspace-reservation.repository";
 
 const orderId = workspaceReservationIdSchema.make("reservation-1");
 const otherOrderId = workspaceReservationIdSchema.make("reservation-2");

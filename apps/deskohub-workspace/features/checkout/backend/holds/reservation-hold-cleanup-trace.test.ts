@@ -40,7 +40,7 @@ const { PaymentLifecycleStateError } = await import(
 );
 const { WorkspaceReservationRepository, WorkspaceReservationStateError } =
   await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
 const { CheckoutAnalytics } = await import(
   "../analytics/checkout-analytics.service"

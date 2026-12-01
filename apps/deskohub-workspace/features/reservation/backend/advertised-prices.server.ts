@@ -1,11 +1,11 @@
 import "server-only";
 
-import { Effect, Exit, Layer } from "effect";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestEquals,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Effect, Exit, Layer } from "effect";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { OfficeReleaseGateRequest } from "@/features/office/backend/office-release-gate.server";

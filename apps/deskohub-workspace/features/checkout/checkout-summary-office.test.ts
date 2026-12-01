@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { Schema } from "effect";
-import { advertiseOffice } from "@/features/reservation/advertised-price.test-utils";
 import {
   findOfficeSeatAdvertisedPriceRequest,
   getOfficeSeatAdvertisedPriceRequests,
-} from "@/features/reservation/office-advertised-price";
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import { Schema } from "effect";
+import { advertiseOffice } from "@/features/reservation/advertised-price.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);

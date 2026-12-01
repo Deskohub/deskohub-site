@@ -1,11 +1,11 @@
 import { Effect, Match, Schema } from "effect";
-import {
-  type CustomerReservationHistory,
-  CustomerReservationHistoryService,
-  type CustomerReservationParty,
-  type CustomerReservationSummary,
-  currentReservationHistoryAccount,
-} from "@/features/account";
+import { currentReservationHistoryAccount } from "@/features/account/backend/current-reservation-history-account";
+import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";
+import type {
+  CustomerReservationHistory,
+  CustomerReservationParty,
+  CustomerReservationSummary,
+} from "@/features/account/contracts";
 import { getReservationSummaryStay } from "@/features/account/reservation-summary-stay";
 import { workspaceCoworkTiers } from "@/features/checkout/product-catalog";
 import { coworkStaySchema } from "@/features/reservation/cowork-stay";

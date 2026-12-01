@@ -1,8 +1,8 @@
 "use client";
 
+import { getOfficeReservationMaximumEndsOn } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { useMemo } from "react";
 import { useReservationAvailability } from "@/features/reservation/components/use-reservation-availability";
-import { getOfficeReservationMaximumEndsOn } from "@/features/reservation/office-reservation";
 import {
   getOfficeAvailabilityQuery,
   type PreloadedWorkspaceAvailability,

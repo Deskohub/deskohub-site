@@ -9,6 +9,7 @@ import {
 import "@/shared/polyfills/temporal";
 import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Option, Schema } from "effect";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
 import { getMeetingRoomReservationInterval } from "./meeting-room-reservation-time";
@@ -18,7 +19,6 @@ import {
   storedWorkspaceReservationDetailsSchema,
   workspaceReservationIdSchema,
 } from "./persistence-contracts";
-import { reservationOrderSchema } from "./reservation-order";
 
 const customer = {
   name: "Ada Lovelace",

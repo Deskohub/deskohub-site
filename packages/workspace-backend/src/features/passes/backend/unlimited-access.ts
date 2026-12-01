@@ -20,6 +20,7 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { hasVerifiedActiveLogin } from "../../account/backend/verified-active-login";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import { ReservationAccessService } from "../../reservation-access/backend/reservation-access.service";
@@ -374,3 +375,11 @@ const holdsOpenSpaceDayOrExact = (
     ? holdsOpenSpaceDay(expected, booked)
     : booked.startsAt.equals(expected.startsAt) &&
       booked.endsAt.equals(expected.endsAt);
+
+export const loadCurrentCustomerUnlimitedAccess = (
+  orderId: OrderId,
+  accessCookie?: string
+) =>
+  Effect.flatMap(CurrentCustomerAccount, ({ requireActive }) =>
+    loadUnlimitedAccess(orderId, accessCookie, requireActive)
+  );

@@ -44,7 +44,7 @@ import {
   getPayStateCheckoutView,
   type PayStateTokenError,
 } from "@/features/checkout/backend/checkout";
-import { getCheckoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
+import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import {
   type DiscountCodeChangeUnavailable,
   getDiscountCodeChangeDeadline,
@@ -189,10 +189,7 @@ export const handleCustomerBookingCheckout = <R>(
             "CheckoutServicesUnavailable",
             retryable("customerApi.submitCheckout")
           ),
-          withDeadline(
-            "customerApi.submitCheckout",
-            getCheckoutSubmitDeadline(env.VERCEL_ENV)
-          )
+          withDeadline("customerApi.submitCheckout", checkoutSubmitDeadline)
         )
       );
   });

@@ -1,11 +1,11 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { type DotyposTable, DotyposTableSchema } from "@deskohub/dotypos";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import { Effect, Layer, Schema } from "effect";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
 import type { MeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { plainDateStringSchema } from "@/shared/utils/temporal";

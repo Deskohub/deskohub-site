@@ -1,10 +1,10 @@
 import "server-only";
 
 import { DotyposService } from "@deskohub/dotypos";
+import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
 import { Effect } from "effect";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
-import { getOfficeReservationSeatCapacity } from "./office-reservation-capacity";
 
 export const loadOfficeReservationSeatCapacity = Effect.fn(
   function* () {

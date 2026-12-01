@@ -9,6 +9,11 @@ import { DotyposService } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  meetingRoomAdvertisedPriceReservationSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { Effect, Layer, Option, Schema } from "effect";
 import { ReservationAuthorDirectory } from "@/features/account";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
@@ -47,11 +52,6 @@ import {
   BookingAgent,
 } from "@/features/reservation/backend/booking-agent";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@/features/reservation/meeting-room-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   getReviewPaymentDisabledPath,

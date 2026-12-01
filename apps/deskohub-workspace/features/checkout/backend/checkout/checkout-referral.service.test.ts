@@ -4,6 +4,9 @@ import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, mock, test } from "bun:test";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import type { DatabaseQueryError } from "@/db/sql-constraint";
@@ -51,11 +54,8 @@ import {
 import { getReferralBenefitIds } from "@/features/referrals/referral-benefits";
 import { calculateReferrerDiscountAmount } from "@/features/referrals/referrer-discount";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
 import {
   getStoredWorkspaceReservationDetails,
   workspaceReservationIdSchema,

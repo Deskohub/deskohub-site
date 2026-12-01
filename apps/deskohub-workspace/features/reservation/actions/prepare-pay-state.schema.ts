@@ -2,13 +2,13 @@ import {
   marketingConsentSourceRequiresConsent,
   preparePayStateCommonSchema,
 } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-common.schema";
+import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Schema } from "effect";
 import { checkoutSummarySchema } from "@/features/checkout/checkout-summary";
 import { defaultPhoneRegion, type Locale, locales } from "@/features/i18n";
 import { officePeopleSchema } from "@/features/office/office-people";
 import { orderIdSchema } from "@/features/order";
-import { reservationOrderIssuanceSchema } from "@/features/reservation/reservation-order";
 
 /**
  * One reservation submission the booking operation prepares Pay for. Its

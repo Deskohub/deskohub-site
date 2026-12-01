@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { m } from "@/features/i18n";

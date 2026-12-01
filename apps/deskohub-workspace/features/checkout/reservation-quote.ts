@@ -1,12 +1,11 @@
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Match } from "effect";
 import { getCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
-
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { getOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { getTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import type { DiscountQuote } from "@/features/discounts/contracts";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 
 export const buildReservationQuote = Effect.fn("buildReservationQuote")(
   function* (

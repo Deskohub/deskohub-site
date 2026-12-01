@@ -1,17 +1,25 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import {
-  getCoworkBookingPasses,
-  noCoworkBookingPasses,
-} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
-import { Effect, Schema } from "effect";
-import { isValidElement, type ReactNode } from "react";
-import { renderToString } from "react-dom/server";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import {
   type AdvertisedPriceRequest,
   getAdvertisedProductItem,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  getCoworkBookingPasses,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
+  type NormalizedCoworkReservationOrder,
+  normalizedBasicCoworkReservationOrderSchema,
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import type { CustomerLastReservationForKind } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import { Effect, Schema } from "effect";
+import { isValidElement, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import {
   buildCoworkCheckoutSummary,
   buildCoworkReservationQuote,
@@ -24,15 +32,7 @@ import { orderIdSchema } from "@/features/order";
 import type { HeldEntryPack } from "@/features/passes/backend/held-entry-packs";
 import { advertiseCowork } from "@/features/reservation/advertised-price.test-utils";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedBasicCoworkReservationOrderSchema,
-  normalizedOpenSpaceCoworkReservationOrderSchema,
-  normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
-import type { CustomerLastReservationForKind } from "@/features/reservation/reservation-existing-customer";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-availability";
 import { Button } from "@/shared/components/ui/button";

@@ -1,5 +1,5 @@
+import type { ReservationCustomerMode } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import type { Locator, Page } from "@playwright/test";
-import type { ReservationCustomerMode } from "@/features/reservation/reservation-existing-customer";
 import {
   type WorkspaceE2EReservationExistingCustomerDiagnosticCode,
   workspaceE2EError,

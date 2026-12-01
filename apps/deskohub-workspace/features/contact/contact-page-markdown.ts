@@ -1,6 +1,6 @@
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import type { PhrasingContent } from "mdast";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
 import {
   coworkReservationPath,
