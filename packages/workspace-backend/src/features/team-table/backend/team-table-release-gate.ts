@@ -1,11 +1,10 @@
-import { Context, Data, Effect } from "effect";
-import type { IReleaseGate } from "../../feature-flags/backend/release-gate";
-export class TeamTableReleaseGate extends Context.Service<
-  TeamTableReleaseGate,
-  IReleaseGate
->()("@deskohub-workspace/team-table/TeamTableReleaseGate") {
-  static readonly isOpen = Effect.flatMap(this, (gate) => gate.isOpen);
-}
+import { Data, Effect } from "effect";
+import { ReleaseGate } from "../../feature-flags/backend/release-gate";
+/** `team_table_page`: the Team Table page and reservations. */
+export class TeamTableReleaseGate extends ReleaseGate<TeamTableReleaseGate>()(
+  "@deskohub-workspace/team-table/TeamTableReleaseGate",
+  "team_table_page"
+) {}
 
 class TeamTableReservationsDisabledError extends Data.TaggedError(
   "TeamTableReservationsDisabledError"

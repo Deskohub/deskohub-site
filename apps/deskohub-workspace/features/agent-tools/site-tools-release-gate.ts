@@ -1,10 +1,4 @@
-import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * `webmcp_site_tools`: whether the public agent tools register as browser
- * site tools.
- */
-export class SiteToolsReleaseGate extends ReleaseGate<SiteToolsReleaseGate>()(
-  "@deskohub-workspace/agent-tools/SiteToolsReleaseGate",
-  "webmcp_site_tools"
-) {}
+export { SiteToolsReleaseGate } from "@deskohub/workspace-backend/features/agent-tools/site-tools-release-gate";

@@ -37,6 +37,7 @@ import {
 } from "@/features/passes/pass-offer";
 import { getPassCheckoutHandoffPath } from "@/features/passes/routes";
 import { reservationStatusPath } from "@/features/reservation/routes";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { currentInstant } from "@/shared/utils/temporal";
@@ -195,7 +196,7 @@ async function EntryPackPageContent({
                         )
                       ),
                       LatePaymentVerificationService.Live
-                    )
+                    ).pipe(Layer.provide(VercelQueuePublisher))
                   )
                 );
               }).pipe(

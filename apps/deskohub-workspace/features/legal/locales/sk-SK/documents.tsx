@@ -70,7 +70,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.3 Cena súkromnej kancelárie sa počíta za každý vybraný deň ako denná cena za kanceláriu plus denná cena za každé potvrdené miesto. Cena zasadacej miestnosti zodpovedá vybranému jednohodinovému, štvorhodinovému alebo celodennému produktu.",
       "5.4 Zľavy sa uplatnia iba vtedy, ak sú uvedené v súhrne objednávky. Ak sa pred začatím platby zmení cena alebo uplatniteľná zľava, Poskytovateľ zobrazí nový súhrn a vyžiada si nové potvrdenie Klienta.",
       "5.5 Cena priestoru na individuálne dohodnuté podujatie je stanovená v ponuke podľa charakteru podujatia.",
-      "5.6 Cena Tímového stola sa skladá zo základného poplatku a poplatku za čas. Základný poplatok aj hodinová sadzba závisia od veľkosti stola. Poplatok za čas sa účtuje pomerne po 15 minútach. Káva nie je v cene.",
+      "5.6 Cena Tímového stola závisí od veľkosti stola a uvádza sa ako cena za prvú hodinu a sadzba za každú ďalšiu hodinu. Cena za prvú hodinu sa skladá z pevnej zložky za Rezerváciu a časovej zložky za štyri štvrťhodiny. Každá ďalšia štvrťhodina stojí štvrtinu sadzby za ďalšiu hodinu. Pri Rezervácii kratšej ako jedna hodina sa účtuje pevná zložka za Rezerváciu a jej štvrťhodiny, a cena je preto nižšia ako cena za prvú hodinu. Káva nie je v cene.",
     ],
   },
   {

@@ -13,6 +13,8 @@ export interface Choice<Value extends string> {
   readonly labelLocale?: AppLocale;
   /** A second line, such as a price or why the choice is unavailable. */
   readonly description?: string;
+  /** A quieter third line under the description. */
+  readonly detail?: string;
   readonly disabled?: boolean;
 }
 
@@ -59,6 +61,7 @@ export function ChoiceList<Value extends string>({
               label={choice.label}
               labelLocale={choice.labelLocale}
               description={choice.description}
+              detail={choice.detail}
               checked={isSelected}
               disabled={isDisabled}
             />

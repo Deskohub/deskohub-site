@@ -28,7 +28,7 @@ const copyMarkup = (
   heading: markupOf(m.coworkTeamTableCtaHeading({}, { locale })),
   fromPrice: markupOf(
     m.coworkTeamTableCtaFromPrice(
-      { price: formatMoney(offer.minBaseAmount, locale) },
+      { price: formatMoney(offer.minFirstHourAmount, locale) },
       { locale }
     )
   ),
@@ -41,14 +41,14 @@ describe("buildCoworkTeamTableOffer", () => {
     expect(buildCoworkTeamTableOffer([0, -2])).toBeUndefined();
   });
 
-  test("deduplicates, sorts seat counts, and computes minimum base price dynamically", () => {
+  test("deduplicates, sorts seat counts, and computes the lowest first-hour price", () => {
     const offer24 = buildCoworkTeamTableOffer([4, 2, 4]);
     expect(offer24?.seatCounts).toEqual([2, 4]);
-    expect(offer24?.minBaseAmount.value).toBe(12_000);
+    expect(offer24?.minFirstHourAmount.value).toBe(16_000);
 
     const offer46 = buildCoworkTeamTableOffer([6, 4]);
     expect(offer46?.seatCounts).toEqual([4, 6]);
-    expect(offer46?.minBaseAmount.value).toBe(24_000);
+    expect(offer46?.minFirstHourAmount.value).toBe(32_000);
   });
 });
 

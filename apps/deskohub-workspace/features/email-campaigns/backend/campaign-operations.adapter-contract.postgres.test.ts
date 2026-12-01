@@ -38,6 +38,7 @@ import {
 } from "@/features/email-campaigns/campaign-identifiers";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { decodeJson } from "@/shared/testing/json-file.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -799,7 +800,8 @@ const handleCliRequest = await (async () => {
           UnrecordedAdministrationActions,
           CampaignOperations.Live.pipe(
             Layer.provide(calendarExpressionPhrasingLayer),
-            Layer.provide(UnusedAvailabilityInventory)
+            Layer.provide(UnusedAvailabilityInventory),
+            Layer.provide(Layer.mock(QueuePublisher, {}))
           ),
           AdministrationRequestLedger.Default.pipe(
             Layer.provide(testDatabase.layer)
@@ -1097,7 +1099,8 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
             OperationRequestLedger.unscoped,
             CampaignOperations.Live.pipe(
               Layer.provide(calendarExpressionPhrasingLayer),
-              Layer.provide(UnusedAvailabilityInventory)
+              Layer.provide(UnusedAvailabilityInventory),
+              Layer.provide(Layer.mock(QueuePublisher, {}))
             )
           )
         ),

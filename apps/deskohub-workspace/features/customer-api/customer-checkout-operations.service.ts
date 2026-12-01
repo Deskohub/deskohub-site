@@ -35,6 +35,7 @@ import {
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { CustomerReferralUpdates } from "./customer-referral-updates";
 
@@ -130,6 +131,11 @@ export class CustomerCheckoutOperations extends Context.Service<
         CustomerAuthentication,
         yield* CustomerAuthentication
       );
+      /** Where a submitted hold schedules its cleanup. */
+      const queuePublisher = Layer.succeed(
+        QueuePublisher,
+        yield* QueuePublisher
+      );
       const currentAccount =
         CurrentCustomerAccount.ForProvidedAuthentication.pipe(
           Layer.provide(authentication)
@@ -172,7 +178,8 @@ export class CustomerCheckoutOperations extends Context.Service<
             releases.teamTable
           )
         ),
-        Layer.provide(WorkspaceDatabase.Default)
+        Layer.provide(WorkspaceDatabase.Default),
+        Layer.provide(queuePublisher)
       );
 
       /** The site's discount code services, minus bot protection. */

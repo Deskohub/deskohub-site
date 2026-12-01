@@ -19,6 +19,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import type { Locale } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -41,7 +42,7 @@ const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
         validUntil: plainDateStringSchema.make(status.validUntil),
       };
     case "paid": {
-      const { gift, ...details } = status;
+      const { gift, autoRenewal, ...details } = status;
       const paid = {
         ...details,
         orderId,
@@ -57,7 +58,18 @@ const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
             claimed: gift.claimed,
             maskedHolderEmail: gift.maskedHolderEmail,
           }
-        : { ...paid, gift: false };
+        : {
+            ...paid,
+            gift: false,
+            ...(autoRenewal && {
+              autoRenewal: {
+                nextRenewalOn: plainDateStringSchema.make(
+                  autoRenewal.nextRenewalOn
+                ),
+                amount: autoRenewal.amount,
+              },
+            }),
+          };
     }
     case "cancelled":
     case "expired":
@@ -98,7 +110,7 @@ export const loadEntryPackStatusPage = Effect.fn(
             CurrentCustomerAccount.Live,
             ProviderPaymentFinalizationService.Live,
             LatePaymentVerificationService.Live
-          )
+          ).pipe(Layer.provide(VercelQueuePublisher))
         )
       );
     }

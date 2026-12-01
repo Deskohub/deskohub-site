@@ -3,12 +3,15 @@ import {
   unlimitedRenewalIntentOpen,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
+import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, exists, gte, lt } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceTransaction } from "../../../db/database.service";
 import {
   unlimitedAutoRenewalAuthorizations as authorizations,
+  customerAccounts,
   orders,
   passPurchases,
   paymentAttempts,
@@ -55,6 +58,10 @@ export const recordPrepaidRenewalCoverage = Effect.fn(
     .from(orders)
     .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
     .innerJoin(
+      customerAccounts,
+      eq(customerAccounts.id, passPurchases.holderAccountId)
+    )
+    .innerJoin(
       paymentAttempts,
       and(
         eq(paymentAttempts.orderId, orders.id),
@@ -79,4 +86,44 @@ export const recordPrepaidRenewalCoverage = Effect.fn(
         exists(source)
       )
     );
+});
+
+/** Stops any open auto-renewal authorization belonging to `passId`. */
+export const cancelPassUnlimitedAutoRenewal = Effect.fn(
+  "cancelPassUnlimitedAutoRenewal"
+)(function* (passId: OrderId, cancelledAt: Temporal.Instant) {
+  const { db } = yield* WorkspaceTransaction;
+  const passAttempt = db
+    .select({ id: paymentAttempts.id })
+    .from(paymentAttempts)
+    .where(
+      and(
+        eq(paymentAttempts.id, authorizations.paymentAttemptId),
+        eq(paymentAttempts.orderId, passId)
+      )
+    );
+  yield* db
+    .update(authorizations)
+    .set({ cancelledAt })
+    .where(and(unlimitedRenewalIntentOpen, exists(passAttempt)));
+});
+
+/** Moves any open auto-renewal authorization for `passId` to the new exclusive end date. */
+export const syncPassUnlimitedAutoRenewalDate = Effect.fn(
+  "syncPassUnlimitedAutoRenewalDate"
+)(function* (passId: OrderId, nextRenewalOn: PlainDate) {
+  const { db } = yield* WorkspaceTransaction;
+  const passAttempt = db
+    .select({ id: paymentAttempts.id })
+    .from(paymentAttempts)
+    .where(
+      and(
+        eq(paymentAttempts.id, authorizations.paymentAttemptId),
+        eq(paymentAttempts.orderId, passId)
+      )
+    );
+  yield* db
+    .update(authorizations)
+    .set({ nextRenewalOn })
+    .where(and(unlimitedRenewalIntentOpen, exists(passAttempt)));
 });
