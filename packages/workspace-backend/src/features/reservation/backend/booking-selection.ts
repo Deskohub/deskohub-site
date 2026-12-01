@@ -1,7 +1,3 @@
-import {
-  type BookingSelectionField,
-  BookingSelectionRejected,
-} from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { loadAdvisoryOfficeSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-advisory-seat-capacity";
 import { OfficeReleaseGate } from "@deskohub/workspace-backend/features/office/backend/office-release-gate";
