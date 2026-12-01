@@ -5,6 +5,7 @@ import {
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
 import { defaultLocale } from "@deskohub/i18n/locale-routing";
+import type { ReservationHistoryAccount } from "@deskohub/workspace-backend/features/account/backend/current-reservation-history-account";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
   and,
@@ -88,10 +89,7 @@ type CustomerReservationHistoryError =
  * the account authored, and the ones of its linked customer once it has one,
  * so an account that booked before completing its profile still sees them.
  */
-export type ReservationHistoryAccount = {
-  readonly accountId: CustomerAccountId;
-  readonly dotyposCustomerId?: DotyposCustomerId;
-};
+export type { ReservationHistoryAccount } from "@deskohub/workspace-backend/features/account/backend/current-reservation-history-account";
 
 type ReservationRow = {
   readonly id: (typeof workspaceReservations.$inferSelect)["id"];
