@@ -1,16 +1,14 @@
-import "server-only";
-
+import { getPassReminderDueAt } from "@deskohub/workspace-domain/features/passes/pass-reminder-schedule";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { Effect } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
   emailCampaignAutomations as automations,
   emailCampaigns as campaigns,
   emailCampaignAutomationVersions as versions,
-} from "@/db/schema";
-import { getPassReminderDueAt } from "@/features/passes/pass-reminder-schedule";
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
+} from "../../../../db/schema";
 import { planAutomationUnits } from "./automation-unit-planning";
 import { plannedPassReminderPage } from "./pass-reminder-intake";
 import { PassReminderWritesOpen } from "./pass-reminder-write-policy";

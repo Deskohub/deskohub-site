@@ -1,15 +1,4 @@
 export {
-  type CampaignEmailPublication,
-  getCampaignEmailPublication,
-  getCampaignEmailVersion,
-  getLinkedCampaignEmail,
-  getLinkedCampaignEmails,
   isPublishedEmailCompatibleWithDelivery,
   listCampaignEmailPublications,
-  lockCampaignEmailPublication,
-  renderAutomatedPublishedEmail,
-  resolveEmailDocumentLocale,
-  sampleCampaignEmailContent,
-  validatePublishedEmailForAutomationTrigger,
-  validatePublishedEmailForDelivery,
 } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-published-email";

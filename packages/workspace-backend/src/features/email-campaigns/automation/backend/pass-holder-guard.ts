@@ -1,12 +1,10 @@
-import "server-only";
-
 import type { DotyposCustomer } from "@deskohub/dotypos";
 import { DotyposService } from "@deskohub/dotypos";
 import type { EmailVersionId } from "@deskohub/workspace-admin-api";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option, Result } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { customerHoldsCoveringPass } from "@/features/passes/backend/customer-pass-coverage";
-import { currentInstant } from "@/shared/utils/temporal";
+import { WorkspaceDatabase } from "../../../../db/database.service";
+import { customerHoldsCoveringPass } from "../../../passes/backend/customer-pass-coverage";
 import {
   type BatchProfiles,
   BatchRequest,

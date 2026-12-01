@@ -1,35 +1,33 @@
-import "server-only";
-
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type {
   ReservationPayment,
   ReservationStay,
 } from "@deskohub/workspace-admin-api";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { AutomationVersionId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
+import { automationTriggerKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
+import {
+  type AutomationVersionActivation,
+  versionInForce,
+} from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-versions";
+import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type {
+  CustomerEventId,
+  CustomerEventKind,
+} from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";
+import { canonicalJson } from "@deskohub/workspace-domain/shared/utils/canonical-json";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { WorkspaceTransaction } from "@/db/database.service";
+import { WorkspaceTransaction } from "../../../../db/database.service";
 import {
   emailCampaignAutomations as automations,
   customerEvents,
   emailCampaigns,
   workspaceReservations,
-} from "@/db/schema";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type {
-  CustomerEventId,
-  CustomerEventKind,
-} from "@/shared/backend/customer-events/customer-event";
-import { canonicalJson } from "@/shared/utils/canonical-json";
+} from "../../../../db/schema";
 import { reservationPaymentCondition } from "../../backend/reservation-payment-condition";
 import { reservationProductCondition } from "../../backend/reservation-product-condition";
-import type { CampaignId } from "../../campaign-identifiers";
-import type { AutomationVersionId } from "../automation-identifiers";
-import { automationTriggerKind } from "../automation-triggers";
-import {
-  type AutomationVersionActivation,
-  versionInForce,
-} from "../automation-versions";
 import { takenReceiptKeys } from "./automation-run-entry";
 import {
   stayTierCondition,

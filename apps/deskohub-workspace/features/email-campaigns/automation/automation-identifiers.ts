@@ -1,7 +1,6 @@
 export {
   type AutomationPreviewId,
   type AutomationRunId,
-  type AutomationStepId,
   type AutomationVersionId,
   type AutomationWorkUnitId,
   automationPreviewIdSchema,

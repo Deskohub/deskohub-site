@@ -5,10 +5,10 @@ import type {
   AdministrationCampaignSendStatusResultType,
   AdministrationCampaignSummaryType,
 } from "@deskohub/workspace-admin-api";
+import { campaignContentLocales } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { type Effect, Option } from "effect";
-import type { CampaignAudienceRow, CampaignRow } from "@/db/schema";
+import type { CampaignAudienceRow, CampaignRow } from "../../../db/schema";
 import { writeCampaignContent } from "../body/campaign-content-codec";
-import { campaignContentLocales } from "../recipient-locale";
 import type { ICampaignSendStatusService } from "./campaign-send-status.service";
 
 export const toAdministrationAudience = (

@@ -1,6 +1,5 @@
 export {
   type CampaignContentChanges,
-  campaignContentImages,
   changeCampaignContent,
   readCampaignContent,
   readCampaignDraftContent,

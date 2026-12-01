@@ -12,7 +12,6 @@ export {
   audienceFactKey,
   audienceFilterSchema,
   audienceLocales,
-  audienceReservationStatusesOf,
   audienceSingleLocale,
   collectAudienceFactRequests,
   compareCount,

@@ -1,6 +1,5 @@
 export {
   type ListDuePassReminders,
-  type PassReminderCandidate,
   PassReminderReads,
   passReminderPageSize,
   type ReadDuePassReminder,

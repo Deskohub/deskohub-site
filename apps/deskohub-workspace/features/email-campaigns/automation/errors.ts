@@ -1,15 +1,9 @@
 export {
-  AutomationArchived,
   AutomationCalendarNeverOccurs,
   AutomationConditionAudienceMissing,
   AutomationDraftChanged,
   AutomationFlowInvalid,
-  AutomationPageCursorInvalid,
-  AutomationPreviewNotFound,
-  AutomationPreviewRequired,
   AutomationRunNotFound,
   AutomationScheduleMinutesNotAllowed,
-  AutomationStatusConflict,
-  AutomationTriggerInUse,
   AutomationVersionNotFound,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/errors";

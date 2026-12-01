@@ -6,7 +6,6 @@ export {
   floorToWholeHour,
   getPlainDatesBetween,
   type Instant,
-  instantFromIsoStringSchema,
   instantStringSchema,
   isFuturePlainDateTime,
   isMidnight,
