@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { updateTag } from "next/cache";
 import { CheckoutPaymentRetryService } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
 import { paymentRelease } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
-import { isMockPaymentEnabled } from "@/features/checkout/backend/payment/payment-provider-selection";
+import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { publishCleanupSchedules } from "@/features/reservation/actions/prepare-pay-state-transport.server";
@@ -38,6 +38,7 @@ const preparePaymentRetryAction = defineWorkspaceAction(
       yield* currentRequestHeaders,
       input.locale
     );
+    const { mockEnabled } = yield* paymentProviderSettings;
     const { result, invalidated } = yield* withWorkspaceRpcClient(
       caller,
       preview,
@@ -45,7 +46,7 @@ const preparePaymentRetryAction = defineWorkspaceAction(
         client.preparePaymentRetry({
           orderId: input.orderId,
           release,
-          ...(isMockPaymentEnabled() && { mockPayments: true as const }),
+          ...(mockEnabled && { mockPayments: true as const }),
         }),
       "protected-reservation",
       "40 seconds"

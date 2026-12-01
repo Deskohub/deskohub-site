@@ -30,10 +30,7 @@ import {
   fulfillPassPurchases,
   liveOrderPaymentHandlers,
 } from "@/features/checkout/backend/payment/order-payment-handlers.service";
-import {
-  configuredPaymentProvider,
-  isMockPaymentEnabled,
-} from "@/features/checkout/backend/payment/payment-provider-selection";
+import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
@@ -147,9 +144,6 @@ const remoteContext = Effect.map(paymentRelease, (release) => ({
   },
   terms: passCheckoutTerms(),
 })).pipe(Effect.provide(ReferralReleaseGateRequest));
-
-const paymentProvider = () =>
-  isMockPaymentEnabled() ? configuredPaymentProvider() : ("nexi" as const);
 
 const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
   Effect.map(currentRequestHeaders, (headers) =>
@@ -361,6 +355,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
         billing
       ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)))
     : undefined;
+  const provider = yield* checkoutPaymentProviderMode;
   const result: PayResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
@@ -368,7 +363,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
       client.payPassCheckout({
         ...details,
         ...context,
-        provider: paymentProvider(),
+        provider,
         ...(encodedBilling && { billing: encodedBilling }),
         ...(renewalAuthorization && { renewalAuthorization }),
       }),
@@ -397,6 +392,7 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
   preview: Effect.Success<typeof passesBackend>["preview"]
 ) {
   const headers = yield* currentRequestHeaders;
+  const provider = yield* checkoutPaymentProviderMode;
   const refresh = withWorkspaceRpcClient(
     RequestCaller.customer(headers, locale),
     preview,
@@ -404,7 +400,7 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
       client.refreshPassPurchaseStatus({
         orderId,
         viewer,
-        provider: paymentProvider(),
+        provider,
       }),
     "protected-reservation"
   );
