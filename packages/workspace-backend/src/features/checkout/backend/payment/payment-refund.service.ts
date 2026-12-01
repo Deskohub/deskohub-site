@@ -12,6 +12,7 @@ import {
   Option,
 } from "effect";
 import type { SqlError } from "effect/sql";
+import { WorkspaceDatabase } from "../../../../db/database.service";
 import { databasePoolTimeouts } from "../../../../db/database-pool-timeouts";
 import {
   type ClaimedRefundCheck,
@@ -21,6 +22,7 @@ import {
   type ReservationRefundAttempt,
 } from "../repositories/payment-refund.repository";
 import { PaymentProviders } from "./payment-provider";
+import { PaymentProvidersLive } from "./payment-providers";
 
 /**
  * `no_refund` means the provider reports no successful refund for the order
@@ -378,5 +380,14 @@ export class PaymentRefundService extends Context.Service<
         reconcileRefunds,
       });
     })
+  );
+
+  /** Over the caller's database and the configured payment providers. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(PaymentRefundRepository.Default),
+    Layer.provide(PaymentProvidersLive)
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }

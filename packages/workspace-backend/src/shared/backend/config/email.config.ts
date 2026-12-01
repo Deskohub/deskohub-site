@@ -25,6 +25,7 @@ import { WorkspaceDatabase } from "../../../db/database.service";
 import { workspaceDefaultFromAddress } from "../../../features/account/auth/send-magic-link-email";
 import { makeEmailFallbackAnalyticsObserver } from "../analytics/email-fallback-analytics-observer";
 import { makePostHogDeliveryTrackingObserver } from "../email/posthog-delivery-tracking-observer";
+import { inheritedLayer } from "../inherited-layer";
 import { configuredPostHogEmailConnection } from "./posthog-email.config";
 
 export { workspaceDefaultFromAddress };
@@ -128,9 +129,9 @@ const makeWorkspaceEmailProvidersLayer = (
  * and with PostHog configured, the tracking observer records each message
  * PostHog accepted so its status gets polled. `database` is built only then.
  */
-const makeWorkspaceEmailDeliveryObserverLayer = (
+const makeWorkspaceEmailDeliveryObserverLayer = <E, R>(
   postHog: Option.Option<PostHogEmailConnection>,
-  database: Layer.Layer<WorkspaceDatabase>
+  database: Layer.Layer<WorkspaceDatabase, E, R>
 ) =>
   Option.isNone(postHog)
     ? Layer.effect(
@@ -155,8 +156,8 @@ const makeWorkspaceEmailDeliveryObserverLayer = (
  * tracked in `database`, which must be the one a caller's transactions use.
  * Fallback analytics go through the caller's `ServerAnalytics`.
  */
-export const makeWorkspaceEmailLayer = (
-  database: Layer.Layer<WorkspaceDatabase>
+export const makeWorkspaceEmailLayer = <E, R>(
+  database: Layer.Layer<WorkspaceDatabase, E, R>
 ) =>
   EmailServiceTag.RecipientRouted.pipe(
     Layer.provide(
@@ -178,4 +179,12 @@ export const makeWorkspaceEmailLayer = (
  */
 export const WorkspaceEmailLayer = makeWorkspaceEmailLayer(
   WorkspaceDatabase.Default
+);
+
+/**
+ * The Workspace email service over the caller's `WorkspaceDatabase`, reporting
+ * to the caller's `ServerAnalytics`.
+ */
+export const WorkspaceEmailOverDatabase = makeWorkspaceEmailLayer(
+  inheritedLayer(WorkspaceDatabase)
 );

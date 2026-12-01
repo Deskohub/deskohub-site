@@ -335,7 +335,8 @@ export class ReservationInvitees extends Context.Service<
   ReservationInvitees,
   IReservationInvitees
 >()("@deskohub-workspace/ReservationInvitees") {
-  static Live = Layer.effect(
+  /** The invitees, leaving the database and the email keys to the caller. */
+  static OverDatabaseAndKeys = Layer.effect(
     ReservationInvitees,
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
@@ -762,5 +763,13 @@ export class ReservationInvitees extends Context.Service<
             ),
       });
     })
+  );
+
+  /** Over the caller's database and the environment's keys. */
+  static LiveOverDatabase = this.OverDatabaseAndKeys.pipe(
+    Layer.provide(ReservationInviteeEmailKeys.Live)
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }

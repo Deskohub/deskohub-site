@@ -1,4 +1,3 @@
-import { reservationInviteesLive } from "@deskohub/workspace-backend/features/accounting/admin/invoice-administration.live";
 import { ReservationInvitees as Invitees } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 
 export {
@@ -10,5 +9,6 @@ export {
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 
 export class ReservationInvitees extends Invitees {
-  static Default = reservationInviteesLive;
+  /** The invitees over the deployment's database and keys. */
+  static Default = Invitees.Live;
 }
