@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  DiscountAdministration,
+  type DiscountAdminNotFoundError,
+} from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { Effect, Layer } from "effect";
 import {
   AdministrationRecordNotFound,
@@ -7,10 +11,6 @@ import {
 } from "@/features/administrators/server/administration-request.server";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import type { DiscountCodeId, VoucherId } from "../persistence-contracts";
-import {
-  DiscountAdministration,
-  type DiscountAdminNotFoundError,
-} from "./discount-administration.service";
 
 export type DiscountAdminSearchParams = Promise<{
   readonly notice?: string;

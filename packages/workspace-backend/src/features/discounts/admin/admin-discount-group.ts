@@ -17,7 +17,7 @@ export const isAssignableDotyposDiscountGroup = (
  * percentage, named by its ID when it has no name; none otherwise.
  */
 export const toAdminDiscountGroup = (
-  group: DotyposDiscountGroup
+  group: Omit<DotyposDiscountGroup, "id"> & { readonly id?: string }
 ): readonly AdminDiscountGroup[] => {
   const id: DotyposDiscountGroupId | undefined = Option.getOrUndefined(
     Schema.decodeUnknownOption(DotyposDiscountGroupIdSchema)(group.id?.trim())
