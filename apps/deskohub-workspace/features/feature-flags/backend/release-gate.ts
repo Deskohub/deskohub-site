@@ -5,12 +5,13 @@ import {
 
 export {
   type IReleaseGate,
+  type ReleaseGateClass,
   ReleaseGateUnavailableError,
 } from "@deskohub/workspace-backend/features/feature-flags/backend/release-gate";
 
 import { cached } from "@deskohub/workspace-backend/shared/cached";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Context, Effect, Layer } from "effect";
-import type { PostHogFeatureFlagKey } from "../generated/contract";
 import { type GlobalRelease, globalRelease } from "./global-release";
 import { WorkspaceFeatureFlagService } from "./workspace-feature-flag.service";
 
@@ -108,19 +109,6 @@ export const ReleaseGate =
         failUnavailableRelease([flag])
       );
     };
-
-/** The class `ReleaseGate` declares for a feature's gate. */
-export interface ReleaseGateClass<Self> {
-  readonly flag: PostHogFeatureFlagKey;
-  readonly isOpen: Effect.Effect<boolean, never, Self>;
-  readonly decision: Effect.Effect<boolean, ReleaseGateUnavailableError, Self>;
-  readonly Live: Layer.Layer<Self>;
-  readonly fromDecision: (open: boolean) => Layer.Layer<Self>;
-  readonly fromEvaluation: (
-    isOpen: Effect.Effect<boolean>,
-    decision?: Effect.Effect<boolean, ReleaseGateUnavailableError>
-  ) => Layer.Layer<Self>;
-}
 
 /**
  * The gate for one value PostHog returned: only `true` opens it. An omitted

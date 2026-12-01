@@ -205,6 +205,50 @@ export const PreviewStackConfig = Schema.Struct({
   stage: Schema.Literal("preview"),
 }).annotate({ identifier: "PreviewStackConfig" });
 
+const httpsOrigin = Schema.String.check(
+  Schema.isPattern(
+    /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9._~/-]*)?$/
+  )
+);
+const plainValue = Schema.String.check(Schema.isPattern(/^[^\s]{1,256}$/));
+const positiveInteger = Schema.String.check(
+  Schema.isPattern(/^[1-9][0-9]{0,5}$/)
+);
+const flag = Schema.Literals(["true", "false"]);
+
+/**
+ * Non-secret settings the production API and workers read at use. Keys are
+ * the environment variable names; an absent key stays unset in every
+ * revision, so adding a value is the only thing that changes a template.
+ */
+export const BackendPlainEnvironment = Schema.Struct({
+  ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{2,31}$/))
+  ),
+  DOTYPOS_API_TIMEOUT: Schema.optionalKey(positiveInteger),
+  DOTYPOS_API_URL: Schema.optionalKey(httpsOrigin),
+  DOTYPOS_BRANCH_ID: Schema.optionalKey(plainValue),
+  DOTYPOS_CLIENT_ID: Schema.optionalKey(plainValue),
+  DOTYPOS_CLOUD_ID: Schema.optionalKey(plainValue),
+  DOTYPOS_EMPLOYEE_ID: Schema.optionalKey(plainValue),
+  FIO_QR_PAYMENTS_ENABLED: Schema.optionalKey(flag),
+  GOOGLE_CALENDAR_SALES_ID: Schema.optionalKey(plainValue),
+  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: Schema.optionalKey(plainValue),
+  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: Schema.optionalKey(plainValue),
+  IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: Schema.optionalKey(plainValue),
+  IGLOOHOME_API_TIMEOUT: Schema.optionalKey(positiveInteger),
+  IGLOOHOME_API_URL: Schema.optionalKey(httpsOrigin),
+  IGLOOHOME_AUTH_URL: Schema.optionalKey(httpsOrigin),
+  IGLOOHOME_CLIENT_ID: Schema.optionalKey(plainValue),
+  NEXI_API_ORIGIN: Schema.optionalKey(httpsOrigin),
+  NEXI_CHECKOUT_CURRENCY_OVERRIDE: Schema.optionalKey(Schema.Literal("EUR")),
+  POSTHOG_API_HOST: Schema.optionalKey(httpsOrigin),
+  POSTHOG_PROJECT_ID: Schema.optionalKey(positiveInteger),
+  // Production never runs mock or fallback payments.
+  WORKSPACE_PAYMENT_PROVIDER: Schema.optionalKey(Schema.Literal("nexi")),
+}).annotate({ identifier: "BackendPlainEnvironment" });
+export type BackendPlainEnvironment = typeof BackendPlainEnvironment.Type;
+
 export const ProductionStackConfig = Schema.Struct({
   ...BaseStackConfig.fields,
   stage: Schema.Literal("production"),
@@ -216,6 +260,7 @@ export const ProductionStackConfig = Schema.Struct({
       projectToken: Schema.String.check(Schema.isPattern(/^phc_[a-zA-Z0-9]+$/)),
     })
   ),
+  backendEnvironment: Schema.optionalKey(BackendPlainEnvironment),
 }).annotate({ identifier: "ProductionStackConfig" });
 
 export const WorkspaceStackConfig = Schema.Union([

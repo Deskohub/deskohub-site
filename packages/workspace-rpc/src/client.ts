@@ -37,6 +37,10 @@ import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
+  StaffOperationListRequest,
+  StaffOperationRequest,
+  StaffOrderListRequest,
+  StaffOrderRequest,
 } from "./admin-payments";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
@@ -72,6 +76,7 @@ import type {
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type {
   EntryPackGiftInvitationRequest,
+  PassOrderRequest,
   UnlimitedStartDatesRequest,
 } from "./passes";
 import type { PassCheckoutRequests } from "./passes-checkout";
@@ -363,6 +368,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Passes.resolveEntryPackGiftInvitation", payload)
         ),
+      resendEntryPackInvitation: (payload: typeof PassOrderRequest.Type) =>
+        withBackendFailures(
+          client("Passes.resendEntryPackInvitation", payload)
+        ),
+      cancelUnlimitedAutoRenewal: (payload: typeof PassOrderRequest.Type) =>
+        withBackendFailures(
+          client("Passes.cancelUnlimitedAutoRenewal", payload)
+        ),
       beginEntryPackCheckout: (
         payload: typeof PassCheckoutRequests.beginEntryPack.Type
       ) =>
@@ -449,6 +462,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminEmails.authorizeImageUpload", undefined)
         ),
+      listStaffOrders: (payload: typeof StaffOrderListRequest.Type) =>
+        withBackendFailures(client("AdminPayments.listOrders", payload)),
+      loadStaffOrder: (payload: typeof StaffOrderRequest.Type) =>
+        withBackendFailures(client("AdminPayments.loadOrder", payload)),
+      listStaffOperations: (payload: typeof StaffOperationListRequest.Type) =>
+        withBackendFailures(client("AdminPayments.listOperations", payload)),
+      loadStaffOperation: (payload: typeof StaffOperationRequest.Type) =>
+        withBackendFailures(client("AdminPayments.loadOperation", payload)),
       listFioOrderMovements: (payload: typeof FioOrderMovementsRequest.Type) =>
         withBackendFailures(
           client("AdminPayments.listFioOrderMovements", payload)

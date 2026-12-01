@@ -3,14 +3,7 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
-import { eq, inArray } from "drizzle-orm";
-import { DateTime, Effect, Option } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { workspaceReservations } from "@/db/schema";
-import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
-import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { AdministrationReadCore } from "./administration-read-core";
+import type { AdministrationReadCore } from "@deskohub/workspace-backend/features/administration/administration-read-core";
 import {
   type AdministrationBookingSummary,
   type AdministrationSortDirection,
@@ -18,7 +11,14 @@ import {
   type SafeReservationRow,
   safeReservationSelection,
   toBookingSummary,
-} from "./administration-read-core";
+} from "@deskohub/workspace-backend/features/administration/administration-read-core";
+import { eq, inArray } from "drizzle-orm";
+import { DateTime, Effect, Option } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
+import { workspaceReservations } from "@/db/schema";
+import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
+import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { getAdministrationPagination } from "./listing";
 import {

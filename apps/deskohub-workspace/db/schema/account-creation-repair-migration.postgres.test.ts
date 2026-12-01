@@ -25,7 +25,10 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { triggeringCustomerEvent } from "@/features/email-campaigns/automation/backend/automation-triggering-events";
 import { CampaignCandidateRepository } from "@/features/email-campaigns/backend/campaign-candidate.repository";
 import { CustomerEventReconciler } from "@/shared/backend/customer-events/customer-event-reconciler";
-import { createScratchPostgresDatabase } from "@/shared/testing/postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "@/shared/testing/postgres-scratch-database.test-utils";
 import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
 import {
   holdPostgresTransaction,
@@ -135,7 +138,7 @@ const migrateAcross = async ({
       await databasePool.close();
     }
   } finally {
-    await pool.end();
+    await endPoolConnections(pool);
     await scratch.drop();
     await rm(earlierMigrations, { recursive: true, force: true });
   }

@@ -560,6 +560,48 @@ const fioSettlement = {
   refundedAt: null,
   refundTargetValue: 125_000,
 } as const;
+const staffOperation = {
+  orderId: "synthetic-order",
+  operationId: "synthetic-operation",
+  channel: "synthetic-channel",
+  operationType: "AUTHORIZATION",
+  operationResult: "EXECUTED",
+  operationTime: "2026-09-10 08:00:00.0",
+  amount: "125000",
+  currency: "CZK",
+} as const;
+const syntheticMoney = { value: 125_000, exponent: 2, currency: "CZK" };
+const staffOrder = {
+  orderId: "synthetic-order",
+  provider: {
+    orderId: "synthetic-order",
+    amount: "125000",
+    currency: "CZK",
+    authorizedAmount: "125000",
+    capturedAmount: "125000",
+    lastOperationTime: "2026-09-10 08:00:00.0",
+    lastOperationType: "AUTHORIZATION",
+    operations: [staffOperation],
+  },
+  providerAvailable: true,
+  providerStatus: "available",
+  link: {
+    paymentAttemptId: "synthetic-payment-attempt",
+    reservationId: "synthetic-reservation",
+    state: "paid",
+    refundState: "refunded",
+    stateLabel: "Paid",
+    failureCode: null,
+    amount: syntheticMoney,
+    refundTarget: syntheticMoney,
+    refundedAmount: syntheticMoney,
+    refundedAt: "2026-09-11T08:00:00.000Z",
+    attemptCreatedAt: "2026-09-10T07:55:00.000Z",
+    providerOrderCreatedAt: null,
+    providerOrderCreatedAtEstimated: true,
+    updatedAt: "2026-09-11T08:00:00.000Z",
+  },
+} as const;
 const successValues = {
   "Avatar.prepareUpload": [
     {
@@ -958,6 +1000,8 @@ const successValues = {
       holderAccountId: "synthetic-account",
     },
   ],
+  "Passes.resendEntryPackInvitation": ["queued", "unavailable"],
+  "Passes.cancelUnlimitedAutoRenewal": ["cancelled", "unavailable"],
   "PassesCheckout.beginEntryPack": [
     {
       result: {
@@ -1613,6 +1657,39 @@ const successValues = {
       publicId: `email-campaigns/preview/${avatarToken}`,
     },
   ],
+  "AdminPayments.listOrders": [
+    { items: [], providerAvailable: false, truncated: false },
+    { items: [staffOrder], providerAvailable: true, truncated: true },
+  ],
+  "AdminPayments.loadOrder": [
+    staffOrder,
+    {
+      orderId: "synthetic-order",
+      provider: null,
+      providerAvailable: false,
+      providerStatus: "unavailable",
+      link: null,
+    },
+  ],
+  "AdminPayments.listOperations": [
+    { items: [], providerAvailable: false, truncated: false },
+    {
+      items: [
+        { ...staffOperation, linkedReservationId: "synthetic-reservation" },
+      ],
+      providerAvailable: true,
+      truncated: false,
+    },
+  ],
+  "AdminPayments.loadOperation": [
+    {
+      operationId: "synthetic-operation",
+      operation: staffOperation,
+      providerAvailable: true,
+      providerStatus: "available",
+      linkedReservationId: null,
+    },
+  ],
   "AdminPayments.listFioOrderMovements": [[], [fioSettlement]],
   "AdminPayments.listFioSettlementQueue": [
     [
@@ -2140,6 +2217,16 @@ const getCallSample = (tag: string) => {
         request: { secret: "synthetic-gift-secret" },
         rejected: new PassesUnavailable(),
       };
+    case "Passes.resendEntryPackInvitation":
+      return {
+        request: { orderId: passOrderId },
+        rejected: new PassesUnavailable(),
+      };
+    case "Passes.cancelUnlimitedAutoRenewal":
+      return {
+        request: { orderId: passOrderId },
+        rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
+      };
     case "PassesCheckout.beginEntryPack":
       return {
         request: {
@@ -2397,6 +2484,35 @@ const getCallSample = (tag: string) => {
       return {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
+      };
+    case "AdminPayments.listOrders":
+      return {
+        request: {
+          fromTime: "2026-09-01T00:00:00.000Z",
+          toTime: "2026-09-30T00:00:00.000Z",
+          maxRecords: 50,
+        },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.loadOrder":
+      return {
+        request: { orderId: "synthetic-order" },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.listOperations":
+      return {
+        request: {
+          fromTime: "2026-09-01T00:00:00.000Z",
+          maxRecords: 100,
+          channel: "synthetic-channel",
+          operationType: "AUTHORIZATION",
+        },
+        rejected: new AdminPaymentsUnavailable(),
+      };
+    case "AdminPayments.loadOperation":
+      return {
+        request: { operationId: "synthetic-operation" },
+        rejected: new AdminPaymentsUnavailable(),
       };
     case "AdminPayments.listFioOrderMovements":
       return {

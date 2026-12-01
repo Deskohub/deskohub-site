@@ -5,7 +5,10 @@ import { rm } from "node:fs/promises";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { makeDatabasePool } from "@/db/database-client";
-import { createScratchPostgresDatabase } from "@/shared/testing/postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "@/shared/testing/postgres-scratch-database.test-utils";
 import {
   linkMigrationsBefore,
   workspaceMigrationsFolder,
@@ -91,7 +94,7 @@ test.skipIf(!testDatabaseUrl)(
         ])
       );
     } finally {
-      await pool.end();
+      await endPoolConnections(pool);
       await scratch.drop();
       await rm(earlierMigrations, { recursive: true, force: true });
     }

@@ -4,6 +4,12 @@ import type { readBaseline } from "./baseline-reader";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const error = Schema.TaggedStruct("PassesUnavailable", {});
+const refused = Schema.TaggedStruct("AccountAccessRefused", {
+  reason: Schema.String,
+  linkReason: Schema.optional(Schema.String),
+  code: Schema.optional(Schema.String),
+});
+const orderRequest = Schema.Struct({ orderId: Schema.String });
 const mutation = <S extends Schema.Top>(result: S) =>
   Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
 const tier = Schema.Literals([
@@ -122,6 +128,7 @@ const schemasByTag: Readonly<
     {
       readonly request: Schema.Top & { readonly DecodingServices: never };
       readonly success: Schema.Top & { readonly DecodingServices: never };
+      readonly error?: Schema.Top & { readonly DecodingServices: never };
     }
   >
 > = {
@@ -150,6 +157,15 @@ const schemasByTag: Readonly<
       })
     ),
   },
+  "Passes.resendEntryPackInvitation": {
+    request: orderRequest,
+    success: Schema.Literals(["queued", "unavailable"]),
+  },
+  "Passes.cancelUnlimitedAutoRenewal": {
+    request: orderRequest,
+    success: Schema.Literals(["cancelled", "unavailable"]),
+    error: refused,
+  },
 };
 
 export const readPassesReadsBaseline = Effect.runSync(
@@ -175,7 +191,7 @@ export const readPassesReadsBaseline = Effect.runSync(
         case "success":
           return decode(schemas.success)(bytes);
         case "rejected":
-          return decode(error)(bytes);
+          return decode(schemas.error ?? error)(bytes);
         case "invalid-caller":
           return decode(InvalidCaller)(bytes);
         case "request-frame":
@@ -199,7 +215,7 @@ export const readPassesReadsBaseline = Effect.runSync(
           }
           if (message._tag !== "Exit")
             throw new Error("Expected a baseline exit");
-          const failure = Schema.Union([error, InvalidCaller]);
+          const failure = Schema.Union([error, refused, InvalidCaller]);
           const exit = decode(
             Schema.Exit(schemas.success, failure, Schema.Defect())
           )(message.exit);

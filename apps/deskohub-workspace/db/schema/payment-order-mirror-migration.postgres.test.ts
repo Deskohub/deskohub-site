@@ -15,7 +15,10 @@ import {
   makeDatabasePool,
 } from "@/db/database-client";
 import { workspaceReservations } from "@/db/schema";
-import { createScratchPostgresDatabase } from "@/shared/testing/postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "@/shared/testing/postgres-scratch-database.test-utils";
 import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
 import {
   fixtureReservationAuthorId,
@@ -137,7 +140,7 @@ const beforeMigration = async (
     });
   } finally {
     await databasePool?.close();
-    await pool.end();
+    await endPoolConnections(pool);
     await scratch.drop();
     await rm(earlierMigrations, { recursive: true, force: true });
   }

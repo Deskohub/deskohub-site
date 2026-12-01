@@ -1,9 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";
 import { ReleaseGateUnavailableError } from "@/features/feature-flags/backend/release-gate";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 
 // The gate reads the flag's global release through a `"use cache"` loader,
