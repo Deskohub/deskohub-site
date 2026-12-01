@@ -21,6 +21,7 @@ import {
   ReservationBooking,
 } from "@/features/reservation/backend/reservation-booking.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
@@ -53,7 +54,8 @@ const localBooking = RememberedReferral.Cookies.pipe(
     )
   ),
   Layer.provideMerge(releaseGates),
-  Layer.provide(WorkspaceDatabase.Default)
+  Layer.provide(WorkspaceDatabase.Default),
+  Layer.provide(VercelQueuePublisher)
 );
 
 const preparePayStateAction = defineWorkspaceAction(

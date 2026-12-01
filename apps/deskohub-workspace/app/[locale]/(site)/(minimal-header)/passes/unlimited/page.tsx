@@ -367,15 +367,23 @@ async function UnlimitedPassPageContent({
       : undefined;
   if (renewsPassId && (!resumesDraft || !draft) && !renewal) notFound();
   if (renewal?.pendingOrderId) {
+    const pendingDraft = requestedAutoRenew
+      ? await readContinuation(renewal.pendingOrderId, "draft")
+      : undefined;
+    const replacePending =
+      requestedAutoRenew &&
+      pendingDraft?.kind !== "status" &&
+      pendingDraft?.autoRenew !== true;
     redirect(
       getUnlimitedPassDetailsPath(
         locale,
         renewal.selection,
         {
-          kind: "resume",
+          kind: replacePending ? "replace" : "resume",
           orderId: renewal.pendingOrderId,
         },
-        renewsPassId
+        renewsPassId,
+        requestedAutoRenew
       )
     );
   }

@@ -11,6 +11,7 @@ import { Effect } from "effect";
 import { WorkspaceTransaction } from "../../../db/database.service";
 import {
   unlimitedAutoRenewalAuthorizations as authorizations,
+  customerAccounts,
   orders,
   passPurchases,
   paymentAttempts,
@@ -71,6 +72,10 @@ export const recordPrepaidRenewalCoverage = Effect.fn(
     .select({ id: orders.id })
     .from(orders)
     .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+    .innerJoin(
+      customerAccounts,
+      eq(customerAccounts.id, passPurchases.holderAccountId)
+    )
     .innerJoin(
       paymentAttempts,
       and(
