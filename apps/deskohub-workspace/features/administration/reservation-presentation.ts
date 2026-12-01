@@ -2,4 +2,4 @@ export {
   getAdministrationLifecycleConditionLabel,
   getAdministrationReservationStatusLabel,
   getAdministrationReservationStatusNoteLabel,
-} from "@deskohub/workspace-backend/features/administration/reservation-presentation";
+} from "@deskohub/workspace-domain/features/administration/reservation-presentation";

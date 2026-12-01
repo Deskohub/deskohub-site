@@ -4,7 +4,7 @@ import type {
   AdministrationLifecycleCondition,
   AdministrationReservationStatusCode,
   AdministrationReservationStatusNote,
-} from "./reservation-status";
+} from "./reservation-status-labels";
 
 export const getAdministrationReservationStatusLabel = (
   code: AdministrationReservationStatusCode,
