@@ -1195,4 +1195,19 @@ describe("DeleteAccountCard", () => {
     });
     expect(view.getByText("Permanently delete this account?")).toBeTruthy();
   });
+
+  test("informs the customer that account deletion cancels active Unlimited automatic renewal", async () => {
+    const { DeleteAccountCard } = await import("./delete-account-card");
+
+    const view = render(
+      <DeleteAccountCard
+        email={adaAddress}
+        locale="en-US"
+        deletionPending={false}
+      />
+    );
+    expect(
+      view.getByText(/cancels any active Unlimited automatic renewal/i)
+    ).toBeTruthy();
+  });
 });

@@ -102,8 +102,17 @@ test("stops the displayed renewal while keeping paid access and manual renewal",
   ).toBeTruthy();
 
   fireEvent.click(stopButton);
+  expect(stopRenewal).not.toHaveBeenCalled();
+  expect(
+    view.getByText(m.accountUnlimitedAutoRenewalConfirmPrompt({}, { locale }))
+  ).toBeTruthy();
+
+  const confirmButton = view.getByRole("button", {
+    name: m.accountUnlimitedAutoRenewalConfirm({}, { locale }),
+  });
+  fireEvent.click(confirmButton);
   await waitFor(() =>
-    expect(stopButton.getAttribute("aria-busy")).toBe("true")
+    expect(confirmButton.getAttribute("aria-busy")).toBe("true")
   );
   expect(stopRenewal).toHaveBeenCalledWith({ orderId });
   await act(async () => action.resolve({ data: { status: "cancelled" } }));
@@ -125,20 +134,58 @@ test("stops the displayed renewal while keeping paid access and manual renewal",
   ).toBe(renewalPath);
 });
 
+test("lets the customer dismiss the inline confirmation without stopping renewal", () => {
+  const view = renderCard(pass);
+
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalCancel({}, { locale }),
+    })
+  );
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalKeep({}, { locale }),
+    })
+  );
+
+  expect(stopRenewal).not.toHaveBeenCalled();
+  expect(
+    view.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalCancel({}, { locale }),
+    })
+  ).toBeTruthy();
+  expect(view.getByRole("status").textContent).toContain(nextRenewalOn);
+});
+
 test("keeps the plan and permits retry when cancellation is unavailable", async () => {
   stopRenewal.mockResolvedValueOnce({ data: { status: "unavailable" } });
   const view = renderCard(pass);
   const alert = view.getByRole("alert");
   expect(alert.textContent).toBe("");
 
-  fireEvent.click(view.getByRole("button"));
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalCancel({}, { locale }),
+    })
+  );
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalConfirm({}, { locale }),
+    })
+  );
 
   await waitFor(() =>
     expect(alert.textContent).toBe(
       m.accountUnlimitedAutoRenewalError({}, { locale })
     )
   );
-  expect(view.getByRole("button").hasAttribute("disabled")).toBe(false);
+  expect(
+    view
+      .getByRole("button", {
+        name: m.accountUnlimitedAutoRenewalConfirm({}, { locale }),
+      })
+      .hasAttribute("disabled")
+  ).toBe(false);
   expect(view.getByRole("status").textContent).toContain(nextRenewalOn);
   expect(refresh).not.toHaveBeenCalled();
 });

@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { type Locale, locales } from "@deskohub/i18n/paraglide/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
+import { Result, Schema } from "effect";
+import { defaultPhoneRegion } from "../i18n/phone-region";
 import {
   reservationContactEmailSchema,
   reservationContactNameSchema,
   reservationContactValidationCodes,
-} from "@deskohub/workspace-domain/features/reservation/reservation-contact";
-import { Result, Schema } from "effect";
-import { defaultPhoneRegion, type Locale, locales } from "@/features/i18n";
+} from "./reservation-contact";
 import {
   normalizedReservationCustomerSchema,
   reservationCustomerEmailSchema,
   reservationCustomerSchema,
-} from "./reservation-contact";
+} from "./reservation-contact.i18n";
 
 const customerWithPhone = (phone: string) => ({
   name: "Ada Lovelace",
