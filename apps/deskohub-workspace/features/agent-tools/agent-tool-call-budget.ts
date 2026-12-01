@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Context, Duration, Effect, Match } from "effect";
-import type { CustomerAgentGrant } from "@/features/account";
+import type { CustomerAgentGrant } from "@/features/account/backend/auth/customer-agent-authorization.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   RequestBudget,
