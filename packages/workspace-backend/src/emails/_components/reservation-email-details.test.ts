@@ -1,13 +1,11 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
-import { m } from "@/features/i18n";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   formatReservationDisplayDate,
   formatReservationDisplayDateTimeRange,
-} from "@/features/reservation/reservation-date";
+} from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   type ReservationEmailReservation,
   reservationEmailDetails,
@@ -69,7 +67,7 @@ describe("reservation email details", () => {
     const reservedDesk = {
       kind: "cowork",
       entryTier: "reserved-desk",
-      coffee: false,
+      coffee: true,
     } as const;
     const overnight = makeReservation({
       reservationDetails: reservedDesk,
@@ -120,7 +118,7 @@ describe("reservation email details", () => {
           reservationDetails: {
             kind: "cowork",
             entryTier: "reserved-desk",
-            coffee: false,
+            coffee: true,
           },
         })
       )

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
+import { formatMoney } from "@deskohub/workspace-domain/shared/money/money";
+import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { render } from "react-email";
-import { m } from "@/features/i18n";
-import { staffLocale } from "@/shared/backend/staff-locale";
-import { currencyCZK } from "@/shared/money/currencies";
-import { formatMoney } from "@/shared/money/money";
 import { createContractWithdrawalNoticePreviewProps } from "./_fixtures/preview-props";
 import {
   ContractWithdrawalNoticeEmail,
