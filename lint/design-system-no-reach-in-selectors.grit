@@ -1,0 +1,50 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Port of outtrue `design-system/no-reach-in-selectors`: a class on a primitive uses
+// a variant that styles its inside, such as `[&>svg]:size-4`, `[&_p]:text-sm` or `*:`.
+
+// Through the `@/` alias only: Grit can't resolve a relative path against the
+// importing file, and no file imports a primitive relatively today.
+pattern primitive_source() {
+  r"^[\"']@/shared/components/ui(?:/.*)?[\"']$"
+}
+
+// `<Card>` or `<Dialog.Content>` whose root name is bound by an import from the primitives.
+pattern primitive_element($attributes) {
+  or {
+    JsxSelfClosingElement(name = $element, attributes = $attributes),
+    JsxOpeningElement(name = $element, attributes = $attributes)
+  } as $opening where {
+    $element <: r"^([\w$]+)(?:\.[\w$.]+)?$"($root),
+    $opening <: within JsModule() as $module where {
+      $module <: contains JsImport() as $import where {
+        $import <: contains JsModuleSource() as $source,
+        $source <: primitive_source(),
+        $import <: contains JsIdentifierBinding() as $local where { $local <: $root }
+      }
+    }
+  }
+}
+
+file($name, $body) where {
+  $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
+  $body <: r"(?s).*(?:\*:|&).*",
+  $body <: contains bubble primitive_element($attributes) where {
+    $attributes <: some JsxAttribute(name = r"^className$") as $attribute where {
+      $attribute <: contains bubble or {
+        JsStringLiteralExpression(),
+        JsxString(),
+        JsTemplateChunkElement()
+      } as $classes where {
+        not $classes <: within JsBinaryExpression(),
+        $classes <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?(?:\*\*?|\[(?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*(?:&(?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*[_>+~]|[_>+~](?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*&)(?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*\]):[^\s\"'`]*(?:[\s\"'`]|$).*",
+        register_diagnostic(
+          span = $classes,
+          message = "A class on a primitive styles the inside of the component from outside. Add a prop or a variant to the primitive.",
+          severity = "error"
+        )
+      }
+    }
+  }
+}

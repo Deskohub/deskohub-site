@@ -1,0 +1,29 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Port of outtrue `design-system/classname-passthrough`: a primitive destructures
+// `className` from its props and never uses it, so placing it from outside does
+// nothing.
+file($name, $body) where {
+  $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
+  $body <: r"(?s).*className.*",
+  $body <: contains bubble or {
+    JsFunctionDeclaration(),
+    JsArrowFunctionExpression(),
+    JsFunctionExpression()
+  } as $function where {
+    $function <: contains or {
+      JsObjectBindingPatternShorthandProperty(identifier = r"^className$") as $binding where { $local = "className" },
+      JsObjectBindingPatternProperty(member = r"^className$") as $binding where { $binding <: r"^className\s*:\s*([\w$]+).*"($local) }
+    },
+    not $function <: contains or {
+      JsIdentifierExpression(name = $used) where { $used <: $local },
+      JsShorthandPropertyObjectMember(name = $used) where { $used <: $local }
+    },
+    register_diagnostic(
+      span = $binding,
+      message = "className is taken from the props and never reaches an element, so placing this component from outside does nothing. Merge it into the root element's classes.",
+      severity = "error"
+    )
+  }
+}

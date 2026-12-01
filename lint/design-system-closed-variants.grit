@@ -1,0 +1,20 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Port of outtrue `design-system/closed-variants`: a primitive's `variant` or `size`
+// prop accepts any string or number instead of a union of the allowed values.
+file($name, $body) where {
+  $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
+  $body <: contains bubble TsPropertySignatureTypeMember(name = r"^(?:variant|size)$", type_annotation = $type) as $member where {
+    $type <: r"^:\s*(?:\(?\s*)?(?:[^=]*\|\s*)?(?:string|number)(?:\s*\|[^=]*)?\s*\)?$",
+    or {
+      $member <: within TsInterfaceDeclaration(id = r".*Props$"),
+      $member <: within TsTypeAliasDeclaration(binding_identifier = r".*Props$")
+    },
+    register_diagnostic(
+      span = $member,
+      message = "This prop accepts any string or number, so nothing says which values exist. List the allowed values as a union.",
+      severity = "error"
+    )
+  }
+}

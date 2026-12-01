@@ -1033,6 +1033,134 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits type queries", "export type Catalog = typeof catalog;\n", false],
     ],
   },
+  {
+    name: "design-system-classname-passthrough", diagnostic: "className is taken from the props and never reaches an element",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a dropped className", "export const Card = ({ className, children }: Props) => <div>{children}</div>;\n", true],
+      ["permits a merged className", "export const Card = ({ className, children }: Props) => <div className={cn(\"p-4\", className)}>{children}</div>;\n", false],
+    ],
+  },
+  {
+    name: "design-system-closed-variants", diagnostic: "This prop accepts any string or number",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects an open variant", "interface CardProps { variant: string }\n", true],
+      ["permits a union variant", "interface CardProps { variant: \"plain\" | \"raised\" }\n", false],
+    ],
+  },
+  {
+    name: "design-system-icon-button-label", diagnostic: "This button holds only an icon",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an unlabelled icon button", "export const Close = () => <Button><CloseIcon /></Button>;\n", true],
+      ["permits a labelled icon button", "export const Close = () => <Button aria-label=\"Close\"><CloseIcon /></Button>;\n", false],
+    ],
+  },
+  {
+    name: "design-system-layout-only-classname", diagnostic: "className on a primitive can only place it",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a colour on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"bg-surface\" />;\n", true],
+      ["permits layout on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"mt-4 w-full\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-boolean-variants", diagnostic: "This is a boolean for one look",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-important", diagnostic: "A class forces a style with !important",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an important modifier", "export const Box = () => <div className=\"!mt-4\" />;\n", true],
+      ["permits a plain class", "export const Box = () => <div className=\"mt-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-inline-style", diagnostic: "style sets a property to a fixed value",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a fixed style value", "export const Box = () => <div style={{ width: 12 }} />;\n", true],
+      ["permits a custom property", "export const Box = () => <div style={{ \"--offset\": \"4px\" }} />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-raw-values", diagnostic: "A class hardcodes a color or a length",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an arbitrary colour", "export const Box = () => <div className=\"bg-[#fff]\" />;\n", true],
+      ["permits a token class", "export const Box = () => <div className=\"bg-surface p-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-reach-in-selectors", diagnostic: "A class on a primitive styles the inside",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a child selector on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"[&>svg]:size-4\" />;\n", true],
+      ["permits a plain element selector", "export const Box = () => <div className=\"[&>svg]:size-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-rebuilt-primitives", diagnostic: "This element rebuilds a primitive",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a raw button", "export const Save = () => <button type=\"submit\">Save</button>;\n", true],
+      ["permits a hidden input", "export const Field = () => <input type=\"hidden\" name=\"id\" value=\"1\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-template-classname", diagnostic: "className is built with a template literal",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an interpolated className", "export const Box = ({ tone }: Props) => <div className={`p-4 ${tone}`} />;\n", true],
+      ["permits cn", "export const Box = ({ tone }: Props) => <div className={cn(\"p-4\", tone)} />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-one-way-imports", diagnostic: "sits below the layer this imports from",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a primitive importing a feature", "import { load } from \"@/features/reservation/load\";\nexport const probe = load;\n", true],
+      ["permits a primitive importing a utility", "import { cn } from \"@/shared/utils/cn\";\nexport const probe = cn;\n", false],
+    ],
+  },
+  {
+    name: "design-system-prefer-shorthand", diagnostic: "Use the shorthand",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects h-screen", "export const Box = () => <div className=\"h-screen\" />;\n", true],
+      ["permits h-dvh", "export const Box = () => <div className=\"h-dvh\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-prefer-shorthand", diagnostic: "Use size-* instead",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects equal width and height", "export const Box = () => <div className=\"w-4 h-4\" />;\n", true],
+      ["permits size", "export const Box = () => <div className=\"size-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-semantic-tokens-only", diagnostic: "A class uses a raw palette token",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a palette step", "export const Box = () => <div className=\"bg-red-500\" />;\n", true],
+      ["permits a semantic token", "export const Box = () => <div className=\"bg-destructive\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-wrapped-libraries", diagnostic: "This is a library the design system wraps",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a value import", "import { Dialog } from \"@base-ui/react/dialog\";\nexport const probe = Dialog;\n", true],
+      ["permits a type-only import", "import type { DialogProps } from \"@base-ui/react/dialog\";\nexport type Probe = DialogProps;\n", false],
+    ],
+  },
 ];
 
 const lintCases = rules.flatMap(({ name, diagnostic, module, cases }) =>
