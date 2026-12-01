@@ -1,0 +1,475 @@
+import { describe, expect, test } from "bun:test";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { locales } from "@deskohub/i18n/paraglide/runtime";
+import { formatReservationDisplayDateTimeRange } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
+import { render } from "react-email";
+import { reservationEmailDetails } from "./_components/reservation-email-details";
+import {
+  contactBusinessPreviewProps,
+  createCustomerReservationPreviewProps,
+  createReservationAuthorPreviewProps,
+  createReservationCancellationPreviewProps,
+  createReservationNotificationPreviewProps,
+  createReservationRestorationPreviewProps,
+  invoiceCancellationNoticePreviewProps,
+  invoiceDeliveryPreviewProps,
+} from "./_fixtures/preview-props";
+import { ContactBusinessEmail } from "./contact-business";
+import { ContactConfirmationEmail } from "./contact-confirmation";
+import { CustomerReservationEmail } from "./customer-reservation";
+import {
+  InvoiceCancellationNoticeEmail,
+  type InvoiceCancellationNoticeEmailProps,
+} from "./invoice-cancellation-notice";
+import {
+  InvoiceDeliveryEmail,
+  type InvoiceDeliveryEmailProps,
+} from "./invoice-delivery";
+import { ReservationAuthorEmail } from "./reservation-author";
+import { ReservationCancellationEmail } from "./reservation-cancellation";
+import { ReservationNotificationEmail } from "./reservation-notification";
+import {
+  ReservationRestorationEmail,
+  reservationRestorationEmailSubject,
+} from "./reservation-restoration";
+
+describe("Workspace React Email templates", () => {
+  test("renders the author confirmation with only its status link", async () => {
+    const html = await render(
+      <ReservationAuthorEmail {...createReservationAuthorPreviewProps()} />
+    );
+
+    expect(html).toContain(
+      `href="${createReservationAuthorPreviewProps().statusUrl}"`
+    );
+    expect(html).toContain(
+      createReservationAuthorPreviewProps().reservation.placement.table.name
+    );
+    expect(html).not.toContain("accessToken");
+    expect(html).not.toContain(
+      createCustomerReservationPreviewProps().network.password
+    );
+  });
+});
+
+const czechThenEnglish = ["cs-CZ", "en-US"] as const satisfies Locale[];
+
+describe("contact emails", () => {
+  test("write the staff notification in the staff locale", async () => {
+    const html = await render(
+      <ContactBusinessEmail {...contactBusinessPreviewProps} />
+    );
+
+    expect(html).toContain(`lang="${staffLocale}"`);
+    expect(html).toContain(contactBusinessPreviewProps.name);
+    expect(html).toContain(contactBusinessPreviewProps.email);
+  });
+
+  test("list the phone only when the visitor gave one", async () => {
+    const { phone, ...withoutPhone } = contactBusinessPreviewProps;
+    const [withPhoneText, withoutPhoneText] = await Promise.all([
+      render(<ContactBusinessEmail {...contactBusinessPreviewProps} />, {
+        plainText: true,
+      }),
+      render(<ContactBusinessEmail {...withoutPhone} />, { plainText: true }),
+    ]);
+
+    expect(withPhoneText).toContain(phone);
+    expect(withoutPhoneText).not.toContain(phone);
+  });
+
+  test("quote the visitor's message line by line in their locale", async () => {
+    const message = "First line\nSecond line";
+    const [czech, english] = await Promise.all(
+      czechThenEnglish.map((locale) =>
+        render(<ContactConfirmationEmail locale={locale} message={message} />)
+      )
+    );
+
+    expect(czech).toContain('lang="cs-CZ"');
+    expect(english).toContain('lang="en-US"');
+    expect(english).toContain("First line<br/>Second line");
+  });
+});
+
+describe("invoice delivery email", () => {
+  const manualInvoice = (requestsPayment: boolean) =>
+    ({
+      ...invoiceDeliveryPreviewProps,
+      invoice: { source: "manual", requestsPayment },
+    }) satisfies InvoiceDeliveryEmailProps;
+
+  test("writes the customer copy in the invoice's locale", async () => {
+    const [czech, english] = await Promise.all(
+      czechThenEnglish.map((locale) =>
+        render(
+          <InvoiceDeliveryEmail
+            {...invoiceDeliveryPreviewProps}
+            recipient={{ audience: "customer", locale }}
+          />
+        )
+      )
+    );
+
+    expect(czech).toContain('lang="cs-CZ"');
+    expect(english).toContain('lang="en-US"');
+  });
+
+  test("writes the staff copy in the staff locale", async () => {
+    const html = await render(
+      <InvoiceDeliveryEmail
+        {...invoiceDeliveryPreviewProps}
+        recipient={{ audience: "internal" }}
+      />
+    );
+
+    expect(html).toContain(`lang="${staffLocale}"`);
+    expect(html).toContain(invoiceDeliveryPreviewProps.invoiceNumber);
+  });
+
+  test("asks a manual invoice's customer for payment only when it is due", async () => {
+    const [requested, settled] = await Promise.all([
+      render(<InvoiceDeliveryEmail {...manualInvoice(true)} />, {
+        plainText: true,
+      }),
+      render(<InvoiceDeliveryEmail {...manualInvoice(false)} />, {
+        plainText: true,
+      }),
+    ]);
+
+    expect(requested).toContain("with payment details is attached");
+    expect(settled).toContain(
+      `Invoice ${invoiceDeliveryPreviewProps.invoiceNumber} is attached`
+    );
+    expect(settled).not.toContain("payment details");
+  });
+
+  test("names the order of a reservation invoice", async () => {
+    const html = await render(
+      <InvoiceDeliveryEmail {...invoiceDeliveryPreviewProps} />
+    );
+
+    expect(html).toContain(invoiceDeliveryPreviewProps.invoice.orderId);
+  });
+});
+
+describe("invoice cancellation notice email", () => {
+  const notice = (
+    overrides: Partial<InvoiceCancellationNoticeEmailProps> = {}
+  ): InvoiceCancellationNoticeEmailProps => ({
+    ...invoiceCancellationNoticePreviewProps,
+    ...overrides,
+  });
+  const nothingDue = {
+    settlement: "nothing_due",
+    total: "-450.00",
+    currency: "CZK",
+  } as const;
+
+  test("writes the customer copy in the document's locale", async () => {
+    const [czech, english] = await Promise.all(
+      czechThenEnglish.map((locale) =>
+        render(
+          <InvoiceCancellationNoticeEmail
+            {...notice({ recipient: { audience: "customer", locale } })}
+          />
+        )
+      )
+    );
+
+    expect(czech).toContain('lang="cs-CZ"');
+    expect(english).toContain('lang="en-US"');
+  });
+
+  test("writes the staff copy in the staff locale", async () => {
+    const html = await render(
+      <InvoiceCancellationNoticeEmail
+        {...notice({ recipient: { audience: "internal" } })}
+      />
+    );
+
+    expect(html).toContain(`lang="${staffLocale}"`);
+  });
+
+  test("names the cancelled invoice and its corrective document for every audience and source", async () => {
+    const variants = [
+      notice(),
+      notice({ invoice: { source: "manual" } }),
+      notice({ recipient: { audience: "internal" } }),
+      notice({
+        invoice: { source: "manual" },
+        recipient: { audience: "internal" },
+      }),
+    ];
+    const rendered = await Promise.all(
+      variants.map((props) =>
+        render(<InvoiceCancellationNoticeEmail {...props} />, {
+          plainText: true,
+        })
+      )
+    );
+
+    for (const text of rendered) {
+      expect(text).toContain(
+        invoiceCancellationNoticePreviewProps.invoiceNumber
+      );
+      expect(text).toContain(
+        invoiceCancellationNoticePreviewProps.documentNumber
+      );
+    }
+    expect(new Set(rendered).size).toBe(variants.length);
+  });
+
+  test("names the order of a reservation invoice", async () => {
+    const html = await render(<InvoiceCancellationNoticeEmail {...notice()} />);
+
+    expect(html).toContain(
+      invoiceCancellationNoticePreviewProps.invoice.orderId
+    );
+  });
+
+  test("tells the customer whether money comes back, and never staff", async () => {
+    const [refund, settled, staffRefund, staffSettled] = await Promise.all(
+      [
+        notice(),
+        notice({ settlement: nothingDue }),
+        notice({ recipient: { audience: "internal" } }),
+        notice({ settlement: nothingDue, recipient: { audience: "internal" } }),
+      ].map((props) =>
+        render(<InvoiceCancellationNoticeEmail {...props} />, {
+          plainText: true,
+        })
+      )
+    );
+
+    expect(refund).not.toBe(settled);
+    expect(staffRefund).toBe(staffSettled);
+  });
+});
+
+describe("reservation emails", () => {
+  test("write the customer confirmation in the customer's locale", async () => {
+    const [czech, english] = await Promise.all(
+      czechThenEnglish.map((locale) =>
+        render(
+          <CustomerReservationEmail
+            {...createCustomerReservationPreviewProps()}
+            locale={locale}
+          />
+        )
+      )
+    );
+
+    expect(czech).toContain('lang="cs-CZ"');
+    expect(english).toContain('lang="en-US"');
+  });
+
+  test("head an overnight stay's confirmation with its start and end", async () => {
+    const overnight = {
+      ...createCustomerReservationPreviewProps().reservation,
+      reservationDetails: {
+        kind: "cowork",
+        entryTier: "reserved-desk",
+        coffee: true,
+      },
+      reservedFrom: Temporal.Instant.from("2026-06-12T10:00:00Z"),
+      reservedUntil: Temporal.Instant.from("2026-06-13T10:00:00Z"),
+    } as const;
+    const stay = formatReservationDisplayDateTimeRange(
+      overnight.reservedFrom,
+      overnight.reservedUntil,
+      "en-US"
+    );
+    const [overnightEmail, dayEmail] = await Promise.all([
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+          reservation={overnight}
+        />
+      ),
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+        />
+      ),
+    ]);
+
+    expect(overnightEmail).toContain(stay);
+    expect(dayEmail).not.toContain(stay);
+  });
+
+  test("link the customer confirmation to its access page and invoice", async () => {
+    const html = await render(
+      <CustomerReservationEmail {...createCustomerReservationPreviewProps()} />
+    );
+
+    expect(html).toContain(
+      `href="${createCustomerReservationPreviewProps().accessUrl}"`
+    );
+    expect(html).toContain(
+      `href="${createCustomerReservationPreviewProps().invoiceUrl}"`
+    );
+  });
+
+  test("show the Wi-Fi and its QR code only when the customer gets them", async () => {
+    const { network, ...withoutNetwork } =
+      createCustomerReservationPreviewProps();
+    const [withNetwork, withoutNetworkHtml] = await Promise.all([
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+        />
+      ),
+      render(<CustomerReservationEmail {...withoutNetwork} />),
+    ]);
+
+    const qrImageSrc = network.qrImageSrc.replaceAll("&", "&amp;");
+
+    expect(withNetwork).toContain(network.password);
+    expect(withNetwork).toContain(`src="${qrImageSrc}"`);
+    expect(withoutNetworkHtml).not.toContain(network.password);
+    expect(withoutNetworkHtml).not.toContain(qrImageSrc);
+  });
+
+  test("show the table only when the reservation has one", async () => {
+    const { reservation } = createCustomerReservationPreviewProps();
+    const tableName = "Window desk A";
+    const [assigned, unplaced] = await Promise.all([
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+          reservation={{
+            ...reservation,
+            placement: { table: { mode: "assigned", name: tableName } },
+          }}
+        />,
+        {
+          plainText: true,
+        }
+      ),
+      render(
+        <CustomerReservationEmail
+          {...createCustomerReservationPreviewProps()}
+          reservation={{ ...reservation, placement: {} }}
+        />,
+        { plainText: true }
+      ),
+    ]);
+
+    expect(assigned).toContain(tableName);
+    expect(unplaced).not.toContain(tableName);
+  });
+
+  test("write the author confirmation in the author's locale", async () => {
+    const [czech, english] = await Promise.all(
+      czechThenEnglish.map((locale) =>
+        render(
+          <ReservationAuthorEmail
+            {...createReservationAuthorPreviewProps()}
+            locale={locale}
+          />
+        )
+      )
+    );
+
+    expect(czech).toContain('lang="cs-CZ"');
+    expect(english).toContain('lang="en-US"');
+  });
+
+  test("write the staff notification in the staff locale", async () => {
+    const html = await render(
+      <ReservationNotificationEmail
+        {...createReservationNotificationPreviewProps()}
+      />
+    );
+
+    expect(html).toContain(`lang="${staffLocale}"`);
+    expect(html).toContain(
+      createReservationNotificationPreviewProps().reservation.id
+    );
+    expect(html).toContain(
+      createReservationNotificationPreviewProps().customer.email
+    );
+  });
+
+  test("list the customer's phone only when they gave one", async () => {
+    const { customer } = createReservationNotificationPreviewProps();
+    const [withPhone, withoutPhone] = await Promise.all([
+      render(
+        <ReservationNotificationEmail
+          {...createReservationNotificationPreviewProps()}
+        />,
+        { plainText: true }
+      ),
+      render(
+        <ReservationNotificationEmail
+          {...createReservationNotificationPreviewProps()}
+          customer={{ ...customer, phone: " " }}
+        />,
+        { plainText: true }
+      ),
+    ]);
+
+    expect(withPhone).toContain(customer.phone);
+    expect(withoutPhone).not.toContain(customer.phone);
+  });
+
+  test("write the cancellation in the customer's locale", async () => {
+    const [czech, english] = await Promise.all(
+      czechThenEnglish.map((locale) =>
+        render(
+          <ReservationCancellationEmail
+            {...createReservationCancellationPreviewProps()}
+            locale={locale}
+          />
+        )
+      )
+    );
+
+    expect(czech).toContain('lang="cs-CZ"');
+    expect(english).toContain('lang="en-US"');
+    expect(english).toContain(
+      createReservationCancellationPreviewProps().reservation.id
+    );
+  });
+});
+
+describe("reservation restoration email", () => {
+  const englishSubject = reservationRestorationEmailSubject({
+    locale: "en-US",
+  });
+
+  test.each(locales)(
+    "renders in %s with the booking details and the access link",
+    async (locale) => {
+      const props = { ...createReservationRestorationPreviewProps(), locale };
+      const [html, text] = await Promise.all([
+        render(<ReservationRestorationEmail {...props} />),
+        render(<ReservationRestorationEmail {...props} />, { plainText: true }),
+      ]);
+
+      expect(html).toContain(`lang="${locale}"`);
+      const subject = reservationRestorationEmailSubject(props);
+      expect(subject).not.toBe("");
+      // Every catalog carries its own subject instead of the base fallback.
+      if (locale !== "en-US") expect(subject).not.toBe(englishSubject);
+      for (const { value } of reservationEmailDetails(
+        props.reservation,
+        locale
+      )) {
+        expect(text).toContain(value);
+      }
+      expect(html).toContain(`href="${props.accessUrl}"`);
+    }
+  );
+
+  test("shows the reservation ID even when no access link was issued", async () => {
+    const { locale, reservation } = createReservationRestorationPreviewProps();
+    const html = await render(
+      <ReservationRestorationEmail locale={locale} reservation={reservation} />
+    );
+
+    expect(html).toContain(reservation.id);
+  });
+});

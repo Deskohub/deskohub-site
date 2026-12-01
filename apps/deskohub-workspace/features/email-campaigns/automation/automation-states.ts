@@ -1,7 +1,5 @@
 export {
   type AutomationPreviewOutcome,
-  type AutomationRunEventKind,
-  type AutomationRunFailureReason,
   type AutomationRunOutcome,
   type AutomationRunPhase,
   type AutomationRunSkipReason,

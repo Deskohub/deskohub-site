@@ -4,11 +4,10 @@ import "../styles/global.css";
 import type { PortalMetadata } from "../lib/portal";
 
 type Props = {
-  barClosed: boolean;
   metadata: PortalMetadata;
 };
 
-const { barClosed, metadata } = Astro.props;
+const { metadata } = Astro.props;
 ---
 
 <!doctype html>
@@ -31,7 +30,7 @@ const { barClosed, metadata } = Astro.props;
       href={metadata.alternateDefaultUrl}
     />
   </head>
-  <body class:list={["portal-shell", { "portal-shell-bar-closed": barClosed }]}>
+  <body class="portal-shell">
     <slot />
   </body>
 </html>

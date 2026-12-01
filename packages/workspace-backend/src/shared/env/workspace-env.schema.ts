@@ -194,6 +194,69 @@ const betterAuthSecretsProductionEnvironmentCheck = Schema.makeFilter<{
       ];
 });
 
+/** The Dotypos connection variables, which every Dotypos host validates alike. */
+export const dotyposEnvSchema = Schema.Struct({
+  DOTYPOS_API_TIMEOUT: toEnvSchema(
+    Schema.FiniteFromString.check(Schema.isInt())
+      .check(Schema.isGreaterThan(0))
+      .pipe(
+        Schema.withDecodingDefaultType(
+          Effect.succeed(dotyposApiTimeoutDefaultMilliseconds)
+        )
+      )
+  ),
+  DOTYPOS_API_URL: urlEnvSchema,
+  DOTYPOS_BRANCH_ID: nonEmptyStringSchema,
+  DOTYPOS_CLIENT_ID: nonEmptyStringSchema,
+  DOTYPOS_CLIENT_SECRET: nonEmptyStringSchema,
+  DOTYPOS_CLOUD_ID: nonEmptyStringSchema,
+  DOTYPOS_EMPLOYEE_ID: nonEmptyStringSchema,
+  DOTYPOS_REFRESH_TOKEN: nonEmptyStringSchema,
+});
+
+/** The Google Calendar connection and calendar variables. */
+export const googleCalendarEnvSchema = Schema.Struct({
+  GOOGLE_CALENDAR_PRIVATE_KEY: nonEmptyStringSchema,
+  GOOGLE_CALENDAR_SALES_ID: nonEmptyStringSchema,
+  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: nonEmptyStringSchema,
+  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: nonEmptyStringSchema,
+});
+
+/** The Igloohome connection variables; production also needs the client. */
+export const igloohomeEnvSchema = Schema.Struct({
+  IGLOOHOME_API_TIMEOUT: toEnvSchema(
+    Schema.FiniteFromString.check(Schema.isInt())
+      .check(Schema.isGreaterThan(0))
+      .check(Schema.isLessThanOrEqualTo(igloohomeApiTimeoutMaximumMilliseconds))
+      .pipe(Schema.withDecodingDefaultType(Effect.succeed(10_000)))
+  ),
+  IGLOOHOME_API_URL: toEnvSchema(
+    urlStringSchema.pipe(
+      Schema.withDecodingDefaultType(
+        Effect.succeed("https://api.igloodeveloper.co/igloohome")
+      )
+    )
+  ),
+  IGLOOHOME_AUTH_URL: toEnvSchema(
+    urlStringSchema.pipe(
+      Schema.withDecodingDefaultType(
+        Effect.succeed("https://auth.igloohome.co")
+      )
+    )
+  ),
+  IGLOOHOME_CLIENT_ID: optionalNonEmptyStringSchema,
+  IGLOOHOME_CLIENT_SECRET: optionalNonEmptyStringSchema,
+});
+
+/** The Nexi connection variables. */
+export const nexiEnvSchema = Schema.Struct({
+  NEXI_API_KEY: nonEmptyStringSchema,
+  NEXI_API_ORIGIN: urlEnvSchema,
+  NEXI_CHECKOUT_CURRENCY_OVERRIDE: toEnvSchema(
+    Schema.optional(Schema.Literal("EUR"))
+  ),
+});
+
 /**
  * Builds the Workspace environment schemas for a feature flag contract, whose
  * keys the owning application supplies because it generates the contract.
@@ -215,55 +278,14 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     DATABASE_URL: urlEnvSchema,
     DATABASE_URL_UNPOOLED: optionalUrlEnvSchema,
     BETTER_AUTH_SECRETS: toEnvSchema(Schema.optional(Schema.NonEmptyString)),
-    DOTYPOS_API_TIMEOUT: toEnvSchema(
-      Schema.FiniteFromString.check(Schema.isInt())
-        .check(Schema.isGreaterThan(0))
-        .pipe(
-          Schema.withDecodingDefaultType(
-            Effect.succeed(dotyposApiTimeoutDefaultMilliseconds)
-          )
-        )
-    ),
-    DOTYPOS_API_URL: urlEnvSchema,
-    DOTYPOS_BRANCH_ID: nonEmptyStringSchema,
-    DOTYPOS_CLIENT_ID: nonEmptyStringSchema,
-    DOTYPOS_CLIENT_SECRET: nonEmptyStringSchema,
-    DOTYPOS_CLOUD_ID: nonEmptyStringSchema,
-    DOTYPOS_EMPLOYEE_ID: nonEmptyStringSchema,
-    DOTYPOS_REFRESH_TOKEN: nonEmptyStringSchema,
+    ...dotyposEnvSchema.fields,
     EMAIL_API_KEY: optionalStringSchema,
     EMAIL_CAMPAIGN_ADMIN_INBOX: optionalEmailAddressSchema,
     EMAIL_CAMPAIGN_FROM: optionalEmailAddressSchema,
     EMAIL_CAMPAIGN_REPLY_TO: optionalEmailAddressSchema,
-    GOOGLE_CALENDAR_PRIVATE_KEY: nonEmptyStringSchema,
-    GOOGLE_CALENDAR_SALES_ID: nonEmptyStringSchema,
-    GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: nonEmptyStringSchema,
-    GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: nonEmptyStringSchema,
+    ...googleCalendarEnvSchema.fields,
     GITHUB_STEP_SUMMARY: optionalStringSchema,
-    IGLOOHOME_API_TIMEOUT: toEnvSchema(
-      Schema.FiniteFromString.check(Schema.isInt())
-        .check(Schema.isGreaterThan(0))
-        .check(
-          Schema.isLessThanOrEqualTo(igloohomeApiTimeoutMaximumMilliseconds)
-        )
-        .pipe(Schema.withDecodingDefaultType(Effect.succeed(10_000)))
-    ),
-    IGLOOHOME_API_URL: toEnvSchema(
-      urlStringSchema.pipe(
-        Schema.withDecodingDefaultType(
-          Effect.succeed("https://api.igloodeveloper.co/igloohome")
-        )
-      )
-    ),
-    IGLOOHOME_AUTH_URL: toEnvSchema(
-      urlStringSchema.pipe(
-        Schema.withDecodingDefaultType(
-          Effect.succeed("https://auth.igloohome.co")
-        )
-      )
-    ),
-    IGLOOHOME_CLIENT_ID: optionalNonEmptyStringSchema,
-    IGLOOHOME_CLIENT_SECRET: optionalNonEmptyStringSchema,
+    ...igloohomeEnvSchema.fields,
     IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: nonEmptyStringSchema,
     RESEND_WEBHOOK_SECRET: nonEmptyStringSchema,
     // App-directory review logins, the only password sign-ins.
@@ -302,14 +324,10 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
         )
       )
     ),
-    NEXI_API_KEY: nonEmptyStringSchema,
-    NEXI_API_ORIGIN: urlEnvSchema,
+    ...nexiEnvSchema.fields,
     FIO_RECEIVING_ACCOUNTS: toEnvSchema(Schema.optional(Schema.String)),
     FIO_QR_PAYMENTS_ENABLED: toEnvSchema(
       Schema.optional(Schema.Literals(["true", "false"]))
-    ),
-    NEXI_CHECKOUT_CURRENCY_OVERRIDE: toEnvSchema(
-      Schema.optional(Schema.Literal("EUR"))
     ),
     // The ChatGPT app directory's domain verification token, served at
     // `/.well-known/openai-apps-challenge`. Trimmed so a pasted line break

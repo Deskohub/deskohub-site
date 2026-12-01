@@ -1,8 +1,8 @@
 import "server-only";
 
 import { makePostHogNodeFeatureFlagService } from "@deskohub/analytics-posthog/feature-flags/node";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { postHogRuntimeConfig } from "@/shared/backend/config/posthog.config";
-import { postHogFeatureFlags } from "../generated/contract";
 
 export const nodeFeatureFlags = makePostHogNodeFeatureFlagService(
   postHogFeatureFlags,

@@ -243,4 +243,10 @@ export class AnalyticsConsentLedger extends Context.Service<
         } satisfies IAnalyticsConsentLedger;
       })
     );
+
+  /** The ledger for a privacy document, on the Workspace database. */
+  static liveForPrivacyDocument = (documentHash: (locale: Locale) => string) =>
+    this.withPrivacyDocument(documentHash).pipe(
+      Layer.provide(WorkspaceDatabase.Default)
+    );
 }

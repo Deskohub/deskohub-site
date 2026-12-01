@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { locales as administrationLocales } from "@deskohub/i18n/administration/paraglide/runtime";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import {
   administrationInputParseOptions,
@@ -16,7 +17,6 @@ import {
 } from "@playwright/test";
 import { Schema } from "effect";
 import { m } from "@/features/administration/i18n";
-import { locales as administrationLocales } from "@/features/administration/i18n/paraglide/runtime.js";
 import type { Locale } from "@/features/i18n";
 import { languageNames } from "@/features/i18n/language-labels";
 import { browserModuleStubPlugin } from "@/shared/testing/browser-module-stubs.test-utils";

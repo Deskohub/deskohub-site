@@ -16,7 +16,7 @@ import {
   makeAdministrationOperationPort,
   type OperationHandlers,
   type OperationResults,
-} from "@/features/administration/administration-operation-port";
+} from "@/features/administration/operation-port";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import type { Locale } from "@/features/i18n";

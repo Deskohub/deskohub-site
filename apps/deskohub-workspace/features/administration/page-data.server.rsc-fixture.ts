@@ -35,6 +35,11 @@ mock.module("next/server", () => ({
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));
+// The order and operation loaders read the page locale for the
+// administration transport.
+mock.module("next/root-params", () => ({
+  locale: () => Promise.resolve("en-US"),
+}));
 
 // Imported after the Next.js stubs: its chain reaches `next/navigation`,
 // which cannot load under the react-server condition.

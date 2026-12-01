@@ -2,13 +2,13 @@ import {
   type WorkspaceRuntimeEnv,
   workspaceEnvValidationOptions,
 } from "@deskohub/workspace-backend/shared/env/workspace-env";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { createEnv } from "@t3-oss/env-core";
 import { workspaceClientEnvSchema } from "./client-env.schema";
 import {
   createEnvironmentSchema,
   workspaceServerEnvSchema,
 } from "./env.schema";
-import type { PostHogFeatureFlagKey } from "./features/feature-flags/generated/contract";
 import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
 
 // Next only transforms statically named environment accesses. Key rotation is

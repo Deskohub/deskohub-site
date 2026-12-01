@@ -1,4 +1,1 @@
-export type {
-  FioPaymentSettlement,
-  FioSettlementDiscrepancyReason,
-} from "@deskohub/workspace-backend/db/schema/fio-payment-settlements";
+export type { FioPaymentSettlement } from "@deskohub/workspace-backend/db/schema/fio-payment-settlements";

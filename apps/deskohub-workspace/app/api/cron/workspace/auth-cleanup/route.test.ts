@@ -37,9 +37,12 @@ const fakeCleanupLayer = Layer.succeed(FakeCleanupService, {
 
 Object.assign(FakeCleanupService, { Live: fakeCleanupLayer });
 
-mock.module("@/features/account/backend/auth/auth-cleanup.service", () => ({
-  AuthCleanupService: FakeCleanupService,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service",
+  () => ({
+    AuthCleanupService: FakeCleanupService,
+  })
+);
 
 describe("auth cleanup cron route", () => {
   beforeEach(() => {

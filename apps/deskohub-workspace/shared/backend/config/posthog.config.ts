@@ -1,8 +1,7 @@
 import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
-import { Context, Layer } from "effect";
+import type { PostHogFeatureFlagDefinitions } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { env } from "@/env";
 import { resolveFeatureFlagOverrides } from "@/features/feature-flags/feature-flag-overrides";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 
 export interface PostHogRuntimeConfigObj {
   readonly environment: string;
@@ -23,10 +22,3 @@ export const postHogRuntimeConfig: PostHogRuntimeConfigObj = {
   serviceName: env.POSTHOG_SERVICE_NAME,
   serviceNamespace: env.POSTHOG_SERVICE_NAMESPACE,
 };
-
-export class PostHogRuntimeConfig extends Context.Service<
-  PostHogRuntimeConfig,
-  PostHogRuntimeConfigObj
->()("@deskohub-workspace/analytics/PostHogRuntimeConfig") {
-  static Default = Layer.succeed(this, postHogRuntimeConfig);
-}

@@ -72,7 +72,9 @@ if (testDatabase) {
   const databaseProvider = () => ({
     workspaceDatabaseLayer: testDatabase.layer,
   });
-  mock.module("@/db/database-provider.server", databaseProvider);
+  mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+    authDatabasePool: {},
+  }));
   mock.module(
     "@deskohub/workspace-backend/db/database-provider",
     databaseProvider

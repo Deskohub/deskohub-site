@@ -121,6 +121,15 @@ export const httpExchangePolicies: Readonly<
     bodyLimit: 4 * mebibyte,
     disconnect: "interrupt",
   },
+  // The browser's web MCP calls carry only the customer session cookie.
+  "web-mcp": {
+    methods: new Set<HttpExchangeMethod>(["POST"]),
+    cookieScope: "customer",
+    requestHeaders: customerHeaders,
+    requestHeaderPrefixes: [],
+    bodyLimit: gatewayRequestBodyLimit,
+    disconnect: "continue-mutations",
+  },
 };
 
 const safeMethods = new Set<HttpExchangeMethod>(["GET", "HEAD", "OPTIONS"]);
