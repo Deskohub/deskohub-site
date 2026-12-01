@@ -23,6 +23,7 @@ import {
   type AdministrationReservationProduct,
   getAdministrationReservationProduct,
 } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import type { AdministrationReservationStatusNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { getWorkspaceProductByTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
@@ -75,7 +76,6 @@ import {
 } from "./reservation-booked-date";
 import { getReservationStatusNote } from "./reservation-notices";
 import {
-  type AdministrationReservationStatusNote,
   getAdministrationReservationStatus,
   getAdministrationReservationStatusNoteFields,
 } from "./reservation-status";
