@@ -8,10 +8,7 @@ import { Effect, Layer, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
-import {
-  configuredPaymentProvider,
-  isMockPaymentEnabled,
-} from "@/features/checkout/backend/payment/payment-provider-selection";
+import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
 import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
@@ -58,9 +55,7 @@ const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
     hash: getLegalDocumentVersion(locale, key),
   });
   return {
-    provider: isMockPaymentEnabled()
-      ? configuredPaymentProvider()
-      : ("nexi" as const),
+    provider: yield* checkoutPaymentProviderMode,
     release,
     documents: {
       termsAndConditions: document("terms-and-conditions"),
