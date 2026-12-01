@@ -12,6 +12,7 @@ import { Config, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
+import { contractWithdrawalsRoute } from "./contract-withdrawals-route";
 import {
   emailAutomationsRoute,
   emailAutomationUnitRoute,
@@ -23,6 +24,7 @@ import {
   paidFulfillmentQueueRoute,
   paidFulfillmentReconciliationRoute,
 } from "./paid-fulfillment-routes";
+import { passPurchasesRoute } from "./pass-purchases-route";
 import { paymentRefundsRoute } from "./payment-refunds-route";
 import { postHogEmailDeliveriesRoute } from "./posthog-email-deliveries-route";
 import {
@@ -163,6 +165,8 @@ export const workspaceRoutes = <E, R>(
         role === "scheduler-worker"
           ? Layer.mergeAll(
               authCleanupRoute(),
+              contractWithdrawalsRoute(),
+              passPurchasesRoute(),
               emailAutomationsRoute(),
               reservationInviteeRetentionRoute(),
               reservationInviteeNoticesRoute(),
