@@ -1,22 +1,16 @@
 import "server-only";
 
-import { emailDocumentRequiredTriggers } from "@deskohub/workspace-admin-api";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { m } from "@/features/administration/i18n";
 import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
-import {
-  isPublishedEmailCompatibleWithDelivery,
-  listCampaignEmailPublications,
-} from "../../backend/campaign-published-email";
 import { campaignBodyFormatVersion } from "../../body/campaign-body-document";
 import type {
   CampaignLocaleContent,
   CampaignTemplateKey,
 } from "../../body/campaign-content";
 import { renderCampaignEmailPreview } from "../../campaign-email";
-import { campaignContentLocaleOrder } from "../../recipient-locale";
 import { loadAudienceOptions } from "../audiences/audience-page-data.server";
 import {
   campaignOperationCapabilities,
