@@ -137,7 +137,7 @@ export class WithdrawalEmails extends Context.Service<
             const message: EmailMessage = {
               from: emailConfig.defaultFrom,
               to: internalWorkspaceEmailRecipientFor(customerEmail),
-              subject: internalWorkspaceEmailSubject(
+              subject: yield* internalWorkspaceEmailSubject(
                 contractWithdrawalNoticeEmailSubject(props)
               ),
               html: rendered.html,

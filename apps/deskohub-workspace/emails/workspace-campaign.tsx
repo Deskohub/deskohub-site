@@ -5,7 +5,7 @@ import {
   WorkspaceCampaignFooterText,
 } from "./_components/workspace-campaign-footer";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
-import { workspaceCampaignPreviewProps } from "./_fixtures/preview-props";
+import { workspaceCampaignPreviewProps } from "./_fixtures/workspace-campaign-preview-props";
 
 export type WorkspaceCampaignEmailProps = {
   readonly locale: Locale;

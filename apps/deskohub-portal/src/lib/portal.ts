@@ -20,10 +20,7 @@ export function getLocalizedPortalUrl(locale: Locale) {
   return `${portalOrigin}/${locale}/`;
 }
 
-export function getPortalMetadata(
-  locale: Locale,
-  { barClosed }: { barClosed: boolean }
-): PortalMetadata {
+export function getPortalMetadata(locale: Locale): PortalMetadata {
   return {
     alternateDefaultUrl: `${portalOrigin}/`,
     alternates: locales.map((alternateLocale) => ({
@@ -32,9 +29,7 @@ export function getPortalMetadata(
     })),
     canonicalUrl: getLocalizedPortalUrl(locale),
     lang: locale,
-    metaDescription: barClosed
-      ? m.portalMetaDescriptionBarClosed({}, { locale })
-      : m.portalMetaDescription({}, { locale }),
+    metaDescription: m.portalMetaDescription({}, { locale }),
     title: m.portalTitle({}, { locale }),
   };
 }

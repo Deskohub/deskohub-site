@@ -216,8 +216,30 @@ describe("renderPublicPageMarkdown", () => {
 
     for (const page of [pricing, booking]) {
       const text = markdownPlainText(page);
-      expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
-      expect(text).toContain("Table for 6 · CZK 360 to reserve + CZK 120/hour");
+      expect(text).toContain(
+        m.reservationTableFirstHourPrice(
+          { price: "CZK 320" },
+          { locale: "en-US" }
+        )
+      );
+      expect(text).toContain(
+        m.reservationTableFollowingHourPrice(
+          { price: "CZK 80" },
+          { locale: "en-US" }
+        )
+      );
+      expect(text).toContain(
+        m.reservationTableFirstHourPrice(
+          { price: "CZK 480" },
+          { locale: "en-US" }
+        )
+      );
+      expect(text).toContain(
+        m.reservationTableFollowingHourPrice(
+          { price: "CZK 120" },
+          { locale: "en-US" }
+        )
+      );
       expect(text).toContain("CZK 256 (regular price CZK 320)");
       expect(text).toContain("CZK 384 (regular price CZK 480)");
     }

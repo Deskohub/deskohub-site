@@ -1,14 +1,4 @@
-import { releaseGateForRun } from "@/features/feature-flags/backend/release-gate-run";
-import {
-  ReferralReleaseGate,
-  referralReleaseRunPolicy,
-} from "./referral-release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * The referral gate decided once per build, for a request served outside
- * Next.js, such as the customer HTTP API. Build it once per request.
- */
-export const ReferralReleaseGateForRun = releaseGateForRun(
-  ReferralReleaseGate,
-  referralReleaseRunPolicy
-);
+export { ReferralReleaseGateForRun } from "@deskohub/workspace-backend/features/referrals/referral-release-gate-run";

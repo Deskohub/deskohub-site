@@ -20,30 +20,36 @@ export const teamTableCapacities = (
 export const teamTableCapacityLabel = (seats: number, locale: AppLocale) =>
   m.booking_team_table_for_seats({ seats }, { locale });
 
-export const teamTableBasePrice = ({ price }: TeamTableOffering) => {
-  // The one-hour regular price includes CZK 60/seat base and CZK 20/seat usage.
-  const hourly = Math.round(price.value / 4);
-  return { ...price, value: price.value - hourly };
-};
+/**
+ * The regular price of each hour after the first. Servers that predate the
+ * field omit it; their one-hour price is CZK 60/seat base and CZK 20/seat
+ * usage, so the usage hour is a quarter of it.
+ */
+export const teamTableFollowingHourPrice = ({
+  price,
+  followingHourPrice,
+}: TeamTableOffering): TeamTableOffering["price"] =>
+  followingHourPrice ?? { ...price, value: Math.round(price.value / 4) };
 
-export const teamTableRateLabel = (
+/** A size's two price lines: its first hour, then each following hour. */
+export const teamTableRateLines = (
   offering: TeamTableOffering,
   locale: AppLocale
-) => {
-  const { price } = offering;
-  const hourly = Math.round(price.value / 4);
-  return m.booking_team_table_rate(
-    {
-      base: formatMoney(teamTableBasePrice(offering), locale),
-      hourly: formatMoney({ ...price, value: hourly }, locale),
-    },
+) => ({
+  firstHour: m.booking_team_table_first_hour_rate(
+    { price: formatMoney(offering.price, locale) },
     { locale }
-  );
-};
+  ),
+  followingHour: m.booking_team_table_following_hour_rate(
+    { price: formatMoney(teamTableFollowingHourPrice(offering), locale) },
+    { locale }
+  ),
+});
 
 export type TeamTableOfferSummary = {
   readonly seatCounts: ReadonlyArray<number>;
-  readonly minBasePrice: TeamTableOffering["price"];
+  /** The lowest first-hour price across the sizes. */
+  readonly minFirstHourPrice: TeamTableOffering["price"];
 };
 
 export const teamTableOfferSummary = (
@@ -55,18 +61,20 @@ export const teamTableOfferSummary = (
   );
   if (capacities.length === 0) return undefined;
 
-  let minBasePrice: TeamTableOffering["price"] | undefined;
-  for (const offering of capacities) {
-    const base = teamTableBasePrice(offering);
-    if (!Number.isFinite(base.value) || base.value <= 0) continue;
-    if (minBasePrice === undefined || base.value < minBasePrice.value) {
-      minBasePrice = base;
+  let minFirstHourPrice: TeamTableOffering["price"] | undefined;
+  for (const { price } of capacities) {
+    if (!Number.isFinite(price.value) || price.value <= 0) continue;
+    if (
+      minFirstHourPrice === undefined ||
+      price.value < minFirstHourPrice.value
+    ) {
+      minFirstHourPrice = price;
     }
   }
-  if (minBasePrice === undefined) return undefined;
+  if (minFirstHourPrice === undefined) return undefined;
 
   return {
     seatCounts: capacities.map((offering) => offering.product.seats),
-    minBasePrice,
+    minFirstHourPrice,
   };
 };

@@ -131,8 +131,7 @@ describe("selectionBar", () => {
     expect(
       price.breakdown.lines.map(({ _tag, amount }) => [_tag, amount])
     ).toEqual([
-      ["Charge", czk(240)],
-      ["Charge", czk(80)],
+      ["Charge", czk(320)],
       ["Reduction", czk(40)],
     ]);
   });

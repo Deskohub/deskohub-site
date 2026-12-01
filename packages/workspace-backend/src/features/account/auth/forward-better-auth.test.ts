@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { gatewayRequestBodyLimit } from "@deskohub/workspace-rpc";
-import { Effect, Option } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { forwardBetterAuth } from "./forward-better-auth";
 import { magicLinkPreviewE2ELogCode } from "./magic-link-policy";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
@@ -123,4 +123,24 @@ test("carries authorized synthetic delivery as private RPC data isolated per req
   expect(new TextDecoder().decode(sent.body)).toBe("{}");
   expect(sent.headers.map(([, value]) => value)).not.toContain(report.text);
   expect(ordinary.previewSignInEmail).toBeUndefined();
+});
+
+test("forwards discovery only by exact path with GET or HEAD", async () => {
+  const forward = (method: "GET" | "HEAD" | "POST", pathAndQuery: string) =>
+    Effect.runPromiseExit(
+      forwardBetterAuth(
+        { surface: "better-auth", method, pathAndQuery, headers: [] },
+        {
+          publicOrigin,
+          clientAddress: Option.none(),
+          userAgent: Option.none(),
+          handler: async () => new Response("{}"),
+        }
+      )
+    );
+  const discovery = "/.well-known/oauth-protected-resource";
+  expect(Exit.isSuccess(await forward("GET", discovery))).toBe(true);
+  expect(Exit.isSuccess(await forward("HEAD", discovery))).toBe(true);
+  expect(Exit.isFailure(await forward("POST", discovery))).toBe(true);
+  expect(Exit.isFailure(await forward("GET", `${discovery}/extra`))).toBe(true);
 });
