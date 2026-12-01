@@ -16,7 +16,7 @@ import {
   EmailPublicationInvalid,
 } from "@deskohub/workspace-backend/features/emails/backend/email-persistence.service";
 import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Match, Option } from "effect";
 import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
@@ -76,21 +76,25 @@ export const readReusableEmail = (locale: SupportedLocale, emailId: EmailId) =>
     local((emails) => emails.read(emailId, locale)),
     (client) =>
       client.getReusableEmail({ emailId, locale }).pipe(
-        Effect.flatMap((lookup) =>
-          lookup.kind === "missing"
-            ? Effect.succeedNone
-            : Effect.map(emailDraftFromJson(lookup.email.draft), (draft) =>
-                Option.some({
-                  ...lookup.email,
-                  emailId: EmailId.make(lookup.email.emailId),
-                  draft,
-                  publishedImageSources: [
-                    ...lookup.email.publishedImageSources,
-                  ],
-                  discounts: [...lookup.email.discounts],
-                  imageCloudName: lookup.email.imageCloudName,
-                })
-              )
+        Effect.flatMap((answer) =>
+          Match.value(answer).pipe(
+            Match.discriminatorsExhaustive("kind")({
+              missing: () => Effect.succeedNone,
+              found: (lookup) =>
+                Effect.map(emailDraftFromJson(lookup.email.draft), (draft) =>
+                  Option.some({
+                    ...lookup.email,
+                    emailId: EmailId.make(lookup.email.emailId),
+                    draft,
+                    publishedImageSources: [
+                      ...lookup.email.publishedImageSources,
+                    ],
+                    discounts: [...lookup.email.discounts],
+                    imageCloudName: lookup.email.imageCloudName,
+                  })
+                ),
+            })
+          )
         ),
         Effect.catchTags(refusals)
       )
