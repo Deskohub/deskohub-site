@@ -6,9 +6,10 @@ import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   AdminPassesRpcs,
+  AdminReservationPassLinksRequest,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Result } from "effect";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
@@ -130,4 +131,13 @@ test("refuses a caller without an administrator grant", async () => {
     client("AdminPasses.getPass", { passId })
   );
   expect(Result.isFailure(result)).toBe(true);
+});
+
+test("bounds one batch of reservation links", () => {
+  const batch = (length: number) =>
+    Schema.decodeUnknownOption(AdminReservationPassLinksRequest)({
+      reservationIds: Array.from({ length }, () => reservationId),
+    });
+  expect(Option.isSome(batch(500))).toBe(true);
+  expect(Option.isNone(batch(501))).toBe(true);
 });

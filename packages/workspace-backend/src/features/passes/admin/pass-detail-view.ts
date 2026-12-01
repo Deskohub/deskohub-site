@@ -10,17 +10,28 @@ type DeskLabel = PassDetailView["deskLabels"][number];
 const instantOrNull = (instant: Temporal.Instant | null) =>
   instant === null ? null : instant.toString();
 
-/** Desk names for the pass's tables; none when Dotypos can't list its tables. */
-const passDeskLabels = Effect.gen(function* () {
-  const dotypos = yield* DotyposService;
-  const tables = yield* dotypos
-    .getTables()
-    .pipe(Effect.orElseSucceed(() => []));
-  return tables.flatMap((table): DeskLabel[] => {
-    const label = table.name?.trim();
-    return label ? [{ tableId: table.id, label }] : [];
+/** The tables a pass's days sit at or moved between. */
+const passTableIds = (detail: AdminPassDetail) =>
+  new Set<DeskLabel["tableId"]>([
+    ...detail.days.flatMap((day) => (day.tableId ? [day.tableId] : [])),
+    ...detail.moves.flatMap((move) => [move.sourceTableId, move.targetTableId]),
+  ]);
+
+/** Desk names for the given tables; none when Dotypos can't list its tables. */
+const passDeskLabels = (tableIds: ReadonlySet<DeskLabel["tableId"]>) =>
+  Effect.gen(function* () {
+    if (tableIds.size === 0) return [];
+    const dotypos = yield* DotyposService;
+    const tables = yield* dotypos
+      .getTables()
+      .pipe(Effect.orElseSucceed(() => []));
+    return tables.flatMap((table): DeskLabel[] => {
+      const label = table.name?.trim();
+      return label && tableIds.has(table.id)
+        ? [{ tableId: table.id, label }]
+        : [];
+    });
   });
-});
 
 /** A pass as administration shows it, with instants as ISO strings. */
 export const toAdminPassDetailView = (
@@ -54,12 +65,17 @@ export const toAdminPassDetailView = (
   deskLabels,
 });
 
+/** A read pass as administration shows it, naming the desks it uses. */
+export const describeAdminPass = (detail: AdminPassDetail) =>
+  Effect.map(passDeskLabels(passTableIds(detail)), (deskLabels) =>
+    toAdminPassDetailView(detail, deskLabels)
+  );
+
 /** One pass as administration shows it, naming its desks; none when absent. */
 export const readAdminPassView = Effect.fn("administration.readAdminPassView")(
   function* (passId: OrderId) {
     const detail = yield* readAdminPass(passId);
     if (!detail) return Option.none<PassDetailView>();
-    const deskLabels = detail.days.length > 0 ? yield* passDeskLabels : [];
-    return Option.some(toAdminPassDetailView(detail, deskLabels));
+    return Option.some(yield* describeAdminPass(detail));
   }
 );

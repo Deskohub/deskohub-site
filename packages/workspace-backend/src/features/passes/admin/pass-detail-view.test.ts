@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
-import { DotyposTableIdSchema } from "@deskohub/dotypos";
+import {
+  DotyposService,
+  DotyposTableIdSchema,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { legalEvidenceEventIdSchema } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { AdminPassDetail } from "@deskohub/workspace-rpc";
-import { Schema } from "effect";
-import { toAdminPassDetailView } from "./pass-detail-view";
+import { Effect, Layer, Schema } from "effect";
+import { describeAdminPass, toAdminPassDetailView } from "./pass-detail-view";
 import type { AdminPassDetail as StoredPassDetail } from "./pass-reads";
 
 const instant = (value: string) => Temporal.Instant.from(value);
@@ -122,4 +126,48 @@ test("carries a pass's instants as the ISO strings the wire accepts", () => {
     deskLabels: [{ tableId, label: "Desk 1" }],
   });
   expect(Schema.decodeUnknownSync(AdminPassDetail)(view)).toEqual(view);
+});
+
+const tables = (names: Readonly<Record<string, string>>) => {
+  const reads: string[] = [];
+  const layer = Layer.mock(DotyposService)({
+    getTables: () =>
+      Effect.sync(() => {
+        reads.push("tables");
+        return Object.entries(names).map(([id, name]) =>
+          Schema.decodeUnknownSync(DotyposTableSchema)({
+            id,
+            name,
+            _cloudId: "cloud-synthetic",
+          })
+        );
+      }),
+  });
+  return { reads, layer };
+};
+
+test("names only the desks the pass sits at or moved between", async () => {
+  const dotypos = tables({
+    "table-synthetic": "Desk 1",
+    "table-synthetic-2": " Desk 2 ",
+    "table-unrelated": "Desk 9",
+  });
+  const view = await Effect.runPromise(
+    describeAdminPass(detail).pipe(Effect.provide(dotypos.layer))
+  );
+  expect(view.deskLabels).toEqual([
+    { tableId, label: "Desk 1" },
+    { tableId: otherTableId, label: "Desk 2" },
+  ]);
+});
+
+test("skips Dotypos for a pass without desks", async () => {
+  const dotypos = tables({ "table-synthetic": "Desk 1" });
+  const view = await Effect.runPromise(
+    describeAdminPass({ ...detail, days: [], moves: [] }).pipe(
+      Effect.provide(dotypos.layer)
+    )
+  );
+  expect(view.deskLabels).toEqual([]);
+  expect(dotypos.reads).toEqual([]);
 });
