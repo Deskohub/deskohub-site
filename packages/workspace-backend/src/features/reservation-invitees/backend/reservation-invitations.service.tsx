@@ -7,42 +7,41 @@ import {
   isSupportedLocale as isLocale,
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
+import type { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
+import type { ReservationInviteeId } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
 import type {
   ReservationInviteeNoticeKind,
   RestoredInviteeAccess,
-} from "@/db/schema/reservation-invitee-notices";
-import type { OfficeInviteeEmailReservation } from "@/emails/_components/office-invitee-email-details";
-import type { ReservationEmailPeople } from "@/emails/_components/reservation-email-details";
+} from "../../../db/schema/reservation-invitee-notices";
+import type { OfficeInviteeEmailReservation } from "../../../emails/_components/office-invitee-email-details";
+import type { ReservationEmailPeople } from "../../../emails/_components/reservation-email-details";
 import {
   OfficeInvitationEmail,
   officeInvitationEmailSubject,
-} from "@/emails/office-invitation";
+} from "../../../emails/office-invitation";
 import {
   OfficeInviteeCancellationEmail,
   officeInviteeCancellationEmailSubject,
-} from "@/emails/office-invitee-cancellation";
+} from "../../../emails/office-invitee-cancellation";
 import {
   OfficeInviteeRestorationEmail,
   officeInviteeRestorationEmailSubject,
-} from "@/emails/office-invitee-restoration";
-import { env } from "@/env";
-import type { InviteeEmail } from "@/features/office/office-people";
-import { getReservationInvitationPath } from "@/features/reservation/backend/protected-reservation-path";
+} from "../../../emails/office-invitee-restoration";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { workspaceEmailRecipient } from "../../../shared/backend/email/workspace-email-recipients";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
+import { workspaceCallbackOriginConfig } from "../../../shared/deployment/workspace-url.config";
+import { getReservationInvitationPath } from "../../reservation/backend/protected-reservation-path";
 import {
   createReservationInvitationToken,
   type ReservationInvitationInvalid,
-} from "@/features/reservation/backend/reservation-invitation-capability";
+} from "../../reservation/backend/reservation-invitation-capability";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
-import type { WorkspaceReservationDetails } from "@/features/reservation/backend/workspace-reservation.service";
-import type { ReservationInviteeId } from "@/features/reservation-invitees/reservation-invitee";
-import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { workspaceEmailRecipient } from "@/shared/backend/email/workspace-email-recipients";
+} from "../../reservation/backend/workspace-reservation.repository";
+import type { WorkspaceReservationDetails } from "../../reservation/backend/workspace-reservation.service";
 import type { InviteeNoticeEmail } from "./reservation-invitee-notice-transport";
 import {
   type BookedOfficePeople,
@@ -100,6 +99,9 @@ export class ReservationInvitations extends Context.Service<
       const emailConfig = yield* EmailConfigTag;
       const invitees = yield* ReservationInvitees;
       const reservations = yield* WorkspaceReservationRepository;
+      const deploymentEnvironment = yield* deploymentStageConfig.pipe(
+        Effect.orDie
+      );
 
       /** The stored order and who is coming to it, if it has a people list. */
       const loadBooked = (reservation: WorkspaceReservationDetails) =>
@@ -148,7 +150,7 @@ export class ReservationInvitations extends Context.Service<
         inviteeId: ReservationInviteeId,
         locale: Locale
       ) {
-        const origin = yield* getWorkspaceRuntimeCallbackOrigin.pipe(
+        const origin = yield* workspaceCallbackOriginConfig.pipe(
           Effect.mapError(
             (cause) =>
               new EmailServiceError(
@@ -193,7 +195,7 @@ export class ReservationInvitations extends Context.Service<
               idempotencyKey: input.idempotencyKey,
               sensitiveContent: true,
               metadata: {
-                deploymentEnvironment: env.VERCEL_ENV,
+                deploymentEnvironment,
                 source: invitationSource,
                 workspaceReservationId: input.reservation.id,
               },
@@ -294,17 +296,5 @@ export class ReservationInvitations extends Context.Service<
         ),
       });
     })
-  );
-
-  /** The invitations over the live invitee and reservation stores. */
-  static Live = ReservationInvitations.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ReservationInvitees.Default,
-        WorkspaceReservationRepository.Default.pipe(
-          Layer.provide(WorkspaceDatabase.Default)
-        )
-      )
-    )
   );
 }
