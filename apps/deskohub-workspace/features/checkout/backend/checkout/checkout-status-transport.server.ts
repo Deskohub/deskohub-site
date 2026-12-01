@@ -3,10 +3,7 @@ import "server-only";
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Effect, Schema } from "effect";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
-import {
-  configuredPaymentProvider,
-  isMockPaymentEnabled,
-} from "@/features/checkout/backend/payment/payment-provider-selection";
+import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
@@ -45,6 +42,7 @@ export const loadCheckoutStatusRemotely = Effect.fn(
   const seatingMap = yield* SeatingMapReleaseGate.isOpen.pipe(
     Effect.provide(SeatingMapReleaseGate.Live)
   );
+  const provider = yield* checkoutPaymentProviderMode;
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(requestHeaders, locale),
     preview,
@@ -53,7 +51,7 @@ export const loadCheckoutStatusRemotely = Effect.fn(
         orderId,
         returnOutcome,
         ...(includeSupportContact !== undefined && { includeSupportContact }),
-        provider: isMockPaymentEnabled() ? configuredPaymentProvider() : "nexi",
+        provider,
         release: { seatingMap },
       }),
     "protected-reservation"

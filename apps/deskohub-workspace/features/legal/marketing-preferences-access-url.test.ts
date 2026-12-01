@@ -1,28 +1,33 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { Effect } from "effect";
-import { env } from "@/env";
-import {
+
+const syntheticBypassSecret = "synthetic-preferences-bypass-secret";
+let bypassSecret: string | undefined;
+
+const bypassModule = await import(
+  "@/features/checkout/backend/checkout/vercel-preview-protection-bypass"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/vercel-preview-protection-bypass",
+  () => ({
+    ...bypassModule,
+    readVercelPreviewProtectionBypassSecret: () => bypassSecret,
+  })
+);
+
+const {
   getMarketingPreferencesAccessUrl,
   getRuntimeMarketingPreferencesAccessUrl,
   getRuntimeMarketingPreferencesPlaceholderUrl,
-} from "./marketing-preferences-access-url";
-
-const syntheticBypassSecret = "synthetic-preferences-bypass-secret";
+} = await import("./marketing-preferences-access-url");
 
 /** Runs `run` on a preview deployment that has an automation bypass secret. */
 const withPreviewBypassSecret = async <A>(run: () => Promise<A>) => {
-  const previous = {
-    VERCEL_ENV: env.VERCEL_ENV,
-    VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-  };
-  Object.assign(env, {
-    VERCEL_ENV: "preview",
-    VERCEL_AUTOMATION_BYPASS_SECRET: syntheticBypassSecret,
-  });
+  bypassSecret = syntheticBypassSecret;
   try {
     return await run();
   } finally {
-    Object.assign(env, previous);
+    bypassSecret = undefined;
   }
 };
 

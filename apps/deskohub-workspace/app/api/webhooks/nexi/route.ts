@@ -8,9 +8,10 @@ import {
   nexiWebhookServiceLive,
 } from "@/features/checkout/backend/payment";
 import { processNexiWebhookOnBackend } from "@/features/checkout/backend/payment/nexi-webhook-transport.server";
-import { configuredPaymentProvider } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
+import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { defineWebhookRoute } from "@/shared/backend/service-route";
+import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { isParsedJson } from "@/shared/utils/parsed-json";
 
 const processWebhookRequest = Effect.fn("processNexiWebhookRequest")(function* (
@@ -82,6 +83,10 @@ export async function GET() {
   return NextResponse.json({
     status: "ok",
     endpoint: "/api/webhooks/nexi",
-    paymentProvider: configuredPaymentProvider(),
+    paymentProvider: (
+      await runWorkspaceEffect("checkout.payment-provider-settings")(
+        paymentProviderSettings
+      )
+    ).mode,
   });
 }
