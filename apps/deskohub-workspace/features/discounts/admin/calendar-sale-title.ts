@@ -1,4 +1,1 @@
-export {
-  formatCalendarSaleTitle,
-  untitledCalendarEventTitle,
-} from "@deskohub/workspace-domain/features/discounts/admin/calendar-sale-title";
+export { formatCalendarSaleTitle } from "@deskohub/workspace-domain/features/discounts/admin/calendar-sale-title";

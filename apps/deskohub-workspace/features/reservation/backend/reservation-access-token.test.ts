@@ -3,13 +3,13 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { Effect } from "effect";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import {
   createReservationAccessToken,
   openReservationAccessToken,
-} from "./reservation-access-token";
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
+import { Effect } from "effect";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 
 const secret = Buffer.alloc(32, 9);
 const orderId = workspaceReservationIdSchema.make("reservation-1");

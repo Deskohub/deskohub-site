@@ -2,7 +2,6 @@ export {
   formatMoney,
   type Money,
   MoneyPrecisionError,
-  type MoneyUnit,
   MoneyUnitMismatch,
   moneyCodec,
   moneyEquals,

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { spendCustomerRequestBudgets } from "@deskohub/workspace-backend/features/customer-api/customer-request-budget";
+import { RequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import {
   CurrentCustomerSession,
   CustomerAccountId,
@@ -14,9 +16,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { CustomerRequestOrigins } from "@/features/account/backend/auth/customer-request-origins.service";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import { accountAccessApiFailure } from "./customer-api-failure";
-import { spendCustomerRequestBudgets } from "./customer-request-budget";
 
 /**
  * Refuses, before any session lookup and on every method, a request that

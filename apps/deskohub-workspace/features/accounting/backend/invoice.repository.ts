@@ -5,7 +5,6 @@ import { Layer } from "effect";
 export type {
   IInvoiceRepository,
   Invoice,
-  InvoiceRepositoryError,
   ManualInvoiceIssuance,
   ReservationInvoice,
   UnreadableInvoice,
