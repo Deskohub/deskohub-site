@@ -1,6 +1,6 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getShareableSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import {
   getUnprefixedPagePath,
   getWorkspacePageUrl,

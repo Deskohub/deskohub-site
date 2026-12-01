@@ -1,23 +1,23 @@
 "use client";
 
-import type { CoworkReservationInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { useMemo } from "react";
 import {
   isCoworkAdvertisedPrice,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
-import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
-import type { CanonicalPromotionCode } from "@/features/discounts";
-import type { Locale } from "@/features/i18n";
-import { useAdvertisedOptionPrices } from "@/features/reservation/components/use-advertised-option-prices";
-import { useAdvertisedPrices } from "@/features/reservation/components/use-advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   coworkTierOptions,
   findCoworkAdvertisedPriceRequest,
   getCoworkAddOnAmount,
   getCoworkCoffeeAdvertisedPriceRequest,
   getCoworkFormAdvertisedPriceRequests,
-} from "@/features/reservation/cowork-advertised-price";
+} from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import type { CoworkReservationInput } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { useMemo } from "react";
+import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
+import type { CanonicalPromotionCode } from "@/features/discounts";
+import type { Locale } from "@/features/i18n";
+import { useAdvertisedOptionPrices } from "@/features/reservation/components/use-advertised-option-prices";
+import { useAdvertisedPrices } from "@/features/reservation/components/use-advertised-price";
 import { formatMoney, type Money } from "@/shared/money/money";
 
 type CoworkPriceSelection = Pick<

@@ -9,6 +9,10 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import type {
+  AdvertisedPrice,
+  AdvertisedPriceRequest,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   meetingRoomReservationDefaultValues,
   normalizedMeetingRoomReservationOrderSchema,
@@ -24,10 +28,6 @@ import {
 } from "@testing-library/react";
 import { Schema } from "effect";
 import type { ComponentProps } from "react";
-import type {
-  AdvertisedPrice,
-  AdvertisedPriceRequest,
-} from "@/features/checkout/advertised-price";
 import { getMeetingRoomCheckoutSummary } from "@/features/checkout/checkout-summary-meeting-room";
 import {
   getWorkspaceMeetingRoomPriceForDuration,

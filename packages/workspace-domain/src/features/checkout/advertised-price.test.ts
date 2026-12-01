@@ -1,12 +1,11 @@
-import "@/shared/polyfills/temporal";
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Option, Schema } from "effect";
 import {
   advertisedPriceRequestBatchSize,
   advertisedPriceRequestSchema,
   advertisedPriceRequestsSchema,
-} from "./advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Option, Schema } from "effect";
 
 const decodeRequest = Schema.decodeUnknownOption(advertisedPriceRequestSchema, {
   onExcessProperty: "error",

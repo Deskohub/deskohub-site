@@ -1,20 +1,20 @@
 import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
 import { checkoutSummarySchema } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
+import {
+  getWorkspaceProductKey,
+  type WorkspaceProductIdentity,
+} from "@deskohub/workspace-domain/features/checkout/product-identity";
+import { coworkReservationQuoteSchema } from "@deskohub/workspace-domain/features/checkout/reservation-quote-cowork";
+import { meetingRoomReservationQuoteSchema } from "@deskohub/workspace-domain/features/checkout/reservation-quote-meeting-room";
+import { officeReservationQuoteSchema } from "@deskohub/workspace-domain/features/checkout/reservation-quote-office";
+import { tableReservationQuoteSchema } from "@deskohub/workspace-domain/features/checkout/reservation-quote-table";
+import { canonicalPromotionCodeSchema } from "@deskohub/workspace-domain/features/discounts/contracts";
 import { coworkAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { officeAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { tableAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Schema } from "effect";
-import {
-  getWorkspaceProductKey,
-  type WorkspaceProductIdentity,
-} from "@/features/checkout/product-identity";
-import { coworkReservationQuoteSchema } from "@/features/checkout/reservation-quote-cowork";
-import { meetingRoomReservationQuoteSchema } from "@/features/checkout/reservation-quote-meeting-room";
-import { officeReservationQuoteSchema } from "@/features/checkout/reservation-quote-office";
-import { tableReservationQuoteSchema } from "@/features/checkout/reservation-quote-table";
-import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
-import type { Money } from "@/shared/money/money";
 
 const advertisedPriceRequestBaseSchema = Schema.Struct({
   locale: Schema.Literals(locales),

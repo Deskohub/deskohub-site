@@ -1,4 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import {
+  getCoworkPageOfferings,
+  getMeetingRoomPageOfferings,
+  getOfficePageOfferings,
+} from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Schema } from "effect";
 import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
 import {
@@ -8,9 +16,6 @@ import {
   getWorkspaceProductCoffeeLinePriceForTier,
   workspaceProductWorkstationAddonPrice,
 } from "@/features/checkout/product-catalog";
-import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import { getMeetingRoomDurationAdvertisedPriceRequests } from "@/features/reservation/meeting-room-advertised-price";
-import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
 import { currencyCZK } from "@/shared/money/currencies";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
@@ -18,11 +23,6 @@ import {
   advertiseMeetingRoom,
   advertiseOffice,
 } from "./advertised-price.test-utils";
-import {
-  getCoworkPageOfferings,
-  getMeetingRoomPageOfferings,
-  getOfficePageOfferings,
-} from "./reservation-page-offerings";
 
 const date = "2099-07-30";
 

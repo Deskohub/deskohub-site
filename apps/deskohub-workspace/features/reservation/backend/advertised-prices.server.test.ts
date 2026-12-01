@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
-import { Deferred, Effect, Fiber, Layer, Option, Queue } from "effect";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestBatchSize,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Deferred, Effect, Fiber, Layer, Option, Queue } from "effect";
 
 mock.module("server-only", () => ({}));
 

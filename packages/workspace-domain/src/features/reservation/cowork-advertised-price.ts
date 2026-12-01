@@ -1,23 +1,23 @@
-import { getCoworkAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { Match } from "effect";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import {
   type CoworkAdvertisedPrice,
   type CoworkAdvertisedPriceRequest,
   getAdvertisedProductAmount,
   isCoworkAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   type WorkspaceCoworkCurrentTier,
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
   workspaceProductMonitorOptions,
-} from "@/features/checkout/product-catalog";
-import type { CanonicalPromotionCode } from "@/features/discounts";
-import type { Locale } from "@/features/i18n";
+} from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
 import type {
   AdvertisedOptionFamily,
   AdvertisedOptionPrices,
-} from "@/features/reservation/advertised-option-prices";
+} from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
+import { getCoworkAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { Match } from "effect";
 
 type CoworkAdvertisedPriceOfferSelection = {
   readonly entryTier: WorkspaceCoworkCurrentTier;

@@ -3,8 +3,8 @@ import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestEquals,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
-import type { Money } from "@/shared/money/money";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 
 /** The amount an option's card shows, with its price before the sale. */
 type AdvertisedOptionAmount = {

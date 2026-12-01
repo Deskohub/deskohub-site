@@ -1,6 +1,7 @@
 import "server-only";
 
 import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
+import { getPublicOfferingAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import {
   getTableAdvertisedPriceReservation,
   getTableReservationProductIdentity,
@@ -9,7 +10,6 @@ import { Effect } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
-import { getPublicOfferingAdvertisedPrice } from "@/features/checkout/public-offerings";
 import type { Locale } from "@/features/i18n";
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
 import { getTableFollowingHourAmount } from "@/features/team-table/team-table-hourly-price";

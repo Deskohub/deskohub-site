@@ -1,26 +1,26 @@
-import { Option, Schema } from "effect";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import {
   getAdvertisedProductAmount,
   isMeetingRoomAdvertisedPrice,
   type MeetingRoomAdvertisedPrice,
   type MeetingRoomAdvertisedPriceRequest,
-} from "@/features/checkout/advertised-price";
-import type { CanonicalPromotionCode } from "@/features/discounts";
-import type { Locale } from "@/features/i18n";
-import type { AdvertisedOptionFamily } from "@/features/reservation/advertised-option-prices";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
+import type { AdvertisedOptionFamily } from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
 import {
   getMeetingRoomReservationDurationKey,
   type MeetingRoomReservationDurationKey,
   meetingRoomReservationDurations,
-} from "@/features/reservation/meeting-room-reservation-duration";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import {
   getMeetingRoomLastServiceDate,
   getMeetingRoomReservationInterval,
-} from "@/features/reservation/meeting-room-reservation-time";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-time";
 import {
   localDateTimeSchema,
   plainDateStringSchema,
-} from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Option, Schema } from "effect";
 
 const decodeLocalDateTime = Schema.decodeUnknownOption(localDateTimeSchema);
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);

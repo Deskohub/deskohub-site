@@ -1,3 +1,4 @@
+import { loadAdvisoryOfficeSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-advisory-seat-capacity";
 import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Effect, Match, Option, Schema } from "effect";
 import {
@@ -5,7 +6,6 @@ import {
   workspaceCoworkCurrentTiers,
 } from "@/features/checkout/product-catalog";
 import { m } from "@/features/i18n";
-import { loadAdvisoryOfficeSeatCapacity } from "@/features/office/backend/office-advisory-seat-capacity";
 import {
   ensureCoworkStayOpen,
   ensureOfficeOpen,

@@ -1,9 +1,9 @@
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
   getWorkspaceTableProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import { type Locale, m } from "@/features/i18n";
 import {
   type WorkspaceReservationKind,

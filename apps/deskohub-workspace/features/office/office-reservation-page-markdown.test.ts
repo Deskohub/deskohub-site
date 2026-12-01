@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { officeReservationMaximumDurationHours } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import {
   advertisedCatalogOfferings,
   catalogPriceLines,

@@ -8,13 +8,13 @@ import {
   mock,
   test,
 } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestBatchSize,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
