@@ -34,14 +34,14 @@ describe("teamTableOfferSummary", () => {
     expect(teamTableOfferSummary([])).toBeUndefined();
   });
 
-  test("sorts seat counts and computes minimum base price dynamically", () => {
+  test("sorts seat counts and takes the lowest first-hour price", () => {
     const summary = teamTableOfferSummary([
       makeOffering(4, 320),
       makeOffering(2, 160),
     ]);
     expect(summary).toEqual({
       seatCounts: [2, 4],
-      minBasePrice: czk(120),
+      minFirstHourPrice: czk(160),
     });
   });
 });
@@ -65,7 +65,7 @@ describe("teamTableBookingHref and date preselection", () => {
 });
 
 describe("CoworkTeamTableCta", () => {
-  test("renders accessible button with dynamic seats and formatted min base price, and invokes onPress", () => {
+  test("renders accessible button with dynamic seats and formatted lowest first-hour price, and invokes onPress", () => {
     const summary = teamTableOfferSummary([
       makeOffering(4, 320),
       makeOffering(2, 160),
@@ -102,7 +102,7 @@ describe("CoworkTeamTableCta", () => {
     expect(serialized).toContain(
       `"variant":"caption","tone":"muted","children":${JSON.stringify(
         m.booking_cowork_team_table_from_price(
-          { price: formatMoney(czk(120), "en-US") },
+          { price: formatMoney(czk(160), "en-US") },
           { locale: "en-US" }
         )
       )}`

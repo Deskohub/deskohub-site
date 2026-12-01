@@ -71,7 +71,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.3 Giá văn phòng riêng được tính cho mỗi ngày đã chọn, bằng giá văn phòng theo ngày cộng giá theo ngày cho mỗi chỗ đã xác nhận. Giá phòng họp tương ứng với sản phẩm một giờ, bốn giờ hoặc cả ngày đã chọn.",
       "5.4 Giảm giá chỉ được áp dụng khi được nêu trong phần tóm tắt đơn hàng. Nếu giá hoặc mức giảm giá áp dụng được thay đổi trước khi bắt đầu thanh toán, Bên Cung cấp sẽ hiển thị phần tóm tắt mới và yêu cầu Khách hàng xác nhận lại.",
       "5.5 Giá mặt bằng cho sự kiện được thỏa thuận riêng được xác định trong báo giá tùy theo tính chất của sự kiện.",
-      "5.6 Giá Bàn nhóm gồm phí cơ bản và phí sử dụng theo thời gian. Mức phí cơ bản và đơn giá theo giờ đều phụ thuộc vào kích cỡ bàn. Phí sử dụng được tính theo tỷ lệ cho từng khoảng 15 phút. Giá chưa bao gồm cà phê.",
+      "5.6 Giá Bàn nhóm phụ thuộc vào kích cỡ bàn và được nêu dưới dạng giá cho giờ đầu tiên và đơn giá cho mỗi giờ tiếp theo. Giá giờ đầu tiên gồm một khoản phí đặt chỗ cố định và phí sử dụng cho bốn khoảng 15 phút. Mỗi 15 phút tiếp theo có giá bằng một phần tư đơn giá mỗi giờ tiếp theo. Lượt đặt chỗ ngắn hơn một giờ được tính khoản phí đặt chỗ cố định và các khoảng 15 phút của lượt đó, nên có giá thấp hơn giá giờ đầu tiên. Giá chưa bao gồm cà phê.",
     ],
   },
   {

@@ -1096,7 +1096,23 @@
   "booking_checkout_line_team_table": "टीम टेबल",
   "booking_team_table_for_seats": "सीटों की संख्या: {seats}",
   "booking_team_table_size": "टेबल का आकार",
-  "booking_team_table_rate": "{base} + {hourly}/घंटा",
+  "booking_team_table_first_hour_rate": "पहले घंटे के लिए {price}",
+  "booking_team_table_following_hour_rate": "+ हर अगले घंटे के लिए {price}",
+  "booking_team_table_billing_note": "बिलिंग 15 मिनट के हिसाब से होती है। 1 घंटे से कम की बुकिंग सस्ती पड़ती है।",
+  "booking_team_table_first_hour_line": "पहला घंटा",
+  "booking_team_table_additional_time_line": "अतिरिक्त समय · {duration}",
+  "booking_team_table_short_booking_line": "टीम टेबल · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} घंटा",
+        "countPlural=other": "{count} घंटे"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} मिनट",
   "booking_team_table_start": "शुरू होने का समय",
   "booking_team_table_end": "खत्म होने का समय",
   "booking_team_table_next_day": "अगले दिन {time}",
@@ -1107,8 +1123,6 @@
   "reservations_table_invitee_added": "बुकिंग में {email} जोड़ दिया गया है।",
   "reservations_table_invitee_closed": "पुष्ट टीम टेबल बुकिंग में ही मेहमान जोड़ सकते हैं, और वह भी बुकिंग खत्म होने से पहले।",
   "reservations_table_invitee_capacity": "सभी सीटें भर गई हैं।",
-  "booking_team_table_base_fee": "बुकिंग का मूल शुल्क",
-  "booking_team_table_usage_fee": "इस्तेमाल का शुल्क",
   "reservations_table_invitee_duplicate": "यह ईमेल पता पहले से बुकिंग में है।",
   "booking_team_table_date_unavailable": "इस तारीख़ को इस आकार की कोई टेबल खाली नहीं है।",
   "booking_team_table_no_times": "इस तारीख़ को कोई समय खाली नहीं है।",

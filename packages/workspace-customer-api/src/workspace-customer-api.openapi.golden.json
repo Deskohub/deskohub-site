@@ -12346,6 +12346,9 @@
                 },
                 "advertisedPrice": {
                   "$ref": "#/components/schemas/CustomerAdvertisedPrice"
+                },
+                "followingHourPrice": {
+                  "$ref": "#/components/schemas/Money"
                 }
               },
               "required": ["product", "name", "price", "advertisedPrice"],

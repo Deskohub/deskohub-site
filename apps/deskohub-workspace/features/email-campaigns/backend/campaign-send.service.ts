@@ -22,7 +22,7 @@ import type { Locale } from "@/features/i18n";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import type { WorkspaceUrlConfigError } from "@/shared/backend/config/workspace-url.config";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { currentInstant } from "@/shared/utils/temporal";
 import type { AudienceFilter } from "../audience-filter";
 import {
@@ -590,33 +590,38 @@ export class CampaignSendService extends Context.Service<
    * operations, and every endpoint and page sharing the runtime keeps
    * working.
    */
-  static Live = this.perOperation(
-    this.Default.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          CampaignService.Default,
-          CampaignAudienceService.Default,
-          CampaignRecipientService.Default.pipe(
-            Layer.provide(AudienceFactsService.Default),
-            Layer.provide(
-              Layer.mergeAll(
-                CampaignCandidateRepository.Default,
-                WorkspaceDotyposLayer
-              )
+  static Live = Layer.unwrap(
+    Effect.gen(function* () {
+      // The runtime's publisher, captured so each operation sends with it.
+      const publisher = Layer.succeed(QueuePublisher, yield* QueuePublisher);
+      return CampaignSendService.perOperation(
+        CampaignSendService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              CampaignService.Default,
+              CampaignAudienceService.Default,
+              CampaignRecipientService.Default.pipe(
+                Layer.provide(AudienceFactsService.Default),
+                Layer.provide(
+                  Layer.mergeAll(
+                    CampaignCandidateRepository.Default,
+                    WorkspaceDotyposLayer
+                  )
+                )
+              ),
+              CampaignConfirmationCodeService.Default.pipe(
+                Layer.provide(NodeCrypto.layer)
+              ),
+              CampaignEmailConfig.Default,
+              CampaignSendQueueService.Default,
+              WorkspaceEmailLayer
             )
           ),
-          CampaignConfirmationCodeService.Default.pipe(
-            Layer.provide(NodeCrypto.layer)
-          ),
-          CampaignEmailConfig.Default,
-          CampaignSendQueueService.Default.pipe(
-            Layer.provide(VercelQueuePublisher)
-          ),
-          WorkspaceEmailLayer
+          Layer.provide(WorkspaceDatabase.Default),
+          Layer.provide(publisher)
         )
-      ),
-      Layer.provide(WorkspaceDatabase.Default)
-    )
+      );
+    })
   );
 }
 

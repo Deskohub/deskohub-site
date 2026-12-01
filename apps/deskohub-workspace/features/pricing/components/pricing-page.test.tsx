@@ -195,16 +195,51 @@ describe("PricingPage", () => {
       (script) => JSON.parse(script.textContent ?? "null")
     ).find((data) => data.name === "Team Table");
 
-    expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
-    expect(text).toContain("Table for 6 · CZK 360 to reserve + CZK 120/hour");
+    const firstHourLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableFirstHourLabel({}, { locale: "en-US" })
+    );
+    expect(firstHourLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(32_000), "en-US")
+    );
+    expect(firstHourLabel?.parentElement?.nextElementSibling?.textContent).toBe(
+      m.reservationTableFollowingHourPrice(
+        { price: formatMoney(currencyCZK(8_000), "en-US") },
+        { locale: "en-US" }
+      )
+    );
+    expect(text).toContain(
+      m.reservationTableFollowingHourPrice(
+        { price: "CZK 80" },
+        { locale: "en-US" }
+      )
+    );
+    expect(text).toContain(
+      `CZK 480${m.reservationTableFirstHourLabel({}, { locale: "en-US" })}`
+    );
+    expect(text).toContain(
+      m.reservationTableFollowingHourPrice(
+        { price: "CZK 120" },
+        { locale: "en-US" }
+      )
+    );
     expect(text).toContain("CZK 256 (regular price CZK 320)");
     expect(visibleLinks(html)).toContain("/en-US/reservation/table");
     expect(schema?.offers).toMatchObject([
       {
         price: 256,
-        priceSpecification: [{ price: 240 }, { price: 80, unitCode: "HUR" }],
+        priceSpecification: [
+          { price: 320, referenceQuantity: { value: 1, unitCode: "HUR" } },
+          { price: 80, unitCode: "HUR" },
+        ],
       },
-      { priceSpecification: [{ price: 360 }, { price: 120, unitCode: "HUR" }] },
+      {
+        priceSpecification: [
+          { price: 480, referenceQuantity: { value: 1, unitCode: "HUR" } },
+          { price: 120, unitCode: "HUR" },
+        ],
+      },
     ]);
   });
 
@@ -236,7 +271,26 @@ describe("PricingPage", () => {
     ).filter((data) => data.name === "Team Table");
 
     const text = (document.body.textContent ?? "").replace(/\s+/g, " ");
-    expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
+    const firstHourLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableFirstHourLabel({}, { locale: "en-US" })
+    );
+    expect(firstHourLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(32_000), "en-US")
+    );
+    expect(firstHourLabel?.parentElement?.nextElementSibling?.textContent).toBe(
+      m.reservationTableFollowingHourPrice(
+        { price: formatMoney(currencyCZK(8_000), "en-US") },
+        { locale: "en-US" }
+      )
+    );
+    expect(text).toContain(
+      m.reservationTableFollowingHourPrice(
+        { price: "CZK 80" },
+        { locale: "en-US" }
+      )
+    );
     expect(text).toContain("CZK 256 (regular price CZK 320)");
     expect(services).toMatchObject([
       {
@@ -244,7 +298,10 @@ describe("PricingPage", () => {
           {
             price: 256,
             priceSpecification: [
-              { price: 240 },
+              {
+                price: 320,
+                referenceQuantity: { value: 1, unitCode: "HUR" },
+              },
               { price: 80, unitCode: "HUR" },
             ],
           },

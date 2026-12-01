@@ -5,6 +5,7 @@ import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-
 import { ReferralReleaseGateForRun } from "@/features/referrals/referral-release-gate-run";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { OvernightStayReleaseGateForRun } from "@/features/reservation/backend/overnight-stay-release-gate-run";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { CustomerCheckoutOperations } from "./customer-checkout-operations.service";
 
 const liveCheckoutLayers = {
@@ -12,9 +13,11 @@ const liveCheckoutLayers = {
    * Holds, discount codes, price acceptance and the author check, built
    * over the request's release gates and referral updates.
    */
-  operations: CustomerCheckoutOperations.Default,
+  operations: CustomerCheckoutOperations.Default.pipe(
+    Layer.provide(VercelQueuePublisher)
+  ),
   /** Submits a checkout for payment. */
-  checkout: CheckoutService.Live,
+  checkout: CheckoutService.Live.pipe(Layer.provide(VercelQueuePublisher)),
   /**
    * The shared advisory snapshots that give an office selection its seat
    * maximum, as the quote read them.

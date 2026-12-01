@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { NextResponse } from "next/server";
 import {
   NexiWebhookProcessingError,
@@ -9,6 +9,7 @@ import {
 } from "@/features/checkout/backend/payment";
 import { processNexiWebhookOnBackend } from "@/features/checkout/backend/payment/nexi-webhook-transport.server";
 import { configuredPaymentProvider } from "@/features/checkout/backend/payment/payment-provider-selection";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWebhookRoute } from "@/shared/backend/service-route";
 import { isParsedJson } from "@/shared/utils/parsed-json";
 
@@ -37,7 +38,11 @@ const processWebhookRequest = Effect.fn("processNexiWebhookRequest")(function* (
     ? remote.value
     : yield* Effect.flatMap(NexiWebhookService, (webhooks) =>
         webhooks.processNotification(payload)
-      ).pipe(Effect.provide(nexiWebhookServiceLive));
+      ).pipe(
+        Effect.provide(
+          nexiWebhookServiceLive.pipe(Layer.provide(VercelQueuePublisher))
+        )
+      );
   yield* Effect.annotateLogsScoped(nexiWebhookResultLogFields(result));
   yield* Effect.logInfo("Nexi webhook request processed");
 

@@ -64,8 +64,18 @@ describe("llmsTxtMarkdown", () => {
     );
 
     expect(teamTableLinks).toEqual([teamTable]);
-    expect(markdownPlainText(markdown)).toContain(
-      "Team Table · Table for 4 · CZK 240 to reserve + CZK 80/hour"
+    const text = markdownPlainText(markdown);
+    expect(text).toContain(
+      m.reservationTableFirstHourPrice(
+        { price: "CZK 320" },
+        { locale: "en-US" }
+      )
+    );
+    expect(text).toContain(
+      m.reservationTableFollowingHourPrice(
+        { price: "CZK 80" },
+        { locale: "en-US" }
+      )
     );
   });
 

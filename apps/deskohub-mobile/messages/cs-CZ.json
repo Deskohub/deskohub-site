@@ -1105,7 +1105,24 @@
   "booking_checkout_line_team_table": "Týmový stůl",
   "booking_team_table_for_seats": "Stůl pro {seats}",
   "booking_team_table_size": "Velikost stolu",
-  "booking_team_table_rate": "{base} + {hourly}/hod.",
+  "booking_team_table_first_hour_rate": "{price} za první hodinu",
+  "booking_team_table_following_hour_rate": "+ {price} za každou další hodinu",
+  "booking_team_table_billing_note": "Účtujeme po 15 minutách. Rezervace kratší než 1 hodina vyjde levněji.",
+  "booking_team_table_first_hour_line": "První hodina",
+  "booking_team_table_additional_time_line": "Další čas · {duration}",
+  "booking_team_table_short_booking_line": "Týmový stůl · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} h",
+        "countPlural=few": "{count} h",
+        "countPlural=other": "{count} h"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} min",
   "booking_team_table_start": "Čas začátku",
   "booking_team_table_end": "Čas konce",
   "booking_team_table_next_day": "{time} následující den",
@@ -1116,8 +1133,6 @@
   "reservations_table_invitee_added": "Adresa {email} byla přidána k rezervaci.",
   "reservations_table_invitee_closed": "Hosty můžeš přidat jen k potvrzené rezervaci týmového stolu, dokud neskončí.",
   "reservations_table_invitee_capacity": "Všechna místa jsou obsazená.",
-  "booking_team_table_base_fee": "Poplatek za rezervaci",
-  "booking_team_table_usage_fee": "Poplatek za dobu využití",
   "reservations_table_invitee_duplicate": "Tato e-mailová adresa už je u rezervace uvedená.",
   "booking_team_table_date_unavailable": "V tento den není stůl této velikosti volný.",
   "booking_team_table_no_times": "Na tento den už nejsou volné časy.",
