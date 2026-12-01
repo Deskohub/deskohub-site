@@ -18,7 +18,6 @@ import {
 import {
   type AdministrationReservationListInput,
   AdministrationService,
-  getAdministrationReservationOverview,
 } from "./administration.service";
 import { bookingListQuery } from "./booking-list-query";
 import type { AdminDotyposCustomer } from "./customer-identity";
@@ -44,6 +43,18 @@ import {
 import { reservationListQuery } from "./reservation-list-query";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import {
+  countAdministrationReservationsNeedingRefund,
+  listAdministrationBookings,
+  listAdministrationReservations,
+  loadAdministrationBookingBreadcrumb,
+  loadAdministrationBookingDetail,
+  loadAdministrationReservationDetail,
+  loadAdministrationReservationProduct,
+  readAdministrationOverview,
+  readAdministrationReservationActivity,
+  readAdministrationReservationOverview,
+} from "./reservation-reads-transport.server";
+import {
   decodeDotyposCustomerRouteId,
   decodeDotyposReservationRouteId,
   decodeNexiOperationRouteId,
@@ -57,62 +68,68 @@ const decodeCustomerReservationsPage = getSearchParamsDecoder(
   Schema.Struct({ reservationsPage: listPageParam })
 );
 
-/** Runs an administration page query against the administration service. */
+/** Runs an administration page read where the transport places it. */
 const runAdministration = <A, E>(
   operation: string,
-  query: Effect.Effect<
+  read: (
+    locale: Locale
+  ) => Effect.Effect<A, E | AdministrationRecordNotFound, CurrentAdministrator>
+) =>
+  getRequestLocale().then((locale) =>
+    runAdministrationPage(operation, read(locale), Layer.empty)
+  );
+
+/** Runs a read whose local side needs the administration service provided. */
+const runAdministrationService = <A, E>(
+  operation: string,
+  read: Effect.Effect<
     A,
     E | AdministrationRecordNotFound,
     AdministrationService | CurrentAdministrator
   >
-) => runAdministrationPage(operation, query, AdministrationService.Live);
+) => runAdministrationPage(operation, read, AdministrationService.Live);
 
+/** Fails as not found where a read answers null. */
+const found = <A>(value: A | null) =>
+  value === null
+    ? Effect.fail(new AdministrationRecordNotFound())
+    : Effect.succeed(value);
+
+/** The Overview's local source, read once per request. */
 const loadAdministrationOverviewSource = cache(() =>
-  runAdministration(
+  runAdministrationService(
     "administration.overview-source",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOverviewSource();
-    })
+    Effect.flatMap(AdministrationService, (administration) =>
+      administration.loadOverviewSource()
+    )
   )
 );
 
-export const loadAdministrationOverview = async () => {
-  const source = await loadAdministrationOverviewSource();
-  return runAdministration(
-    "administration.overview",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOverview(source);
-    })
+const overviewSource = Effect.promise(() => loadAdministrationOverviewSource());
+
+export const loadAdministrationOverview = () =>
+  runAdministration("administration.overview", (locale) =>
+    readAdministrationOverview(locale, overviewSource)
   );
-};
 
 export const loadAdministrationRefundAttention = cache(() =>
   runAdministration(
     "administration.refund-attention",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.countReservationsNeedingRefund();
-    })
+    countAdministrationReservationsNeedingRefund
   )
 );
 
 export const loadAdministrationReservationActivity = cache(() =>
   runAdministration(
     "administration.reservation-activity",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.loadReservationActivity();
-    })
+    readAdministrationReservationActivity
   )
 );
 
-export const loadAdministrationReservationOverview = async () => {
-  return getAdministrationReservationOverview(
-    await loadAdministrationOverviewSource()
+export const loadAdministrationReservationOverview = () =>
+  runAdministration("administration.reservation-overview", (locale) =>
+    readAdministrationReservationOverview(locale, overviewSource)
   );
-};
 
 const getAdministrationReservationListInput = (
   searchParams: AdministrationSearchParams
@@ -132,14 +149,10 @@ const loadAdministrationReservationList = async (
     input,
     isAdminPassViewsOpen(),
   ]);
-  return runAdministration(
-    "administration.reservations",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listReservations({
-        ...resolvedInput,
-        ...(includePassDays && { includePassDays: true }),
-      });
+  return runAdministration("administration.reservations", (locale) =>
+    listAdministrationReservations(locale, {
+      ...resolvedInput,
+      ...(includePassDays && { includePassDays: true }),
     })
   );
 };
@@ -154,12 +167,11 @@ export const loadAdministrationReservationsPage = (
 export const loadAdministrationReservation = cache((id: string) =>
   runAdministration(
     "administration.reservation",
-    Effect.gen(function* () {
+    Effect.fn(function* (locale) {
       const reservationId = yield* decodeWorkspaceReservationRouteId(id);
-      const administration = yield* AdministrationService;
-      const detail = yield* administration.loadReservation(reservationId);
-      if (!detail) return yield* new AdministrationRecordNotFound();
-      return detail;
+      return yield* found(
+        yield* loadAdministrationReservationDetail(locale, reservationId)
+      );
     })
   )
 );
@@ -168,11 +180,10 @@ export const loadAdministrationReservationBreadcrumbLabel = cache(
   async (id: string, locale: Locale) => {
     const product = await runAdministration(
       "administration.reservation-breadcrumb",
-      Effect.gen(function* () {
-        const reservationId = yield* decodeWorkspaceReservationRouteId(id);
-        const administration = yield* AdministrationService;
-        return yield* administration.loadReservationProduct(reservationId);
-      })
+      (requestLocale) =>
+        Effect.flatMap(decodeWorkspaceReservationRouteId(id), (reservationId) =>
+          loadAdministrationReservationProduct(requestLocale, reservationId)
+        )
     );
     return product && getAdministrationReservationProductTitle(product, locale);
   }
@@ -186,12 +197,8 @@ const loadAdministrationBookingList = async (
   input: ReturnType<typeof getAdministrationBookingListInput>
 ) => {
   const resolvedInput = await input;
-  return runAdministration(
-    "administration.bookings",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listBookings(resolvedInput);
-    })
+  return runAdministration("administration.bookings", (locale) =>
+    listAdministrationBookings(locale, resolvedInput)
   );
 };
 
@@ -205,12 +212,11 @@ export const loadAdministrationBookingsPage = (
 export const loadAdministrationBooking = cache((id: string) =>
   runAdministration(
     "administration.booking",
-    Effect.gen(function* () {
+    Effect.fn(function* (locale) {
       const bookingId = yield* decodeDotyposReservationRouteId(id);
-      const administration = yield* AdministrationService;
-      const detail = yield* administration.loadBooking(bookingId);
-      if (!detail) return yield* new AdministrationRecordNotFound();
-      return detail;
+      return yield* found(
+        yield* loadAdministrationBookingDetail(locale, bookingId)
+      );
     })
   )
 );
@@ -219,11 +225,10 @@ export const loadAdministrationBookingBreadcrumbLabel = cache(
   async (id: string, locale: Locale) => {
     const breadcrumb = await runAdministration(
       "administration.booking-breadcrumb",
-      Effect.gen(function* () {
-        const bookingId = yield* decodeDotyposReservationRouteId(id);
-        const administration = yield* AdministrationService;
-        return yield* administration.loadBookingBreadcrumb(bookingId);
-      })
+      (requestLocale) =>
+        Effect.flatMap(decodeDotyposReservationRouteId(id), (bookingId) =>
+          loadAdministrationBookingBreadcrumb(requestLocale, bookingId)
+        )
     );
     return breadcrumb
       ? (breadcrumb.tableName ??
@@ -380,7 +385,7 @@ const loadAdministrationOrderList = async (
 ) => {
   const resolvedRange = await range;
   const locale = await getRequestLocale();
-  return runAdministration(
+  return runAdministrationService(
     "administration.orders",
     listPaymentOrders(locale, {
       fromTime: resolvedRange.fromTime,
@@ -399,7 +404,7 @@ export const loadAdministrationOrdersPage = (
 
 export const loadAdministrationOrder = cache(async (orderId: string) => {
   const locale = await getRequestLocale();
-  return runAdministration(
+  return runAdministrationService(
     "administration.order",
     Effect.flatMap(decodeNexiOrderRouteId(orderId), (decodedOrderId) =>
       loadPaymentOrder(locale, decodedOrderId)
@@ -416,7 +421,7 @@ const loadAdministrationOperationList = async (
 ) => {
   const query = await criteria;
   const locale = await getRequestLocale();
-  return runAdministration(
+  return runAdministrationService(
     "administration.operations",
     listPaymentOperations(locale, {
       fromTime: query.fromTime,
@@ -438,7 +443,7 @@ export const loadAdministrationOperationsPage = (
 export const loadAdministrationOperation = cache(
   async (operationId: string) => {
     const locale = await getRequestLocale();
-    return runAdministration(
+    return runAdministrationService(
       "administration.operation",
       Effect.flatMap(
         decodeNexiOperationRouteId(operationId),

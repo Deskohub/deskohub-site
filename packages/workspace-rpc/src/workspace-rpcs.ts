@@ -2,8 +2,11 @@ import { AccountRpcs } from "./account";
 import { AccountDataExportRpcs } from "./account-data-export";
 import { AdminAccessRpcs } from "./admin-access";
 import { AdminCustomersRpcs } from "./admin-customers";
+import { AdminDiscountsRpcs } from "./admin-discounts";
 import { AdminEmailsRpcs } from "./admin-emails";
+import { AdminPassesRpcs } from "./admin-passes";
 import { AdminPaymentsRpcs } from "./admin-payments";
+import { AdminReservationsRpcs } from "./admin-reservations";
 import { AvatarRpcs } from "./avatar";
 import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
@@ -27,8 +30,11 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   AccountDataExportRpcs,
   AdminAccessRpcs,
   AdminCustomersRpcs,
+  AdminDiscountsRpcs,
+  AdminPassesRpcs,
   AdminEmailsRpcs,
   AdminPaymentsRpcs,
+  AdminReservationsRpcs,
   AvatarRpcs,
   CapabilitiesRpcs,
   CheckoutRpcs,

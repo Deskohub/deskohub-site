@@ -3,6 +3,7 @@ import "@/shared/polyfills/temporal";
 import { describe, expect, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
+import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { Effect, Layer } from "effect";
 import type { WorkspaceProductTarget } from "@/features/discounts/product-target";
 import {
@@ -16,7 +17,6 @@ import {
 } from "@/shared/testing/workspace-recording-database.test-utils";
 import { storedDiscountIdSchema } from "../persistence-contracts";
 import type { CreateDiscountAdminInput } from "./contracts";
-import { DiscountAdministration } from "./discount-administration.service";
 
 const discountId = storedDiscountIdSchema.make(
   "01980000-0000-7000-8000-000000000001"

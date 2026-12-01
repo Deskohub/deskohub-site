@@ -107,7 +107,7 @@ const deploymentNexi = Layer.unwrap(
  * checkout does, so a host without them still starts and only these reads
  * fail.
  */
-const paymentAdministrationPerCall = Layer.effect(
+export const paymentAdministrationPerCall = Layer.effect(
   PaymentAdministrationService,
   Effect.gen(function* () {
     const database = yield* Effect.context<WorkspaceDatabase>();

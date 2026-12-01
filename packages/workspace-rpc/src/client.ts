@@ -41,6 +41,18 @@ import type {
   AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
+  AdminDiscountCodeRequest,
+  AdminDiscountCustomerRequest,
+  AdminDiscountMutationRequest,
+  AdminVoucherRequest,
+} from "./admin-discounts";
+import type {
+  AdminCustomerPassesRequest,
+  AdminPassListRequest,
+  AdminPassRequest,
+  AdminReservationPassLinksRequest,
+} from "./admin-passes";
+import type {
   FioManualRefundRequest,
   FioOrderMovementsRequest,
   FioSettlementQueueRequest,
@@ -49,6 +61,14 @@ import type {
   StaffOrderListRequest,
   StaffOrderRequest,
 } from "./admin-payments";
+import type {
+  AdminBookingListRequest,
+  AdminBookingRequest,
+  AdminReservationExportRequest,
+  AdminReservationListRequest,
+  AdminReservationLookupRequest,
+  AdminReservationRequest,
+} from "./admin-reservations";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
@@ -522,6 +542,108 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerExportRequest.Type
       ) =>
         withBackendFailures(client("AdminCustomers.exportCustomers", payload)),
+      getAdministrationOverview: () =>
+        withBackendFailures(client("AdminReservations.getOverview", undefined)),
+      getAdministrationReservationOverview: () =>
+        withBackendFailures(
+          client("AdminReservations.getReservationOverview", undefined)
+        ),
+      countAdministrationReservationsNeedingRefund: () =>
+        withBackendFailures(
+          client("AdminReservations.countReservationsNeedingRefund", undefined)
+        ),
+      getAdministrationReservationActivity: () =>
+        withBackendFailures(
+          client("AdminReservations.getReservationActivity", undefined)
+        ),
+      listAdministrationReservations: (
+        payload: typeof AdminReservationListRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.listReservations", payload)
+        ),
+      exportAdministrationReservations: (
+        payload: typeof AdminReservationExportRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.exportReservations", payload)
+        ),
+      getAdministrationReservation: (
+        payload: typeof AdminReservationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.getReservation", payload)
+        ),
+      getAdministrationReservationProduct: (
+        payload: typeof AdminReservationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.getReservationProduct", payload)
+        ),
+      findAdministrationReservationId: (
+        payload: typeof AdminReservationLookupRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.findReservationId", payload)
+        ),
+      listAdministrationBookings: (
+        payload: typeof AdminBookingListRequest.Type
+      ) =>
+        withBackendFailures(client("AdminReservations.listBookings", payload)),
+      getAdministrationBooking: (payload: typeof AdminBookingRequest.Type) =>
+        withBackendFailures(client("AdminReservations.getBooking", payload)),
+      getAdministrationBookingBreadcrumb: (
+        payload: typeof AdminBookingRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.getBookingBreadcrumb", payload)
+        ),
+      listAdministrationPasses: (payload: typeof AdminPassListRequest.Type) =>
+        withBackendFailures(client("AdminPasses.listPasses", payload)),
+      getAdministrationPass: (payload: typeof AdminPassRequest.Type) =>
+        withBackendFailures(client("AdminPasses.getPass", payload)),
+      listAdministrationCustomerPasses: (
+        payload: typeof AdminCustomerPassesRequest.Type
+      ) =>
+        withBackendFailures(client("AdminPasses.listCustomerPasses", payload)),
+      listAdministrationReservationPassLinks: (
+        payload: typeof AdminReservationPassLinksRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminPasses.listReservationPassLinks", payload)
+        ),
+      getAdministrationDiscountDashboard: () =>
+        withBackendFailures(client("AdminDiscounts.dashboard", {})),
+      getAdministrationDiscountCodesPage: () =>
+        withBackendFailures(client("AdminDiscounts.codesPage", {})),
+      getAdministrationDiscountSalesPage: () =>
+        withBackendFailures(client("AdminDiscounts.salesPage", {})),
+      getAdministrationDiscountVouchersPage: () =>
+        withBackendFailures(client("AdminDiscounts.vouchersPage", {})),
+      getAdministrationDiscountCode: (
+        payload: typeof AdminDiscountCodeRequest.Type
+      ) => withBackendFailures(client("AdminDiscounts.getCode", payload)),
+      getAdministrationVoucher: (payload: typeof AdminVoucherRequest.Type) =>
+        withBackendFailures(client("AdminDiscounts.getVoucher", payload)),
+      getAdministrationCustomerCodeCreation: (
+        payload: typeof AdminDiscountCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminDiscounts.customerCodeCreation", payload)
+        ),
+      getAdministrationCustomerVoucherCreation: (
+        payload: typeof AdminDiscountCustomerRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminDiscounts.customerVoucherCreation", payload)
+        ),
+      getAdministrationCustomerDiscountSections: (
+        payload: typeof AdminDiscountCustomerRequest.Type
+      ) =>
+        withBackendFailures(client("AdminDiscounts.customerSections", payload)),
+      mutateAdministrationDiscounts: (
+        payload: typeof AdminDiscountMutationRequest.Type
+      ) => withBackendFailures(client("AdminDiscounts.mutate", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>

@@ -22,12 +22,24 @@ import { readAdminCustomersBaseline } from "./fixtures/admin-customers-baseline"
 import adminCustomersRecorded from "./fixtures/admin-customers-baseline.json" with {
   type: "json",
 };
+import { readAdminDiscountsBaseline } from "./fixtures/admin-discounts-baseline";
+import adminDiscountsRecorded from "./fixtures/admin-discounts-baseline.json" with {
+  type: "json",
+};
 import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
 };
+import { readAdminPassesBaseline } from "./fixtures/admin-passes-baseline";
+import adminPassesRecorded from "./fixtures/admin-passes-baseline.json" with {
+  type: "json",
+};
 import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
 import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with {
+  type: "json",
+};
+import { readAdminReservationsBaseline } from "./fixtures/admin-reservations-baseline";
+import adminReservationsRecorded from "./fixtures/admin-reservations-baseline.json" with {
   type: "json",
 };
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
@@ -121,11 +133,16 @@ import {
   AdminCliUnavailable,
   AdminCustomerExportUnavailable,
   AdminCustomersUnavailable,
+  AdminDiscountMutationRefused,
+  AdminDiscountsUnavailable,
   AdminEmailImageUploadUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPassesUnavailable,
   AdminPaymentsUnavailable,
+  AdminReservationExportUnavailable,
+  AdminReservationsUnavailable,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
@@ -178,6 +195,9 @@ const baseline: Readonly<Record<string, string>> = {
   ...adminEmailsRecorded,
   ...adminPaymentsRecorded,
   ...adminCustomersRecorded,
+  ...adminReservationsRecorded,
+  ...adminPassesRecorded,
+  ...adminDiscountsRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -673,7 +693,626 @@ const adminReservation = {
   updatedAt: "2026-09-01T09:05:00.000Z",
 } as const;
 
+const adminReservationMetric = {
+  completed: 2,
+  unavailable: false,
+  value: 5,
+} as const;
+const adminReservationOverview = {
+  ranges: {
+    today: { from: "2026-09-10", to: "2026-09-10" },
+    upcoming: { from: "2026-09-11", to: "2026-10-10" },
+    lastSevenDays: { from: "2026-09-04", to: "2026-09-10" },
+  },
+  today: adminReservationMetric,
+  upcoming: { completed: 0, unavailable: true, value: 0 },
+  lastSevenDays: adminReservationMetric,
+} as const;
+const adminOverviewCustomerMetric = {
+  customers: [
+    { customer: adminCustomer, customerId: "customer-synthetic" },
+    { customer: null, customerId: "customer-other-synthetic" },
+  ],
+  unavailable: false,
+  value: 2,
+} as const;
+const adminBookingSummary = {
+  id: "booking-synthetic",
+  customerId: "customer-synthetic",
+  customer: adminCustomer,
+  startsAt: "2026-09-10T08:00:00.000Z",
+  endsAt: "2026-09-10T16:00:00.000Z",
+  seats: "4",
+  status: "CONFIRMED",
+  statusLabel: "Confirmed",
+  tableId: "table-synthetic",
+  tableName: "Desk 4",
+  tableLocation: "Main hall",
+  linkedReservation: {
+    id: "synthetic-reservation",
+    label: "Cowork Open-space",
+    product: { kind: "cowork", tier: "open-space" },
+  },
+  createdAt: "2026-09-01T09:00:00.000Z",
+  updatedAt: null,
+} as const;
+const adminBookingDetail = {
+  booking: adminBookingSummary,
+  references: {
+    bookingId: "booking-synthetic",
+    customerId: "customer-synthetic",
+    workspaceReservationId: "synthetic-reservation",
+  },
+} as const;
+const adminReservationDetail = {
+  author: {
+    kind: "account",
+    customerId: "customer-synthetic",
+    email: adminEmail,
+    displayName: "Synthetic Customer",
+    hasName: true,
+    lifecycle: "active",
+  },
+  canCancel: false,
+  withdrawal: {
+    refundAmount: adminMoney,
+    settlement: "in_progress",
+    submittedAt: "2026-09-02T09:00:00.000Z",
+    paidAmount: adminMoney,
+    refundBasis: { kind: "partial", unit: "day", unstarted: 2, total: 3 },
+    steps: [
+      {
+        step: "receipt",
+        status: "done",
+        doneAt: "2026-09-02T09:01:00.000Z",
+        attempts: 1,
+        failureCode: null,
+        retryAt: null,
+      },
+      {
+        step: "contract_cancellation",
+        status: "failed",
+        doneAt: null,
+        attempts: 3,
+        failureCode: "synthetic-failure",
+        retryAt: "2026-09-02T10:00:00.000Z",
+      },
+    ],
+  },
+  canRestore: true,
+  restoration: {
+    cancellationEmailRecorded: true,
+    issuesNewAccess: true,
+    issuesNewInvoice: true,
+    clearsRefundRequirement: false,
+    refundedPayment: { amount: adminMoney, coverage: "partial" },
+  },
+  invoice: {
+    id: "00000000-0000-4000-8000-000000000005",
+    invoiceNumber: "2026/0001",
+    state: "cancelled",
+    cancellationCause: "reservation_cancellation",
+    archived: false,
+    customerNotice: "owed",
+  },
+  reservation: adminReservation,
+  booking: adminBookingSummary,
+  lifecycle: {
+    currentStage: "paid",
+    condition: "payment_received",
+    label: "Payment received",
+    reachedStages: ["started", "held", "paid"],
+    tone: "positive",
+  },
+  operatorNotice: { kind: "payment_review", status: "warning" },
+  timeline: [
+    {
+      id: "timeline-reservation",
+      event: { source: "reservation", kind: "reservation_held" },
+      title: "Held",
+      description: "The reservation was held.",
+      occurredAt: "2026-09-01T09:00:00.000Z",
+      tone: "neutral",
+    },
+    {
+      id: "timeline-payment",
+      event: {
+        source: "payment",
+        kind: "operationReported",
+        outcome: "authorized",
+        operationType: "AUTHORIZATION",
+        operationResult: "EXECUTED",
+        channel: "synthetic-channel",
+      },
+      title: "Authorized",
+      description: "Nexi authorized the payment.",
+      occurredAt: "2026-09-01T09:03:00.000Z",
+      tone: "positive",
+      href: "#payment-synthetic",
+    },
+    {
+      id: "timeline-attempt",
+      event: {
+        source: "payment",
+        kind: "attemptStarted",
+        attemptId: "synthetic-payment-attempt",
+        provider: "nexi",
+      },
+      title: "Payment started",
+      description: "A payment attempt started.",
+      occurredAt: "2026-09-01T09:02:00.000Z",
+      tone: "neutral",
+    },
+    {
+      id: "timeline-ended",
+      event: {
+        source: "payment",
+        kind: "attemptEnded",
+        outcome: "unsuccessful",
+      },
+      title: "Payment ended",
+      description: "The attempt ended.",
+      occurredAt: "2026-09-01T09:04:00.000Z",
+      tone: "warning",
+    },
+    {
+      id: "timeline-order",
+      event: { source: "payment", kind: "orderCreated", estimated: true },
+      title: "Order created",
+      description: "Nexi created the order.",
+      occurredAt: "2026-09-01T09:02:30.000Z",
+      tone: "neutral",
+    },
+    {
+      id: "timeline-refund",
+      event: { source: "payment", kind: "refundRecorded" },
+      title: "Refunded",
+      description: "A refund was recorded.",
+      occurredAt: "2026-09-11T08:00:00.000Z",
+      tone: "positive",
+    },
+  ],
+  paymentAttempts: [adminPaymentAttempt],
+  orders: [staffOrder],
+  discounts: [
+    {
+      id: "discount-application-synthetic",
+      label: "Synthetic discount",
+      amount: adminMoney,
+    },
+  ],
+  accessGrant: {
+    id: "access-grant-synthetic",
+    state: "issued",
+    provider: "igloohome",
+    credentialType: "pin",
+    deviceId: "device-synthetic",
+    providerCredentialId: null,
+    accessName: "Synthetic access",
+    scheduledStartsAt: "2026-09-10T07:55:00.000Z",
+    startsAt: "2026-09-10T08:00:00.000Z",
+    endsAt: "2026-09-10T16:00:00.000Z",
+    provisioningStartedAt: "2026-09-10T07:50:00.000Z",
+    issuedAt: "2026-09-10T07:51:00.000Z",
+    failedAt: null,
+    failureCode: null,
+    createdAt: "2026-09-01T09:05:00.000Z",
+    updatedAt: "2026-09-10T07:51:00.000Z",
+  },
+  otherCustomerReservations: [adminReservation],
+  sameDateReservations: [],
+  references: {
+    workspaceReservationId: "synthetic-reservation",
+    dotyposReservationId: "dotypos-synthetic",
+    customerId: "customer-synthetic",
+  },
+} as const;
+const adminReservationPage = {
+  items: [adminReservation],
+  page: 2,
+  pageCount: 3,
+  total: 25,
+  dateFilterUnavailable: false,
+  dateSortUnavailable: true,
+} as const;
+
+const adminPassId = "00000000-0000-4000-8000-000000000003";
+const adminPassSummary = {
+  id: adminPassId,
+  product: "entry-pack",
+  tier: "open-space",
+  entryCount: 10,
+  entriesLeft: 7,
+  status: "active",
+  validFrom: "2026-09-01",
+  validUntil: "2027-09-01",
+  accessEndsOn: null,
+  day: null,
+  complimentary: false,
+  claimed: true,
+  holder: {
+    customerId: "customer-synthetic",
+    name: {
+      displayName: "Synthetic Customer",
+      hasName: true,
+      lifecycle: "active",
+    },
+    email: null,
+    deleted: false,
+  },
+  buyer: null,
+  paid: adminMoney,
+} as const;
+const adminPassDetail = {
+  pass: {
+    ...adminPassSummary,
+    product: "unlimited",
+    entryCount: null,
+    entriesLeft: null,
+    day: 3,
+  },
+  storedStatus: "active",
+  today: "2026-09-12",
+  accessEndsOn: null,
+  paymentState: "paid",
+  fulfillmentState: "fulfilled",
+  activePaymentAttemptId: "synthetic-payment-attempt",
+  createdAt: "2026-09-09T08:00:00Z",
+  paidAt: "2026-09-09T08:02:00.5Z",
+  coffee: true,
+  monitor: "2x27-qhd",
+  attempts: [
+    {
+      id: "synthetic-payment-attempt",
+      state: "paid",
+      provider: "nexi",
+      providerOrderId: "synthetic-order",
+      refundState: "not_required",
+      refundTargetValue: null,
+      refundedAmountValue: null,
+      refundedAt: null,
+      value: 125_000,
+      exponent: 2,
+      currency: "CZK",
+      createdAt: "2026-09-09T08:01:00Z",
+    },
+  ],
+  consent: [
+    {
+      id: "synthetic-evidence",
+      documentKey: "terms",
+      documentPath: "/terms",
+      accepted: true,
+      acceptedAt: "2026-09-09T08:00:30Z",
+      acknowledgements: { unlimitedPassEarlyStartRequested: true },
+    },
+  ],
+  withdrawal: {
+    submittedAt: "2026-09-10T08:00:00Z",
+    cancelledAt: null,
+    value: 0,
+    currency: "CZK",
+    exponent: 2,
+  },
+  claims: [
+    {
+      date: "2026-09-10",
+      reservationId: "reservation-synthetic",
+      status: "consumed",
+    },
+  ],
+  days: [
+    {
+      id: "reservation-synthetic",
+      date: "2026-09-10",
+      tableId: "table-synthetic",
+      accessIssued: true,
+      status: "confirmed",
+    },
+  ],
+  moves: [
+    {
+      id: "synthetic-move",
+      date: "2026-09-10",
+      sourceTableId: "table-synthetic",
+      targetTableId: "table-synthetic-2",
+      requestedAt: "2026-09-10T07:00:00Z",
+      attachedAt: "2026-09-10T07:00:05Z",
+      ambiguousAt: null,
+      settledAt: null,
+    },
+  ],
+  deskLabels: [{ tableId: "table-synthetic", label: "Desk 1" }],
+} as const;
+
+const adminDiscountId = "00000000-0000-4000-8000-000000000004";
+const adminDiscountLabels = {
+  "en-US": "Synthetic sale",
+  "cs-CZ": "Synteticka sleva",
+};
+const adminDiscount = {
+  id: adminDiscountId,
+  labels: adminDiscountLabels,
+  adjustment: { kind: "percentage", basisPoints: 1500 },
+  products: [
+    { kind: "cowork", tier: "open-space" },
+    { kind: "entry-pack", tier: "reserved-desk", size: 10 },
+    { kind: "unlimited" },
+  ],
+  codeCount: 1,
+  createdAt: "2026-09-01T08:00:00Z",
+  updatedAt: "2026-09-02T08:00:00.5Z",
+} as const;
+const adminDiscountCode = {
+  id: "code-synthetic",
+  discountId: adminDiscountId,
+  code: "SYNTHETIC15",
+  enabled: true,
+  validFrom: "2026-09-01T00:00:00Z",
+  validUntil: null,
+  maxUses: 10,
+  maxUsesPerCustomer: null,
+  audienceSize: 1,
+  audienceCustomerIds: ["customer-synthetic"],
+  reservedUses: 1,
+  redeemedUses: 2,
+  releasedUses: 0,
+  remainingUses: 7,
+  createdAt: "2026-09-01T08:00:00Z",
+  updatedAt: "2026-09-01T08:00:00Z",
+  serviceDateFrom: "2026-09-10",
+  serviceDateUntil: "2026-09-20",
+} as const;
+const adminVoucher = {
+  id: "voucher-synthetic",
+  issuedCredit: adminMoney,
+  remainingCredit: { ...adminMoney, value: 25_000 },
+  code: "CREDIT-SYNTHETIC",
+  enabled: true,
+  validFrom: null,
+  validUntil: "2027-09-01T00:00:00Z",
+  audienceSize: 0,
+  audienceCustomerIds: [],
+  reservedUses: 0,
+  redeemedUses: 1,
+  releasedUses: 1,
+  createdAt: "2026-09-01T08:00:00Z",
+  updatedAt: "2026-09-03T08:00:00Z",
+} as const;
+const adminDiscountClaim = {
+  dotyposCustomerId: "customer-synthetic",
+  state: "released",
+  paymentAttemptId: "synthetic-payment-attempt",
+  workspaceReservationId: null,
+  appliedAmount: adminMoney,
+  reservationExpiresAt: "2026-09-10T08:15:00Z",
+  reservedAt: "2026-09-10T08:00:00Z",
+  redeemedAt: null,
+  releasedAt: "2026-09-10T08:16:00Z",
+  releaseReason: "expired",
+} as const;
+const adminDiscountCustomer = {
+  ...adminCustomer,
+  discountGroupId: "discount-group-synthetic",
+} as const;
+const adminCalendarSales = {
+  events: [
+    {
+      eventReference: "event-synthetic",
+      title: "Synthetic sale",
+      description: `discount:${adminDiscountId}`,
+      start: "2026-09-10",
+      end: "2026-09-11",
+      status: "confirmed",
+      eventUrl: "https://calendar.invalid/event-synthetic",
+      association: {
+        kind: "associated",
+        discountId: adminDiscountId,
+        discountLabel: "Synthetic sale",
+      },
+    },
+    {
+      title: "Untagged sale",
+      description: "",
+      start: "2026-09-12",
+      end: "2026-09-13",
+      status: "tentative",
+      eventUrl: "https://calendar.invalid/event-untagged",
+      association: { kind: "missing-description" },
+    },
+  ],
+  unavailable: false,
+  calendarUrl: "https://calendar.invalid",
+  from: "2026-09-01",
+  to: "2026-10-01",
+} as const;
+const emptyCalendarSales = {
+  events: [],
+  unavailable: true,
+  calendarUrl: "https://calendar.invalid",
+  from: "2026-09-01",
+  to: "2026-10-01",
+} as const;
+
 const successValues = {
+  "AdminDiscounts.dashboard": [
+    { discounts: [], codes: [], vouchers: [], calendar: emptyCalendarSales },
+    {
+      discounts: [adminDiscount],
+      codes: [adminDiscountCode],
+      vouchers: [adminVoucher],
+      calendar: adminCalendarSales,
+    },
+  ],
+  "AdminDiscounts.codesPage": [
+    { codes: [], discounts: [] },
+    { codes: [adminDiscountCode], discounts: [adminDiscount] },
+  ],
+  "AdminDiscounts.salesPage": [
+    { calendar: emptyCalendarSales, discounts: [] },
+    { calendar: adminCalendarSales, discounts: [adminDiscount] },
+  ],
+  "AdminDiscounts.vouchersPage": [
+    { vouchers: [] },
+    { vouchers: [adminVoucher] },
+  ],
+  "AdminDiscounts.getCode": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: {
+        code: adminDiscountCode,
+        discountLabel: "Synthetic sale",
+        discountLabels: adminDiscountLabels,
+        customers: [
+          { customerId: "customer-synthetic", customer: adminDiscountCustomer },
+          { customerId: "customer-gone", customer: null },
+        ],
+        claims: [
+          {
+            id: "code-claim-synthetic",
+            codeId: "code-synthetic",
+            ...adminDiscountClaim,
+          },
+        ],
+      },
+    },
+  ],
+  "AdminDiscounts.getVoucher": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: {
+        voucher: adminVoucher,
+        customers: [],
+        claims: [
+          {
+            id: "voucher-claim-synthetic",
+            voucherId: "voucher-synthetic",
+            ...adminDiscountClaim,
+            state: "redeemed",
+            workspaceReservationId: "reservation-synthetic",
+            redeemedAt: "2026-09-10T08:05:00Z",
+            releasedAt: null,
+            releaseReason: null,
+          },
+        ],
+      },
+    },
+  ],
+  "AdminDiscounts.customerCodeCreation": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: {
+        customer: adminDiscountCustomer,
+        discounts: [{ id: adminDiscountId, labels: adminDiscountLabels }],
+      },
+    },
+  ],
+  "AdminDiscounts.customerVoucherCreation": [
+    { kind: "absent" },
+    {
+      kind: "found",
+      record: { customer: { ...adminDiscountCustomer, discountGroupId: null } },
+    },
+  ],
+  "AdminDiscounts.customerSections": [
+    {
+      discountGroups: [],
+      codes: [],
+      claims: [],
+      vouchers: [],
+      voucherClaims: [],
+    },
+    {
+      discountGroups: [
+        {
+          id: "discount-group-synthetic",
+          name: "Synthetic group",
+          basisPoints: 1000,
+        },
+      ],
+      codes: [
+        {
+          ...adminDiscountCode,
+          discountAdjustment: {
+            kind: "fixed",
+            amount: { value: 10_000, exponent: 2, currency: "CZK" },
+          },
+          discountLabel: "Synthetic sale",
+          discountLabels: adminDiscountLabels,
+          eligible: true,
+        },
+      ],
+      claims: [
+        {
+          id: "code-claim-synthetic",
+          codeId: "code-synthetic",
+          ...adminDiscountClaim,
+        },
+      ],
+      vouchers: [{ ...adminVoucher, eligible: false }],
+      voucherClaims: [
+        {
+          id: "voucher-claim-synthetic",
+          voucherId: "voucher-synthetic",
+          ...adminDiscountClaim,
+        },
+      ],
+    },
+  ],
+  "AdminDiscounts.mutate": [
+    {
+      result: {
+        kind: "create-discount",
+        createdDiscountId: adminDiscountId,
+        createdCodeId: null,
+        createdVoucherId: null,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        kind: "add-code-customer",
+        createdDiscountId: null,
+        createdCodeId: null,
+        createdVoucherId: null,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminPasses.listPasses": [
+    { passes: [], total: 0, hasNextPage: false, searchIncomplete: true },
+    {
+      passes: [adminPassSummary],
+      total: 26,
+      hasNextPage: true,
+      searchIncomplete: false,
+    },
+  ],
+  "AdminPasses.getPass": [
+    { kind: "absent" },
+    { kind: "found", pass: adminPassDetail },
+  ],
+  "AdminPasses.listCustomerPasses": [
+    { held: [], boughtForOthers: [], spent: [] },
+    {
+      held: [adminPassSummary],
+      boughtForOthers: [adminPassSummary],
+      spent: [adminMoney],
+    },
+  ],
+  "AdminPasses.listReservationPassLinks": [
+    [],
+    [
+      {
+        reservationId: "reservation-synthetic",
+        product: "unlimited",
+        passId: adminPassId,
+      },
+    ],
+  ],
   "AdminCustomers.listCustomers": [
     {
       dateFilterUnavailable: true,
@@ -749,6 +1388,56 @@ const successValues = {
     { items: [adminReservation], page: 1, pageCount: 1, total: 1 },
   ],
   "AdminCustomers.exportCustomers": [[], [adminCustomerSummary]],
+  "AdminReservations.getOverview": [
+    {
+      ...adminReservationOverview,
+      uniqueCustomers: adminOverviewCustomerMetric,
+      newCustomers: {
+        customers: [],
+        unavailable: true,
+        value: 0,
+      },
+    },
+  ],
+  "AdminReservations.getReservationOverview": [adminReservationOverview],
+  "AdminReservations.countReservationsNeedingRefund": [0, 4],
+  "AdminReservations.getReservationActivity": [
+    { from: "2025-09-11", to: "2026-09-10", dates: null },
+    {
+      from: "2025-09-11",
+      to: "2026-09-10",
+      dates: [{ date: "2026-09-10", count: 3 }],
+    },
+  ],
+  "AdminReservations.listReservations": [
+    {
+      items: [],
+      page: 1,
+      pageCount: 1,
+      total: 0,
+      dateFilterUnavailable: true,
+      dateSortUnavailable: false,
+    },
+    adminReservationPage,
+  ],
+  "AdminReservations.exportReservations": [[], [adminReservation]],
+  "AdminReservations.getReservation": [null, adminReservationDetail],
+  "AdminReservations.getReservationProduct": [
+    null,
+    { kind: "cowork", tier: "open-space" },
+    { kind: "meeting-room" },
+  ],
+  "AdminReservations.findReservationId": [null, "synthetic-reservation"],
+  "AdminReservations.listBookings": [
+    { items: [], page: 1, pageCount: 1, total: 0 },
+    { items: [adminBookingSummary], page: 2, pageCount: 3, total: 21 },
+  ],
+  "AdminReservations.getBooking": [null, adminBookingDetail],
+  "AdminReservations.getBookingBreadcrumb": [
+    null,
+    { startsAt: "2026-09-10T08:00:00.000Z", tableName: "Desk 4" },
+    { startsAt: "2026-09-10T08:00:00.000Z", tableName: null },
+  ],
   "Avatar.prepareUpload": [
     {
       token: avatarToken,
@@ -2631,6 +3320,76 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
       };
+    case "AdminDiscounts.dashboard":
+    case "AdminDiscounts.codesPage":
+    case "AdminDiscounts.salesPage":
+    case "AdminDiscounts.vouchersPage":
+      return { request: {}, rejected: new AdminDiscountsUnavailable() };
+    case "AdminDiscounts.getCode":
+      return {
+        request: { codeId: "code-synthetic" },
+        rejected: new AdminDiscountsUnavailable(),
+      };
+    case "AdminDiscounts.getVoucher":
+      return {
+        request: { voucherId: "voucher-synthetic" },
+        rejected: new AdminDiscountsUnavailable(),
+      };
+    case "AdminDiscounts.customerCodeCreation":
+    case "AdminDiscounts.customerVoucherCreation":
+    case "AdminDiscounts.customerSections":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminDiscountsUnavailable(),
+      };
+    case "AdminDiscounts.mutate":
+      return {
+        request: {
+          mutation: {
+            kind: "create-discount",
+            discount: {
+              labels: adminDiscountLabels,
+              adjustment: { kind: "percentage", basisPoints: 1500 },
+              products: [
+                { kind: "cowork", tier: "open-space" },
+                { kind: "entry-pack", tier: "reserved-desk", size: 10 },
+              ],
+            },
+          },
+        },
+        rejected: new AdminDiscountMutationRefused({
+          kind: "conflict",
+          code: "discount-referenced",
+          message: "The discount is still referenced.",
+        }),
+      };
+    case "AdminPasses.listPasses":
+      return {
+        request: {
+          product: "unlimited",
+          tier: "reserved-desk",
+          status: "scheduled",
+          source: "gift",
+          query: "synthetic",
+          page: 2,
+        },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.getPass":
+      return {
+        request: { passId: adminPassId },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.listCustomerPasses":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.listReservationPassLinks":
+      return {
+        request: { reservationIds: ["reservation-synthetic"] },
+        rejected: new AdminPassesUnavailable(),
+      };
     case "AdminCustomers.listCustomers":
       return {
         request: {
@@ -2664,6 +3423,62 @@ const getCallSample = (tag: string) => {
       return {
         request: { sort: "activity", marketingConsent: "active" },
         rejected: new AdminCustomerExportUnavailable(),
+      };
+    case "AdminReservations.getOverview":
+    case "AdminReservations.getReservationOverview":
+    case "AdminReservations.countReservationsNeedingRefund":
+    case "AdminReservations.getReservationActivity":
+      return {
+        request: undefined,
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.listReservations":
+      return {
+        request: {
+          customerId: "customer-synthetic",
+          date: "2026-09-10",
+          direction: "desc",
+          from: "2026-09-01",
+          sort: "date",
+          status: "needs_attention",
+          to: "2026-09-30",
+          type: "meeting-room",
+          includePassDays: true,
+          page: 2,
+        },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.exportReservations":
+      return {
+        request: { sort: "created", status: "needs_refund", type: "cowork" },
+        rejected: new AdminReservationExportUnavailable(),
+      };
+    case "AdminReservations.getReservation":
+    case "AdminReservations.getReservationProduct":
+      return {
+        request: { reservationId: "synthetic-reservation" },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.findReservationId":
+      return {
+        request: { identifier: "synthetic" },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.listBookings":
+      return {
+        request: {
+          date: "2026-09-10",
+          direction: "asc",
+          page: 2,
+          sort: "status",
+        },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.getBooking":
+    case "AdminReservations.getBookingBreadcrumb":
+      return {
+        request: { bookingId: "booking-synthetic" },
+        rejected: new AdminReservationsUnavailable(),
       };
     case "AdminPayments.listOrders":
       return {
@@ -3308,6 +4123,12 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("AdminCustomers.")) {
         reader = readAdminCustomersBaseline;
+      } else if (sample.tag.startsWith("AdminReservations.")) {
+        reader = readAdminReservationsBaseline;
+      } else if (sample.tag.startsWith("AdminPasses.")) {
+        reader = readAdminPassesBaseline;
+      } else if (sample.tag.startsWith("AdminDiscounts.")) {
+        reader = readAdminDiscountsBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {

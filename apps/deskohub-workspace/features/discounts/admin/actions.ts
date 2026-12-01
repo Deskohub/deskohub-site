@@ -8,11 +8,8 @@ import {
   type DiscountAdminMutation,
   discountAdminMutationStandardSchema,
 } from "./contracts";
-import {
-  DiscountOperations,
-  DiscountRequestLedger,
-  discountOperationSettlements,
-} from "./discount-operations.service";
+import { mutateDiscounts } from "./discount-admin-transport.server";
+import { discountOperationSettlements } from "./discount-operations.service";
 import { getDiscountMutationFailureMessage } from "./mutation-error-message";
 
 const failureCopy: WorkspaceActionFailureCopy = {
@@ -49,17 +46,12 @@ const discountAdminMutationAction = defineAdministrationAction(
     operation: "discount-administration.mutate",
     failureCopy,
     schema: discountAdminMutationStandardSchema,
-    capabilities: Layer.mergeAll(
-      DiscountOperations.Live,
-      DiscountRequestLedger.unscoped
-    ),
+    capabilities: Layer.empty,
     publicFailure: getDiscountMutationFailureMessage,
     ...discountOperationSettlements.mutateDiscounts,
   },
   (input, { locale }) =>
-    Effect.flatMap(DiscountOperations, (operations) =>
-      operations.invoke("mutateDiscounts", input)
-    ).pipe(
+    mutateDiscounts(locale, input).pipe(
       Effect.map((result) => ({
         ...(result.createdDiscountId && {
           createdDiscountId: result.createdDiscountId,
