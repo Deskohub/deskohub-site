@@ -1,0 +1,48 @@
+/*
+ * Semantic interface colors for status feedback and neutral UI chrome.
+ * Each token names the role a color plays; values match the colors the
+ * account screens used before they moved off raw palette steps.
+ */
+@theme inline {
+  /* Danger: errors and destructive actions. */
+  --color-danger: oklch(50.5% 0.213 27.518);
+  --color-danger-strong: oklch(39.6% 0.141 25.723);
+  --color-danger-surface: oklch(97.1% 0.013 17.38);
+
+  /* Critical: blocking notices such as a failed payment or lost access. */
+  --color-critical: oklch(64.5% 0.246 16.439);
+  --color-critical-ink: oklch(45.5% 0.188 13.697);
+  --color-critical-strong: oklch(41% 0.159 10.272);
+  --color-critical-border: oklch(89.2% 0.058 10.001);
+  --color-critical-subtle: oklch(94.1% 0.03 12.58);
+  --color-critical-surface: oklch(96.9% 0.015 12.422);
+
+  /* Success: confirmations and active states. */
+  --color-success: oklch(59.6% 0.145 163.225);
+  --color-success-ink: oklch(43.2% 0.095 166.913);
+  --color-success-strong: oklch(37.8% 0.077 168.94);
+  --color-success-border: oklch(90.5% 0.093 164.15);
+  --color-success-surface: oklch(97.9% 0.021 166.113);
+
+  /* Warning: attention without failure. */
+  --color-warning-ink: oklch(41.4% 0.112 45.904);
+  --color-warning-strong: oklch(27.9% 0.077 45.635);
+  --color-warning-border: oklch(92.4% 0.12 95.746);
+  --color-warning-surface: oklch(98.7% 0.022 95.277);
+
+  /* Neutral text. */
+  --color-ink: #344258;
+  --color-ink-strong: #202b3d;
+  --color-muted-foreground: oklch(44.6% 0.043 257.281);
+  --color-muted-foreground-strong: oklch(37.2% 0.044 257.287);
+  --color-subtle-foreground: #64748b;
+
+  /* Neutral lines and surfaces. */
+  --color-line: #dfe4ec;
+  --color-line-soft: #e6ebf1;
+  --color-line-muted: oklch(92.9% 0.013 255.508);
+  --color-line-strong: oklch(86.9% 0.022 252.894);
+  --color-surface-muted: oklch(98.4% 0.003 247.858);
+  --color-surface-paper: oklch(98.5% 0.001 106.423);
+  --color-surface-sand: #f4f3ef;
+}
