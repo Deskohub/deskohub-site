@@ -25,7 +25,6 @@ import type {
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
-import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   type ReservationBillingSelectionInput,
   reservationBillingSelectionSchema,
@@ -43,6 +42,7 @@ import {
   type OfficeReservationOrderInput,
   officeAdvertisedPriceReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
