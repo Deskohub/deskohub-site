@@ -1,7 +1,14 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { DotyposCustomerIdSchema, DotyposService, DotyposTableSchema, DotyposUnavailable, DotyposUncertain } from "@deskohub/dotypos";
+import assert from "node:assert/strict";
+import {
+  DotyposCustomerIdSchema,
+  DotyposService,
+  DotyposTableSchema,
+  DotyposUnavailable,
+  DotyposUncertain,
+} from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -18,14 +25,17 @@ import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/res
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { holdPostgresTransaction, waitForAdvisoryLockWaiter, waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import {
+  holdPostgresTransaction,
+  waitForAdvisoryLockWaiter,
+  waitForPostgresLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import { PassDayMoves } from "./unlimited-pass-day-moves";
 import { createUnlimitedPassDayHold } from "./unlimited-pass-dotypos-holds";
 import { releaseUnlimitedPassDays } from "./unlimited-pass-holds";
-import assert from "node:assert/strict";
 
 const database = await createWorkspacePostgresSuiteDatabase("pass_day_moves");
 afterAll(() => database?.close());

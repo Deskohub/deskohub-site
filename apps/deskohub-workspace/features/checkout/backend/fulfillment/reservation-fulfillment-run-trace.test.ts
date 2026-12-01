@@ -1,19 +1,47 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
-import { type DotyposConditionalWriteFailure, DotyposRejected, DotyposService, DotyposUnavailable, DotyposUncertain, DotyposVersionConflict } from "@deskohub/dotypos";
+import {
+  type DotyposConditionalWriteFailure,
+  DotyposRejected,
+  DotyposService,
+  DotyposUnavailable,
+  DotyposUncertain,
+  DotyposVersionConflict,
+} from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { EmailServiceError } from "@deskohub/email/backend/service";
-import { type WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { Cause, type Context, Effect, Exit, Layer, Predicate, ConfigProvider } from "effect";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  Cause,
+  ConfigProvider,
+  type Context,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+} from "effect";
 import { env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessIssuanceError } from "@/features/reservation-access";
-import { type EffectTrace, recordEffectTrace, startEffectTrace } from "@/shared/testing/effect-trace.test-utils";
-import { type ReservationAccessDeliveryReport } from "./reservation-fulfillment.service";
-import { bouncedReservationFixture, confirmDotyposReservationFixture, customerAccessCodeFixture, deliveredReservationFixture, fulfillmentDetailsFixture, fulfillmentOrderFixture, fulfillmentQueryFailure, fulfillmentReservationId as orderId } from "./reservation-fulfillment.test-utils";
+import {
+  type EffectTrace,
+  recordEffectTrace,
+  startEffectTrace,
+} from "@/shared/testing/effect-trace.test-utils";
+import type { ReservationAccessDeliveryReport } from "./reservation-fulfillment.service";
+import {
+  bouncedReservationFixture,
+  confirmDotyposReservationFixture,
+  customerAccessCodeFixture,
+  deliveredReservationFixture,
+  fulfillmentDetailsFixture,
+  fulfillmentOrderFixture,
+  fulfillmentQueryFailure,
+  fulfillmentReservationId as orderId,
+} from "./reservation-fulfillment.test-utils";
 
 mock.module("server-only", () => ({}));
 

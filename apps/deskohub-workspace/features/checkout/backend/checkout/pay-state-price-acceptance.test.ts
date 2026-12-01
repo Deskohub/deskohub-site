@@ -2,8 +2,8 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { acceptPayStatePriceChange } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";

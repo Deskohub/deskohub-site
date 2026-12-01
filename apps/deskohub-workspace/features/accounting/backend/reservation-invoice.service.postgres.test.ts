@@ -2,32 +2,53 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type DotyposCustomerBillingDetails, type DotyposCustomerId, DotyposCustomerIdSchema, DotyposReservationIdSchema, DotyposService } from "@deskohub/dotypos";
+import {
+  type DotyposCustomerBillingDetails,
+  type DotyposCustomerId,
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+  DotyposService,
+} from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/features/accounting/billing-identity";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { type InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
-import { type ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Ref, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { invoiceNumberCounters, invoices, paymentAttempts } from "@/db/schema";
-import { accountingSnapshotKeyIdSchema, makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
-import { type PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import {
+  accountingSnapshotKeyIdSchema,
+  makeAccountingDocumentSnapshot,
+} from "@/features/accounting/accounting-document-snapshot";
+import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { buildCoworkReservationQuote, type CoworkReservationQuoteOrder } from "@/features/checkout/checkout-quote.test-utils";
-import { createReservationAccessCookieCapability, sealReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
-import { type WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import {
+  buildCoworkReservationQuote,
+  type CoworkReservationQuoteOrder,
+} from "@/features/checkout/checkout-quote.test-utils";
+import {
+  createReservationAccessCookieCapability,
+  sealReservationAccessCookie,
+} from "@/features/reservation/backend/reservation-access-cookie";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { createWorkspacePostgresSuiteDatabase, requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { temporalInstantToIsoString } from "@/shared/utils/temporal";
 import { recordAccountingDocumentSnapshot } from "./accounting-document-snapshots.test-utils";
 import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
 import { testAccountingStorage } from "./accounting-storage.test-utils";
 import { InvoiceRepository } from "./invoice.repository";
-import { type IReservationInvoiceService, ReservationInvoiceService } from "./reservation-invoice.service";
+import {
+  type IReservationInvoiceService,
+  ReservationInvoiceService,
+} from "./reservation-invoice.service";
 
 mock.module("server-only", () => ({}));
 

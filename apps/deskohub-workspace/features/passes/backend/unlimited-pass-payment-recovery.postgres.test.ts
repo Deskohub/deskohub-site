@@ -1,9 +1,20 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
-import { DotyposCustomerIdSchema, DotyposRejected, DotyposService, DotyposTableIdSchema, DotyposTableSchema } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposRejected,
+  DotyposService,
+  DotyposTableIdSchema,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { EmailConfigTag, EmailDeliveryIdSchema, EmailServiceError, EmailServiceTag } from "@deskohub/email";
+import {
+  EmailConfigTag,
+  EmailDeliveryIdSchema,
+  EmailServiceError,
+  EmailServiceTag,
+} from "@deskohub/email";
 import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
@@ -11,21 +22,37 @@ import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { defaultReservationBillingSelection, type ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  defaultReservationBillingSelection,
+  type ReservationBillingSelection,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { customerAccounts, entryPackGiftInvitations, orders, passPurchases, paymentAttempts, unlimitedAutoRenewalAuthorizations } from "@/db/schema";
+import {
+  customerAccounts,
+  entryPackGiftInvitations,
+  orders,
+  passPurchases,
+  paymentAttempts,
+  unlimitedAutoRenewalAuthorizations,
+} from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
-import { CustomerAccountSections, HeldCustomerAccount } from "@/features/account/backend/customer-account-sections";
+import {
+  CustomerAccountSections,
+  HeldCustomerAccount,
+} from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { signedInAuthentication, testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
+import {
+  signedInAuthentication,
+  testSessionProfile,
+} from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { workspaceAccountingSupplier } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
@@ -46,12 +73,19 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { m } from "@/features/i18n";
-import { getPaymentSubmitLegalDocuments, getPaymentSubmitLegalEvidence } from "@/features/legal/payment-submit-evidence";
+import {
+  getPaymentSubmitLegalDocuments,
+  getPaymentSubmitLegalEvidence,
+} from "@/features/legal/payment-submit-evidence";
 import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
-import { createWorkspacePostgresSuiteDatabase, requireTestDatabase, type WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+  type WorkspacePostgresSuiteDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { beginUnlimitedPassChange } from "../admin/begin-unlimited-pass-change";
 import { completePassChange } from "../admin/complete-pass-change";
@@ -59,14 +93,28 @@ import { unlimitedPassDays } from "../pass-offer";
 import { passPurchaseQuoteCodec } from "../pass-purchase-quote";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "./cowork-unlimited-auto-renewal-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "./entry-pack-order-payment-handler";
-import { payForEntryPack, repriceEntryPackPurchase } from "./entry-pack-purchase";
+import {
+  payForEntryPack,
+  repriceEntryPackPurchase,
+} from "./entry-pack-purchase";
 import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
-import { canConfirmUnlimitedPass, settlePassPurchase } from "./entry-pack-settlement";
+import {
+  canConfirmUnlimitedPass,
+  settlePassPurchase,
+} from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
-import { reconcilePassPurchases, reconcileUnlimitedPassReleases } from "./pass-purchase-reconciliation";
+import {
+  reconcilePassPurchases,
+  reconcileUnlimitedPassReleases,
+} from "./pass-purchase-reconciliation";
 import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
-import { confirmUnlimitedPassDays, createUnlimitedPassHolds, readUnlimitedPassDays, reconfirmUnlimitedPassHolds } from "./unlimited-pass-holds";
+import {
+  confirmUnlimitedPassDays,
+  createUnlimitedPassHolds,
+  readUnlimitedPassDays,
+  reconfirmUnlimitedPassHolds,
+} from "./unlimited-pass-holds";
 import { recordUnlimitedPassOrder } from "./unlimited-pass-orders";
 
 let database: WorkspacePostgresSuiteDatabase | null;

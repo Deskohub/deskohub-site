@@ -1,20 +1,26 @@
-import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import { DotyposService } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
+import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { meetingRoomAdvertisedPriceReservationSchema, normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import {
+  meetingRoomAdvertisedPriceReservationSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { Effect, Layer, Option, Schema } from "effect";
 import { ReservationAuthorDirectory } from "@/features/account";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
-import { makeCustomerAccountSections, sectionAccountId } from "@/features/account/backend/customer-account-sections.test-utils";
+import {
+  makeCustomerAccountSections,
+  sectionAccountId,
+} from "@/features/account/backend/customer-account-sections.test-utils";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
+import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { AdministrationService } from "@/features/administration/administration.service";
 import { PaymentAdministrationServiceMock } from "@/features/administration/payment-administration.service.mock";
 import { PostHogReservationHistory } from "@/features/administration/posthog-reservation-history";
@@ -22,29 +28,44 @@ import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/c
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
-import { checkoutAttemptIdSchema, checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
+import {
+  checkoutAttemptIdSchema,
+  checkoutSessionIdSchema,
+} from "@/features/checkout/checkout-identifiers";
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
-import { affirmedDiscountAdvertisementQuoteCodec, discountAdvertisementQuoteCodec } from "@/features/discounts";
+import {
+  affirmedDiscountAdvertisementQuoteCodec,
+  discountAdvertisementQuoteCodec,
+} from "@/features/discounts";
 import { DiscountServiceMock } from "@/features/discounts/discount.service.mock";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { WithheldReferralService } from "@/features/referrals/referral.service.mock";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { agentSelectionKeySchema, BookingAgent } from "@/features/reservation/backend/booking-agent";
+import {
+  agentSelectionKeySchema,
+  BookingAgent,
+} from "@/features/reservation/backend/booking-agent";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { getReviewPaymentDisabledPath, ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
+import {
+  getReviewPaymentDisabledPath,
+  ReviewAccounts,
+  ReviewSandbox,
+} from "@/features/review-accounts";
 import { CurrentVisitorIdentity } from "@/shared/backend/workspace-request-context";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { instantStringSchema, plainDateStringSchema } from "@/shared/utils/temporal";
-import { type PreparePayStateInput } from "./prepare-pay-state.schema";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "@/shared/utils/temporal";
+import type { PreparePayStateInput } from "./prepare-pay-state.schema";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
-
 
 mock.module("server-only", () => ({}));
 const nextHeaders = await import("next/headers");

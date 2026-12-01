@@ -1,32 +1,60 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import assert from "node:assert/strict";
 import { DotyposRejected, DotyposService } from "@deskohub/dotypos";
-import { AlgoPinSchema, IgloohomePinIdSchema, IgloohomeService } from "@deskohub/igloohome";
+import {
+  AlgoPinSchema,
+  IgloohomePinIdSchema,
+  IgloohomeService,
+} from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { loadAccountUnlimitedPasses } from "@/features/account/account-unlimited-passes.server";
-import { CurrentCustomerAccount, requireVerifiedIdentity } from "@/features/account/backend/current-customer-account";
+import {
+  CurrentCustomerAccount,
+  requireVerifiedIdentity,
+} from "@/features/account/backend/current-customer-account";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
-import { type CustomerAccountId, customerAccountIdSchema } from "@/features/account/customer-account";
-import { currentAccountResolving, customerApiRequest, makeCustomerApiTestServer } from "@/features/customer-api/customer-api.test-utils";
+import {
+  type CustomerAccountId,
+  customerAccountIdSchema,
+} from "@/features/account/customer-account";
+import {
+  currentAccountResolving,
+  customerApiRequest,
+  makeCustomerApiTestServer,
+} from "@/features/customer-api/customer-api.test-utils";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { ReservationAccessService } from "@/features/reservation-access";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
-import { createWorkspacePostgresSuiteDatabase, requireTestDatabase, type WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+  type WorkspacePostgresSuiteDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
-import { type PassTier } from "../pass-offer";
+import type { PassTier } from "../pass-offer";
 import { unlimitedAccessTokenQueryParam } from "../unlimited-access";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
-import { createUnlimitedAccessUrl, exchangeUnlimitedAccessToken } from "./unlimited-access-capability";
-import assert from "node:assert/strict";
+import {
+  createUnlimitedAccessUrl,
+  exchangeUnlimitedAccessToken,
+} from "./unlimited-access-capability";
 
 const firstDay = "2030-03-31"; // Prague moves to summer time on this date.
 const nextDay = "2030-04-01";

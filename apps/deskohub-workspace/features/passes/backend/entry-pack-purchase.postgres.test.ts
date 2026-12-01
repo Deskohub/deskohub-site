@@ -1,16 +1,32 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { DotyposCustomerIdSchema, DotyposService, DotyposTableSchema } from "@deskohub/dotypos";
+import assert from "node:assert/strict";
+import {
+  DotyposCustomerIdSchema,
+  DotyposService,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { EmailConfigTag, EmailDeliveryIdSchema, type EmailMessage, EmailServiceError, EmailServiceTag } from "@deskohub/email";
-import { ExternalAPIError, NetworkError, NexiOperationIdSchema, NexiService } from "@deskohub/nexi";
+import {
+  EmailConfigTag,
+  EmailDeliveryIdSchema,
+  type EmailMessage,
+  EmailServiceError,
+  EmailServiceTag,
+} from "@deskohub/email";
+import {
+  ExternalAPIError,
+  NetworkError,
+  NexiOperationIdSchema,
+  NexiService,
+} from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
-import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
-import { type ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -19,10 +35,16 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { orders, passPurchases, promotionCodes, vouchers } from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { env } from "@/env";
-import { CurrentCustomerAccount, requireVerifiedIdentity } from "@/features/account/backend/current-customer-account";
+import {
+  CurrentCustomerAccount,
+  requireVerifiedIdentity,
+} from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
-import { CustomerAccountSections, HeldCustomerAccount } from "@/features/account/backend/customer-account-sections";
+import {
+  CustomerAccountSections,
+  HeldCustomerAccount,
+} from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -49,44 +71,78 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { PaymentAttemptRepository } from "@/features/checkout/backend/repositories/payment-attempt.repository";
 import { WebhookEventRepository } from "@/features/checkout/backend/repositories/webhook-event.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { currentAccountResolving, customerApiRequest, makeCustomerApiTestServer } from "@/features/customer-api/customer-api.test-utils";
+import {
+  currentAccountResolving,
+  customerApiRequest,
+  makeCustomerApiTestServer,
+} from "@/features/customer-api/customer-api.test-utils";
 import { calculateDiscounts } from "@/features/discounts/calculator";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id";
-import { type DiscountCandidate } from "@/features/discounts/provider";
+import type { DiscountCandidate } from "@/features/discounts/provider";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
-import { resendEmailEvent, signedResendWebhookRequest, syntheticWebhookSecret } from "@/shared/backend/email/delivery-reports.test-utils";
+import {
+  resendEmailEvent,
+  signedResendWebhookRequest,
+  syntheticWebhookSecret,
+} from "@/shared/backend/email/delivery-reports.test-utils";
 import { ResendWebhookConfig } from "@/shared/backend/email/resend-webhook.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
 import { fixtureReservationAuthorId as accountId } from "@/shared/testing/workspace-fixtures.test-utils";
-import { createWorkspacePostgresSuiteDatabase, requireTestDatabase, type WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+  type WorkspacePostgresSuiteDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { applyPackAdjustment } from "../admin/apply-pass-adjustment";
 import { unlimitedPassCoffeePrice, unlimitedPassDays } from "../pass-offer";
 import { passPurchaseQuoteCodec } from "../pass-purchase-quote";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
-import { beginPurchase, type PayPassPurchaseInput, payPurchase, purchaseStatus, startPurchase } from "./customer-pass-purchase";
+import {
+  beginPurchase,
+  type PayPassPurchaseInput,
+  payPurchase,
+  purchaseStatus,
+  startPurchase,
+} from "./customer-pass-purchase";
 import { customerPassPurchaseLayers } from "./customer-pass-purchase-layers";
 import { CustomerPasses } from "./customer-passes.service";
-import { claimEntryPackGifts, queueEntryPackGiftResend, readEntryPackGiftState, resolveEntryPackGiftInvitation } from "./entry-pack-gift";
+import {
+  claimEntryPackGifts,
+  queueEntryPackGiftResend,
+  readEntryPackGiftState,
+  resolveEntryPackGiftInvitation,
+} from "./entry-pack-gift";
 import { requestEntryPackGiftResend } from "./entry-pack-gift-resend";
 import { readOwnedPassPurchaseOrderLocale } from "./entry-pack-order";
 import { makeEntryPackOrderPaymentHandler } from "./entry-pack-order-payment-handler";
-import { beginEntryPackPurchase, displayPassPurchasePrice, getEntryPackPaymentDisclosure, payForEntryPack, readEntryPackCheckoutPayment, readEntryPackPaymentRetry, repriceEntryPackPurchase } from "./entry-pack-purchase";
+import {
+  beginEntryPackPurchase,
+  displayPassPurchasePrice,
+  getEntryPackPaymentDisclosure,
+  payForEntryPack,
+  readEntryPackCheckoutPayment,
+  readEntryPackPaymentRetry,
+  repriceEntryPackPurchase,
+} from "./entry-pack-purchase";
 import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
 import { loadEntryPackRedemption } from "./entry-pack-redemption";
 import { settlePassPurchase } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
-import { readPassCheckoutHandoff, readPassCheckoutHandoffForPage, sealPassCheckoutHandoff } from "./pass-checkout-handoff";
+import {
+  readPassCheckoutHandoff,
+  readPassCheckoutHandoffForPage,
+  sealPassCheckoutHandoff,
+} from "./pass-checkout-handoff";
 import { reconcilePassPurchases } from "./pass-purchase-reconciliation";
-import assert from "node:assert/strict";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack purchase",

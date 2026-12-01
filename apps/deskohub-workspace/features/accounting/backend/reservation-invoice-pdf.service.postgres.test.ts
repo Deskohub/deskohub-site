@@ -2,7 +2,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { DotyposCustomerIdSchema, DotyposReservationIdSchema } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+} from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -10,19 +13,34 @@ import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-doma
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { paymentAttempts } from "@/db/schema";
-import { accountingSnapshotKeyIdSchema, makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
-import { type InvoiceBuyer } from "@/features/accounting/invoice";
-import { type PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
-import { type PaymentAttemptId, paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { buildCoworkReservationQuote, type CoworkReservationQuoteOrder } from "@/features/checkout/checkout-quote.test-utils";
+import {
+  accountingSnapshotKeyIdSchema,
+  makeAccountingDocumentSnapshot,
+} from "@/features/accounting/accounting-document-snapshot";
+import type { InvoiceBuyer } from "@/features/accounting/invoice";
+import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import {
+  type PaymentAttemptId,
+  paymentAttemptIdSchema,
+} from "@/features/checkout/checkout-identifiers";
+import {
+  buildCoworkReservationQuote,
+  type CoworkReservationQuoteOrder,
+} from "@/features/checkout/checkout-quote.test-utils";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
-import { type WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { createWorkspacePostgresSuiteDatabase, requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { type AccountingDocumentSnapshots } from "./accounting-document-snapshots";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import type { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { recordAccountingDocumentSnapshot } from "./accounting-document-snapshots.test-utils";
-import { type AccountingSnapshotKey, AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
+import {
+  type AccountingSnapshotKey,
+  AccountingSnapshotKeyService,
+} from "./accounting-snapshot-key.service";
 import { AccountingStorage } from "./accounting-storage";
 import { InvoiceRepository } from "./invoice.repository";
 import { InvoiceCancellationRepository } from "./invoice-cancellation.repository";

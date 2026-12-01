@@ -1,10 +1,23 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type DotyposCustomerId, type DotyposReservation, type DotyposReservationId, DotyposReservationIdSchema } from "@deskohub/dotypos";
+import {
+  type DotyposCustomerId,
+  type DotyposReservation,
+  type DotyposReservationId,
+  DotyposReservationIdSchema,
+} from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
-import { AlgoPinSchema, IgloohomeDeviceIdSchema, IgloohomePinIdSchema } from "@deskohub/igloohome";
-import { NexiOperationIdSchema, NexiOrderIdSchema, NexiWebhookEventIdSchema } from "@deskohub/nexi";
+import {
+  AlgoPinSchema,
+  IgloohomeDeviceIdSchema,
+  IgloohomePinIdSchema,
+} from "@deskohub/igloohome";
+import {
+  NexiOperationIdSchema,
+  NexiOrderIdSchema,
+  NexiWebhookEventIdSchema,
+} from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
@@ -14,8 +27,24 @@ import { Effect, Layer, Schema } from "effect";
 import { unzipSync } from "fflate";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { correctiveDocuments, customerMarketingConsents, discountApplications, invoiceArchives, invoiceCancellations, invoiceEmailDeliveries, invoices, latePaymentRecoveries, legalEvidenceEvents, paymentAttempts, reservationAccessGrants, workspaceReservations } from "@/db/schema";
-import { accountingSnapshotKeyIdSchema, makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
+import {
+  correctiveDocuments,
+  customerMarketingConsents,
+  discountApplications,
+  invoiceArchives,
+  invoiceCancellations,
+  invoiceEmailDeliveries,
+  invoices,
+  latePaymentRecoveries,
+  legalEvidenceEvents,
+  paymentAttempts,
+  reservationAccessGrants,
+  workspaceReservations,
+} from "@/db/schema";
+import {
+  accountingSnapshotKeyIdSchema,
+  makeAccountingDocumentSnapshot,
+} from "@/features/accounting/accounting-document-snapshot";
 import { recordAccountingDocumentSnapshot } from "@/features/accounting/backend/accounting-document-snapshots.test-utils";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
@@ -26,20 +55,30 @@ import { DiscountApplicationRepository } from "@/features/checkout/backend/repos
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "@/features/checkout/backend/repositories/payment-attempt.repository";
-import { type PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
+import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "@/features/reservation/backend/customer-booked-reservations";
 import { countedDotyposReservationReads } from "@/features/reservation/backend/reservation-visits.test-utils";
-import { type WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { ReviewAccounts } from "@/features/review-accounts";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
-import { syntheticDotyposCustomerId, workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { createWorkspacePostgresSuiteDatabase, requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { type CustomerAccountId } from "../customer-account";
-import { type AccountDataExportFailureCode, AccountDataExportLimits, AccountDataExportService } from "./account-data-export.service";
+import {
+  syntheticDotyposCustomerId,
+  workspaceFixtures,
+} from "@/shared/testing/workspace-fixtures.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import type { CustomerAccountId } from "../customer-account";
+import {
+  type AccountDataExportFailureCode,
+  AccountDataExportLimits,
+  AccountDataExportService,
+} from "./account-data-export.service";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
 import { CustomerAccountSections } from "./customer-account-sections";

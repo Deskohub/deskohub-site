@@ -11,7 +11,6 @@ import {
 import type { Locale } from "@/features/i18n";
 import { getLocalizedParamsDecoder } from "@/features/i18n/server/route-params";
 import { orderIdSchema } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,

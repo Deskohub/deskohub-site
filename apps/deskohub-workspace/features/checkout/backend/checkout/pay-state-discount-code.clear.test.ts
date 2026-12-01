@@ -1,34 +1,70 @@
-import { withPreviewBackendDeadline } from "@/shared/rpc/workspace-backend-preview.server";
 import { describe, expect, type Mock, mock, test } from "bun:test";
-import { type GoogleCalendarEvent } from "@deskohub/google-calendar";
+import type { GoogleCalendarEvent } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { type Duration, Effect, Layer, Schema } from "effect";
-import { CheckoutPricingService, type ICheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import {
+  CheckoutPricingService,
+  type ICheckoutPricingService,
+} from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { CheckoutPricingServiceMock } from "@/features/checkout/backend/checkout/checkout-pricing.service.mock";
-import { checkoutSessionIdSchema, type PaymentAttemptId, paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import {
+  checkoutSessionIdSchema,
+  type PaymentAttemptId,
+  paymentAttemptIdSchema,
+} from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
-import { type CheckoutSummaryChangedKeys } from "@/features/checkout/checkout-summary";
-import { DiscountAffirmationUnavailableError, DiscountProviderError, discountIdSchema, PromotionCodeUnavailableError } from "@/features/discounts";
+import type { CheckoutSummaryChangedKeys } from "@/features/checkout/checkout-summary";
+import {
+  DiscountAffirmationUnavailableError,
+  DiscountProviderError,
+  discountIdSchema,
+  PromotionCodeUnavailableError,
+} from "@/features/discounts";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";
-import { type CanonicalPromotionCode, canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
-import { type Locale } from "@/features/i18n";
+import {
+  type CanonicalPromotionCode,
+  canonicalPromotionCodeSchema,
+} from "@/features/discounts/contracts";
+import type { Locale } from "@/features/i18n";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
-import { withActionDeadline, workspaceActionDeadline } from "@/shared/backend/workspace-action";
+import {
+  withActionDeadline,
+  workspaceActionDeadline,
+} from "@/shared/backend/workspace-action";
+import { withPreviewBackendDeadline } from "@/shared/rpc/workspace-backend-preview.server";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import { CheckoutUnavailableError, type CheckoutUnavailableReason } from "./checkout-unavailable";
-import { buildSignedPayState, PayState, PayStateTokenError, type SignedPayState, sealPayState } from "./pay-state";
+import {
+  CheckoutUnavailableError,
+  type CheckoutUnavailableReason,
+} from "./checkout-unavailable";
+import {
+  buildSignedPayState,
+  PayState,
+  PayStateTokenError,
+  type SignedPayState,
+  sealPayState,
+} from "./pay-state";
 import { getSubmittedCodeMetadata } from "./pay-state-contract";
-import { type ClearDiscountCodeResult, clearDiscountCodeFromPayState, getDiscountCodeChangeDeadline } from "./pay-state-discount-code";
-import { buildPayStateCodeQuote, payStateDiscountOrderFixture } from "./pay-state-discount-code.test-utils";
+import {
+  type ClearDiscountCodeResult,
+  clearDiscountCodeFromPayState,
+  getDiscountCodeChangeDeadline,
+} from "./pay-state-discount-code";
+import {
+  buildPayStateCodeQuote,
+  payStateDiscountOrderFixture,
+} from "./pay-state-discount-code.test-utils";
 import { PayableCheckoutMock } from "./payable-checkout.service.mock";
-import { syntheticPayStateOrderId, withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
+import {
+  syntheticPayStateOrderId,
+  withoutPayStateHoldExpiry,
+} from "./signed-pay-state.test-utils";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
-
 
 mock.module("server-only", () => ({}));
 

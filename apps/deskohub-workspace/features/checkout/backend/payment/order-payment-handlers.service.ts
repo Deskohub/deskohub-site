@@ -1,8 +1,8 @@
 import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/fulfilling-reservation-order-payment-handler";
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
+import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";

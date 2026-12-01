@@ -9,12 +9,14 @@ import {
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
   createReservationAccessToken,
   openReservationAccessToken,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+
 import { Effect, Layer, Option } from "effect";
 import {
   type IWorkspaceCheckoutAccessCodeService,
