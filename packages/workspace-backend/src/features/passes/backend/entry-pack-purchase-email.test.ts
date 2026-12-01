@@ -40,6 +40,13 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     exponent: 2,
     currency: "CZK",
   });
+  const quote = {
+    product: { kind: "unlimited", tier: "open-space" },
+    discountableSubtotal: subtotal,
+    discounts: [],
+    totalDiscount: { ...subtotal, value: 0 },
+    discountedSubtotal: subtotal,
+  } as const;
   const purchase: typeof passPurchases.$inferSelect = {
     id,
     product: "unlimited",
@@ -55,17 +62,14 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     validUntil: plainDateStringSchema.make("2030-04-30"),
     accessEndsOn: null,
     buyerConfirmationDeliveredAt: null,
-    quote: {
-      product: { kind: "unlimited", tier: "open-space" },
-      discountableSubtotal: subtotal,
-      discounts: [],
-      totalDiscount: { ...subtotal, value: 0 },
-      discountedSubtotal: subtotal,
-    },
+    quote,
     locale: "en-US",
     createdAt: paidAt,
     giftIssuedAt: null,
     giftClaimedAt: null,
+    holderVersion: 0,
+    renewsPassId: null,
+    autoRenew: false,
   };
 
   const renderConfirmation = async (
@@ -77,7 +81,7 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     await Effect.runPromise(
       sendEntryPackPurchaseEmail({
         purchase: { ...purchase, holderAccountId },
-        price: { quote: purchase.quote },
+        price: { quote },
         paidAt,
         paymentAttemptId: paymentAttemptIdSchema.make(
           "synthetic-payment-attempt"
