@@ -15,7 +15,6 @@ export {
 } from "./backend/auth/customer-agent-challenge";
 export { CurrentCustomerAccount } from "./backend/current-customer-account";
 export { currentReservationHistoryAccount } from "./backend/current-reservation-history-account";
-export { findActiveCustomerAccountByEmail } from "./backend/customer-account-by-email";
 export { CustomerAccountContactService } from "./backend/customer-account-contact.service";
 export { CustomerAccountReservationOwnership } from "./backend/customer-account-reservation-ownership";
 export {
