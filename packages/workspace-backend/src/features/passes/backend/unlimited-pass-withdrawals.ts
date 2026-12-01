@@ -1,4 +1,5 @@
-import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
+import type { WithdrawalAssessment } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
+import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   and,
   eq,
@@ -11,17 +12,16 @@ import {
   sql,
 } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { passPurchases, workspaceReservations } from "@/db/schema";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { passPurchases, workspaceReservations } from "../../../db/schema";
+import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import {
   ContractCancellationError,
   type WithdrawableContractFamily,
-} from "@/features/withdrawal/withdrawable-contract";
-import type { WithdrawalAssessment } from "@/features/withdrawal/withdrawal-assessment";
-import type { PlainDate } from "@/shared/utils/temporal";
+} from "../../withdrawal/withdrawable-contract";
 import { passDayMoveJournal } from "./pass-day-move-journal";
 import { decodePassWithdrawalOrderId } from "./pass-withdrawal-payment";
+import { UnlimitedPassWithdrawalContracts } from "./unlimited-pass-withdrawal-contracts";
 
 const kind = "unlimited-pass" as const;
 

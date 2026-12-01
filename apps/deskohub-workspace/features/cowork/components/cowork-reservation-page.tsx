@@ -1,3 +1,10 @@
+import {
+  type CoworkEntryPacks,
+  firstEntryPackDate,
+  getEntryPackCoworkTier,
+  type InitialCoworkEntryPack,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Effect, Layer } from "effect";
 import { redirect } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -41,13 +48,6 @@ import {
   loadCoworkCustomerPasses,
   unreadCoworkCustomerPasses,
 } from "../backend/cowork-customer-passes";
-import {
-  type CoworkEntryPacks,
-  firstEntryPackDate,
-  getEntryPackCoworkTier,
-  type InitialCoworkEntryPack,
-  noCoworkBookingPasses,
-} from "../cowork-entry-packs";
 import {
   CoworkReservationForm,
   CoworkReservationFormFallback,

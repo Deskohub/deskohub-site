@@ -2,6 +2,7 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { Effect } from "effect";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
+import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import { queueEntryPackGiftResend } from "./entry-pack-gift";
 
 /**
@@ -28,4 +29,13 @@ export const queueCurrentBuyerGiftResend = Effect.fn(
     { passPurchaseOrderId: orderId }
   );
   return queued ? ("queued" as const) : ("unavailable" as const);
+});
+
+/** Resends the gift invitation while the Cowork Passes release is open. */
+export const requestEntryPackGiftResend = Effect.fn(
+  "requestEntryPackGiftResend"
+)(function* (orderId: OrderId) {
+  const gate = yield* CoworkPassesReleaseGate;
+  if (!(yield* gate.isOpen)) return "unavailable" as const;
+  return yield* queueCurrentBuyerGiftResend(orderId);
 });
