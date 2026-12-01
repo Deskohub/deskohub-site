@@ -7,6 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   type AnalyticsEvent,
@@ -15,7 +16,6 @@ import {
 } from "@/features/cookie-consent/analytics-events";
 import { bindVisitorConsentRevision } from "@/features/cookie-consent/visitor-consent";
 import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
-import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 
 const completionStorageKey = "deskohub:account-sign-in-completion";
 const consentCookie = `cc_cookie=${savedConsentCookieValue({ categories: ["necessary", "analytics"] })}; path=/`;
