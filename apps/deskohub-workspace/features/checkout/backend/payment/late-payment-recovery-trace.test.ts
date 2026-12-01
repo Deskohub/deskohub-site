@@ -12,6 +12,12 @@ import {
   type IDotyposService,
   makeDotyposRuntimeConfigLayer,
 } from "@deskohub/dotypos";
+import {
+  type IWorkspaceReservationRepository,
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+  WorkspaceReservationStateError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Cause, Effect, Exit, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -41,12 +47,6 @@ import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
 } from "@/features/reservation/backend/workspace-availability.service";
-import {
-  type IWorkspaceReservationRepository,
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-  WorkspaceReservationStateError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposCreatedReservationFixture,
   dotyposHoldFixture,

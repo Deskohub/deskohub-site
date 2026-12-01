@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -15,7 +16,6 @@ import type {
 } from "@/db/schema/reservation-invitee-notices";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import type { InviteeEmail } from "@/features/office/office-people";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,

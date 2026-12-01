@@ -11,11 +11,11 @@ import {
 } from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { EmailServiceError } from "@deskohub/email/backend/service";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Cause, type Context, Effect, Exit, Layer, Predicate } from "effect";
 import { env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessIssuanceError } from "@/features/reservation-access";
 import {
@@ -62,7 +62,7 @@ const { WorkspaceReservationEmailService } = await import(
   "./workspace-reservation-email.service"
 );
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const {
   FulfillmentLedger,

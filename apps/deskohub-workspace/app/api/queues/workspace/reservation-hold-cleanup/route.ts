@@ -1,3 +1,4 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
@@ -5,7 +6,6 @@ import {
   reservationHoldCleanupConsumer,
   reservationHoldCleanupTopic,
 } from "@/features/checkout/backend/holds";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { defineQueueRoute } from "@/shared/backend/queue/queue-route";
 
 const ReservationHoldCleanupScheduleConsumerLive = Layer.mergeAll(

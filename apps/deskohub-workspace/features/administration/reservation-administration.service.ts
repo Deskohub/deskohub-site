@@ -1,5 +1,9 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -37,10 +41,6 @@ import {
   startReservationAudit,
 } from "@/features/reservation/backend/reservation-audit";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,

@@ -12,6 +12,7 @@ import type {
   AdministrationReservationSortDirection,
   AdministrationReservationWithdrawalType,
 } from "@deskohub/workspace-admin-api";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import {
   and,
@@ -55,7 +56,6 @@ import type { DiscountApplicationId } from "@/features/discounts/persistence-con
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
 import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "@/features/reservation/backend/workspace-reservation.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { canCancelReservation } from "@/features/reservation/reservation-cancellation-policy";

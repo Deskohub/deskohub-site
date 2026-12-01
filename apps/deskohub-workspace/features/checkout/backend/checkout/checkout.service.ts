@@ -2,6 +2,7 @@ import {
   CheckoutService as BackendCheckoutService,
   makeCheckoutServiceLayer,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAccountSections } from "@/features/account";
@@ -11,7 +12,6 @@ import { payableCheckoutFromReservations } from "@/features/checkout/backend/che
 import { isEarlyPerformanceRequestRequired } from "@/features/legal/early-performance";
 import { getPaymentSubmitLegalEvidence } from "@/features/legal/payment-submit-evidence";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";

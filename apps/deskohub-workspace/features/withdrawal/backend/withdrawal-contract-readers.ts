@@ -2,11 +2,11 @@ import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/featur
 import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { ReservationBookingDetails } from "@deskohub/workspace-backend/features/reservation/backend/reservation-booking-details";
 import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { WithdrawableContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-readers";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 
 /**

@@ -10,13 +10,13 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
-import { eq, inArray } from "drizzle-orm";
-import { Effect, Layer } from "effect";
-import { workspaceReservations } from "@/db/schema";
 import {
   type IWorkspaceReservationRepository,
   WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { eq, inArray } from "drizzle-orm";
+import { Effect, Layer } from "effect";
+import { workspaceReservations } from "@/db/schema";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import {

@@ -1,16 +1,16 @@
 import type { DotyposWriteFailure } from "@deskohub/dotypos";
+import {
+  type ExpectedReservationHold,
+  reservationLogFields,
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Data, Effect, Layer, Match, Option, Predicate } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { toStoredInstant } from "@/db/instant";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
-import {
-  type ExpectedReservationHold,
-  reservationLogFields,
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   findReservationOrderId,
   type WorkspaceReservationId,

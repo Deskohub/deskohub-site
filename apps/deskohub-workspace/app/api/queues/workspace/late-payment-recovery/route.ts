@@ -1,3 +1,4 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -12,7 +13,6 @@ import {
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { TeamTableBookingCapacityLive } from "@/features/team-table/backend/team-table-booking-capacity";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";

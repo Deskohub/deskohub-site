@@ -1,5 +1,6 @@
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option, Schema } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
@@ -11,7 +12,6 @@ import {
 } from "@/features/checkout/reservation-quote-office";
 import type { Locale } from "@/features/i18n";
 import { InviteeEmail } from "@/features/office/office-people";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";

@@ -10,6 +10,8 @@ import {
   type RepricePassCheckoutInput,
   repricePassCheckout,
 } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result, Schema } from "effect";
@@ -43,8 +45,6 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
@@ -84,7 +84,7 @@ export const unlimitedPurchaseLayer = Layer.mergeAll(
   purchaseLayer,
   WorkspaceDotyposLayer,
   WorkspaceDatabaseAdvisoryLock.Default,
-  GoogleCalendarWorkspaceLimitationsLive,
+  GoogleCalendarWorkspaceLimitationsService.Live,
   WorkspaceReservationRepository.Default.pipe(
     Layer.provide(WorkspaceDatabase.Default)
   )
