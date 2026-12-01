@@ -7,6 +7,7 @@ import {
   type CustomerAccountSession,
   CustomerAuthentication,
 } from "@/features/account/backend/customer-authentication.service";
+import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
 import {
   type CustomerAccountId,
   customerAccountIdSchema,
@@ -65,10 +66,19 @@ Object.assign(WorkspaceDatabase, {
 const cancel = mock((_accountId: CustomerAccountId, _orderId: OrderId) =>
   Effect.succeed("cancelled" as const)
 );
+const renewalManagement = await import(
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management"
+);
+// The real session read decides who cancels; only the ledger write is stubbed.
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-management",
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management",
   () => ({
+    ...renewalManagement,
     cancelUnlimitedAutoRenewal: cancel,
+    cancelSessionUnlimitedAutoRenewal: (submitted: OrderId) =>
+      Effect.flatMap(requireVerifiedSession, (user) =>
+        cancel(user.accountId, submitted)
+      ),
   })
 );
 

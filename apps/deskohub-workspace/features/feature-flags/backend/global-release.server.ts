@@ -1,7 +1,7 @@
 import "server-only";
 
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect } from "effect";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { type GlobalRelease, globalRelease } from "./global-release";
 import { WorkspaceFeatureFlagService } from "./workspace-feature-flag.service";

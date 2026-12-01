@@ -177,26 +177,57 @@ describe("Alchemy beta.87 surface", () => {
     );
   });
 
-  test("grants publishers enqueue access on the cache invalidation queue when enabled", async () => {
-    const enabled = await evaluate(
-      declareWorkspaceFoundation({
-        ...sandboxConfig,
-        cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
-      })
-    );
-    expect(enabled.exit._tag).toBe("Success");
+  test("grants each queue's producers enqueue access on that queue alone", async () => {
+    const enqueuers = async (config: typeof sandboxConfig) => {
+      const evaluated = await evaluate(declareWorkspaceFoundation(config));
+      expect(evaluated.exit._tag).toBe("Success");
+      return Object.fromEntries(
+        Object.entries(evaluated.resources).filter(
+          ([, entry]) =>
+            entry.Type === "GCP.IAM.Member" &&
+            entry.Props.role === "roles/cloudtasks.enqueuer"
+        )
+      );
+    };
+    const { apiRuntime, tasksWorkerRuntime, schedulerWorkerRuntime } =
+      sandboxConfig.serviceAccounts;
+    const dormant = await enqueuers(sandboxConfig);
+    expect(
+      Object.fromEntries(
+        Object.entries(dormant).map(([id, entry]) => [id, entry.Props.member])
+      )
+    ).toEqual({
+      WorkspaceEmailCampaignSendEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
+      WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
+      WorkspacePaidFulfillmentEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
+    });
+    for (const entry of Object.values(dormant)) {
+      expect(entry.Props.kind).toBe("cloudtasks.queue");
+      expect(isOutput(entry.Props.name)).toBe(true);
+    }
+
+    const enabled = await enqueuers({
+      ...sandboxConfig,
+      cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
+    });
     for (const [workload, account] of [
-      ["Api", sandboxConfig.serviceAccounts.apiRuntime],
-      ["TasksWorker", sandboxConfig.serviceAccounts.tasksWorkerRuntime],
-      ["SchedulerWorker", sandboxConfig.serviceAccounts.schedulerWorkerRuntime],
+      ["Api", apiRuntime],
+      ["TasksWorker", tasksWorkerRuntime],
+      ["SchedulerWorker", schedulerWorkerRuntime],
     ]) {
-      const grant = enabled.resources[`CacheInvalidationEnqueuer${workload}`];
-      expect(grant?.Props).toMatchObject({
-        kind: "cloudtasks.queue",
-        role: "roles/cloudtasks.enqueuer",
-        member: `serviceAccount:${account}`,
-      });
-      expect(isOutput(grant?.Props.name)).toBe(true);
+      expect(
+        enabled[`WorkspaceCacheInvalidationEnqueuer${workload}`]?.Props.member
+      ).toBe(`serviceAccount:${account}`);
+    }
+    expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 3);
+  });
+
+  test("leaves gated queues without producers", () => {
+    for (const contract of workspaceQueueContracts) {
+      if (contract.activationGate !== undefined) {
+        expect(contract.producers).toEqual([]);
+      }
     }
   });
 
@@ -209,7 +240,8 @@ describe("Alchemy beta.87 surface", () => {
     expect(countBy(types)).toEqual({
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
-      "GCP.IAM.Member": 3,
+      // Mobile updates grants plus one enqueuer grant per queue producer.
+      "GCP.IAM.Member": 7,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -342,8 +374,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 3,
-      // Three foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 9,
+      // Seven foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 13,
     });
     for (const id of [
       "TasksWorkerInvoker",
@@ -760,6 +792,9 @@ describe("Alchemy beta.87 surface", () => {
           name: "WORKSPACE_TASKS_INVOKER_EMAIL",
           value: sandboxConfig.serviceAccounts.tasksInvoker,
         },
+        // The worker publishes its own fio wakes and payment follow-ups.
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: sandboxConfig.projectId },
+        { name: "WORKSPACE_TASKS_LOCATION", value: sandboxConfig.region },
         {
           name: "DATABASE_URL",
           valueSource: {
@@ -785,6 +820,17 @@ describe("Alchemy beta.87 surface", () => {
         {
           name: "WORKSPACE_SCHEDULER_INVOKER_EMAIL",
           value: sandboxConfig.serviceAccounts.schedulerInvoker,
+        },
+        // Scheduled campaign sends enqueue onto the tasks worker.
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: sandboxConfig.projectId },
+        { name: "WORKSPACE_TASKS_LOCATION", value: sandboxConfig.region },
+        {
+          name: "WORKSPACE_TASKS_AUDIENCE",
+          value: tasks.customAudiences?.[0],
+        },
+        {
+          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+          value: sandboxConfig.serviceAccounts.tasksInvoker,
         },
       ],
     });
@@ -850,6 +896,92 @@ describe("Alchemy beta.87 surface", () => {
       ]),
     });
     expect(JSON.stringify(unconfigured?.template)).not.toContain("POSTHOG_");
+  });
+
+  test("wires configured plain backend settings in production only, fio flag to its readers", () => {
+    const config = Effect.runSync(
+      decodeWorkspaceStackConfig({
+        ...productionConfig,
+        backendEnvironment: {
+          NEXI_API_ORIGIN: "https://nexi.example.test",
+          FIO_QR_PAYMENTS_ENABLED: "true",
+          DOTYPOS_BRANCH_ID: "branch-1",
+        },
+      })
+    );
+    const plain = (env: ReadonlyArray<{ name?: string | undefined }>) =>
+      env
+        .flatMap(({ name }) => (name === undefined ? [] : [name]))
+        .filter((name) =>
+          ["NEXI_", "FIO_", "DOTYPOS_"].some((prefix) =>
+            name.startsWith(prefix)
+          )
+        );
+    const envOf = (
+      props: ReturnType<typeof workerServiceProps> | undefined
+    ) => {
+      const [app] = props?.template?.containers ?? [];
+      return app !== undefined && "env" in app ? (app.env ?? []) : [];
+    };
+    expect(plain(envOf(apiServiceProps(config, servingRecord(), now)))).toEqual(
+      ["DOTYPOS_BRANCH_ID", "FIO_QR_PAYMENTS_ENABLED", "NEXI_API_ORIGIN"]
+    );
+    expect(
+      plain(envOf(workerServiceProps(config, "tasks-worker", digest)))
+    ).toEqual([
+      "DOTYPOS_BRANCH_ID",
+      "FIO_QR_PAYMENTS_ENABLED",
+      "NEXI_API_ORIGIN",
+    ]);
+    expect(
+      plain(envOf(workerServiceProps(config, "scheduler-worker", digest)))
+    ).toEqual(["DOTYPOS_BRANCH_ID", "NEXI_API_ORIGIN"]);
+    expect(
+      envOf(workerServiceProps(config, "tasks-worker", digest))
+    ).toContainEqual({
+      name: "NEXI_API_ORIGIN",
+      value: "https://nexi.example.test",
+    });
+    // Unconfigured production revisions keep their current templates.
+    for (const props of [
+      apiServiceProps(productionConfig, servingRecord(), now),
+      workerServiceProps(productionConfig, "tasks-worker", digest),
+    ]) {
+      expect(plain(envOf(props))).toEqual([]);
+    }
+  });
+
+  test("rejects plain backend settings production would misread", () => {
+    for (const [name, value] of [
+      ["WORKSPACE_PAYMENT_PROVIDER", "mock"],
+      ["FIO_QR_PAYMENTS_ENABLED", "yes"],
+      ["NEXI_API_ORIGIN", "http://nexi.example.test"],
+      ["DOTYPOS_API_TIMEOUT", "0"],
+    ] as const) {
+      const backendEnvironment = { [name]: value };
+      expect(
+        Effect.runSyncExit(
+          decodeWorkspaceStackConfig({
+            ...productionConfig,
+            backendEnvironment,
+          })
+        )._tag
+      ).toBe("Failure");
+    }
+  });
+
+  test("gives the API Cloud Tasks publishing settings only with cache invalidation", () => {
+    const envOf = (config: typeof sandboxConfig) =>
+      JSON.stringify(
+        apiServiceProps(config, servingRecord(), now)?.template?.containers
+      );
+    expect(envOf(sandboxConfig)).not.toContain("WORKSPACE_TASKS_");
+    expect(
+      envOf({
+        ...sandboxConfig,
+        cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
+      })
+    ).toContain("WORKSPACE_TASKS_PROJECT_ID");
   });
 
   test("runs the app alone on port 8080 with a /healthz startup probe", () => {

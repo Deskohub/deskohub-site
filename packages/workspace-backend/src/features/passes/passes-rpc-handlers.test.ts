@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  CustomerAccountAccessError,
+  customerAccountIdSchema,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { layerCallerContextClient, PassesRpcs } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
@@ -15,6 +18,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { SealedStateTokenError } from "../../shared/sealed-state-error";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { RequireCustomerLive } from "../account/auth/rpc-session";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { makePassesRpcHandlers } from "./passes-rpc-handlers";
 
 const orderId = orderIdSchema.make("72823c14-d2de-4a19-94ec-8b70ad590242");
@@ -43,24 +47,26 @@ const untouchedDatabase = Layer.merge(
   )
 );
 
-const run = (
-  resolveGiftInvitation: NonNullable<
-    NonNullable<
-      Parameters<typeof makePassesRpcHandlers>[0]
-    >["resolveGiftInvitation"]
-  >,
-  secret: string
+type HandlerOverrides = NonNullable<
+  Parameters<typeof makePassesRpcHandlers>[0]
+>;
+
+const passesClient = RpcTest.makeClient(PassesRpcs, { flatten: true });
+
+const callPasses = <A, E>(
+  overrides: HandlerOverrides,
+  call: (client: Effect.Success<typeof passesClient>) => Effect.Effect<A, E>
 ) =>
   Effect.runPromise(
-    RpcTest.makeClient(PassesRpcs, { flatten: true }).pipe(
-      Effect.flatMap((client) =>
-        client("Passes.resolveEntryPackGiftInvitation", { secret })
-      ),
+    passesClient.pipe(
+      Effect.flatMap(call),
       Effect.exit,
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
-          makePassesRpcHandlers({ resolveGiftInvitation }),
+          makePassesRpcHandlers(overrides).pipe(
+            Layer.provide(ReviewAccounts.Default)
+          ),
           CallerContextLive,
           RequireCustomerLive,
           layerCallerContextClient({
@@ -73,6 +79,24 @@ const run = (
       )
     )
   );
+
+const run = (
+  resolveGiftInvitation: NonNullable<HandlerOverrides["resolveGiftInvitation"]>,
+  secret: string
+) =>
+  callPasses({ resolveGiftInvitation }, (client) =>
+    client("Passes.resolveEntryPackGiftInvitation", { secret })
+  );
+
+const failedWith = (error: Readonly<Record<string, string | undefined>>) =>
+  expect.objectContaining({
+    _tag: "Failure",
+    cause: expect.objectContaining({
+      reasons: [
+        expect.objectContaining({ error: expect.objectContaining(error) }),
+      ],
+    }),
+  });
 
 describe("Passes.resolveEntryPackGiftInvitation", () => {
   test("returns the invitation the anonymous gift link resolves to", async () => {
@@ -112,17 +136,128 @@ describe("Passes.resolveEntryPackGiftInvitation", () => {
     );
 
     expect(JSON.stringify(exit)).not.toContain("internal detail");
+    expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+  });
+});
+
+describe("Passes.resendEntryPackInvitation", () => {
+  test("queues the submitted order for the caller", async () => {
+    const orders: string[] = [];
+    const exit = await callPasses(
+      {
+        resendGiftInvitation: (submitted) => {
+          orders.push(submitted);
+          return Effect.succeed("queued");
+        },
+      },
+      (client) => client("Passes.resendEntryPackInvitation", { orderId })
+    );
+
+    expect(orders).toEqual([orderId]);
     expect(exit).toEqual(
-      expect.objectContaining({
-        _tag: "Failure",
-        cause: expect.objectContaining({
-          reasons: [
-            expect.objectContaining({
-              error: expect.objectContaining({ _tag: "PassesUnavailable" }),
-            }),
-          ],
-        }),
-      })
+      expect.objectContaining({ _tag: "Success", value: "queued" })
     );
   });
+
+  test("a review or signed-out standing answers unavailable", async () => {
+    const exit = await callPasses(
+      { resendGiftInvitation: () => Effect.succeed("unavailable") },
+      (client) => client("Passes.resendEntryPackInvitation", { orderId })
+    );
+
+    expect(exit).toEqual(
+      expect.objectContaining({ _tag: "Success", value: "unavailable" })
+    );
+  });
+
+  test("an account refusal surfaces only as PassesUnavailable", async () => {
+    const exit = await callPasses(
+      {
+        resendGiftInvitation: () =>
+          Effect.fail(
+            new CustomerAccountAccessError({
+              reason: "link-required",
+              linkReason: "deletion-requested",
+            })
+          ),
+      },
+      (client) => client("Passes.resendEntryPackInvitation", { orderId })
+    );
+
+    expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+  });
+
+  test("rejects a malformed order ID before the handler runs", async () => {
+    const orders: string[] = [];
+    const exit = await callPasses(
+      {
+        resendGiftInvitation: (submitted) => {
+          orders.push(submitted);
+          return Effect.succeed("queued");
+        },
+      },
+      (client) =>
+        client("Passes.resendEntryPackInvitation", { orderId: "not-a-uuid" })
+    );
+
+    expect(exit).toEqual(expect.objectContaining({ _tag: "Failure" }));
+    expect(orders).toEqual([]);
+  });
+});
+
+describe("Passes.cancelUnlimitedAutoRenewal", () => {
+  test("cancels the submitted order's renewal", async () => {
+    const orders: string[] = [];
+    const exit = await callPasses(
+      {
+        cancelAutoRenewal: (submitted) => {
+          orders.push(submitted);
+          return Effect.succeed("cancelled");
+        },
+      },
+      (client) => client("Passes.cancelUnlimitedAutoRenewal", { orderId })
+    );
+
+    expect(orders).toEqual([orderId]);
+    expect(exit).toEqual(
+      expect.objectContaining({ _tag: "Success", value: "cancelled" })
+    );
+  });
+
+  test("a renewal the caller does not own answers unavailable", async () => {
+    const exit = await callPasses(
+      { cancelAutoRenewal: () => Effect.succeed("unavailable") },
+      (client) => client("Passes.cancelUnlimitedAutoRenewal", { orderId })
+    );
+
+    expect(exit).toEqual(
+      expect.objectContaining({ _tag: "Success", value: "unavailable" })
+    );
+  });
+
+  test.each([
+    {
+      refusal: new CustomerAccountAccessError({ reason: "unauthenticated" }),
+      expected: { reason: "unauthenticated" },
+    },
+    {
+      refusal: new CustomerAccountAccessError({
+        reason: "link-required",
+        linkReason: "deletion-requested",
+      }),
+      expected: { reason: "link-required", linkReason: "deletion-requested" },
+    },
+  ])(
+    "keeps the account refusal $expected.reason",
+    async ({ refusal, expected }) => {
+      const exit = await callPasses(
+        { cancelAutoRenewal: () => Effect.fail(refusal) },
+        (client) => client("Passes.cancelUnlimitedAutoRenewal", { orderId })
+      );
+
+      expect(exit).toEqual(
+        failedWith({ _tag: "AccountAccessRefused", ...expected })
+      );
+    }
+  );
 });

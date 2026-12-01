@@ -7,7 +7,10 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { Pool } from "pg";
 import { makeDatabasePool } from "@/db/database-client";
-import { createScratchPostgresDatabase } from "@/shared/testing/postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "@/shared/testing/postgres-scratch-database.test-utils";
 import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   linkMigrationsBefore,
@@ -58,7 +61,7 @@ const beforeMigration = async (
         }),
     });
   } finally {
-    await pool.end();
+    await endPoolConnections(pool);
     await scratch.drop();
     await rm(earlierMigrations, { recursive: true, force: true });
   }

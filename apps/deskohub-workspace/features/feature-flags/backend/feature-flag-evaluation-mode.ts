@@ -1,8 +1,8 @@
 import { loadPostHogFeatureFlagDefinitions } from "@deskohub/analytics-posthog/feature-flags/management";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Option } from "effect";
 import { env } from "@/env";
 import { postHogRuntimeConfig } from "@/shared/backend/config/posthog.config";
-import type { PostHogFeatureFlagKey } from "../generated/contract";
 import { postHogFeatureFlagSnapshot } from "../generated/flag-snapshot";
 import {
   type ConstantFeatureFlagValues,
