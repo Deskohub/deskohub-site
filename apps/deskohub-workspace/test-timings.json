@@ -1249,7 +1249,6 @@
     "features/reservation/persistence-contracts.test.ts": 87,
     "features/reservation/private-order-page.server.test.ts": 73,
     "features/reservation/reservation-access-days.test.ts": 3,
-    "features/reservation/reservation-billing.test.ts": 69,
     "features/reservation/reservation-checkout-query.test.ts": 75,
     "features/reservation/reservation-contact.test.ts": 65,
     "features/reservation/reservation-customer-profile.test.ts": 216,

@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  makeMemoryRequestBudget,
+  unavailableRequestBudget,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils";
 import {
   customerApiClientHeader,
   customerApiPathPrefix,
@@ -66,7 +71,6 @@ import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnig
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { ReservationInviteeEmailKeys } from "@/features/reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInviteeNoticeWorker } from "@/features/reservation-invitees/backend/reservation-invitee-notice-worker";
@@ -76,10 +80,6 @@ import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-r
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
-import {
-  makeMemoryRequestBudget,
-  unavailableRequestBudget,
-} from "@/shared/backend/request-budget/memory-request-budget.test-utils";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
 import { makeMeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";

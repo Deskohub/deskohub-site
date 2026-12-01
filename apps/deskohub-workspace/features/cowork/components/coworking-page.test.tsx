@@ -7,12 +7,12 @@ import {
   mock,
   test,
 } from "bun:test";
-import { prerender } from "react-dom/static";
-import type { WorkspaceCoworkCurrentTier } from "@/features/checkout/product-catalog";
 import {
   getPublicCatalogOfferings,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { prerender } from "react-dom/static";
+import type { WorkspaceCoworkCurrentTier } from "@/features/checkout/product-catalog";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { type Locale, locales } from "@/features/i18n";
 import { currencyCZK } from "@/shared/money/currencies";

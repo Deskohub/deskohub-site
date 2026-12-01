@@ -2,9 +2,9 @@ import {
   applyDiscountCodeToPayState as applyCode,
   DiscountCodeCheckoutContext,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-discount-code";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect } from "effect";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCalendarActionDeadline } from "@/shared/backend/calendar-action-deadline";
 import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";
 import { loadPayStateHoldExpiry } from "./pay-state-hold";

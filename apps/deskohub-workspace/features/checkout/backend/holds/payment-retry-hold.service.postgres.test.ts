@@ -12,6 +12,7 @@ import {
   DotyposUncertain,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Fiber, Layer, Schema } from "effect";
@@ -38,7 +39,6 @@ import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
 } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposCreatedReservationFixture,
   dotyposHoldFixture,

@@ -1,13 +1,13 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
 import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import type { AgentTrafficEvent } from "@/shared/backend/agent-traffic/agent-traffic-events";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
 import {
   containerDeploymentHost,

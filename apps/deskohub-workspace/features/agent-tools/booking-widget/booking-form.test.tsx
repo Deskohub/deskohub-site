@@ -1,10 +1,10 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
+import { withMeetingRoomEarlySetup } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup-link";
 import { Cause, Exit, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ComponentProps } from "react";
 import { type Locale, m } from "@/features/i18n";
-import { withMeetingRoomEarlySetup } from "@/features/reservation/meeting-room-early-setup-link";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

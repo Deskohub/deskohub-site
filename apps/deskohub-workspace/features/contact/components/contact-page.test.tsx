@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { renderToStaticMarkup } from "react-dom/server";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import { locales, m } from "@/features/i18n";
 
 mock.module("@/features/contact/components/contact-form", () => ({

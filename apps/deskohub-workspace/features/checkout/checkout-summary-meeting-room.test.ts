@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import "@/shared/polyfills/temporal";
+import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
 import { Schema } from "effect";
 import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
-import { getMeetingRoomDurationAdvertisedPriceRequests } from "@/features/reservation/meeting-room-advertised-price";
 import { instantStringSchema } from "@/shared/utils/temporal";
 import { getMeetingRoomCheckoutSummary } from "./checkout-summary-meeting-room";
 

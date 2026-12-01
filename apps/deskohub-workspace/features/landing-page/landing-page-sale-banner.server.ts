@@ -1,4 +1,5 @@
 import "server-only";
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect } from "effect";
 import type { ActiveSale } from "@/features/discounts";
 import { getActivePublicSales } from "@/features/discounts/active-public-sales.server";
@@ -8,7 +9,6 @@ import {
 } from "@/features/discounts/product-target";
 import type { Locale } from "@/features/i18n";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import type { LandingPageSaleBannerContent } from "./components/landing-page-sale-banner";
 import { getLandingPageSaleBannerContent } from "./landing-page-sale-banner-content";

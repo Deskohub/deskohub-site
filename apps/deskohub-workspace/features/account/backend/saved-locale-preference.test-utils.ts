@@ -1,4 +1,5 @@
 import { testEmailAddress } from "@deskohub/test-email";
+import { findSavedLocalePreference } from "@deskohub/workspace-backend/features/account/backend/saved-locale-preference";
 import { Effect, Layer } from "effect";
 import type { Locale } from "@/features/i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
@@ -12,7 +13,6 @@ import {
   CustomerAuthentication,
 } from "./customer-authentication.service";
 import { testSessionProfile } from "./customer-authentication.test-utils";
-import { findSavedLocalePreference } from "./saved-locale-preference";
 
 /** The session cookie of the one synthetic signed-in customer. */
 export const syntheticSessionCookie =

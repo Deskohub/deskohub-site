@@ -2,7 +2,6 @@ import "@/shared/polyfills/temporal";
 
 export {
   type ILatePaymentRecoveryRepository,
-  isReusableHold,
   LatePaymentRecoveryRepository,
   LatePaymentRecoverySessionTakenError,
   LatePaymentRecoveryStateError,

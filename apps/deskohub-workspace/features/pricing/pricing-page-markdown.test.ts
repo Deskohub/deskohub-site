@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { type Locale, locales, m } from "@/features/i18n";
 import { unlimitedPassOffers } from "@/features/passes/pass-offer";

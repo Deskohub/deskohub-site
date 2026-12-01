@@ -3,11 +3,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { stripLocaleFromPathname } from "@deskohub/i18n/pathname";
 import { Duration, Effect, Schema } from "effect";
-import {
-  CurrentCustomerAccount,
-  type CustomerAgentClientId,
-} from "@/features/account";
 import { customerPassesAgentScope } from "@/features/account/agent-scopes";
+import type { CustomerAgentClientId } from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import type { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { type Locale, locales } from "@/features/i18n";

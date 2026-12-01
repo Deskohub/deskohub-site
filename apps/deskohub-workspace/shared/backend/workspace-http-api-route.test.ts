@@ -88,62 +88,6 @@ const disconnectMidway = async (
   return { received, outcome: await route.outcome.promise, response };
 };
 
-describe("continueMutationsAfterDisconnect", () => {
-  // The bug it fixes: Effect's web handler interrupts on `request.signal`,
-  // whatever the Next route's `cancellation` says.
-  test("Effect's web handler alone interrupts a mutation whose client disconnects", async () => {
-    const route = slowRoute("POST");
-
-    const { outcome } = await disconnectMidway(route, route.handle, "POST");
-
-    expect(outcome).toBe("interrupted");
-  });
-
-  test("runs a mutation to completion after its client disconnects", async () => {
-    const route = slowRoute("POST");
-
-    const { outcome } = await disconnectMidway(
-      route,
-      continueMutationsAfterDisconnect(route.handle),
-      "POST"
-    );
-
-    expect(outcome).toBe("finished");
-  });
-
-  test("still stops a GET whose client disconnects", async () => {
-    const route = slowRoute("GET");
-
-    const { outcome } = await disconnectMidway(
-      route,
-      continueMutationsAfterDisconnect(route.handle),
-      "GET"
-    );
-
-    expect(outcome).toBe("interrupted");
-  });
-
-  // Next.js hands an app route its request behind a Proxy that forwards
-  // every read to the request (`proxyNextRequest`). Node's `Request` can't
-  // copy a Proxy and throws; Bun reads it as a URL and sends a GET.
-  test("serves a mutation Next.js hands its route behind a Proxy", async () => {
-    const route = slowRoute("POST");
-    route.release.resolve();
-    const request = new Proxy(
-      workRequest("POST", new AbortController().signal),
-      { get: (target, property) => Reflect.get(target, property, target) }
-    );
-
-    const response = await continueMutationsAfterDisconnect(route.handle)(
-      request
-    );
-
-    expect(response.status).toBe(200);
-    expect(await route.received.promise).toBe("first chunk, last chunk");
-    expect(await route.outcome.promise).toBe("finished");
-  });
-});
-
 describe("defineWorkspaceHttpApiRoute", () => {
   /** A mutation route as the customer and admin API routes define one. */
   const mutationRoute = (handler: (request: Request) => Promise<Response>) =>

@@ -20,7 +20,7 @@ mock.module("server-only", () => ({}));
 
 const { DotyposHoldRelease } = await import("./dotypos-hold-release.service");
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 
 const succeed =

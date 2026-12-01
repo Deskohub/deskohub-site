@@ -11,10 +11,10 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import type { IWorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import {
   type WorkspaceReservationId,
@@ -69,7 +69,7 @@ describe("ReservationHoldCleanupService", () => {
         "./unpaid-hold-release.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { recordCheckoutAnalytics } = await import(
         "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -186,7 +186,7 @@ describe("ReservationHoldCleanupService", () => {
     );
     const { UnpaidHoldRelease } = await import("./unpaid-hold-release.service");
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -285,7 +285,7 @@ describe("ReservationHoldCleanupService", () => {
     );
     const { UnpaidHoldRelease } = await import("./unpaid-hold-release.service");
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -406,7 +406,7 @@ describe("ReservationHoldCleanupService", () => {
     );
     const { UnpaidHoldRelease } = await import("./unpaid-hold-release.service");
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
@@ -481,7 +481,7 @@ describe("ReservationHoldCleanupService", () => {
     );
     const { UnpaidHoldRelease } = await import("./unpaid-hold-release.service");
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { recordCheckoutAnalytics } = await import(
       "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
