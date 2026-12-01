@@ -1,3 +1,4 @@
+import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Effect, Match, Option, Schema } from "effect";
 import {
   type WorkspaceCoworkCurrentTier,
@@ -20,7 +21,6 @@ import type { CoworkStay } from "@/features/reservation/cowork-stay";
 import type { MeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import type { ReservationInterval } from "@/features/reservation/reservation-interval-domain";
-import type { ReservationSelection } from "@/features/reservation/selection-path";
 import {
   findMeetingRoomStartTime,
   getCoworkAvailabilityQueries,

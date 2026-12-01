@@ -1,12 +1,12 @@
 import { Result, Schema } from "effect";
+import { reservationBillingSelectionSchema } from "../accounting/reservation-billing-selection.i18n";
 import {
   getOfficePeopleSeats,
   officePeopleSchema,
   validateOfficePeople,
-} from "@/features/office/office-people";
-import { officeSeatsSchema } from "./office-reservation";
-import { reservationBillingSelectionSchema } from "./reservation-billing";
-import { reservationCustomerSchema } from "./reservation-contact";
+} from "../office/office-people";
+import { officeSeatsSchema } from "./office-reservation.i18n";
+import { reservationCustomerSchema } from "./reservation-contact.i18n";
 
 /**
  * The reservation page query parameter that carries the sealed contact

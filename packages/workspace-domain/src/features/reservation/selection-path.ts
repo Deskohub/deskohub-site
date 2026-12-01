@@ -1,15 +1,15 @@
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { Match } from "effect";
-import type { Locale } from "@/features/i18n";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
-import { setReservationSelectionSearchParams } from "@/features/reservation/reservation-checkout-query";
+import { coworkSelectionLink } from "./cowork-selection-link";
+import { meetingRoomSelectionLink } from "./meeting-room-selection-link";
+import { officeSelectionLink } from "./office-selection-link";
+import { setReservationSelectionSearchParams } from "./reservation-checkout-query";
 import {
   getReservationStartPath,
   getShareableReservationStartPath,
-} from "@/features/reservation/routes";
-import type { LinkedSelection } from "@/features/reservation/selection-link";
-import { tableSelectionLink } from "@/features/reservation/table-selection-link";
+} from "./routes";
+import type { LinkedSelection } from "./selection-link";
+import { tableSelectionLink } from "./table-selection-link";
 
 /**
  * A selection a reservation page link names, in any family. Parameters it

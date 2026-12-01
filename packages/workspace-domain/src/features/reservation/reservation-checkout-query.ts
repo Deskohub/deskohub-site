@@ -1,12 +1,15 @@
 import { decodeStandardSchema } from "@deskohub/standard-schema";
 import { Predicate, Record, Schema } from "effect";
 import {
+  getSearchParam,
+  type SupportedSearchParams,
+} from "../../shared/utils/search-params";
+import {
   reservationCustomerEmailSchema,
   reservationCustomerNameSchema,
   reservationCustomerPhoneSchema,
-} from "@/features/reservation/reservation-contact";
-import type { ReservationCustomerMode } from "@/features/reservation/reservation-existing-customer";
-import { getSearchParam, type SupportedSearchParams } from "@/shared/utils";
+} from "./reservation-contact.i18n";
+import type { ReservationCustomerMode } from "./reservation-existing-customer";
 
 const queryCustomerNameSchema = Schema.toStandardSchemaV1(
   reservationCustomerNameSchema

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { getSearchParam } from "../../shared/utils/search-params";
 import { defineSelectionLink } from "./selection-link";
 
 type Values = {
@@ -13,8 +14,8 @@ const link = defineSelectionLink({
   kind: "office",
   params: ["startsOn", "seats"],
   read: (searchParams): Values => ({
-    startsOn: searchParams.get("startsOn") ?? "",
-    seats: Number(searchParams.get("seats") ?? 1),
+    startsOn: getSearchParam(searchParams, "startsOn") ?? "",
+    seats: Number(getSearchParam(searchParams, "seats") ?? 1),
     name: "",
   }),
   // Written in the reverse of the declared order.

@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import assert from "node:assert/strict";
-import { Effect, Result, Schema } from "effect";
-import "@/shared/polyfills/temporal";
 import { testEmailAddress } from "@deskohub/test-email";
+import { Effect, Result, Schema } from "effect";
 import {
   getWorkspaceMeetingRoomProductKey,
   workspaceMeetingRoomProductKeySchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
+} from "./meeting-room-reservation";
 import {
   getMeetingRoomReservationDefaultValues,
   getMeetingRoomReservationIssues,
@@ -16,7 +15,7 @@ import {
   meetingRoomReservationSchema,
   normalizedMeetingRoomReservationOrderSchema,
   storedMeetingRoomReservationDetailsSchema,
-} from "./meeting-room-reservation";
+} from "./meeting-room-reservation.i18n";
 
 const testEmailAddressForAda = testEmailAddress("ada");
 
@@ -176,6 +175,7 @@ describe("meetingRoomReservationSchema", () => {
     expect(
       getMeetingRoomReservationOrder({
         ...defaults,
+        billing: { purpose: "personal", invoice: "none" },
         marketingConsent: true,
       })
     ).toEqual(reservation);
