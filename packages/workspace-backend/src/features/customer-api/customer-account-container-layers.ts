@@ -1,8 +1,6 @@
 import { Data, Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
-import { PostHogPersonPrivacyConfig } from "../../shared/backend/config/posthog-person-privacy.config";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerAccountDataExportSources } from "../account/account-data-export-container-sources";
@@ -72,23 +70,6 @@ const requestAuthentication = Layer.unwrap(
     })
   )
 );
-
-/**
- * The PostHog person anonymisation, run before the response: the request
- * based container can't run work after it answers.
- */
-const containerAnalyticsPersonAnonymisation =
-  AnalyticsPersonAnonymisation.afterResponse((operation, work) =>
-    work.pipe(Effect.withSpan(operation))
-  ).pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        PostHogPersonPrivacyConfig.Default,
-        AnalyticsConsentLedger.Default,
-        FetchHttpClient.layer
-      )
-    )
-  );
 
 /**
  * The account Layers the API container serves the customer API from: the
@@ -176,8 +157,10 @@ export const CustomerAccountContainerLayers = Layer.effect(
         analyticsConsentLedger: AnalyticsConsentLedger.Default.pipe(
           Layer.provide(container)
         ),
+        // The container holds no PostHog person privacy key: the website
+        // anonymises the person once the forwarded request answers.
         analyticsPersonAnonymisation:
-          containerAnalyticsPersonAnonymisation.pipe(Layer.provide(container)),
+          AnalyticsPersonAnonymisation.DeferredToWebsite,
         invoices: CustomerInvoiceService.FromRecords.pipe(
           Layer.provide(CustomerInvoiceRecords.Default),
           Layer.provide(
