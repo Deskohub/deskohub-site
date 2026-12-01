@@ -9,8 +9,7 @@ import {
   PaymentProviders,
 } from "./payment-provider";
 import {
-  configuredPaymentProvider,
-  isMockPaymentEnabled,
+  paymentProviderSettings,
   selectCheckoutPaymentProvider,
 } from "./payment-provider-selection";
 
@@ -63,7 +62,7 @@ const PreviewPaymentProviders = Layer.unwrap(
       Effect.gen(function* () {
         const nexi = yield* makeNexiPaymentProvider;
         const mock = yield* makeMockPaymentProvider;
-        const mode = configuredPaymentProvider();
+        const { mode } = yield* paymentProviderSettings;
         const adapters = { nexi, mock };
 
         return PaymentProviders.of({
@@ -83,6 +82,8 @@ const PreviewPaymentProviders = Layer.unwrap(
   })
 );
 
-export const PaymentProvidersLive = Layer.suspend(() =>
-  isMockPaymentEnabled() ? PreviewPaymentProviders : NexiPaymentProviders
+export const PaymentProvidersLive = Layer.unwrap(
+  Effect.map(paymentProviderSettings, ({ mockEnabled }) =>
+    mockEnabled ? PreviewPaymentProviders : NexiPaymentProviders
+  )
 );

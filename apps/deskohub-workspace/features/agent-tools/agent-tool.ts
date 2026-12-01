@@ -12,7 +12,7 @@ import {
   Predicate,
   Schema,
 } from "effect";
-import type { CustomerAgentScope } from "@/features/account";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import type { Locale } from "@/features/i18n";
 import { toClosedStandardJSONSchemaV1 } from "@/shared/utils/closed-json-schema";
 import { getFirstInvalidFieldPath } from "@/shared/utils/schema-issue";

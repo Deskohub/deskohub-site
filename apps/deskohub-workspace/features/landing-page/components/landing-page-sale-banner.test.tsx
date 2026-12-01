@@ -18,7 +18,7 @@ import {
 import { workspaceReservationProductFamilies } from "@/features/discounts/product-target";
 import { type Locale, m } from "@/features/i18n";
 import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

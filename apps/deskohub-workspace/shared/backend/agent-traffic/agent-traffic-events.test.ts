@@ -1,9 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
+import { AgentTrafficEvents } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
 import { Effect, Layer } from "effect";
 import { recordServerAnalytics } from "@/shared/backend/analytics/server-analytics.service.mock";
-import { AgentTrafficEvents } from "./agent-traffic-events";
 
 test("captures agent traffic without a person", async () => {
   const recorder = recordServerAnalytics();

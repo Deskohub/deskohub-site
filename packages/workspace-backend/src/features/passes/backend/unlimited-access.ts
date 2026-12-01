@@ -19,6 +19,7 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { hasVerifiedActiveLogin } from "../../account/backend/verified-active-login";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import { ReservationAccessService } from "../../reservation-access/backend/reservation-access.service";
@@ -362,3 +363,11 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     };
   }
 );
+
+export const loadCurrentCustomerUnlimitedAccess = (
+  orderId: OrderId,
+  accessCookie?: string
+) =>
+  Effect.flatMap(CurrentCustomerAccount, ({ requireActive }) =>
+    loadUnlimitedAccess(orderId, accessCookie, requireActive)
+  );
