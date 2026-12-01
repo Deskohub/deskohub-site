@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import sharp from "sharp";
 import {
   CustomerAvatarRejectedError,
   type CustomerAvatarRejectionReason,
@@ -17,6 +16,15 @@ import {
  * rejected before any pixel data is decoded into memory.
  */
 const customerAvatarMaxInputDimension = 10_000;
+
+/**
+ * Sharp is a native module that loads on the first upload, never at import,
+ * so a host without it, such as the bundled Workspace API image, still
+ * starts. A host that cannot load it fails the upload as a defect.
+ */
+const loadSharp = Effect.promise(() => import("sharp")).pipe(
+  Effect.map((module) => module.default)
+);
 
 const allowedSharpFormats = new Set(["jpeg", "png", "webp"]);
 
@@ -38,6 +46,7 @@ export const normalizeCustomerAvatar = (
   bytes: Uint8Array
 ): Effect.Effect<Uint8Array, CustomerAvatarRejectedError> =>
   Effect.gen(function* () {
+    const sharp = yield* loadSharp;
     const probed = yield* Effect.tryPromise({
       try: () =>
         sharp(bytes, {
