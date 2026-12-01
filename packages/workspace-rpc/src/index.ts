@@ -75,6 +75,20 @@ export {
   EmailImageUploadAuthorization,
 } from "./admin-emails";
 export {
+  AdminCustomerPasses,
+  AdminCustomerPassesRequest,
+  AdminPassDetail,
+  AdminPassesRpcs,
+  AdminPassesUnavailable,
+  AdminPassListRequest,
+  AdminPassLookup,
+  AdminPassPage,
+  AdminPassRequest,
+  AdminPassSummary,
+  AdminReservationPassLink,
+  AdminReservationPassLinksRequest,
+} from "./admin-passes";
+export {
   AdminPaymentsRpcs,
   AdminPaymentsUnavailable,
   FioManualRefundRequest,

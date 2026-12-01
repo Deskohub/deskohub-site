@@ -41,7 +41,7 @@ const detail: AdminPassDetail & {
   paymentState: "not_started",
   fulfillmentState: "not_started",
   activePaymentAttemptId: null,
-  createdAt: Temporal.Instant.from("2026-10-01T12:00:00Z"),
+  createdAt: "2026-10-01T12:00:00Z",
   paidAt: null,
   coffee: false,
   monitor: null,

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   AdminCustomersRpcHandlers,
+  AdminPassesRpcHandlers,
   WorkspaceBackendLive,
 } from "@deskohub/workspace-backend";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
@@ -14,12 +15,12 @@ const proofEnvironment = {
   BETTER_AUTH_SECRETS: `1:${randomBytes(32).toString("base64url")}`,
 };
 
-test("customer administration starts without Dotypos configuration", async () => {
-  const exit = await Effect.runPromiseExit(
+const buildsWithoutDotypos = <A, E>(
+  handlers: Layer.Layer<A, E, Layer.Success<typeof WorkspaceBackendLive>>
+) =>
+  Effect.runPromiseExit(
     Effect.scoped(
-      Layer.build(
-        AdminCustomersRpcHandlers.pipe(Layer.provide(WorkspaceBackendLive))
-      )
+      Layer.build(handlers.pipe(Layer.provide(WorkspaceBackendLive)))
     ).pipe(
       Effect.provideService(
         ConfigProvider.ConfigProvider,
@@ -28,5 +29,12 @@ test("customer administration starts without Dotypos configuration", async () =>
     )
   );
 
+test("customer administration starts without Dotypos configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminCustomersRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("pass administration starts without Dotypos configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminPassesRpcHandlers);
   expect(Exit.isSuccess(exit)).toBe(true);
 });

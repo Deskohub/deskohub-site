@@ -26,6 +26,10 @@ import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
 };
+import { readAdminPassesBaseline } from "./fixtures/admin-passes-baseline";
+import adminPassesRecorded from "./fixtures/admin-passes-baseline.json" with {
+  type: "json",
+};
 import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
 import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with {
   type: "json",
@@ -125,6 +129,7 @@ import {
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPassesUnavailable,
   AdminPaymentsUnavailable,
   CallerHeaders,
   CampaignUnsubscribeRejected,
@@ -178,6 +183,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...adminEmailsRecorded,
   ...adminPaymentsRecorded,
   ...adminCustomersRecorded,
+  ...adminPassesRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -673,7 +679,147 @@ const adminReservation = {
   updatedAt: "2026-09-01T09:05:00.000Z",
 } as const;
 
+const adminPassId = "00000000-0000-4000-8000-000000000003";
+const adminPassSummary = {
+  id: adminPassId,
+  product: "entry-pack",
+  tier: "open-space",
+  entryCount: 10,
+  entriesLeft: 7,
+  status: "active",
+  validFrom: "2026-09-01",
+  validUntil: "2027-09-01",
+  accessEndsOn: null,
+  day: null,
+  complimentary: false,
+  claimed: true,
+  holder: {
+    customerId: "customer-synthetic",
+    name: {
+      displayName: "Synthetic Customer",
+      hasName: true,
+      lifecycle: "active",
+    },
+    email: null,
+    deleted: false,
+  },
+  buyer: null,
+  paid: adminMoney,
+} as const;
+const adminPassDetail = {
+  pass: {
+    ...adminPassSummary,
+    product: "unlimited",
+    entryCount: null,
+    entriesLeft: null,
+    day: 3,
+  },
+  storedStatus: "active",
+  today: "2026-09-12",
+  accessEndsOn: null,
+  paymentState: "paid",
+  fulfillmentState: "fulfilled",
+  activePaymentAttemptId: "synthetic-payment-attempt",
+  createdAt: "2026-09-09T08:00:00Z",
+  paidAt: "2026-09-09T08:02:00.5Z",
+  coffee: true,
+  monitor: "2x27-qhd",
+  attempts: [
+    {
+      id: "synthetic-payment-attempt",
+      state: "paid",
+      provider: "nexi",
+      providerOrderId: "synthetic-order",
+      refundState: "not_required",
+      refundTargetValue: null,
+      refundedAmountValue: null,
+      refundedAt: null,
+      value: 125_000,
+      exponent: 2,
+      currency: "CZK",
+      createdAt: "2026-09-09T08:01:00Z",
+    },
+  ],
+  consent: [
+    {
+      id: "synthetic-evidence",
+      documentKey: "terms",
+      documentPath: "/terms",
+      accepted: true,
+      acceptedAt: "2026-09-09T08:00:30Z",
+      acknowledgements: { unlimitedPassEarlyStartRequested: true },
+    },
+  ],
+  withdrawal: {
+    submittedAt: "2026-09-10T08:00:00Z",
+    cancelledAt: null,
+    value: 0,
+    currency: "CZK",
+    exponent: 2,
+  },
+  claims: [
+    {
+      date: "2026-09-10",
+      reservationId: "reservation-synthetic",
+      status: "consumed",
+    },
+  ],
+  days: [
+    {
+      id: "reservation-synthetic",
+      date: "2026-09-10",
+      tableId: "table-synthetic",
+      accessIssued: true,
+      status: "confirmed",
+    },
+  ],
+  moves: [
+    {
+      id: "synthetic-move",
+      date: "2026-09-10",
+      sourceTableId: "table-synthetic",
+      targetTableId: "table-synthetic-2",
+      requestedAt: "2026-09-10T07:00:00Z",
+      attachedAt: "2026-09-10T07:00:05Z",
+      ambiguousAt: null,
+      settledAt: null,
+    },
+  ],
+  deskLabels: [{ tableId: "table-synthetic", label: "Desk 1" }],
+} as const;
+
 const successValues = {
+  "AdminPasses.listPasses": [
+    { passes: [], total: 0, hasNextPage: false, searchIncomplete: true },
+    {
+      passes: [adminPassSummary],
+      total: 26,
+      hasNextPage: true,
+      searchIncomplete: false,
+    },
+  ],
+  "AdminPasses.getPass": [
+    { kind: "absent" },
+    { kind: "found", pass: adminPassDetail },
+  ],
+  "AdminPasses.listCustomerPasses": [
+    { held: [], boughtForOthers: [], spent: [] },
+    {
+      held: [adminPassSummary],
+      boughtForOthers: [adminPassSummary],
+      spent: [adminMoney],
+    },
+  ],
+  "AdminPasses.listReservationPassLinks": [
+    [],
+    [
+      {
+        reservationId: "reservation-synthetic",
+        product: "unlimited",
+        passId: adminPassId,
+      },
+    ],
+  ],
   "AdminCustomers.listCustomers": [
     {
       dateFilterUnavailable: true,
@@ -2631,6 +2777,33 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AdminEmailImageUploadUnavailable(),
       };
+    case "AdminPasses.listPasses":
+      return {
+        request: {
+          product: "unlimited",
+          tier: "reserved-desk",
+          status: "scheduled",
+          source: "gift",
+          query: "synthetic",
+          page: 2,
+        },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.getPass":
+      return {
+        request: { passId: adminPassId },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.listCustomerPasses":
+      return {
+        request: { customerId: "customer-synthetic" },
+        rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.listReservationPassLinks":
+      return {
+        request: { reservationIds: ["reservation-synthetic"] },
+        rejected: new AdminPassesUnavailable(),
+      };
     case "AdminCustomers.listCustomers":
       return {
         request: {
@@ -3308,6 +3481,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("AdminCustomers.")) {
         reader = readAdminCustomersBaseline;
+      } else if (sample.tag.startsWith("AdminPasses.")) {
+        reader = readAdminPassesBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {

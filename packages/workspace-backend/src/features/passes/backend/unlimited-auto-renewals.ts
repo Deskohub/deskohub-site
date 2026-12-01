@@ -85,6 +85,9 @@ export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
   return db
     .select({
       orderId: passPurchases.id,
+      locale: passPurchases.locale,
+      validUntil: passPurchases.validUntil,
+      accessEndsOn: passPurchases.accessEndsOn,
       paymentAttemptId: authorizations.paymentAttemptId,
       nextRenewalOn: authorizations.nextRenewalOn,
       amountValue: authorizations.amountValue,

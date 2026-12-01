@@ -2135,5 +2135,9 @@
   "coworkTeamTableCtaHeading": "Potřebuješ celý stůl?",
   "coworkTeamTableCtaAction": "Týmový stůl",
   "coworkTeamTableCtaFromPrice": "od {price}",
-  "coworkTeamTableCtaSeatsLabel": "Počet míst: {seats}"
+  "coworkTeamTableCtaSeatsLabel": "Počet míst: {seats}",
+  "unlimitedAutoRenewalCancelledEmailSubject": "Automatické prodlužování členství Unlimited bylo zrušeno",
+  "unlimitedAutoRenewalCancelledEmailBody": "Potvrzujeme, že automatické prodlužování vašeho členství Unlimited bylo zrušeno. Žádné další platby za prodloužení již neproběhnou a přístup vám zůstává zachován do konce uhrazeného období.",
+  "unlimitedAutoRenewalCancelledAtLabel": "Zrušeno",
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Poslední den uhrazeného přístupu"
 }

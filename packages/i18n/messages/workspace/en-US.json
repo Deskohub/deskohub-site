@@ -2114,5 +2114,9 @@
   "coworkTeamTableCtaHeading": "Need a whole table?",
   "coworkTeamTableCtaAction": "Team Table",
   "coworkTeamTableCtaFromPrice": "from {price}",
-  "coworkTeamTableCtaSeatsLabel": "Seats: {seats}"
+  "coworkTeamTableCtaSeatsLabel": "Seats: {seats}",
+  "unlimitedAutoRenewalCancelledEmailSubject": "Unlimited membership automatic renewal cancelled",
+  "unlimitedAutoRenewalCancelledEmailBody": "This confirms that automatic renewal for your Unlimited membership has been stopped. No further renewal charges will be initiated, and your access continues through the end of the paid period.",
+  "unlimitedAutoRenewalCancelledAtLabel": "Cancelled at",
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Final day of paid access"
 }
