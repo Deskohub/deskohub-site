@@ -11,18 +11,17 @@ import {
   runWorkspaceEffectAfterResponse,
 } from "@/shared/backend/workspace-effect";
 
-/** Agent traffic events delivered through the deployment's analytics. */
-const AgentTrafficEventsLive = AgentTrafficEvents.Default.pipe(
-  Layer.provide(WorkspaceServerAnalyticsLayer)
-);
-
 /**
  * Records the event. This work runs after the response, so its run sends the
  * event before it settles.
  */
 const recordAfterResponse = (input: AgentTrafficEvent) =>
   Effect.flatMap(AgentTrafficEvents, (events) => events.record(input)).pipe(
-    Effect.provide(AgentTrafficEventsLive)
+    Effect.provide(
+      AgentTrafficEvents.Default.pipe(
+        Layer.provide(WorkspaceServerAnalyticsLayer)
+      )
+    )
   );
 
 /** Records the event after the current response is sent. */
