@@ -15,7 +15,7 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import { plainDateSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -481,8 +481,8 @@ describe.skipIf(!testDatabase)(
       const attemptId: PaymentAttemptId = Schema.decodeSync(
         paymentAttemptIdSchema
       )(`att-${uniqueId()}`);
-      const validFrom = Schema.decodeSync(plainDateSchema)("2026-12-01");
-      const validUntil = Schema.decodeSync(plainDateSchema)("2026-12-31");
+      const validFrom = Schema.decodeSync(plainDateStringSchema)("2026-12-01");
+      const validUntil = Schema.decodeSync(plainDateStringSchema)("2026-12-31");
       const now = Temporal.Instant.from("2026-12-01T10:00:00Z");
       const hash = "a".repeat(64);
 
