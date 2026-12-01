@@ -1,9 +1,9 @@
-import { makeReservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection-schema";
+import { makeReservationBillingSelectionSchema } from "./reservation-billing-selection-schema";
 import { Effect, Schema } from "effect";
 import {
   businessInvoiceBuyerSchema,
   invoiceBuyerAddressSchema,
-} from "@/features/accounting/billing-identity";
+} from "./billing-identity.i18n";
 
 export const reservationBillingSelectionSchema =
   makeReservationBillingSelectionSchema({
@@ -59,4 +59,4 @@ export const emptyBusinessBillingSelection = {
   },
 } as const satisfies ReservationBillingSelectionInput;
 
-export { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
+export { getReservationInvoiceBuyer } from "./reservation-invoice-buyer";

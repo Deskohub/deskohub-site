@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { invoiceBuyerAddressSchema } from "@/features/accounting/billing-identity";
+import { invoiceBuyerAddressSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import { locales } from "@/features/i18n";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 

@@ -25,7 +25,7 @@ import {
   type NormalizedCoworkReservationOrder,
   normalizedCoworkReservationOrderSchema,
 } from "@/features/reservation/cowork-reservation";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type {
   CustomerLastReservationForKind,
   ReservationCheckoutAccount,

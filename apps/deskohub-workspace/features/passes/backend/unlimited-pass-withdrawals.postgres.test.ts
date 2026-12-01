@@ -22,7 +22,7 @@ import { orderIdSchema } from "@/features/order";
 import {
   defaultReservationBillingSelection,
   type ReservationBillingSelection,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { currencyCZK } from "@/shared/money/currencies";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";

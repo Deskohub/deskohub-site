@@ -10,7 +10,7 @@ import { Effect, Schema } from "effect";
 import {
   companyRegistrationIdSchema,
   vatRegistrationIdSchema,
-} from "@/features/accounting/billing-identity";
+} from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
   buildCoworkReservationQuote,

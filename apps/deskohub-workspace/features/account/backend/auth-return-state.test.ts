@@ -6,7 +6,7 @@ import {
   readAuthCallbackReturnTo,
   signInCallbackReturnParam,
 } from "@/features/account/routes";
-import { invoiceBuyerSchema } from "@/features/accounting/billing-identity";
+import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import { makeSealedState } from "@/shared/backend/sealed-state";
 import type { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import {

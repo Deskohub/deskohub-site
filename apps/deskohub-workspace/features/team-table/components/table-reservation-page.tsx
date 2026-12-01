@@ -8,7 +8,7 @@ import {
   createReservationPage,
   type ReservationPageRestoration,
 } from "@/features/reservation/components/create-reservation-page.server";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { hasReservationIntervalEnded } from "@/features/reservation/reservation-interval";
 import { tableReservationPath } from "@/features/reservation/routes";
 import { tableSelectionLink } from "@/features/reservation/table-selection-link";

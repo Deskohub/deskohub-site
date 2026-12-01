@@ -135,7 +135,7 @@ import { workspaceReservationIdSchema } from "@/features/reservation/persistence
 import {
   type ReservationBillingSelectionInput,
   reservationBillingSelectionSchema,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { NoReviewAccounts } from "@/features/review-accounts/backend/review-accounts.repository.mock";

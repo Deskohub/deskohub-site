@@ -14,7 +14,7 @@ export {
 } from "@deskohub/workspace-backend/features/accounting/manual-invoice";
 
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import { invoiceBuyerSchema } from "./billing-identity";
+import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 
 /** The manual invoice input, validated with the app's localized messages. */
 export const manualInvoiceInputSchema = makeManualInvoiceInputSchema({

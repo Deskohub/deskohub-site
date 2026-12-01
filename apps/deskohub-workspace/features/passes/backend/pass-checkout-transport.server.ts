@@ -45,7 +45,7 @@ import { ReferralReleaseGateRequest } from "@/features/referrals/referral-releas
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";

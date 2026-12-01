@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { workspaceRouterRefresh } from "@/shared/testing/workspace-component-module-mocks";

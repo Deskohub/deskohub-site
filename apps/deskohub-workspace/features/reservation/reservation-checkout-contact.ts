@@ -5,7 +5,7 @@ import {
   validateOfficePeople,
 } from "@/features/office/office-people";
 import { officeSeatsSchema } from "./office-reservation";
-import { reservationBillingSelectionSchema } from "./reservation-billing";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerSchema } from "./reservation-contact";
 
 /**

@@ -20,7 +20,7 @@ import {
   accountingSnapshotKeyIdSchema,
   makeAccountingDocumentSnapshot,
 } from "@/features/accounting/accounting-document-snapshot";
-import type { InvoiceBuyerAddress } from "@/features/accounting/billing-identity";
+import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import {
@@ -34,7 +34,7 @@ import {
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,

@@ -27,7 +27,7 @@ import {
   normalizedReservedDeskCoworkReservationOrderSchema,
 } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { CustomerLastReservationForKind } from "@/features/reservation/reservation-existing-customer";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-availability";

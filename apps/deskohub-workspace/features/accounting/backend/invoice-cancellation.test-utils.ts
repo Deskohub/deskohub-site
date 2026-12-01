@@ -24,7 +24,7 @@ import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
 import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { holdPostgresTransaction } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";

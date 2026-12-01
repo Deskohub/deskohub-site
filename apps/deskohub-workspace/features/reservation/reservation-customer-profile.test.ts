@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
-import { reservationBillingSelectionSchema } from "./reservation-billing";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getReservationCustomerProfile } from "./reservation-customer-profile";
 
 const billing = Schema.decodeUnknownSync(reservationBillingSelectionSchema);

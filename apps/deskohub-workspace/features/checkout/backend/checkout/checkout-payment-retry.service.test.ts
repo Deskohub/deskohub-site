@@ -40,7 +40,7 @@ import { workspaceReservationIdSchema } from "@/features/reservation/persistence
 import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";

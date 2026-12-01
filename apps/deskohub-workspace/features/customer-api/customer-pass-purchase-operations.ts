@@ -20,7 +20,7 @@ import { getEntryPackPayPath } from "@/features/passes/entry-pack-checkout";
 import { getEntryPackLastUsableDate } from "@/features/passes/pass-offer";
 import { unlimitedPassSelectionSchema } from "@/features/passes/unlimited-pass";
 import { getUnlimitedPassPayPath } from "@/features/passes/unlimited-pass-checkout";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 

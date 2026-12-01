@@ -12,7 +12,7 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import {
   defaultReservationBillingSelection,
   type ReservationBillingSelection,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import {
   getEntryPackDetailsPath,

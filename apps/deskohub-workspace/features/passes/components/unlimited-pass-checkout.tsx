@@ -10,7 +10,7 @@ import {
 import { getWorkspaceProductMonitorTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { formatCount } from "@/shared/utils/number";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";

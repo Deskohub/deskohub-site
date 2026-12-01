@@ -35,7 +35,7 @@ import {
   defaultReservationBillingSelection,
   normalizedReservationBillingSelectionSchema,
   reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import {
   normalizedReservationCustomerSchema,
   reservationCustomerSchema,

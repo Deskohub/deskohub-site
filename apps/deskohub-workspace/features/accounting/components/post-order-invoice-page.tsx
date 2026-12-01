@@ -9,7 +9,7 @@ import type { PostOrderInvoiceState } from "@/features/accounting/backend/reserv
 import type {
   InvoiceBuyerAddress,
   InvoiceBuyerAddressInput,
-} from "@/features/accounting/billing-identity";
+} from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { postOrderInvoiceAddressFormSchema } from "@/features/accounting/post-order-invoice";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
 import { type Locale, m } from "@/features/i18n";

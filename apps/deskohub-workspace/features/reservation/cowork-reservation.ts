@@ -24,7 +24,7 @@ import { coworkStaySchema } from "@/features/reservation/cowork-stay";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import { isTodayOrFutureWorkspaceDate } from "@/features/reservation/reservation-date";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";

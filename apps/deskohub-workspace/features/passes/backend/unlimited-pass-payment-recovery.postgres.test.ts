@@ -77,7 +77,7 @@ import { getCoworkReservationInterval } from "@/features/reservation/cowork-rese
 import {
   defaultReservationBillingSelection,
   type ReservationBillingSelection,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";

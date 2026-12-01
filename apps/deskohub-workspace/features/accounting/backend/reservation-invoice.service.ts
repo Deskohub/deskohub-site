@@ -22,7 +22,7 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { getReservationInvoiceBuyer } from "@/features/reservation/reservation-billing";
+import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { AccountingStorage } from "./accounting-storage";

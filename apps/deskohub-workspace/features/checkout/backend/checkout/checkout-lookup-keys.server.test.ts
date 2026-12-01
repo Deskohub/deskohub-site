@@ -13,7 +13,7 @@ import {
   checkoutAttemptIdSchema,
   checkoutSessionIdSchema,
 } from "@/features/checkout/checkout-identifiers";
-import type { ReservationBillingSelectionInput } from "@/features/reservation/reservation-billing";
+import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import {

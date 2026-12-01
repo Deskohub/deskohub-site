@@ -4,7 +4,7 @@ import { m } from "@/features/i18n";
 import {
   defaultReservationBillingSelection,
   type ReservationBillingSelectionInput,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Form } from "@/shared/components/ui/form";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {

@@ -18,7 +18,7 @@ import {
 import { type Locale, m } from "@/features/i18n";
 import type { PaymentSubmitLegalDocument } from "@/features/legal/payment-submit-evidence";
 import type { OrderId } from "@/features/order";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";

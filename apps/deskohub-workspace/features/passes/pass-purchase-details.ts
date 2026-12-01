@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { updateCustomerProfileSchema } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 
 export type PassPurchaseBuyer =
