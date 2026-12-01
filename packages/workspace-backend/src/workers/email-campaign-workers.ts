@@ -9,6 +9,7 @@ import {
   CustomerActivityReads,
   deliveryCustomerValueSource,
 } from "../features/emails/values/customer/customer-value-source.service";
+import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { AdvisoryAvailabilityInventory } from "../features/reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
 import { ConfiguredCloudTasksPublisher } from "../shared/backend/queue/configured-cloud-tasks-publisher";
@@ -64,19 +65,24 @@ const automationDependencies = Layer.mergeAll(
 );
 
 /**
- * The automation planner over the worker's database, Dotypos, Google Calendar
- * and Cloud Tasks. Every provider reads its configuration when the layer is
- * built, so build it per run.
+ * The automation planner over the worker's database, Dotypos, Google Calendar,
+ * Cloud Tasks and the standalone PostHog flag sources. Every provider reads its
+ * configuration when the layer is built, so build it per run.
  */
 export const AutomationPlannerWorkerLive = AutomationPlanner.Live.pipe(
-  Layer.provide(automationDependencies)
+  Layer.provide(automationDependencies),
+  Layer.provide(StandaloneFeatureFlagSourcesLayer)
 );
 
 /** The automation unit processor, wired like the planner; build it per task. */
 export const AutomationUnitProcessorWorkerLive =
-  AutomationUnitProcessor.Live.pipe(Layer.provide(automationDependencies));
+  AutomationUnitProcessor.Live.pipe(
+    Layer.provide(automationDependencies),
+    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  );
 
 /** Campaign delivery over the worker's providers; build it per task. */
 export const CampaignDeliveryWorkerLive = CampaignDeliveryService.Live.pipe(
-  Layer.provide(deliveryCustomerValues)
+  Layer.provide(deliveryCustomerValues),
+  Layer.provide(StandaloneFeatureFlagSourcesLayer)
 );
