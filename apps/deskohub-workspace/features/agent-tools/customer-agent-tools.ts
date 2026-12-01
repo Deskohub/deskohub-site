@@ -1,3 +1,4 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { CustomerReservationHistoryService } from "@/features/account";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -12,7 +13,6 @@ import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnig
 import { ReservationBooking } from "@/features/reservation/backend/reservation-booking.service";
 import { SharedReservationRecordsLive } from "@/features/reservation/backend/reservation-records-cache.server";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";

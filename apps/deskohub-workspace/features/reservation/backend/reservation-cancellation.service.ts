@@ -1,13 +1,13 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
-import { Context, Data, Effect, Layer } from "effect";
-import { administrationForcedPaymentCancellationFailureCode } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
-import type { EntryPackWithdrawalCancellation } from "@/features/passes/backend/entry-pack-redemption";
 import {
   type RequestedCancellationCause,
   type RequestedCancellationRefund,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Context, Data, Effect, Layer } from "effect";
+import { administrationForcedPaymentCancellationFailureCode } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
+import type { EntryPackWithdrawalCancellation } from "@/features/passes/backend/entry-pack-redemption";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,

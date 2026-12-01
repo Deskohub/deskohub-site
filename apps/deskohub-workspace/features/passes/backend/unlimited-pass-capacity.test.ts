@@ -11,19 +11,19 @@ import {
   type DotyposTable,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import {
+  type PendingPassDayCapacity,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/product-catalog";
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import {
-  type PendingPassDayCapacity,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";

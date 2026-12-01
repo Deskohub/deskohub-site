@@ -8,6 +8,7 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { paymentAttempts } from "@/db/schema";
@@ -26,7 +27,6 @@ import {
   type CoworkReservationQuoteOrder,
 } from "@/features/checkout/checkout-quote.test-utils";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";

@@ -1,9 +1,9 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { teamTableHoldClaims, workspaceReservations } from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   getTouchedWorkspaceDateBounds,
   getWorkspaceDate,

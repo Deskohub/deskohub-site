@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, type Mock, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
 import {
@@ -21,7 +22,6 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import type { ReferralService } from "@/features/referrals/referral.service";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";

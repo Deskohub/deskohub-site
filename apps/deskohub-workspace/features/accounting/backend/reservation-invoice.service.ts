@@ -10,6 +10,7 @@ import {
   type PostOrderInvoiceAccess,
   type PostOrderInvoiceState,
 } from "@deskohub/workspace-backend/features/accounting/post-order-invoice-context";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -17,7 +18,6 @@ import { Context, Data, Effect, Layer } from "effect";
 import type { InvoiceBuyer } from "@/features/accounting/invoice";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,

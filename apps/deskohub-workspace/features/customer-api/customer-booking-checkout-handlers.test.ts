@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type CreateCustomerCheckout,
   type CustomerCheckout,
@@ -60,7 +61,6 @@ import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/av
 import { OfficePeopleRejectedError } from "@/features/reservation/backend/office-people-submission";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { reservationOrderSchema } from "@/features/reservation/reservation-order";

@@ -3,6 +3,7 @@ import {
   maxLegalEvidencePerReservation,
   ReservationWithdrawalContracts,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { PaymentState, ReservationState } from "@/db/schema";
@@ -14,7 +15,6 @@ import {
   type ReservationCancellationFailureReason,
 } from "@/features/reservation/backend/reservation-cancellation.service";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import {
   type StoredWorkspaceReservationDetails,

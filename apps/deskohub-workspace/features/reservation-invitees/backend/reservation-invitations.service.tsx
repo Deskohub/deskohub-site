@@ -7,6 +7,10 @@ import {
   isSupportedLocale as isLocale,
   type SupportedLocale as Locale,
 } from "@deskohub/i18n/locale-registry";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type {
@@ -34,10 +38,6 @@ import {
   createReservationInvitationToken,
   type ReservationInvitationInvalid,
 } from "@/features/reservation/backend/reservation-invitation-capability";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationDetails } from "@/features/reservation/backend/workspace-reservation.service";
 import type { ReservationInviteeId } from "@/features/reservation-invitees/reservation-invitee";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
