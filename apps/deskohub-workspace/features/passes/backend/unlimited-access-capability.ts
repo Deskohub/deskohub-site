@@ -1,10 +1,10 @@
 import { issueUnlimitedAccessToken } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access-capability";
+import type { ReservationAccessTokenOptions } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { appendVercelPreviewProtectionBypass } from "@/features/checkout/backend/checkout/vercel-preview-protection-bypass";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
-import type { ReservationAccessTokenOptions } from "@/features/reservation/backend/reservation-access-token";
 import { getUnlimitedAccessPath } from "../routes";
 import { unlimitedAccessTokenQueryParam } from "../unlimited-access";
 

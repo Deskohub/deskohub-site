@@ -1,5 +1,5 @@
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type { CustomerLocale } from "@deskohub/workspace-customer-api";
-import type { Locale } from "@/features/i18n";
 
 /**
  * The customer API names the Workspace's locales in its contract, so a

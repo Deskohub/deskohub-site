@@ -15,7 +15,7 @@ export interface WorkspaceOpeningHours {
   /** The exclusive Prague-local end of the Open Space service day, if any. */
   readonly openSpaceUsableUntil?: string | null;
   /**
-   * An overnight Reserved Desk stay runs from this local time on the arrival
+   * An overnight cowork stay runs from this local time on the arrival
    * date until the same local time on the next date.
    */
   readonly overnightStayChangeover: string;
@@ -63,7 +63,7 @@ export const workspaceSiteConstants = {
   },
   openingHours: {
     alwaysOpen: true,
-    openSpaceUsableUntil: "17:00",
+    openSpaceUsableUntil: null,
     overnightStayChangeover: "12:00",
   } satisfies WorkspaceOpeningHours,
   reservation: {

@@ -32,6 +32,7 @@ import { canHolderViewPassOrderStatus } from "./pass-order-status-access";
 import {
   listUnlimitedAutoRenewals,
   type UnlimitedAutoRenewal,
+  type UnlimitedAutoRenewalStopReason,
 } from "./unlimited-auto-renewals";
 
 /** An Entry Pack the signed-in customer holds, before locale formatting. */
@@ -70,7 +71,10 @@ export type AccountUnlimitedAutoRenewalHolding =
       readonly nextRenewalOn: PlainDate;
       readonly amount: Money;
     }
-  | { readonly status: "cancelled" }
+  | {
+      readonly status: "cancelled";
+      readonly reason?: UnlimitedAutoRenewalStopReason;
+    }
   | { readonly status: "unavailable" };
 
 export type AccountUnlimitedPassHoldings =
@@ -228,27 +232,41 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
 function autoRenewalOf(
   pass: Effect.Success<ReturnType<typeof listHeldUnlimitedPasses>>[number],
   accountId: CustomerAccountId,
-  autoRenewals: ReadonlyMap<OrderId, UnlimitedAutoRenewal> | "unavailable"
+  autoRenewals: ReadonlyMap<OrderId, UnlimitedAutoRenewal> | "unavailable",
+  today: Temporal.PlainDate,
+  isPast: boolean
 ): { readonly autoRenewal?: AccountUnlimitedAutoRenewalHolding } {
   if (autoRenewals === "unavailable") {
     const renewalUnavailable =
+      !isPast &&
       pass.autoRenew &&
       pass.paymentState === "paid" &&
       pass.buyerAccountId === accountId &&
-      (pass.status === "active" || pass.status === "expired");
+      pass.status === "active";
     return renewalUnavailable ? { autoRenewal: { status: "unavailable" } } : {};
   }
   const autoRenewal = autoRenewals.get(pass.orderId);
   if (!autoRenewal) return {};
+  if (autoRenewal.status === "pending") {
+    if (
+      isPast ||
+      Temporal.PlainDate.compare(autoRenewal.nextRenewalOn, today) <= 0
+    ) {
+      return {};
+    }
+    return {
+      autoRenewal: {
+        status: "pending",
+        nextRenewalOn: autoRenewal.nextRenewalOn,
+        amount: autoRenewal.amount,
+      },
+    };
+  }
   return {
-    autoRenewal:
-      autoRenewal.status === "pending"
-        ? {
-            status: "pending",
-            nextRenewalOn: autoRenewal.nextRenewalOn,
-            amount: autoRenewal.amount,
-          }
-        : { status: "cancelled" },
+    autoRenewal: {
+      status: "cancelled",
+      ...(autoRenewal.reason && { reason: autoRenewal.reason }),
+    },
   };
 }
 
@@ -276,6 +294,17 @@ function toUnlimitedPassHolding(
 
   const start = Temporal.PlainDate.from(pass.validFrom);
   const end = Temporal.PlainDate.from(pass.accessEndsOn ?? pass.validUntil);
+  const accessDay = getUnlimitedPassAccessDay({ ...pass, date: today });
+  const issued =
+    pass.paymentState === "paid" || pass.paymentState === "complimentary";
+  const isActive = Boolean(accessDay && (pass.status !== "active" || issued));
+  const isUpcoming =
+    !isActive &&
+    pass.status === "active" &&
+    issued &&
+    Temporal.PlainDate.compare(today, start) < 0;
+  const isPast = !isActive && !isUpcoming;
+
   const summary = {
     orderId: pass.orderId,
     tier: pass.tier,
@@ -296,13 +325,10 @@ function toUnlimitedPassHolding(
       pass.paymentState === "paid" &&
       !pass.renewalOverlaps &&
       isUnlimitedPassRenewalEligible(pass, now),
-    ...autoRenewalOf(pass, accountId, autoRenewals),
+    ...autoRenewalOf(pass, accountId, autoRenewals, today, isPast),
   };
-  const accessDay = getUnlimitedPassAccessDay({ ...pass, date: today });
-  const issued =
-    pass.paymentState === "paid" || pass.paymentState === "complimentary";
 
-  if (accessDay && (pass.status !== "active" || issued)) {
+  if (accessDay && isActive) {
     return [
       {
         ...summary,
@@ -313,11 +339,7 @@ function toUnlimitedPassHolding(
       },
     ];
   }
-  if (
-    pass.status === "active" &&
-    issued &&
-    Temporal.PlainDate.compare(today, start) < 0
-  ) {
+  if (isUpcoming) {
     return [{ ...summary, status: "upcoming" }];
   }
   return [

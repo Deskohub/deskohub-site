@@ -272,16 +272,11 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         "An Entry Pack claim fixture requires a provider reservation"
       );
     }
-    const interval =
-      pack.tier === "open-space"
-        ? undefined
-        : getCoworkReservationInterval(pack.tier, date, stay);
+    const interval = getCoworkReservationInterval(pack.tier, date, stay);
     providerReservations.set(reservation.id, {
       dotyposReservationId,
-      ...(interval && {
-        reservedFrom: instant(interval.startsAt),
-        reservedUntil: instant(interval.endsAt),
-      }),
+      reservedFrom: instant(interval.startsAt),
+      reservedUntil: instant(interval.endsAt),
     });
     return reservation.id;
   };
@@ -506,11 +501,11 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       [pack.id]
     );
     const contract = Option.getOrThrow(await find(pack.id, pack.buyer));
-    expect(contract.assess(instant("2027-03-29T15:00:00Z"))).toEqual({
+    expect(contract.assess(instant("2027-03-29T22:00:00Z"))).toEqual({
       withdrawable: false,
       reason: "performance_started",
     });
-    const input = await statement(pack, instant("2027-03-29T14:59:59.999999Z"));
+    const input = await statement(pack, instant("2027-03-29T21:59:59.999999Z"));
     expect(input.refundBasis).toEqual({
       kind: "partial",
       unit: "entry",

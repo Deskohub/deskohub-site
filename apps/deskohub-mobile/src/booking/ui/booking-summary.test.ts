@@ -32,11 +32,31 @@ describe("bookingSummaryOf", () => {
     ]);
   });
 
-  test("an Open Space day and a Reserved Desk day say different hours", () => {
-    const day = (tier: "open-space" | "reserved-desk") =>
-      bookingSummaryOf({ family: "cowork", tier, date: "2026-11-26" }, locale)
-        .title;
-    expect(day("open-space")).not.toBe(day("reserved-desk"));
+  test("an Open Space day uses structured dayHours to show cutoff before Dec 1 and 24/7 from Dec 1", () => {
+    const dayHours = {
+      endsAt: "17:00",
+      upcoming: { effectiveFrom: "2026-12-01" },
+    } as const;
+    const openBefore = bookingSummaryOf(
+      { family: "cowork", tier: "open-space", date: "2026-11-30" },
+      locale,
+      { dayHours }
+    ).title;
+    const reservedBefore = bookingSummaryOf(
+      { family: "cowork", tier: "reserved-desk", date: "2026-11-30" },
+      locale
+    ).title;
+    const openAfter = bookingSummaryOf(
+      { family: "cowork", tier: "open-space", date: "2026-12-01" },
+      locale,
+      { dayHours }
+    ).title;
+    const reservedAfter = bookingSummaryOf(
+      { family: "cowork", tier: "reserved-desk", date: "2026-12-01" },
+      locale
+    ).title;
+    expect(openBefore).not.toBe(reservedBefore);
+    expect(openAfter).toBe(reservedAfter);
   });
 
   test("an office over several days names both ends; one day names one", () => {

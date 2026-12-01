@@ -269,19 +269,8 @@ export const getPublicOfferingListings = ({
 /** The opening hours shown with the offerings. */
 export const getPublicOpeningHours = (
   locale: Locale,
-  {
-    alwaysOpen,
-    openSpaceUsableUntil,
-  }: WorkspaceOpeningHours = workspaceSiteConstants.openingHours
-) =>
-  joinSentences(
-    alwaysOpen && m.publicOfferingAlwaysOpen({}, { locale }),
-    openSpaceUsableUntil != null &&
-      m.publicOfferingOpenSpaceHours(
-        { until: openSpaceUsableUntil },
-        { locale }
-      )
-  );
+  { alwaysOpen }: WorkspaceOpeningHours = workspaceSiteConstants.openingHours
+) => joinSentences(alwaysOpen && m.publicOfferingAlwaysOpen({}, { locale }));
 
 const getCoworkOffering = (
   tier: WorkspaceCoworkCurrentTier,
@@ -296,11 +285,7 @@ const getCoworkOffering = (
     description: workspaceProductTierMessages[tier].description({}, { locale }),
     summary: workspaceProductTierCardMessages[tier].description({}, { locale }),
     usage: {
-      "open-space": () =>
-        m.publicOfferingOpenSpaceUsage(
-          { until: workspaceSiteConstants.openingHours.openSpaceUsableUntil },
-          { locale }
-        ),
+      "open-space": () => m.publicOfferingOpenSpaceUsage({}, { locale }),
       "reserved-desk": () =>
         joinSentences(
           m.publicOfferingReservedDeskUsage({}, { locale }),

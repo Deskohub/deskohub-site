@@ -1,13 +1,13 @@
 import "server-only";
 
-import { Context, Duration, Effect, Match } from "effect";
-import type { CustomerAgentGrant } from "@/features/account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   RequestBudget,
   type RequestBudgetPolicy,
-} from "@/shared/backend/request-budget/request-budget.service";
-import { budgetKeyDigest } from "@/shared/backend/request-budget/request-budget-key";
+} from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
+import { budgetKeyDigest } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget-key";
+import { Context, Duration, Effect, Match } from "effect";
+import type { CustomerAgentGrant } from "@/features/account";
+import type { CustomerAccountId } from "@/features/account/customer-account";
 import { AgentToolError } from "./agent-tool-error";
 
 /**
