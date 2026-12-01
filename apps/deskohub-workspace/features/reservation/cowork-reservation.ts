@@ -200,6 +200,7 @@ const normalizeCoworkReservationOrder = (
           ...base,
           ...openSpaceProduct,
           date,
+          ...(data.stay === "overnight" && { stay: "overnight" }),
         }),
       "reserved-desk": (reservedDeskProduct) =>
         normalizedReservedDeskCoworkReservationOrderSchema.make({

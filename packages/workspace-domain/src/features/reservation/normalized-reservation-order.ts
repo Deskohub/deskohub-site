@@ -69,6 +69,8 @@ export const normalizedOpenSpaceCoworkReservationOrderSchema = Schema.Struct({
   billing: normalizedBilling,
   ...normalizedOpenSpaceCoworkReservationProductSchema.fields,
   date: plainDateStringSchema,
+  /** Present only for an overnight stay; absence is a day stay. */
+  stay: Schema.optionalKey(Schema.Literal("overnight")),
 });
 
 export const normalizedReservedDeskCoworkReservationOrderSchema = Schema.Struct(

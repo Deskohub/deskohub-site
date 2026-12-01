@@ -324,7 +324,7 @@ describe("WorkspaceTableAssignmentService", () => {
       "2026-10-24T22:00:00.000Z"
     );
     expect(openSpace.interval?.endDate.toISOString()).toBe(
-      "2026-10-25T16:00:00.000Z"
+      "2026-10-25T23:00:00.000Z"
     );
 
     const reservedDesk = captureInterval();
@@ -401,9 +401,9 @@ describe("WorkspaceTableAssignmentService", () => {
     ).resolves.toBe(openSpace.id);
   });
 
-  test("keeps the 17:00 half-open boundary parity on the assignment path", async () => {
-    // A reservation starting exactly at 17:00 Prague does not occupy the
-    // 00:00-17:00 exclusive-end open-space interval.
+  test("keeps the midnight half-open boundary parity on the assignment path", async () => {
+    // A reservation starting exactly at the next Prague midnight does not
+    // occupy the 00:00-24:00 exclusive-end open-space interval.
     await expect(
       assignTableId(
         makeReservation({ entryTier: "open-space" }),
@@ -418,15 +418,15 @@ describe("WorkspaceTableAssignmentService", () => {
           makeDotyposReservation({
             tableId: "open-1",
             status: "NEW",
-            startDate: "2099-06-10T15:00:00Z",
-            endDate: "2099-06-10T18:00:00Z",
+            startDate: "2099-06-10T22:00:00Z",
+            endDate: "2099-06-11T02:00:00Z",
           }),
         ]
       )
     ).resolves.toBe("open-1");
 
-    // A reservation ending exactly at 17:00 Prague still occupies the
-    // 00:00-17:00 interval up to its exclusive end.
+    // A reservation ending exactly at midnight still occupies the
+    // 00:00-24:00 interval up to its exclusive end.
     await expect(
       assignTableId(
         makeReservation({ entryTier: "open-space" }),
@@ -441,8 +441,8 @@ describe("WorkspaceTableAssignmentService", () => {
           makeDotyposReservation({
             tableId: "open-1",
             status: "NEW",
-            startDate: "2099-06-10T14:00:00Z",
-            endDate: "2099-06-10T15:00:00Z",
+            startDate: "2099-06-10T21:00:00Z",
+            endDate: "2099-06-10T22:00:00Z",
           }),
         ]
       )
