@@ -1,6 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { and, eq, isNull, lt, notExists, type SQL, sql } from "drizzle-orm";
-import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
@@ -8,6 +7,8 @@ import {
 } from "../../../db/database.service";
 import { customerAccounts } from "../../../db/schema";
 import { authUser } from "../../../db/schema/auth";
+import type { DatabaseQueryError } from "../../../db/sql-constraint";
+import { cancelOpenUnlimitedAutoRenewalsForAccount } from "../../passes/backend/unlimited-auto-renewals";
 
 /**
  * Marks the live accounts whose login is gone deleted and frees their
@@ -51,7 +52,7 @@ interface ICustomerAccountRepository {
   readonly tombstone: (
     accountId: CustomerAccountId,
     deletedAt: Temporal.Instant
-  ) => Effect.Effect<void, EffectDrizzleQueryError>;
+  ) => Effect.Effect<void, DatabaseQueryError>;
 }
 
 /** The lifecycle of the durable Workspace customer account. */
@@ -62,21 +63,29 @@ export class CustomerAccountRepository extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
+      const { db, transaction } = yield* WorkspaceDatabase;
 
       const tombstone = Effect.fn("CustomerAccountRepository.tombstone")(
         (accountId: CustomerAccountId, deletedAt: Temporal.Instant) =>
-          db
-            .insert(customerAccounts)
-            .values({ id: accountId, deletedAt })
-            .onConflictDoUpdate({
-              target: customerAccounts.id,
-              set: {
-                deletedAt: sql`coalesce(${customerAccounts.deletedAt}, excluded.deleted_at)`,
-                dotyposCustomerId: null,
-              },
+          transaction(
+            Effect.gen(function* () {
+              yield* db
+                .insert(customerAccounts)
+                .values({ id: accountId, deletedAt })
+                .onConflictDoUpdate({
+                  target: customerAccounts.id,
+                  set: {
+                    deletedAt: sql`coalesce(${customerAccounts.deletedAt}, excluded.deleted_at)`,
+                    dotyposCustomerId: null,
+                  },
+                });
+              yield* cancelOpenUnlimitedAutoRenewalsForAccount(
+                db,
+                accountId,
+                deletedAt
+              );
             })
-            .pipe(Effect.asVoid)
+          )
       );
 
       return { tombstone } satisfies ICustomerAccountRepository;
