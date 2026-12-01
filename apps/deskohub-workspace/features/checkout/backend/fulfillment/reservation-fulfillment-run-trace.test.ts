@@ -11,7 +11,15 @@ import {
 } from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { EmailServiceError } from "@deskohub/email/backend/service";
-import { Cause, type Context, Effect, Exit, Layer, Predicate } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  type Context,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+} from "effect";
 import { env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -232,6 +240,13 @@ const traceFulfillment = async (
             )
           )
         )
+      )
+    ),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({
+          VERCEL_ENV: vercelEnv ?? "development",
+        })
       )
     ),
     Effect.runPromise

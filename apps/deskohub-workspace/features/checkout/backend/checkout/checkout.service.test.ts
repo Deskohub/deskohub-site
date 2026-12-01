@@ -23,6 +23,7 @@ import {
 } from "@deskohub/dotypos";
 import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   ConfigProvider,
@@ -109,7 +110,6 @@ import {
   paymentPricingFrom,
   type RepricedPayment,
 } from "./checkout-pricing.service.mock";
-import { getCheckoutSubmitDeadline } from "./checkout-submit-deadline";
 import {
   CheckoutUnavailableError,
   type CheckoutUnavailableReason,
@@ -1947,7 +1947,12 @@ describe("CheckoutService", () => {
         "@/shared/backend/workspace-action"
       );
       return await effect.pipe(
-        withActionDeadline(getCheckoutSubmitDeadline(deploymentEnvironment)),
+        withActionDeadline(
+          getCheckoutSubmitDeadline(
+            deploymentEnvironment,
+            dotyposApiTimeoutDefaultMilliseconds
+          )
+        ),
         Effect.exit,
         withInstantSleeps,
         Effect.runPromise
@@ -2046,7 +2051,10 @@ describe("CheckoutService", () => {
         return await effect.pipe(
           withActionDeadline(
             includeCalendarBudget
-              ? getCheckoutSubmitDeadline(deploymentEnvironment)
+              ? getCheckoutSubmitDeadline(
+                  deploymentEnvironment,
+                  dotyposApiTimeoutDefaultMilliseconds
+                )
               : // The deadline before Calendar retries: one Dotypos request,
                 // one Nexi request, and 10 seconds of other work.
                 Duration.sum(

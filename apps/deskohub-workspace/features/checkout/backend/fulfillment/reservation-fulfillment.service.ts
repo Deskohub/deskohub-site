@@ -3,9 +3,9 @@ import {
   type EmailDeliveryId,
   isConsoleEmailDeliveryId,
 } from "@deskohub/email";
+import { deploymentStageConfig } from "@deskohub/workspace-backend/shared/deployment/deployment-stage.config";
 import { Context, Data, Effect, Layer, Match, Predicate } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { env } from "@/env";
 import {
   CustomerEmailLocaleService,
   ReservationAuthorDirectory,
@@ -786,7 +786,8 @@ export class ReservationFulfillment extends Context.Service<
         const acceptedByConsole = isConsoleEmailDeliveryId(
           customerEmailDeliveryId
         );
-        if (env.VERCEL_ENV !== "production" || acceptedByConsole) {
+        const deploymentStage = yield* deploymentStageConfig.pipe(Effect.orDie);
+        if (deploymentStage !== "production" || acceptedByConsole) {
           yield* completeFulfillment(
             {
               kind: "transition",
