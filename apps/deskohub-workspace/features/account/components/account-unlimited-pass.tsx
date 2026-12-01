@@ -242,8 +242,11 @@ export function AccountUnlimitedPassCard({
       {pass.autoRenewal && pass.autoRenewal.status !== "unavailable" && (
         <AccountUnlimitedAutoRenewalControls
           autoRenewal={pass.autoRenewal}
+          endsOn={pass.endsOn}
+          hasManualRenewal={Boolean(renewalPath)}
           locale={locale}
           orderId={pass.orderId}
+          paidPeriodEnded={pass.status === "expired" || pass.status === "ended"}
         />
       )}
       <UnlimitedPassCardFooter

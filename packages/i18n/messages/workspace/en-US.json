@@ -1943,6 +1943,13 @@
   "accountUnlimitedAutoRenewalStopped": "Automatic renewal is stopped.",
   "accountUnlimitedAutoRenewalScope": "Stopping renewal affects future periods. You keep access for the period you paid for. Statutory withdrawal is a separate process.",
   "accountUnlimitedAutoRenewalError": "Automatic renewal couldn’t be stopped. Try again.",
+  "accountUnlimitedAutoRenewalCancelUnavailable": "This automatic renewal can no longer be stopped here. If you need help, email <emailLink>workspace@deskohub.cz</emailLink>.",
+  "accountUnlimitedAutoRenewalManualRenewNote": "If you renew manually before then, it replaces this automatic renewal.",
+  "accountUnlimitedAutoRenewalStoppedUntil": "Automatic renewal is stopped. Your paid access continues until {date}.",
+  "accountUnlimitedAutoRenewalStoppedEnded": "Automatic renewal was stopped. This paid period ended on {date}.",
+  "accountUnlimitedAutoRenewalReplaced": "Automatic renewal was replaced by your newer membership. Your current paid period ends on {date}.",
+  "accountUnlimitedAutoRenewalReplacedEnded": "Automatic renewal was replaced by your newer membership. This paid period ended on {date}.",
+  "accountUnlimitedAutoRenewalReplacedNoDate": "Automatic renewal was replaced by your newer membership.",
   "accountUnlimitedAutoRenewalUnavailable": "We couldn't load automatic renewal status. To stop automatic renewal, email <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {

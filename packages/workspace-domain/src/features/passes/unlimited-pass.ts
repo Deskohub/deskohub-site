@@ -31,13 +31,7 @@ export function isUnlimitedPassRenewalEligible(
   pass: { status: PassStatus; validUntil: PlainDate },
   now: Temporal.Instant
 ) {
-  if (
-    pass.status !== "active" &&
-    pass.status !== "expired" &&
-    pass.status !== "cancelled" &&
-    pass.status !== "withdrawn"
-  )
-    return false;
+  if (pass.status !== "active" && pass.status !== "expired") return false;
 
   const today = getCurrentWorkspaceDate(now).toString();
   return (

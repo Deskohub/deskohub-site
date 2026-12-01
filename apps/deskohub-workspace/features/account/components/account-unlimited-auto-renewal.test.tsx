@@ -52,11 +52,16 @@ const nextRenewalOn = formatPlainDate({
   locale,
 });
 const amount = formatMoney(currencyCZK(3500), locale);
+const endsOn = formatPlainDate({
+  date: Temporal.PlainDate.from("2026-12-09"),
+  locale,
+});
 const pass: AccountUnlimitedPass = {
   orderId,
   tier: "Open Space",
   boughtForYou: false,
   period: "10. 11. – 9. 12. 2026",
+  endsOn,
   seating: { kind: "shared" },
   status: "active",
   day: 1,
@@ -100,6 +105,9 @@ test("stops the displayed renewal while keeping paid access and manual renewal",
   expect(
     view.getByText(m.accountUnlimitedAutoRenewalScope({}, { locale }))
   ).toBeTruthy();
+  expect(
+    view.getByText(m.accountUnlimitedAutoRenewalManualRenewNote({}, { locale }))
+  ).toBeTruthy();
 
   fireEvent.click(stopButton);
   await waitFor(() =>
@@ -109,7 +117,7 @@ test("stops the displayed renewal while keeping paid access and manual renewal",
   await act(async () => action.resolve({ data: { status: "cancelled" } }));
 
   expect(status.textContent).toBe(
-    m.accountUnlimitedAutoRenewalStopped({}, { locale })
+    m.accountUnlimitedAutoRenewalStoppedUntil({ date: endsOn }, { locale })
   );
   expect(view.queryByRole("button")).toBeNull();
   expect(refresh).toHaveBeenCalledTimes(1);
@@ -125,7 +133,7 @@ test("stops the displayed renewal while keeping paid access and manual renewal",
   ).toBe(renewalPath);
 });
 
-test("keeps the plan and permits retry when cancellation is unavailable", async () => {
+test("shows permanent unavailable copy with support email when cancellation is unavailable", async () => {
   stopRenewal.mockResolvedValueOnce({ data: { status: "unavailable" } });
   const view = renderCard(pass);
   const alert = view.getByRole("alert");
@@ -134,22 +142,53 @@ test("keeps the plan and permits retry when cancellation is unavailable", async 
   fireEvent.click(view.getByRole("button"));
 
   await waitFor(() =>
-    expect(alert.textContent).toBe(
-      m.accountUnlimitedAutoRenewalError({}, { locale })
-    )
+    expect(alert.textContent).toContain("workspace@deskohub.cz")
   );
-  expect(view.getByRole("button").hasAttribute("disabled")).toBe(false);
+  expect(
+    view
+      .getByRole("link", { name: "workspace@deskohub.cz" })
+      .getAttribute("href")
+  ).toBe("mailto:workspace@deskohub.cz");
   expect(view.getByRole("status").textContent).toContain(nextRenewalOn);
   expect(refresh).not.toHaveBeenCalled();
 });
 
-test("shows a stopped renewal loaded from the account and no control for a one-time pass", () => {
-  const stopped = renderCard({ ...pass, autoRenewal: { status: "cancelled" } });
-  expect(stopped.getByRole("status").textContent).toBe(
-    m.accountUnlimitedAutoRenewalStopped({}, { locale })
+test("distinguishes customer-stopped and replaced-by-newer-membership states with paid end date", () => {
+  const customerStopped = renderCard({
+    ...pass,
+    autoRenewal: { status: "cancelled", reason: "customer" },
+  });
+  expect(customerStopped.getByRole("status").textContent).toBe(
+    m.accountUnlimitedAutoRenewalStoppedUntil({ date: endsOn }, { locale })
   );
-  expect(stopped.queryByRole("button")).toBeNull();
-  stopped.unmount();
+  expect(customerStopped.queryByRole("button")).toBeNull();
+  customerStopped.unmount();
+
+  const replacedActive = renderCard({
+    ...pass,
+    autoRenewal: { status: "cancelled", reason: "replaced" },
+  });
+  expect(replacedActive.getByRole("status").textContent).toBe(
+    m.accountUnlimitedAutoRenewalReplaced({ date: endsOn }, { locale })
+  );
+  expect(replacedActive.queryByRole("button")).toBeNull();
+  replacedActive.unmount();
+
+  const replacedExpired = renderCard({
+    orderId,
+    tier: "Open Space",
+    boughtForYou: false,
+    period: "10. 11. – 9. 12. 2026",
+    endsOn,
+    seating: { kind: "shared" },
+    status: "expired",
+    autoRenewal: { status: "cancelled", reason: "replaced" },
+  });
+  expect(replacedExpired.getByRole("status").textContent).toBe(
+    m.accountUnlimitedAutoRenewalReplacedEnded({ date: endsOn }, { locale })
+  );
+  expect(replacedExpired.queryByRole("button")).toBeNull();
+  replacedExpired.unmount();
 
   const oneTime = renderCard({ ...pass, autoRenewal: undefined });
   expect(
