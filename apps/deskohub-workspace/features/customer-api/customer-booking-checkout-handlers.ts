@@ -25,6 +25,7 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import {
   Cause,
   type Duration,
@@ -61,7 +62,6 @@ import { requireCoworkPassesRelease } from "@/features/reservation/backend/entry
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
 import { providePerRequest } from "@/shared/backend/provide-per-request";
-import { getFirstInvalidFieldPath } from "@/shared/utils/schema-issue";
 import { currentInstant } from "@/shared/utils/temporal";
 import {
   answerCustomerApiFailure,

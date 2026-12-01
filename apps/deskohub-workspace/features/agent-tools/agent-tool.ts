@@ -1,4 +1,12 @@
 import { baseLocale, supportedLocales } from "@deskohub/i18n/locale-registry";
+import {
+  AgentToolError,
+  type AgentToolUnavailableCode,
+  agentToolErrorResultSchema,
+  publicAgentToolErrorResultSchema,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { toClosedStandardJSONSchemaV1 } from "@deskohub/workspace-domain/shared/utils/closed-json-schema";
+import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import type {
   StandardJSONSchemaV1,
   StandardSchemaV1,
@@ -14,15 +22,7 @@ import {
 } from "effect";
 import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import type { Locale } from "@/features/i18n";
-import { toClosedStandardJSONSchemaV1 } from "@/shared/utils/closed-json-schema";
-import { getFirstInvalidFieldPath } from "@/shared/utils/schema-issue";
 import type { AgentToolAccountBudget } from "./agent-tool-call-budget";
-import {
-  AgentToolError,
-  type AgentToolUnavailableCode,
-  agentToolErrorResultSchema,
-  publicAgentToolErrorResultSchema,
-} from "./agent-tool-error";
 import type { AgentToolView } from "./agent-tool-view";
 import {
   type CustomerAgentCaller,

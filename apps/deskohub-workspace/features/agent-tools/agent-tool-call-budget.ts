@@ -5,10 +5,10 @@ import {
   type RequestBudgetPolicy,
 } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import { budgetKeyDigest } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget-key";
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Context, Duration, Effect, Match } from "effect";
 import type { CustomerAgentGrant } from "@/features/account";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { AgentToolError } from "./agent-tool-error";
 
 /**
  * A tighter per-account budget a signed-in tool spends on top of the
