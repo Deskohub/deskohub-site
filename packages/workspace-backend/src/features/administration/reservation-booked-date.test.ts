@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { DotyposReservationIdSchema } from "@deskohub/dotypos";
+import { Schema } from "effect";
 import {
   getAdministrationReservationHeldRangeBounds,
   getEarlySetupOrderCandidates,
@@ -14,6 +16,7 @@ const held = (startDate: string, endDate: string) => ({
   endDate,
   seats: "1",
 });
+const reservationId = Schema.decodeUnknownSync(DotyposReservationIdSchema);
 const earlySetup = { kind: "meeting-room", earlySetup: true } as const;
 
 describe("administration booked dates", () => {
@@ -65,7 +68,7 @@ describe("administration booked dates", () => {
   test("orders bookings by booked start, keeping ties in order", () => {
     const booking = (id: string, startDate: string) => ({
       ...held(startDate, "2026-08-10T12:00:00Z"),
-      id,
+      id: reservationId(id),
     });
     // Dotypos start order: the early-setup room is held from 23:45 for a
     // midnight booking.
@@ -77,16 +80,14 @@ describe("administration booked dates", () => {
       booking("later", "2026-08-10T08:00:00Z"),
     ];
 
-    expect(getEarlySetupOrderCandidates(bookings).map(({ id }) => id)).toEqual([
-      "setup",
-      "unflagged",
-      "on-time",
-      "midnight",
-    ]);
     expect(
-      sortByBookedStart(bookings, new Map([["setup", earlySetup]])).map(
-        ({ id }) => id
-      )
+      getEarlySetupOrderCandidates(bookings).map(({ id }) => String(id))
+    ).toEqual(["setup", "unflagged", "on-time", "midnight"]);
+    expect(
+      sortByBookedStart(
+        bookings,
+        new Map([[reservationId("setup"), earlySetup]])
+      ).map(({ id }) => String(id))
     ).toEqual(["unflagged", "on-time", "setup", "midnight", "later"]);
     expect(sortByBookedStart(bookings, new Map())).toEqual(bookings);
   });
@@ -94,7 +95,7 @@ describe("administration booked dates", () => {
   test("reads both neighbours' details when two early-setup bookings start close together", () => {
     const booking = (id: string, startDate: string) => ({
       ...held(startDate, "2026-08-10T12:00:00Z"),
-      id,
+      id: reservationId(id),
     });
     const bookings = [
       booking("first-setup", "2026-08-10T07:45:00Z"),
@@ -103,7 +104,7 @@ describe("administration booked dates", () => {
     ];
     const candidates = getEarlySetupOrderCandidates(bookings);
 
-    expect(candidates.map(({ id }) => id)).toEqual([
+    expect(candidates.map(({ id }) => String(id))).toEqual([
       "first-setup",
       "second-setup",
     ]);
@@ -111,7 +112,7 @@ describe("administration booked dates", () => {
       sortByBookedStart(
         bookings,
         new Map(candidates.map(({ id }) => [id, earlySetup] as const))
-      ).map(({ id }) => id)
+      ).map(({ id }) => String(id))
     ).toEqual(["first-setup", "second-setup", "later"]);
   });
 });
