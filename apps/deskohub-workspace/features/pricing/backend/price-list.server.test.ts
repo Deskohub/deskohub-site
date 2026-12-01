@@ -2,9 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Layer } from "effect";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";
 import type { DiscountReleaseGates } from "@/features/discounts/discount-release-gate.service";
 import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";

@@ -1,8 +1,8 @@
-import { Effect, Match } from "effect";
 import type {
   AdvertisedPrice,
   AdvertisedPriceRequest,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Effect, Match } from "effect";
 import { getCoworkCheckoutSummary } from "@/features/checkout/checkout-summary-cowork";
 import { getMeetingRoomCheckoutSummary } from "@/features/checkout/checkout-summary-meeting-room";
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";

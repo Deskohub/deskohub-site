@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
 import {
   type NormalizedMeetingRoomReservationOrder,
   normalizedMeetingRoomReservationOrderSchema,
@@ -11,7 +12,6 @@ import {
 } from "@/features/checkout/checkout-identifiers";
 import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import { getMeetingRoomDurationAdvertisedPriceRequests } from "@/features/reservation/meeting-room-advertised-price";
 import { meetingRoomReservationDurations } from "@/features/reservation/meeting-room-reservation-duration";
 import { meetingRoomReservationKind } from "@/features/reservation/reservation-kind";
 

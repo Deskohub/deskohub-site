@@ -1,21 +1,20 @@
-import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type {
   AdvertisedPrice,
   PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getPublicCatalogOfferings,
   type PublicCatalogOffering,
   type PublicOfferingAdvertisedPrice,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
-import { getReservationQuoteDiscountLastDay } from "@/features/checkout/reservation-quote-schema";
-import type { CanonicalPromotionCode } from "@/features/discounts";
-import type { Locale } from "@/features/i18n";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getReservationQuoteDiscountLastDay } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
+import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
 import {
   type AdvertisedOptionPrice,
   getPreloadedOptionPrices,
-} from "@/features/reservation/advertised-option-prices";
+} from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
 import {
   coworkTierOptions,
   findCoworkAdvertisedPriceRequest,
@@ -23,18 +22,19 @@ import {
   getCoworkCoffeeAdvertisedPriceRequest,
   getCoworkFormAdvertisedPriceRequests,
   getCoworkTierOptionPrice,
-} from "@/features/reservation/cowork-advertised-price";
+} from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
 import {
   findMeetingRoomDurationAdvertisedPriceRequest,
   getMeetingRoomDurationAdvertisedPriceRequests,
   meetingRoomDurationOptions,
-} from "@/features/reservation/meeting-room-advertised-price";
-import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import {
   getOfficeAdvertisedPriceRequest,
   officeSeatOptions,
-} from "@/features/reservation/office-advertised-price";
-import { moneyWithValue } from "@/shared/money/money";
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
 
 type ReservationPageOfferingsInput = {
   /** What the page preloaded for its form; anything missing keeps the catalog price. */

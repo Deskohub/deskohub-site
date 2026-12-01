@@ -1,4 +1,3 @@
-import { Effect, Schema } from "effect";
 import type {
   CoworkAdvertisedPrice,
   CoworkAdvertisedPriceRequest,
@@ -6,7 +5,8 @@ import type {
   MeetingRoomAdvertisedPriceRequest,
   OfficeAdvertisedPrice,
   OfficeAdvertisedPriceRequest,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Effect, Schema } from "effect";
 import {
   buildCoworkCheckoutSummary,
   buildCoworkReservationQuote,

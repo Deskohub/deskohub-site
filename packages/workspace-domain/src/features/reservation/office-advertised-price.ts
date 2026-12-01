@@ -1,17 +1,17 @@
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import {
+  isOfficeAdvertisedPrice,
+  type OfficeAdvertisedPrice,
+  type OfficeAdvertisedPriceRequest,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { getOfficeSeatsAmount } from "@deskohub/workspace-domain/features/checkout/reservation-quote-office";
+import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
+import type { AdvertisedOptionFamily } from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
 import {
   getOfficeAdvertisedPriceReservation,
   getOfficeSeatOptions,
   type NormalizedOfficeReservationOrder,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
-import {
-  isOfficeAdvertisedPrice,
-  type OfficeAdvertisedPrice,
-  type OfficeAdvertisedPriceRequest,
-} from "@/features/checkout/advertised-price";
-import { getOfficeSeatsAmount } from "@/features/checkout/reservation-quote-office";
-import type { CanonicalPromotionCode } from "@/features/discounts";
-import type { Locale } from "@/features/i18n";
-import type { AdvertisedOptionFamily } from "@/features/reservation/advertised-option-prices";
 
 export const getOfficeAdvertisedPriceRequest = (
   reservation: Pick<

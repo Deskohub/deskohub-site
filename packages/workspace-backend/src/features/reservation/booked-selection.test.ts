@@ -1,9 +1,8 @@
-import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
+import { getBookedSelection } from "@deskohub/workspace-backend/features/reservation/booked-selection";
+import { getMeetingRoomReservationDuration } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Option } from "effect";
-import { getBookedSelection } from "@/features/reservation/booked-selection";
-import { getMeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 const pragueInstant = (local: string) =>
   Temporal.PlainDateTime.from(local)

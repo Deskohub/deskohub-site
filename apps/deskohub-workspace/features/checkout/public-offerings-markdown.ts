@@ -1,3 +1,4 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import type { List, ListItem } from "mdast";
 import { workspaceProductMonitorDescriptionMessages } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
@@ -9,7 +10,6 @@ import {
   markdownStrong,
 } from "@/shared/markdown/markdown";
 import { formatMoney, type Money, moneyWithValue } from "@/shared/money/money";
-import type { PublicOffering } from "./public-offerings";
 
 type OfferingOf<Kind extends PublicOffering["kind"]> = Extract<
   PublicOffering,

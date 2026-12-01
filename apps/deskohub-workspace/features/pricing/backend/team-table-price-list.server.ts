@@ -2,11 +2,11 @@ import "server-only";
 
 import { loadAdvisoryTeamTableSeatCapacities } from "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+import { getPublicOfferingAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getTableAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect } from "effect";
 import { workspaceStatementConcurrency } from "@/db/database.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
-import { getPublicOfferingAdvertisedPrice } from "@/features/checkout/public-offerings";
 import {
   getTableBaseAmount,
   getTableUsageAmount,

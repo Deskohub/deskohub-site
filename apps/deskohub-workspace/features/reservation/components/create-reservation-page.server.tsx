@@ -1,5 +1,10 @@
 import "server-only";
 
+import type {
+  AdvertisedPriceRequest,
+  PreloadedAdvertisedPrice,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getOfficeReservationDayCount } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import {
   type CheckoutOfficeSelection,
@@ -23,10 +28,6 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { AgentBookingBanner } from "@/features/ai-assistants/components/agent-booking-banner";
 import { AgentBookingWhenEnabled } from "@/features/ai-assistants/components/agent-booking-when-enabled";
-import type {
-  AdvertisedPriceRequest,
-  PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
 import { payStateTokenQueryParam } from "@/features/checkout/backend/checkout";
 import { restorePayState } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
 import {
@@ -39,7 +40,6 @@ import {
   type HeldOfficePrice,
 } from "@/features/checkout/checkout-summary-office";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import {
   type CanonicalPromotionCode,
   discountCodeQueryParam,

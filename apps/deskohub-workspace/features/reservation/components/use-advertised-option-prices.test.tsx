@@ -7,19 +7,19 @@ import {
   mock,
   test,
 } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type {
   AdvertisedPriceRequest,
   MeetingRoomAdvertisedPriceRequest,
   PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
-import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
-import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getMeetingRoomDurationAdvertisedPriceRequests,
   meetingRoomDurationOptions,
-} from "@/features/reservation/meeting-room-advertised-price";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
+import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
 import { currencyCZK } from "@/shared/money/currencies";
 import {
   registerWorkspaceComponentTestEnv,

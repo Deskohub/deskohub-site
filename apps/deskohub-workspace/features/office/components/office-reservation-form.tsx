@@ -1,6 +1,12 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  findOfficeSeatAdvertisedPriceRequest,
+  getOfficeSeatAdvertisedPriceRequests,
+  officeSeatOptions,
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import {
   getOfficeReservationDayCount,
   getOfficeReservationEndsOn,
@@ -21,7 +27,6 @@ import {
   useForm,
   useWatch,
 } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import type { HeldOfficePrice } from "@/features/checkout/checkout-summary-office";
 import { getWorkspaceOfficeProductTitle } from "@/features/checkout/product-catalog.i18n";
@@ -49,11 +54,6 @@ import {
 import { ReservationFormLabel } from "@/features/reservation/components/reservation-form-label";
 import { useAdvertisedOptionPrices } from "@/features/reservation/components/use-advertised-option-prices";
 import { useWatchedSelection } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  findOfficeSeatAdvertisedPriceRequest,
-  getOfficeSeatAdvertisedPriceRequests,
-  officeSeatOptions,
-} from "@/features/reservation/office-advertised-price";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import { Button } from "@/shared/components/ui/button";
 import {

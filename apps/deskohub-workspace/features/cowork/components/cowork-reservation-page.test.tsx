@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  type AdvertisedPriceRequest,
+  getAdvertisedProductItem,
+  type PreloadedAdvertisedPrice,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getCoworkBookingPasses,
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
-import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import {
   type NormalizedCoworkReservationOrder,
   normalizedBasicCoworkReservationOrderSchema,
@@ -15,11 +20,6 @@ import type { CustomerLastReservationForKind } from "@deskohub/workspace-domain/
 import { Effect, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import {
-  type AdvertisedPriceRequest,
-  getAdvertisedProductItem,
-  type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
 import {
   buildCoworkCheckoutSummary,
   buildCoworkReservationQuote,

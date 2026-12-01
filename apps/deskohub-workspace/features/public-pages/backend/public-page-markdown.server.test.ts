@@ -8,8 +8,8 @@ import {
 } from "@deskohub/dotypos";
 import { GoogleCalendarEventIdSchema } from "@deskohub/google-calendar";
 import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect, Layer } from "effect";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
 import { DiscountDefinitionRepositoryMock } from "@/features/discounts/discount-definition.repository.mock";
 import type { DiscountReleaseGates } from "@/features/discounts/discount-release-gate.service";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";

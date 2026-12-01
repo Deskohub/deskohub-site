@@ -1,10 +1,10 @@
 import { CloudinaryImage } from "@deskohub/cloudinary-image";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import Interpolate from "@doist/react-interpolate";
 import { ArrowDown, ArrowUpRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import { GlobalReleaseGate } from "@/features/feature-flags/components/global-release-gate";
 import type { VenuePhoto } from "@/features/gallery/types/venue-photo";
 import { type Locale, m } from "@/features/i18n";

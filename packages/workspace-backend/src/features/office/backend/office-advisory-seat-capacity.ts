@@ -1,6 +1,6 @@
+import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
+import { AdvisoryAvailabilityInventory } from "@deskohub/workspace-backend/features/reservation/backend/availability-inventory";
 import { Effect } from "effect";
-import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { getOfficeReservationSeatCapacity } from "./office-reservation-capacity";
 
 /**
  * The office seat capacity from the shared advisory table snapshot, for reads

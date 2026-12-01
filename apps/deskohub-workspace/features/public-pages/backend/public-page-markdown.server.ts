@@ -1,14 +1,14 @@
 import "server-only";
 
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
-import { Effect, Layer, Ref } from "effect";
-import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
-import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
 import {
   getPublicCatalogOfferings,
   type PublicOffering,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Effect, Layer, Ref } from "effect";
+import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
 import { discoverActivePublicSales } from "@/features/discounts/active-public-sales.server";
 import {
   DiscountReleaseGateService,
