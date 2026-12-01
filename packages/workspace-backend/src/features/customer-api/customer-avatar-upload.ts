@@ -1,5 +1,3 @@
-import "server-only";
-
 import {
   type CustomerAvatar,
   CustomerAvatarRejected,
@@ -10,14 +8,14 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Match, Stream } from "effect";
 import { type HttpServerRequest, MultipartParser } from "effect/http";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
+import { providePerRequest } from "../../shared/backend/provide-per-request";
+import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import {
   admitCurrentAvatarMutation,
   type CustomerAvatarMutationResult,
   type CustomerAvatarUpload,
   uploadAccountAvatar,
-} from "@/features/account/backend/customer-avatar-mutations";
-import { providePerRequest } from "@/shared/backend/provide-per-request";
+} from "../account/backend/customer-avatar-mutations";
 import { CustomerAccountLayers } from "./customer-account-layers";
 import {
   answerCustomerApiFailure,

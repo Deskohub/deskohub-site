@@ -4,7 +4,6 @@ import { AccountingStorage } from "@/features/accounting/backend/accounting-stor
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
 
-export type { CustomerInvoiceListing } from "@deskohub/workspace-backend/features/account/backend/customer-invoice.service";
 export {
   CustomerInvoiceNotFoundError,
   CustomerInvoicesLoadError,

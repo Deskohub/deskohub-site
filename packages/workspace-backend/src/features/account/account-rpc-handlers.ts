@@ -9,7 +9,7 @@ import {
   AccountRpcs,
   Caller,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Ref, Schema } from "effect";
+import { Effect, Layer, Ref, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import {
@@ -23,12 +23,8 @@ import {
   RememberedReferral,
 } from "../referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
+import { ContainerAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
-import {
-  AccountDeletionAuthority,
-  CustomerAccountDeletionEndpoint,
-  makeCustomerAccountDeletionEndpoint,
-} from "./auth/delete-account-endpoint";
 import { accountCustomerLinkFor } from "./backend/account-customer-link";
 import { CompanyLookupService } from "./backend/company-lookup.service";
 import {
@@ -105,28 +101,6 @@ const forwardedRememberedReferral = (
       clear: Ref.set(forgotten, true),
     })
   );
-
-/**
- * The container Better Auth instance's delete-user endpoint. Without one the
- * session read already fails, so a deletion reports a retryable failure.
- */
-const deletionEndpoint = Layer.unwrap(
-  Effect.map(
-    Effect.serviceOption(AccountDeletionAuthority),
-    Option.match({
-      onNone: () =>
-        Layer.succeed(CustomerAccountDeletionEndpoint, {
-          deleteCurrentAccount: () =>
-            Effect.succeed({
-              status: "failed",
-              code: "account.delete.unexpected",
-            } as const),
-        }),
-      onSome: ({ deleteUser }) =>
-        makeCustomerAccountDeletionEndpoint(deleteUser),
-    })
-  )
-);
 
 /** The caller's forwarded cookies, which carry the session to delete. */
 const callerCookieHeaders = Effect.map(
@@ -237,7 +211,10 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         requestAccountDeletion(callerCookieHeaders).pipe(
           Effect.map(accountDeletion),
           Effect.provide(
-            Layer.merge(checkoutAccountAuthentication, deletionEndpoint)
+            Layer.merge(
+              checkoutAccountAuthentication,
+              ContainerAccountDeletionEndpoint
+            )
           )
         )
       ),

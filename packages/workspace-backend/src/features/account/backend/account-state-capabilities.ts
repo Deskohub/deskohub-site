@@ -37,9 +37,14 @@ export type AccountStateCapabilities =
  * The layers the account state's capabilities come from. Each may fail to
  * build as the host's live layer can: on Dotypos or Cloudinary
  * configuration, or while loading a server module. `AvatarError` and
- * `ReferralError` are the host's avatar and referral build failures.
+ * `ReferralError` are the host's avatar and referral build failures, and
+ * `ProfileError` how its profile's point-of-sale provider can fail to build.
  */
-export type AccountStateLayers<AvatarError = never, ReferralError = never> = {
+export type AccountStateLayers<
+  AvatarError = never,
+  ReferralError = never,
+  ProfileError = never,
+> = {
   readonly authentication: Layer.Layer<CustomerAuthentication>;
   /** The standing, reading the session through `authentication`. */
   readonly currentAccount: Layer.Layer<
@@ -50,7 +55,8 @@ export type AccountStateLayers<AvatarError = never, ReferralError = never> = {
   /** The profile service, its sections reading the session through `authentication`. */
   readonly profile: Layer.Layer<
     CustomerProfileService,
-    Layer.Error<typeof CustomerProfileService.ForProvidedAuthentication>,
+    | Layer.Error<typeof CustomerProfileService.ForProvidedAuthentication>
+    | ProfileError,
     CustomerAuthentication
   >;
   readonly avatar: Layer.Layer<CustomerAvatarService, AvatarError>;
@@ -81,8 +87,9 @@ export type AccountStateLayers<AvatarError = never, ReferralError = never> = {
 export type AccountServiceLayers<
   AvatarError = never,
   ReferralError = never,
+  ProfileError = never,
 > = Omit<
-  AccountStateLayers<AvatarError, ReferralError>,
+  AccountStateLayers<AvatarError, ReferralError, ProfileError>,
   "referralRelease" | "rememberedReferral" | "passkeyRelease" | "avatarRelease"
 >;
 
@@ -99,12 +106,16 @@ export type AccountReleaseLayers = Pick<
  * sent, which this request never writes. Build it once per request, inside
  * the request's Workspace request context.
  */
-export const accountStateCapabilitiesForRun = <AvatarError, ReferralError>(
+export const accountStateCapabilitiesForRun = <
+  AvatarError,
+  ReferralError,
+  ProfileError,
+>(
   request: {
     /** The referral code the client remembers, as it sent it. */
     readonly referralCode: string | undefined;
   },
-  services: AccountServiceLayers<AvatarError, ReferralError>,
+  services: AccountServiceLayers<AvatarError, ReferralError, ProfileError>,
   releases: AccountReleaseLayers
 ): Layer.Layer<AccountStateCapabilities> =>
   accountStateCapabilities({
@@ -129,8 +140,12 @@ export const accountStateCapabilitiesForRun = <AvatarError, ReferralError>(
  * when the standing's link capabilities can't be built, the standing still
  * reads the session and review marker and reports its links unavailable.
  */
-export const accountStateCapabilities = <AvatarError, ReferralError>(
-  layers: AccountStateLayers<AvatarError, ReferralError>
+export const accountStateCapabilities = <
+  AvatarError,
+  ReferralError,
+  ProfileError,
+>(
+  layers: AccountStateLayers<AvatarError, ReferralError, ProfileError>
 ): Layer.Layer<AccountStateCapabilities> => {
   const referrals = layers.referrals.pipe(
     unavailableUntilUsed(ReferralService, (failure) => ({

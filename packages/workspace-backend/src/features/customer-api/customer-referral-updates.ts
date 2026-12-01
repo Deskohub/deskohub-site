@@ -3,6 +3,8 @@ import { Context, Effect, Layer, Ref, Schema } from "effect";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 
+const isReferralCode = Schema.is(ReferralCode);
+
 /**
  * What a request changed about the referral code the client remembers, for
  * its response to tell the client: the client owns that storage, so the
@@ -66,7 +68,7 @@ export class CustomerReferralUpdates extends Context.Service<
               remember: Effect.fn("CustomerReferralUpdates.remember")(
                 function* (accepted) {
                   if (!(yield* release.isOpen)) return;
-                  if (Schema.is(ReferralCode)(accepted)) {
+                  if (isReferralCode(accepted)) {
                     yield* record({ rememberReferralCode: accepted });
                   }
                 }
