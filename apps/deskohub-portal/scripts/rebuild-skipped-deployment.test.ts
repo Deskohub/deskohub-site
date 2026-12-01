@@ -30,7 +30,6 @@ describe("decideRebuild", () => {
     ["a package the portal depends on", "packages/i18n/src/index.ts"],
     ["the lockfile", "bun.lock"],
     ["the root manifest", "package.json"],
-    ["a package manifest", "packages/dotypos/package.json"],
     ["a root configuration file", "turbo.json"],
     ["a root directory outside the packages", "lint/rule.grit"],
     ["a file named like a package prefix", "packages/dotypos-extra-x/a.ts"],
@@ -42,6 +41,7 @@ describe("decideRebuild", () => {
     ["agent skills", ".agents/skills/example/SKILL.md"],
     ["Workspace source", "apps/deskohub-workspace/app/page.tsx"],
     ["a package the portal doesn't use", "packages/dotypos/src/index.ts"],
+    ["an unrelated package manifest", "packages/dotypos/package.json"],
   ])("keeps the skip when only %s changed", (_name, path) => {
     expect(decideRebuild([path], graph).rebuild).toBe(false);
   });
