@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   BackendUnavailable,
   LegalUnavailable,
@@ -11,7 +12,6 @@ import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analyti
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
-import { savedConsentCookie } from "@/shared/testing/consent-cookie.test-utils";
 
 const { legalBackend } = await import(
   "@/shared/rpc/workspace-backend-preview.server"

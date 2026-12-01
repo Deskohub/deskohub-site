@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Logger } from "effect";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
-} from "@/shared/utils/posthog-session-cookies";
+} from "@deskohub/workspace-domain/shared/utils/posthog-session-cookies";
+import { Effect, Logger } from "effect";
 import { readVisitorIdentity } from "./visitor-identity";
 
 const consentCookie = (categories: readonly unknown[]) =>
@@ -17,9 +17,17 @@ const tracingHeaders = {
   "X-POSTHOG-SESSION-ID": "header-session-id",
 };
 
+/** The identity's identifiers as plain strings, for comparison. */
+type PlainIdentity = {
+  readonly distinctId?: string;
+  readonly sessionId?: string;
+};
+
 const read = (headers: Record<string, string>) => {
   const warnings: unknown[] = [];
-  const identity = readVisitorIdentity(new Headers(headers)).pipe(
+  const identity: PlainIdentity = readVisitorIdentity(
+    new Headers(headers)
+  ).pipe(
     Effect.provide(
       Logger.layer([
         Logger.make(({ logLevel, message }) => {

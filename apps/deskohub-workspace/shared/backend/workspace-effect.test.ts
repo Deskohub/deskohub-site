@@ -1,13 +1,13 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { Cause, Clock, Context, Deferred, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { redirect } from "next/navigation";
 import * as nextServer from "next/server";
 import { installRuntimeShutdown } from "@/shared/deployment/runtime-lifecycle";
 import { registerVercelRuntimeHost } from "@/shared/deployment/vercel-runtime-host";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 import { CENSORED_LOG_VALUE } from "@/shared/utils/log-classification";
 import {

@@ -2,17 +2,17 @@ import {
   PostHogDistinctId,
   PostHogSessionId,
 } from "@deskohub/analytics-posthog/identifiers";
-import { Effect, Option, Schema } from "effect";
-import { type CookieStore, cookieStoreFromHeader } from "posthog-node";
-import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
+import { getConsentBannerRevision } from "@deskohub/workspace-domain/features/legal/consent-banner-revision";
 import {
   isConsentCategoryAcceptedInCookie,
   type UnexpectedConsentCookieReason,
-} from "@/shared/utils/consent-cookie";
+} from "@deskohub/workspace-domain/shared/utils/consent-cookie";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
-} from "@/shared/utils/posthog-session-cookies";
+} from "@deskohub/workspace-domain/shared/utils/posthog-session-cookies";
+import { Effect, Option, Schema } from "effect";
+import { type CookieStore, cookieStoreFromHeader } from "posthog-node";
 
 const POSTHOG_DISTINCT_ID_HEADER = "X-POSTHOG-DISTINCT-ID";
 const POSTHOG_SESSION_ID_HEADER = "X-POSTHOG-SESSION-ID";
