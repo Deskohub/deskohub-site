@@ -3,6 +3,7 @@ import type {
   DotyposReadFailure,
   DotyposReservationId,
 } from "@deskohub/dotypos";
+import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import {
   type AdministrationBookingDetail,
   type AdministrationBookingListInput,
@@ -40,7 +41,7 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { ReservationAuthorDirectory } from "@/features/account";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import type { WorkspaceReservationDetailsMalformedError } from "@/features/reservation/backend/stored-reservation-details.server";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
@@ -296,7 +297,7 @@ export class AdministrationService extends Context.Service<
         PaymentAdministrationService.Live,
         PostHogReservationHistory.Live,
         ReservationAuthorDirectory.Live,
-        ReservationInvoiceService.Live
+        RestoredInvoicePlans.Default.pipe(Layer.provide(AccountingStorage.Live))
       )
     )
   );

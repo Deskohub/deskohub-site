@@ -5,6 +5,7 @@ import {
   AdminDiscountsRpcHandlers,
   AdminPassesRpcHandlers,
   AdminPaymentsRpcHandlers,
+  AdminReservationsRpcHandlers,
   WorkspaceBackendLive,
 } from "@deskohub/workspace-backend";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
@@ -48,5 +49,10 @@ test("discount administration starts without Dotypos configuration", async () =>
 
 test("payment administration starts without Dotypos configuration", async () => {
   const exit = await buildsWithoutDotypos(AdminPaymentsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("reservation administration starts without Dotypos or PostHog configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminReservationsRpcHandlers);
   expect(Exit.isSuccess(exit)).toBe(true);
 });

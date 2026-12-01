@@ -7,6 +7,7 @@ export { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoice
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 export { AdminCustomersRpcHandlers } from "./features/administration/admin-customers-rpc-handlers";
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
+export { AdminReservationsRpcHandlers } from "./features/administration/admin-reservations-rpc-handlers";
 export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 export { AdminDiscountsRpcHandlers } from "./features/discounts/admin/admin-discounts-rpc-handlers";

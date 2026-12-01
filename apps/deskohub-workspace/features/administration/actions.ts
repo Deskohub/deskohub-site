@@ -14,11 +14,9 @@ import {
   WithdrawalUnavailableError,
 } from "@/features/withdrawal/backend/withdrawal.service";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
-import { AdministrationService } from "./administration.service";
 import { administrationHref } from "./administration-href";
 import {
   type ReservationCancellationInput,
-  type ReservationLookupInput,
   type ReservationRestorationInput,
   type ReservationWithdrawalSettlementInput,
   reservationCancellationStandardSchema,
@@ -42,6 +40,7 @@ import {
   getReservationCancellationErrorMessage,
   getReservationRestorationErrorMessage,
 } from "./reservation-error-messages";
+import { findAdministrationReservationId } from "./reservation-reads-transport.server";
 
 import {
   ReservationWithdrawalNotFoundError,
@@ -53,25 +52,20 @@ const failureCopy: WorkspaceActionFailureCopy = {
   unexpected: m.administrationActionFailedUnexpectedly,
 };
 
-const findReservation = Effect.fn("AdministrationService.findReservation")(
-  function* (input: ReservationLookupInput) {
-    const administration = yield* AdministrationService;
-    return {
-      reservationId: yield* administration.findReservationId(input.identifier),
-    };
-  }
-);
-
 const getAdministrationReservationAction = defineAdministrationAction(
   {
     operation: "administration.get-reservation",
     failureCopy,
     schema: reservationLookupStandardSchema,
     logInput: false,
-    capabilities: AdministrationService.Live,
+    capabilities: Layer.empty,
     fallback: m.administrationReservationLookupUnavailable,
   },
-  findReservation
+  ({ identifier }, { locale }) =>
+    Effect.map(
+      findAdministrationReservationId(locale, identifier),
+      (reservationId) => ({ reservationId })
+    )
 );
 
 export const getAdministrationReservation: typeof getAdministrationReservationAction =

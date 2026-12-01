@@ -1,5 +1,5 @@
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -152,7 +152,7 @@ describe.skipIf(!testDatabase)(
           Effect.provide(
             AdministrationService.Default.pipe(
               // Reached only when a restore would reissue an invoice.
-              Layer.provide(Layer.mock(ReservationInvoiceService, {})),
+              Layer.provide(Layer.mock(RestoredInvoicePlans, {})),
               Layer.provide(WorkspaceReservationRepository.Default),
               Layer.provide(
                 Layer.mergeAll(
