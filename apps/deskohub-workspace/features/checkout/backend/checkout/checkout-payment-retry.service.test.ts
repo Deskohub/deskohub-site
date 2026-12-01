@@ -176,7 +176,9 @@ type Harness = {
   readonly enteredCode?: string;
   readonly reprice?: (quote: RepricedPayment["quote"]) => RepricedPayment;
   readonly codeUnavailable?: boolean;
-  /** The bounds of the order's Dotypos reservation; undefined fails the read. */
+  /** The order's Dotypos reservation can't be read. */
+  readonly dotyposUnreadable?: true;
+  /** The bounds of the order's Dotypos reservation, over the hold fixture's. */
   readonly dotyposBounds?: {
     readonly startDate: string;
     readonly endDate: string;
@@ -291,7 +293,7 @@ const runPrepare = (harness: Harness = {}) => {
               })
             ),
           getReservationWithoutCustomer: (id) =>
-            harness.dotyposBounds
+            !harness.dotyposUnreadable
               ? Effect.succeed({
                   ...dotyposHoldFixture(id),
                   ...harness.dotyposBounds,
@@ -608,6 +610,7 @@ describe("CheckoutPaymentRetryService.prepare", () => {
           coffee: true,
         },
       }),
+      dotyposUnreadable: true,
     });
 
     await expect(result).rejects.toBeInstanceOf(PaymentRetryUnavailableError);

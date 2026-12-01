@@ -510,7 +510,7 @@ describe.skipIf(!testDatabase)(
             stay: "overnight",
           })
         )
-      ).toEqual(of("overnight-desk"));
+      ).toEqual(of("overnight-desk", "noon-to-noon-open-space"));
       expect(
         await audienceMatches(
           reservationCount({
@@ -521,7 +521,12 @@ describe.skipIf(!testDatabase)(
         )
       ).toEqual(
         everyone.filter(
-          (id) => !of("overnight-desk", "dotypos-only").includes(id)
+          (id) =>
+            !of(
+              "overnight-desk",
+              "noon-to-noon-open-space",
+              "dotypos-only"
+            ).includes(id)
         )
       );
     });
@@ -535,7 +540,7 @@ describe.skipIf(!testDatabase)(
             stay: "overnight",
           })
         )
-      ).toEqual(of("overnight-desk"));
+      ).toEqual(of("overnight-desk", "noon-to-noon-open-space"));
     });
 
     test("counts only reservations paid by their own order with an amount kept", async () => {
@@ -590,7 +595,7 @@ describe.skipIf(!testDatabase)(
             stay: "overnight",
           })
         )
-      ).toEqual(of("overnight-desk"));
+      ).toEqual(of("overnight-desk", "noon-to-noon-open-space"));
       expect(
         await automationMatches(
           reservationCount({ dateBasis: "visitEnd", period: lastSixtyDays })

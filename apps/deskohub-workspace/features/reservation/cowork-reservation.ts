@@ -18,7 +18,6 @@ import {
   getAllowedMonitorOptionsForCoworkTier,
   getCoworkReservationProductIssues,
   normalizeCoworkReservationProduct,
-  type WorkspaceCoworkProductTier,
 } from "@/features/reservation/cowork-reservation-product";
 import { coworkStaySchema } from "@/features/reservation/cowork-stay";
 import {
@@ -65,7 +64,7 @@ const formatCoworkReservationIssue = (
       }),
       "overnight-stay-unavailable": ({ path }) => ({
         path,
-        issue: "Only a Reserved Desk offers an overnight stay.",
+        issue: "Only Open Space and Reserved Desk offer an overnight stay.",
       }),
     })
   );
@@ -200,6 +199,7 @@ const normalizeCoworkReservationOrder = (
           ...base,
           ...openSpaceProduct,
           date,
+          ...(data.stay === "overnight" && { stay: "overnight" }),
         }),
       "reserved-desk": (reservedDeskProduct) =>
         normalizedReservedDeskCoworkReservationOrderSchema.make({

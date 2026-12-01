@@ -1,5 +1,5 @@
+import { CustomerAccountAccessError } from "@deskohub/workspace-domain/features/account/customer-account";
 import { Effect } from "effect";
-import { CustomerAccountAccessError } from "../customer-account";
 import { CustomerAuthentication } from "./customer-authentication.service";
 
 /**

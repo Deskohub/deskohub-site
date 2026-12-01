@@ -53,13 +53,12 @@ export const unlimitedAutoRenewalSection: LegalSection = {
       automatically. If the next period is unpaid, access ends when the paid
       period ends. To replace a card, including one that is about to expire, the
       Client must stop renewal and place a new order with the new card. During a
-      paid membership period, Open Space is available each day from 00:00 to
-      17:00 Prague time and Reserved Desk is available around the clock. The
-      Client must use the current access PIN, which changes daily. The Client
-      may leave belongings at their assigned Reserved Desk overnight while paid
-      access continues and must remove them when that access ends, including if
-      renewal fails. If anything is left behind, the Client can arrange
-      collection by writing to{" "}
+      paid membership period, Open Space and Reserved Desk are both available
+      around the clock. The Client must use the current access PIN, which
+      changes daily. The Client may leave belongings at their assigned Reserved
+      Desk overnight while paid access continues and must remove them when that
+      access ends, including if renewal fails. If anything is left behind, the
+      Client can arrange collection by writing to{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href={`mailto:${contactEmail}`}

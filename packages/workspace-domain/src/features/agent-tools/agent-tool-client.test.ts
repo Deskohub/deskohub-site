@@ -1,4 +1,3 @@
-import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { identifyAgentToolClient } from "./agent-tool-client";

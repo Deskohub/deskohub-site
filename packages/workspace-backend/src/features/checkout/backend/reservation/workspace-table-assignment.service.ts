@@ -74,7 +74,7 @@ import {
 
 type CoworkTableAssignmentReservation = StoredCoworkReservationDetails &
   Pick<CoworkReservationDetails, "date"> & {
-    /** The booked Reserved Desk stay; absence is a day stay. */
+    /** The booked cowork stay; absence is a day stay. */
     readonly stay?: CoworkStay;
   };
 
@@ -697,9 +697,9 @@ const getWorkspaceOccupiedInterval = (
   Match.value(reservation).pipe(
     Match.discriminatorsExhaustive("kind")({
       // Occupancy must use the tier's authoritative reservation interval
-      // (Open Space Prague 00:00-17:00 exclusive, every other tier Prague
-      // midnight to next midnight, an overnight Reserved Desk stay noon to
-      // noon), not the whole calendar day.
+      // (Open Space its configured service day, every other tier Prague
+      // midnight to next midnight, an overnight cowork stay noon to noon),
+      // not the whole calendar day.
       cowork: ({ entryTier, date, stay }) =>
         getReservationIntervalNormalization(
           getCoworkReservationIntervalInput(entryTier, date, stay)

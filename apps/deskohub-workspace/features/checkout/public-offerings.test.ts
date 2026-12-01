@@ -6,20 +6,6 @@ import { getPublicOpeningHours } from "./public-offerings";
 describe("getPublicOpeningHours", () => {
   const { openingHours } = workspaceSiteConstants;
 
-  test("states the Open Space cut-off it is given", () => {
-    for (const locale of locales) {
-      expect(getPublicOpeningHours(locale)).toContain(
-        openingHours.openSpaceUsableUntil
-      );
-      expect(
-        getPublicOpeningHours(locale, {
-          ...openingHours,
-          openSpaceUsableUntil: "16:30",
-        })
-      ).toContain("16:30");
-    }
-  });
-
   test("omits a daily cutoff when Open Space is available around the clock", () => {
     const hours = {
       alwaysOpen: true,

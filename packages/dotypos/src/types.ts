@@ -220,7 +220,8 @@ export interface ReassignDotyposReservationCustomerInput {
 
 export interface UpdateDotyposReservationInput {
   readonly reservationId: DotyposReservationId;
-  readonly note: string;
+  readonly note?: string;
+  readonly endDate?: Date;
 }
 
 export interface RestoreDotyposReservationInput {

@@ -37,7 +37,6 @@ type PricingPageProps = {
  */
 export function PricingPage({ locale }: PricingPageProps) {
   const { address } = workspaceSiteConstants.location;
-  const { openSpaceUsableUntil } = workspaceSiteConstants.openingHours;
 
   return (
     <main className="min-h-dvh overflow-x-clip bg-[linear-gradient(180deg,#05083f_0%,#0d1258_45%,#15123e_100%)] pb-20 pt-[calc(var(--site-header-height)+4rem)] text-white sm:pb-24 sm:pt-[calc(var(--site-header-height)+5rem)]">
@@ -55,12 +54,6 @@ export function PricingPage({ locale }: PricingPageProps) {
           </h2>
           <ul className="mt-5 grid gap-3 text-base leading-7 text-white/86">
             <li>{m.pricingOpeningHoursSpace({}, { locale })}</li>
-            <li>
-              {m.pricingOpeningHoursOpenSpace(
-                { until: openSpaceUsableUntil },
-                { locale }
-              )}
-            </li>
             <li>{m.pricingOpeningHoursCodeAccess({}, { locale })}</li>
           </ul>
         </section>

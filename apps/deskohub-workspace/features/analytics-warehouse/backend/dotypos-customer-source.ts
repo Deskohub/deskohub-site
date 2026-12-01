@@ -15,6 +15,11 @@ import {
 } from "@deskohub/dotypos";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
+  RequestBudget,
+  type RequestBudgetPolicy,
+  type RequestBudgetUnavailable,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
+import {
   Array as Arr,
   Data,
   DateTime,
@@ -26,11 +31,6 @@ import {
   Schema,
 } from "effect";
 import { NextResponse } from "next/server";
-import {
-  RequestBudget,
-  type RequestBudgetPolicy,
-  type RequestBudgetUnavailable,
-} from "@/shared/backend/request-budget/request-budget.service";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import { DotyposCustomerSourceAccess } from "./dotypos-customer-source-access.service";
 
