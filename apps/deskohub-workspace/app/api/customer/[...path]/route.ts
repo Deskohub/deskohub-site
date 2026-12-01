@@ -1,5 +1,6 @@
 import { handleWorkspaceCustomerApiRequest } from "@/features/customer-api/customer-api.server";
 import { defineWorkspaceHttpApiRoute } from "@/shared/backend/workspace-http-api-route";
+import { routeCustomerApi } from "@/shared/rpc/customer-api-gateway.server";
 
 /**
  * Every method waits for the API's handler, which decides what a disconnect
@@ -13,7 +14,7 @@ const workspaceCustomerApiRoute = defineWorkspaceHttpApiRoute(
     caller: "client",
     failureMessage: "The customer API request could not be completed.",
   },
-  (request) => handleWorkspaceCustomerApiRequest(request)
+  (request) => routeCustomerApi(request, handleWorkspaceCustomerApiRequest)
 );
 
 export {
