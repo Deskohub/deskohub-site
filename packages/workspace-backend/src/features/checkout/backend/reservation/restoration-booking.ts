@@ -1,5 +1,4 @@
 import type { DotyposReservationBooking } from "@deskohub/dotypos";
-import { holdsOpenSpaceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getBookedCoworkStay } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import {
@@ -7,6 +6,7 @@ import {
   getMeetingRoomStartDateTime,
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-time";
 import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
+import { holdsOpenSpaceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import type { StoredWorkspaceReservationDetails } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { ReservationInterval } from "@deskohub/workspace-domain/features/reservation/reservation-interval-domain";
