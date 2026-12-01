@@ -8,8 +8,11 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
+import { getUnlimitedAccessPath } from "@deskohub/workspace-domain/features/passes/routes";
+import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import { Data, Effect, Schema } from "effect";
 import { makeSignedClaims } from "../../../shared/backend/signed-claims";
+import { withVercelPreviewProtectionBypass } from "../../checkout/backend/checkout/vercel-preview-protection-bypass";
 import {
   getReservationAccessTokenSecret,
   type ReservationAccessTokenOptions,
@@ -153,5 +156,25 @@ export const openUnlimitedAccessCookie = Effect.fn("passes.access.openCookie")(
       claims.expiresAt > now(options) &&
       claims.holder ===
         holderBinding(secret, orderId, holderAccountId, holderVersion);
+  }
+);
+
+/** The holder's Unlimited access page, carrying a fresh access token. */
+export const createUnlimitedAccessUrl = Effect.fn("passes.access.createUrl")(
+  function* (
+    input: {
+      readonly orderId: OrderId;
+      readonly holderAccountId: CustomerAccountId;
+      readonly locale: Locale;
+      readonly origin: URL;
+    },
+    options: ReservationAccessTokenOptions = {}
+  ) {
+    const { orderId, locale, origin } = input;
+    const token = yield* issueUnlimitedAccessToken(input, options);
+    const url = new URL(getUnlimitedAccessPath(locale, orderId), origin);
+    url.searchParams.set(unlimitedAccessTokenQueryParam, token);
+    yield* withVercelPreviewProtectionBypass(url, { setBypassCookie: true });
+    return url.href;
   }
 );

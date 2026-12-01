@@ -5,6 +5,7 @@ import {
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
 import { defaultLocale } from "@deskohub/i18n/locale-routing";
+import { groupCustomerReservations } from "@deskohub/workspace-backend/features/account/customer-reservation-history";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
   and,
@@ -64,7 +65,6 @@ import type {
   CustomerReservationStatus,
   CustomerReservationSummary,
 } from "../contracts";
-import { groupCustomerReservations } from "../contracts";
 import type {
   CustomerAccountAccessError,
   CustomerAccountId,
