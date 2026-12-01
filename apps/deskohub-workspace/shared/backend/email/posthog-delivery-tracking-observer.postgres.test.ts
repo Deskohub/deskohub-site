@@ -8,11 +8,11 @@ import {
   type EmailSentEvent,
 } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makePostHogDeliveryTrackingObserver } from "@deskohub/workspace-backend/shared/backend/email/posthog-delivery-tracking-observer";
 import { Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import type { EmailKind } from "./email-kind";
-import { makePostHogDeliveryTrackingObserver } from "./posthog-delivery-tracking-observer";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

@@ -1,9 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
 import { ConfigProvider, Effect, Layer, Logger, Schema } from "effect";
-import * as envModule from "@/env";
 import { m } from "@/features/i18n";
 import { workspaceSiteConstants } from "@/shared/utils";
 
@@ -26,27 +25,13 @@ mock.module("resend", () => ({
   },
 }));
 
-// The workspace env object is read once at import; route VERCEL_ENV through a
-// switchable override so one file covers Preview and Production.
-let vercelEnv: string | undefined;
-mock.module("@/env", () => ({
-  ...envModule,
-  env: new Proxy(envModule.env, {
-    get: (target, key) =>
-      key === "VERCEL_ENV" && vercelEnv !== undefined
-        ? vercelEnv
-        : Reflect.get(target, key),
-  }),
-}));
+// Staff copies read the deployment stage from Effect config at send time.
+let vercelEnv = "development";
 
 const { ContactService } = await import("./contact.service");
 const { WorkspaceEmailLayer } = await import(
   "@/shared/backend/config/email.config"
 );
-
-afterAll(() => {
-  vercelEnv = undefined;
-});
 
 beforeEach(() => {
   resendPayloads.length = 0;
@@ -87,7 +72,10 @@ const submit = (email: string) => {
     ),
     Effect.provideService(
       ConfigProvider.ConfigProvider,
-      ConfigProvider.fromUnknown({ EMAIL_API_KEY: "re_test" })
+      ConfigProvider.fromUnknown({
+        EMAIL_API_KEY: "re_test",
+        VERCEL_ENV: vercelEnv,
+      })
     ),
     Effect.runPromise,
     (promise) => promise.then(() => consoleRecipients(consoleLogs))
