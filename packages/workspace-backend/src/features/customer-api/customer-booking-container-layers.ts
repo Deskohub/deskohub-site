@@ -27,7 +27,6 @@ import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.s
 import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
 import { FioAccounts } from "../checkout/backend/fio/fio-accounts.service";
 import { ReservationHoldCleanupScheduleService } from "../checkout/backend/holds/reservation-hold-cleanup-queue.service";
-import { checkoutPaymentProviderMode } from "../checkout/backend/payment/payment-provider-selection";
 import { LatePaymentRecoveryRepository } from "../checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "../checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
@@ -287,9 +286,8 @@ const reservationBooking = ReservationBooking.FromCapabilities.pipe(
 /** Submits a checkout for payment through the configured provider. */
 const checkout = Layer.unwrap(
   Effect.gen(function* () {
-    const { providers, timeout } = yield* getProviderRuntime(
-      yield* checkoutPaymentProviderMode
-    );
+    // Mock payment stays off in the container.
+    const { providers, timeout } = yield* getProviderRuntime("nexi");
     const urls = yield* getCheckoutUrls;
     return makeCheckoutServiceLayer({
       ...urls,
