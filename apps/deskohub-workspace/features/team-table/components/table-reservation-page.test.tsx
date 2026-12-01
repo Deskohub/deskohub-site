@@ -2,12 +2,12 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, mock, spyOn, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect } from "effect";
 import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import { normalizedTableReservationOrderSchema } from "@/features/reservation/table-reservation";
 import { getTableReservationInterval } from "@/features/reservation/table-reservation-time";
 
 mock.module("next/root-params", () => ({

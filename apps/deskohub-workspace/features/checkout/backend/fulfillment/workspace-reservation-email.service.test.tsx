@@ -1365,7 +1365,9 @@ describe("sendPaidReservationEmails reservation access capability", () => {
       "./network-details.service"
     );
     const { openReservationAccessToken: openSignedReservationAccessToken } =
-      await import("@/features/reservation/backend/reservation-access-token");
+      await import(
+        "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token"
+      );
     const { reservationAccessTokenQueryParam, reservationAccessTokenSchema } =
       await import("@/features/reservation/reservation-access-token");
     const { workspaceReservationIdSchema } = await import(
@@ -1487,7 +1489,9 @@ describe("sendPaidReservationEmails reservation access capability", () => {
       "@/features/reservation/backend/reservation-access-cookie"
     );
     const { openReservationAccessToken: openSignedReservationAccessToken } =
-      await import("@/features/reservation/backend/reservation-access-token");
+      await import(
+        "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token"
+      );
     const { reservationAccessTokenQueryParam, reservationAccessTokenSchema } =
       await import("@/features/reservation/reservation-access-token");
     const { workspaceReservationIdSchema } = await import(

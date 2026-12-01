@@ -6,13 +6,7 @@ import { WorkspaceAvailabilityService } from "@/features/reservation/backend/wor
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { OpenSpaceTableMoves } from "./open-space-table-moves";
 
-export {
-  readDisplacedTeamTableHold,
-  type TeamTableBookingCapacity,
-  type TeamTablePaymentCapacity,
-  withTeamTableBookingCapacity,
-  withTeamTablePaymentCapacity,
-} from "@deskohub/workspace-backend/features/team-table/backend/team-table-booking-capacity";
+export { withTeamTableBookingCapacity } from "@deskohub/workspace-backend/features/team-table/backend/team-table-booking-capacity";
 
 export const TeamTableBookingCapacityLive = Layer.mergeAll(
   WorkspaceAvailabilityService.Live,

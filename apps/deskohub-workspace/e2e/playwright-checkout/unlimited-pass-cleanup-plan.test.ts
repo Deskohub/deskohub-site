@@ -13,10 +13,10 @@ import {
   ambiguousPassDayHoldCode,
   formatPassDayMarker,
 } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { emptyWorkspaceE2EAccountJournal } from "../account/journal";

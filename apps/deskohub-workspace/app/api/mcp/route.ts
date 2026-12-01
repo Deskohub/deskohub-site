@@ -1,3 +1,4 @@
+import { RequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAgentAuthorization } from "@/features/account/backend/auth/customer-agent-authorization.service";
@@ -13,7 +14,6 @@ import {
 } from "@/features/agent-tools/customer-agent-catalog";
 import { CustomerAgentToolsLive } from "@/features/agent-tools/customer-agent-tools";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,

@@ -12,16 +12,15 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+  createReservationAccessToken,
+  openReservationAccessToken,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect, Layer, Option } from "effect";
 import {
   type IWorkspaceCheckoutAccessCodeService,
   WorkspaceCheckoutAccessCodeService,
 } from "@/features/checkout/backend/reservation/access-code.service";
 import type { Locale } from "@/features/i18n";
-import {
-  createReservationAccessToken,
-  openReservationAccessToken,
-} from "@/features/reservation/backend/reservation-access-token";
 import {
   type ReservationAuthorizationInput,
   ReservationAuthorizationService,

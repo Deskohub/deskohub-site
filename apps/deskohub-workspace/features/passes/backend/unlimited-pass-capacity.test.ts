@@ -17,6 +17,7 @@ import {
   type PendingPassDayCapacity,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
@@ -25,6 +26,10 @@ import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
+import {
+  type PendingPassDayCapacity,
+  WorkspaceReservationRepository,
+} from "@/features/reservation/backend/workspace-reservation.repository";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
 import {

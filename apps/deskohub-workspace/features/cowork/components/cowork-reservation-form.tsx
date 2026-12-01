@@ -2,6 +2,24 @@
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import {
+  type CoworkEntryPacks,
+  entryPackIsAvailableOn,
+  getEntryPackCoworkTier,
+  getOfferedEntryPack,
+  type InitialCoworkEntryPack,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
+  type CoworkReservationData,
+  type CoworkReservationInput,
+  coworkReservationSchema,
+  getAllowedMonitorOptionsForCoworkTier,
+  getCoworkCurrentReservationOrder,
+  getCoworkReservationDefaultValues,
+  type NormalizedCoworkReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import {
   AlertTriangle,
   Clock3,
   Coffee,
@@ -70,22 +88,11 @@ import {
   getCoworkAddOnAmount,
   getCoworkTierOptionPrice,
 } from "@/features/reservation/cowork-advertised-price";
-import {
-  type CoworkReservationData,
-  type CoworkReservationInput,
-  coworkReservationSchema,
-  getAllowedMonitorOptionsForCoworkTier,
-  getCoworkCurrentReservationOrder,
-  getCoworkReservationDefaultValues,
-  type NormalizedCoworkReservationOrder,
-} from "@/features/reservation/cowork-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
 import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
 import {
   formatReservationInputDate,
   getCurrentWorkspaceDate,
 } from "@/features/reservation/reservation-date";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import {
   FormControl,
@@ -98,13 +105,6 @@ import { Switch } from "@/shared/components/ui/switch";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
-import {
-  type CoworkEntryPacks,
-  entryPackIsAvailableOn,
-  getEntryPackCoworkTier,
-  getOfferedEntryPack,
-  type InitialCoworkEntryPack,
-} from "../cowork-entry-packs";
 import {
   CoworkEntryPackBanner,
   CoworkEntryPackCardDialog,

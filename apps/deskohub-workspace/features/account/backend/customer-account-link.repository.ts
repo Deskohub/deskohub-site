@@ -1,9 +1,4 @@
-export type { CustomerAccountActivityState } from "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository";
-
-import { CustomerAccountLinkRepository as Capability } from "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository";
-import { Layer } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-
-export class CustomerAccountLinkRepository extends Capability {
-  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
-}
+export {
+  type CustomerAccountActivityState,
+  CustomerAccountLinkRepository,
+} from "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository";

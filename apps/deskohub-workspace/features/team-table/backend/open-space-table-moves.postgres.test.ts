@@ -12,6 +12,7 @@ import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -22,6 +23,7 @@ import {
   isTeamTableCapacityClaim,
 } from "@/features/reservation/backend/open-space-move-capacity";
 import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
+import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationIntervalSchema } from "@/features/reservation/reservation-interval";
 import {

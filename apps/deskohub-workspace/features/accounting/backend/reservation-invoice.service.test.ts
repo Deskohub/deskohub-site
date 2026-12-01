@@ -8,13 +8,13 @@ import {
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import { Effect, Layer, Schema } from "effect";
 import {
   type AccountingDocumentSnapshot,
   accountingDocumentSnapshotSchema,
 } from "@/features/accounting/accounting-document-snapshot";
 import { liveInvoiceStanding } from "@/features/accounting/admin/invoice-administration.service.test-utils";
-import { companyRegistrationIdSchema } from "@/features/accounting/billing-identity";
 import { correctiveDocumentNumberSchema } from "@/features/accounting/corrective-document";
 import { makeCoworkInvoiceDocument } from "@/features/accounting/invoice.test-utils";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";

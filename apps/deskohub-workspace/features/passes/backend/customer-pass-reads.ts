@@ -14,18 +14,18 @@ import type {
   CustomerReservationOrderId,
   CustomerUnlimitedAccess,
 } from "@deskohub/workspace-customer-api";
-import { and, eq, inArray } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { passEntryClaims, workspaceReservations } from "@/db/schema";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
   type BookableEntryPack,
   entryPackCoversDate,
   firstEntryPackDate,
   getCoworkBookingPasses,
   getOfferedEntryPack,
-} from "@/features/cowork/cowork-entry-packs";
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import { and, eq, inArray } from "drizzle-orm";
+import { Data, Effect, Schema } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
+import { passEntryClaims, workspaceReservations } from "@/db/schema";
+import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";

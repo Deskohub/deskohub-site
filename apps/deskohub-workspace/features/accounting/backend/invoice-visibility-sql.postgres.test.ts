@@ -2,11 +2,11 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { customerInvoiceVisibility } from "@deskohub/workspace-domain/features/accounting/invoice-visibility";
 import { and, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { invoices } from "@/db/schema";
-import { customerInvoiceVisibility } from "@/features/accounting/invoice-visibility";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,

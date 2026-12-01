@@ -130,19 +130,22 @@ mock.module(
 );
 
 const requestBudget = await import(
-  "@/shared/backend/request-budget/request-budget.service"
+  "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service"
 );
 const { makeMemoryRequestBudget } = await import(
-  "@/shared/backend/request-budget/memory-request-budget.test-utils"
+  "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils"
 );
 const memoryBudget = makeMemoryRequestBudget();
 class TestRequestBudget extends requestBudget.RequestBudget {
   static override Live = memoryBudget.layer;
 }
-mock.module("@/shared/backend/request-budget/request-budget.service", () => ({
-  ...requestBudget,
-  RequestBudget: TestRequestBudget,
-}));
+mock.module(
+  "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service",
+  () => ({
+    ...requestBudget,
+    RequestBudget: TestRequestBudget,
+  })
+);
 
 /**
  * Whether the fake administrator check finds the token's account holding

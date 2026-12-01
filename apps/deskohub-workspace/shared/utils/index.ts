@@ -4,7 +4,6 @@ export {
   getSearchParam,
   getSearchParamsDecoder,
   type SearchParamsRecord,
-  type SupportedSearchParams,
 } from "./search-params";
 export {
   getDeskohubBarPageUrl,
