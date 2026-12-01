@@ -1,4 +1,5 @@
-import { Data, type Effect } from "effect";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { Data, type Effect, type Layer } from "effect";
 
 /**
  * PostHog couldn't decide the gate's flags: they couldn't be classified or
@@ -27,4 +28,17 @@ export interface IReleaseGate {
    * the stored output keeps its last good version.
    */
   readonly decision: Effect.Effect<boolean, ReleaseGateUnavailableError>;
+}
+
+/** The class `ReleaseGate` declares for a feature's gate. */
+export interface ReleaseGateClass<Self> {
+  readonly flag: PostHogFeatureFlagKey;
+  readonly isOpen: Effect.Effect<boolean, never, Self>;
+  readonly decision: Effect.Effect<boolean, ReleaseGateUnavailableError, Self>;
+  readonly Live: Layer.Layer<Self>;
+  readonly fromDecision: (open: boolean) => Layer.Layer<Self>;
+  readonly fromEvaluation: (
+    isOpen: Effect.Effect<boolean>,
+    decision?: Effect.Effect<boolean, ReleaseGateUnavailableError>
+  ) => Layer.Layer<Self>;
 }

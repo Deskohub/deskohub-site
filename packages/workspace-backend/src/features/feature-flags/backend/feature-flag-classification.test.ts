@@ -19,15 +19,20 @@ const snapshot: PostHogFeatureFlagSnapshot<PostHogFeatureFlagKey> = {
   generatedAt: new Date(snapshotTime).toISOString(),
   constantValues: {
     account_avatars: null,
+    agent_booking: true,
     calendar_sales: true,
+    cowork_passes: false,
     customer_discounts: false,
     discount_codes: true,
     login_email_code: true,
     login_passkeys: true,
     meeting_room_page: true,
     office_page: false,
+    online_withdrawal: false,
+    overnight_stays: false,
     referrals: false,
     seating_map: false,
+    team_table_page: false,
     webmcp_site_tools: false,
   },
 };
@@ -166,15 +171,20 @@ describe("makeFeatureFlagClassifier", () => {
     expect(classification).toEqual({
       source: "snapshot",
       values: {
+        agent_booking: true,
         calendar_sales: true,
+        cowork_passes: false,
         customer_discounts: false,
         discount_codes: true,
         login_email_code: true,
         login_passkeys: true,
         meeting_room_page: true,
         office_page: false,
+        online_withdrawal: false,
+        overnight_stays: false,
         referrals: false,
         seating_map: false,
+        team_table_page: false,
         webmcp_site_tools: false,
       },
     });
@@ -239,7 +249,7 @@ describe("makeFeatureFlagClassifier", () => {
       [lastKnownValues, "last-known"],
       [snapshotValues, "snapshot"],
     ] as const) {
-      expect(values).toEqual({ source, ...overrides });
+      expect(values).toEqual({ source, ...pick(overrides) });
     }
   });
 });

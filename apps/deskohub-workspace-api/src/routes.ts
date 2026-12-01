@@ -12,6 +12,7 @@ import { Config, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { cacheInvalidationRoute } from "./cache-invalidation-route";
+import { fioAccountPollRoute } from "./fio-account-poll-route";
 import {
   previewRpcPath,
   type WorkspaceRpcPath,
@@ -131,7 +132,10 @@ export const workspaceRoutes = <E, R>(
       const health = HttpServerResponse.text("ok");
       const healthRoutes = Layer.mergeAll(
         role === "tasks-worker"
-          ? cacheInvalidationRoute(stage === "preview")
+          ? Layer.merge(
+              cacheInvalidationRoute(stage === "preview"),
+              fioAccountPollRoute(stage === "preview")
+            )
           : Layer.empty,
         role === "scheduler-worker" ? authCleanupRoute() : Layer.empty,
         HttpRouter.add("GET", "/healthz", health),
