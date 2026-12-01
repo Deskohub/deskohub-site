@@ -10,7 +10,6 @@ export {
   getStoredRebookingSelection,
   isCoworkOfferOpen,
   type QuoteSelection,
-  type RebookingSelection,
   resolveBookingQuoteSelection,
   resolveCoworkDates,
   resolveMeetingRoomSelection,

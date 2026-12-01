@@ -1,7 +1,6 @@
 import "server-only";
 
 export {
-  type PassPurchaseProduct,
   readPassCheckoutHandoff,
   readPassCheckoutHandoffForPage,
   sealPassCheckoutHandoff,

@@ -11,11 +11,7 @@ import { CustomerAccountLinkRepository } from "./customer-account-link.repositor
 import { ReservationAuthorDirectory } from "./reservation-author-directory.service";
 
 export type { ReservationHistoryAccount } from "@deskohub/workspace-backend/features/account/backend/current-reservation-history-account";
-export {
-  getLocalReservationStatus,
-  getReservationStatus,
-  type ReservationHistoryOptions,
-} from "@deskohub/workspace-backend/features/account/backend/customer-reservation-history.service";
+export type { ReservationHistoryOptions } from "@deskohub/workspace-backend/features/account/backend/customer-reservation-history.service";
 
 export class ReviewSandboxHistory extends SandboxHistory {
   /** The review sandbox's history, read from the live sandbox. */

@@ -6,10 +6,7 @@ import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { ReservationAuthorizationService } from "./reservation-authorization.service";
 
-export type {
-  IReservationAccessService,
-  ReservationAccessViewModel,
-} from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-reader";
+export type { ReservationAccessViewModel } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-reader";
 
 /** The backend's door codes with the app's storage and Dotypos. */
 export class ReservationAccessService extends Capability {
