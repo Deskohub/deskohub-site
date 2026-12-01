@@ -4,12 +4,12 @@ import {
   CustomerServiceUnavailable,
   CustomerSessionRequired,
 } from "@deskohub/workspace-customer-api";
-import { Effect, Match, Predicate } from "effect";
-import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 import {
   CustomerAccountAccessError,
   type CustomerAccountLinkFailure,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import { Effect, Match, Predicate } from "effect";
+import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 
 /** The account public errors an account access failure answers with. */
 export type CustomerAccountApiFailure =
