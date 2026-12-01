@@ -34,6 +34,7 @@
     "./emails/reservation-cancellation": "./src/emails/reservation-cancellation.tsx",
     "./emails/reservation-notification": "./src/emails/reservation-notification.tsx",
     "./emails/reservation-restoration": "./src/emails/reservation-restoration.tsx",
+    "./emails/workspace-campaign": "./src/emails/workspace-campaign.tsx",
     "./emails/workspace-email-detail": "./src/emails/workspace-email-detail.ts",
     "./features/accounting/backend/accounting-document-pdf": "./src/features/accounting/backend/accounting-document-pdf.tsx",
     "./features/accounting/backend/corrective-document-pdf": "./src/features/accounting/backend/corrective-document-pdf.tsx",
