@@ -165,7 +165,8 @@ export const rebuildAcceptedReservation = (
 };
 
 /**
- * The stay of the order's Reserved Desk, which Workspace doesn't store, from
+ * The stay of the order's Open Space or Reserved Desk, which Workspace
+ * doesn't store, from
  * the bounds of one of the order's Dotypos reservations. Undefined for other
  * reservations and when the bounds can't be read, which rebuilds a day stay.
  */
@@ -191,7 +192,8 @@ export const findOrderCoworkStay = Effect.fnUntraced(function* (input: {
 });
 
 /**
- * The stay of a Reserved Desk whose Dotypos reservation books `interval`.
+ * The stay of an Open Space or Reserved Desk whose Dotypos reservation books
+ * `interval`.
  * Undefined for other reservations, which rebuilds a day stay.
  */
 export const getOrderCoworkStay = (

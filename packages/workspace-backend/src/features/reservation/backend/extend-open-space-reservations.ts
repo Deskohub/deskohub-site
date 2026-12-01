@@ -49,7 +49,8 @@ type OpenSpaceExtensionOutcome =
   | "would-reissue-pin-only"
   | "reissued-pin-only"
   | "skipped-not-confirmed"
-  | "skipped-conflict";
+  | "skipped-conflict"
+  | "failed";
 
 export interface OpenSpaceExtensionItem {
   readonly reservationId: WorkspaceReservationId;
@@ -61,6 +62,8 @@ export interface OpenSpaceExtensionItem {
   readonly toTableId?: DotyposTableId;
   readonly pinNeedsReissue?: boolean;
   readonly pinReissued?: boolean;
+  /** The failed write's error tag, for a `failed` item. */
+  readonly failure?: string;
 }
 
 export interface OpenSpaceExtensionReport {
@@ -139,6 +142,23 @@ export class OpenSpaceExtensionStore extends Context.Service<
   );
 }
 
+const failedItem = (
+  base: Pick<
+    OpenSpaceExtensionItem,
+    "reservationId" | "passId" | "date" | "dotyposReservationId"
+  >,
+  error: unknown,
+  pinNeedsReissue: boolean
+): OpenSpaceExtensionItem => ({
+  ...base,
+  outcome: "failed",
+  pinNeedsReissue,
+  failure:
+    typeof error === "object" && error !== null && "_tag" in error
+      ? String(error._tag)
+      : "UnknownError",
+});
+
 export const extendOpenSpaceReservations = Effect.fn(
   "reservation.extendOpenSpaceReservations"
 )(function* ({
@@ -175,9 +195,8 @@ export const extendOpenSpaceReservations = Effect.fn(
   const targets = rows.flatMap((row) => {
     const record = byId.get(row.dotyposReservationId);
     if (!record) return [];
-    const booked = Option.getOrUndefined(
-      decodeBookedReservation(record).interval
-    );
+    const bookedReservation = decodeBookedReservation(record);
+    const booked = Option.getOrUndefined(bookedReservation.interval);
     if (!booked) return [];
     const date =
       row.serviceDate ?? getWorkspaceDate(booked.startsAt).toString();
@@ -189,6 +208,7 @@ export const extendOpenSpaceReservations = Effect.fn(
         date,
         bookedStartsAt: booked.startsAt,
         bookedEndsAt: booked.endsAt,
+        seats: Option.getOrElse(bookedReservation.seats, () => 1),
       },
     ];
   });
@@ -224,7 +244,14 @@ export const extendOpenSpaceReservations = Effect.fn(
   let activeRecords: readonly DotyposReservation[] = initialActive;
   const items: OpenSpaceExtensionItem[] = [];
 
-  for (const { row, record, date, bookedStartsAt, bookedEndsAt } of targets) {
+  for (const {
+    row,
+    record,
+    date,
+    bookedStartsAt,
+    bookedEndsAt,
+    seats,
+  } of targets) {
     const base = {
       reservationId: row.id,
       passId: row.passId,
@@ -260,7 +287,13 @@ export const extendOpenSpaceReservations = Effect.fn(
         items.push({ ...base, outcome: "already-extended" });
         continue;
       }
-      if (apply) yield* reissuePin;
+      if (apply) {
+        const reissued = yield* Effect.result(reissuePin);
+        if (Result.isFailure(reissued)) {
+          items.push(failedItem(base, reissued.failure, pinNeedsReissue));
+          continue;
+        }
+      }
       items.push({
         ...base,
         outcome: apply ? "reissued-pin-only" : "would-reissue-pin-only",
@@ -270,7 +303,6 @@ export const extendOpenSpaceReservations = Effect.fn(
       continue;
     }
 
-    const seats = Number.parseInt(record.seats, 10) || 1;
     const others = excludeDotyposReservationsById(activeRecords, [record.id]);
     const otherBookings = toTableBookings(others);
     const currentTable = openSpaceTables.find(
@@ -290,12 +322,23 @@ export const extendOpenSpaceReservations = Effect.fn(
     ) {
       let endDate = targetEndsAt.toString();
       if (apply) {
-        const updated = yield* dotypos.updateReservation({
-          reservationId: record.id,
-          endDate: temporalInstantToDate(targetEndsAt),
-        });
-        endDate = updated.endDate ?? endDate;
-        yield* reissuePin;
+        const updated = yield* Effect.result(
+          dotypos.updateReservation({
+            reservationId: record.id,
+            endDate: temporalInstantToDate(targetEndsAt),
+          })
+        );
+        if (Result.isFailure(updated)) {
+          items.push(failedItem(base, updated.failure, pinNeedsReissue));
+          continue;
+        }
+        endDate = updated.success.endDate ?? endDate;
+        activeRecords = [...others, { ...record, endDate }];
+        const reissued = yield* Effect.result(reissuePin);
+        if (Result.isFailure(reissued)) {
+          items.push(failedItem(base, reissued.failure, pinNeedsReissue));
+          continue;
+        }
       }
       activeRecords = [...others, { ...record, endDate }];
       items.push({
@@ -355,27 +398,62 @@ export const extendOpenSpaceReservations = Effect.fn(
       continue;
     }
 
-    const created = yield* dotypos.createReservation({
-      customerId: record._customerId ?? row.dotyposCustomerId,
-      tableId: replacementTable.id,
-      startDate: temporalInstantToDate(bookedStartsAt),
-      endDate: temporalInstantToDate(targetEndsAt),
-      seats,
-      status: "NEW",
-      note: record.note ?? "",
-    });
-    const confirmed = yield* dotypos.confirmReservation(created.id);
-    yield* store.updateReseatedReservation({
-      reservationId: row.id,
-      dotyposReservationId: created.id,
-      ...(row.passId !== null && { passDayTableId: replacementTable.id }),
-    });
-    yield* dotypos.cancelReservation(record.id);
+    // Until the Workspace row points at the new booking, a failure cancels
+    // the new booking so a rerun starts from the original one again.
+    const reseated = yield* Effect.result(
+      dotypos
+        .createReservation({
+          customerId: record._customerId ?? row.dotyposCustomerId,
+          tableId: replacementTable.id,
+          startDate: temporalInstantToDate(bookedStartsAt),
+          endDate: temporalInstantToDate(targetEndsAt),
+          seats,
+          status: "NEW",
+          note: record.note ?? "",
+        })
+        .pipe(
+          Effect.flatMap((created) =>
+            dotypos.confirmReservation(created.id).pipe(
+              Effect.tap(() =>
+                store.updateReseatedReservation({
+                  reservationId: row.id,
+                  dotyposReservationId: created.id,
+                  ...(row.passId !== null && {
+                    passDayTableId: replacementTable.id,
+                  }),
+                })
+              ),
+              Effect.tapError(() =>
+                Effect.ignore(dotypos.cancelReservation(created.id))
+              )
+            )
+          )
+        )
+    );
+    if (Result.isFailure(reseated)) {
+      items.push(failedItem(base, reseated.failure, pinNeedsReissue));
+      continue;
+    }
+    const confirmed = reseated.success;
     activeRecords = [...others, confirmed];
-    yield* reissuePin;
+    // The row already points at the new booking: report a failed cleanup or
+    // PIN reissue for that booking instead of retrying the re-seat.
+    const finished = yield* Effect.result(
+      Effect.andThen(dotypos.cancelReservation(record.id), reissuePin)
+    );
+    if (Result.isFailure(finished)) {
+      items.push(
+        failedItem(
+          { ...base, dotyposReservationId: confirmed.id },
+          finished.failure,
+          pinNeedsReissue
+        )
+      );
+      continue;
+    }
     items.push({
       ...base,
-      dotyposReservationId: created.id,
+      dotyposReservationId: confirmed.id,
       fromTableId: record._tableId ?? null,
       toTableId: replacementTable.id,
       outcome: "reseated-and-extended",
