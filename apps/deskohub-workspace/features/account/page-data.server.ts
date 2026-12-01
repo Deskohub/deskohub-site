@@ -7,9 +7,8 @@ import {
   liveAccountPageLayers,
 } from "@/features/account/account-page-capabilities.server";
 import {
-  AccountReferralOverviewLoader,
+  accountStateLoaders,
   type CustomerAccountStateWithHistory,
-  loadAccountStateWithHistory,
 } from "@/features/account/backend/account-state";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { referralOverviewWithTransport } from "./backend/referrals-transport.server";
@@ -28,14 +27,12 @@ export {
  * account page is the signed-in customer's site locale, so it reads no
  * separate language preference.
  */
+const pageLoaders = accountStateLoaders(referralOverviewWithTransport);
+
 export const loadCustomerAccountPage = cache(
   (): Promise<CustomerAccountStateWithHistory> =>
-    loadAccountStateWithHistory.pipe(
+    pageLoaders.loadAccountStateWithHistory.pipe(
       Effect.provide(accountPageCapabilities(liveAccountPageLayers)),
-      Effect.provideService(
-        AccountReferralOverviewLoader,
-        referralOverviewWithTransport
-      ),
       runWorkspaceEffect("account.page", { boundary: "page" })
     )
 );

@@ -2,6 +2,7 @@ import type { CustomerReservationSettlement } from "@deskohub/workspace-customer
 import type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
+import { parseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Option } from "effect";
 import type { RebookingSelection } from "../reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "../reservation/backend/reservation-on-site-details";
@@ -104,10 +105,6 @@ export type CustomerReservationHistory =
         | "link-required"
         | "provider-unavailable";
     };
-
-const parseInstant = Option.liftThrowable((value: string) =>
-  Temporal.Instant.from(value)
-);
 
 /**
  * Groups a customer's reservations for the account history. Cancelled

@@ -51,7 +51,7 @@ import {
   CustomerReservationHistoryService,
   type ReservationHistoryAccount,
   type ReservationHistoryOptions,
-  ReviewSandboxHistoryFromSandbox,
+  ReviewSandboxHistory,
 } from "./customer-reservation-history.service";
 import {
   ReservationAuthorDirectory,
@@ -197,7 +197,7 @@ const makeHistoryLayer = (
       Layer.mergeAll(
         testDatabaseLayer(),
         ReviewAccounts.Default.pipe(Layer.provide(testDatabaseLayer())),
-        ReviewSandboxHistoryFromSandbox.pipe(
+        ReviewSandboxHistory.FromSandbox.pipe(
           Layer.provide(
             ReviewSandbox.Default.pipe(Layer.provide(testDatabaseLayer()))
           )

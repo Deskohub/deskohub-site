@@ -50,16 +50,16 @@ export class CustomerPasskeys extends Context.Service<
    * failed listing, or an undecodable row read as the passkey section being
    * unavailable.
    */
-  static fromListing = <E>(source: {
-    readonly requestHeaders: Effect.Effect<Headers, E>;
-    readonly listPasskeys: (headers: Headers) => Promise<unknown>;
-  }) =>
+  static fromRequestHeaders = <E>(
+    requestHeaders: Effect.Effect<Headers, E>,
+    listPasskeys: (requestHeaders: Headers) => Promise<unknown>
+  ) =>
     Layer.succeed(this, {
-      list: source.requestHeaders.pipe(
+      list: requestHeaders.pipe(
         Effect.mapError(passkeysUnavailable),
         Effect.flatMap((headers) =>
           Effect.tryPromise({
-            try: () => source.listPasskeys(headers),
+            try: () => listPasskeys(headers),
             catch: passkeysUnavailable,
           })
         ),

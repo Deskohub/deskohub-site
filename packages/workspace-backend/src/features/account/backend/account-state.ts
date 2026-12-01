@@ -235,10 +235,7 @@ export type AccountStateHostOptions = {
    * media provider.
    */
   readonly avatarUploadsDirectly: Effect.Effect<boolean>;
-  /**
-   * The referral overview, unless the caller provides its own
-   * `AccountReferralOverviewLoader`.
-   */
+  /** The referral overview of a linked account. */
   readonly referralOverview: AccountReferralOverviewLoad;
 };
 
@@ -609,21 +606,10 @@ const authoredHistory = (user: CustomerAccountSession) =>
     history: { accountId: user.accountId },
   }) as const;
 
-/**
- * The customer's referral summary and share link. An unavailable summary
- * degrades to the referral screen's unavailable state.
- */
-export const AccountReferralOverviewLoader = Context.Reference(
-  "@deskohub-workspace/AccountReferralOverviewLoader",
-  {
-    // Unset, the overview loads as the host's options say.
-    defaultValue: (): AccountReferralOverviewLoad | undefined => undefined,
-  }
-);
-
 const loadReferralOverview = (account: LinkedCustomerAccount) =>
-  Effect.all([AccountReferralOverviewLoader, AccountStateHost]).pipe(
-    Effect.flatMap(([load, host]) => (load ?? host.referralOverview)(account)),
+  Effect.flatMap(AccountStateHost, (host) =>
+    host.referralOverview(account)
+  ).pipe(
     degradable("account.referrals.unavailable", () => undefined),
     withOperation("account.referrals")
   );

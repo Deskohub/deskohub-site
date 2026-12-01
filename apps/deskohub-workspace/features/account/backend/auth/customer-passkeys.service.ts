@@ -3,11 +3,11 @@ import { currentRequestHeaders } from "@/shared/backend/workspace-request-contex
 
 export class CustomerPasskeys extends Capability {
   /** The passkeys Better Auth lists for the current request's session. */
-  static Default = Capability.fromListing({
-    requestHeaders: currentRequestHeaders,
-    listPasskeys: async (headers) => {
+  static Default = Capability.fromRequestHeaders(
+    currentRequestHeaders,
+    async (headers) => {
       const { auth } = await import("@/features/account/server/auth.server");
       return auth.api.listPasskeys({ headers });
-    },
-  });
+    }
+  );
 }

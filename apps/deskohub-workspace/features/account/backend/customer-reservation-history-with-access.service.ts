@@ -6,7 +6,7 @@ import type { ReservationAuthorizationService } from "@/features/reservation/bac
 import { ReviewAccounts } from "@/features/review-accounts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
-import { LiveReviewSandboxHistory } from "./customer-reservation-history.service";
+import { ReviewSandboxHistory } from "./customer-reservation-history.service";
 import { ReservationAuthorDirectory } from "./reservation-author-directory.service";
 
 export class CustomerReservationHistoryWithAccessService extends Capability {
@@ -24,7 +24,7 @@ export class CustomerReservationHistoryWithAccessService extends Capability {
           CustomerAccountLinkRepository.Live,
           ReservationAuthorDirectory.Live,
           ReviewAccounts.Live,
-          LiveReviewSandboxHistory,
+          ReviewSandboxHistory.Live,
           ReservationAccessService.withAuthorization(authorization)
         )
       )

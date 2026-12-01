@@ -108,19 +108,19 @@ export class CustomerAgentConnections extends Context.Service<
    * consent listing with the request's headers. Missing headers read as the
    * connections being unavailable.
    */
-  static fromRequest = <E>(source: {
-    readonly requestHeaders: Effect.Effect<Headers, E>;
-    readonly listConsents: (headers: Headers) => Promise<unknown>;
-  }) =>
+  static fromRequestHeaders = <E>(
+    requestHeaders: Effect.Effect<Headers, E>,
+    listConsents: (requestHeaders: Headers) => Promise<unknown>
+  ) =>
     Layer.effect(
       this,
       Effect.map(CustomerAgentClientDirectory, (directory) => ({
-        list: source.requestHeaders.pipe(
+        list: requestHeaders.pipe(
           Effect.mapError(connectionsUnavailable),
           Effect.flatMap(
             (headers) =>
               connectionsOver(directory, {
-                listConsents: () => source.listConsents(headers),
+                listConsents: () => listConsents(headers),
               }).list
           )
         ),
