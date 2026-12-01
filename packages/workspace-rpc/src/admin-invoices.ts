@@ -311,6 +311,11 @@ export const AdminInvoiceDetail = Schema.Struct({
   settlement: AdminInvoiceSettlement,
 });
 
+/** The invoice number a breadcrumb names; null for an unknown invoice. */
+export const AdminInvoiceBreadcrumb = Schema.Struct({
+  invoiceNumber: Schema.NullOr(Schema.String),
+});
+
 /** A rendered PDF and the name it downloads under. */
 export const AdminInvoicePdf = Schema.Struct({
   fileName: Schema.String,
@@ -404,6 +409,40 @@ export const AdminInvoiceArchiveResult = Schema.Struct({
   changed: Schema.Boolean,
 });
 
+const prefillContact = {
+  email: Schema.String,
+  phone: Schema.optional(Schema.String),
+  address: Schema.Struct({
+    line1: Schema.String,
+    line2: Schema.optional(Schema.String),
+    city: Schema.String,
+    postalCode: Schema.String,
+    country: Schema.String,
+  }),
+};
+
+/**
+ * The billing details a Dotypos customer prefills, as Dotypos holds them: a
+ * field the customer never filled is empty, and the form asks for it.
+ */
+export const AdminInvoicePrefillDetails = Schema.Union([
+  Schema.Struct({
+    ...prefillContact,
+    kind: Schema.Literal("person"),
+    firstName: Schema.String,
+    lastName: Schema.String,
+  }),
+  Schema.Struct({
+    ...prefillContact,
+    kind: Schema.Literal("business"),
+    companyName: Schema.String,
+    companyId: Schema.String,
+    vatId: Schema.optional(Schema.String),
+    firstName: Schema.optional(Schema.String),
+    lastName: Schema.optional(Schema.String),
+  }),
+]);
+
 /** A customer an invoice can be issued to, with the details it prefills. */
 export const AdminInvoiceCustomer = Schema.Struct({
   id: Schema.String,
@@ -411,7 +450,7 @@ export const AdminInvoiceCustomer = Schema.Struct({
   hasName: Schema.Boolean,
   lifecycle: Schema.Literals(["active", "expired", "deleted"]),
   email: Schema.NullOr(Schema.String),
-  details: AdminInvoiceCustomerDetails,
+  details: AdminInvoicePrefillDetails,
 });
 
 /** The invoice records, Dotypos or a PDF renderer couldn't serve the call. */
@@ -520,6 +559,11 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     success: AdminInvoiceDetail,
     error: Schema.Union([AdminInvoiceNotFound, AdminInvoicesUnavailable]),
   }),
+  Rpc.make("AdminInvoices.getInvoiceBreadcrumb", {
+    payload: AdminInvoiceRequest,
+    success: AdminInvoiceBreadcrumb,
+    error: AdminInvoicesUnavailable,
+  }),
   Rpc.make("AdminInvoices.getInvoicePdf", {
     payload: AdminInvoiceRequest,
     success: AdminInvoicePdf,
@@ -544,7 +588,6 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     success: Schema.Uint8Array,
     error: Schema.Union([
       AdminInvoiceCustomerRejected,
-      AdminInvoiceCreationInProgress,
       AdminInvoicesUnavailable,
     ]),
   }),

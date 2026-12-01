@@ -77,6 +77,7 @@ export {
 export {
   AdminInvoiceArchiveRejected,
   AdminInvoiceArchiveResult,
+  AdminInvoiceBreadcrumb,
   AdminInvoiceCancellationPreview,
   AdminInvoiceCancellationRejected,
   AdminInvoiceCancellationRequest,
@@ -93,6 +94,7 @@ export {
   AdminInvoiceNotFound,
   AdminInvoicePage,
   AdminInvoicePdf,
+  AdminInvoicePrefillDetails,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
   AdminInvoiceReservationCancellationRejected,

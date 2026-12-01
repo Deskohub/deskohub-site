@@ -538,6 +538,12 @@ export const makeWorkspaceRpcClient = () =>
       ) => withBackendFailures(client("AdminInvoices.listInvoices", payload)),
       getAdministrationInvoice: (payload: typeof AdminInvoiceRequest.Type) =>
         withBackendFailures(client("AdminInvoices.getInvoice", payload)),
+      getAdministrationInvoiceBreadcrumb: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoiceBreadcrumb", payload)
+        ),
       getAdministrationInvoicePdf: (payload: typeof AdminInvoiceRequest.Type) =>
         withBackendFailures(client("AdminInvoices.getInvoicePdf", payload)),
       getAdministrationInvoiceCorrectiveDocumentPdf: (

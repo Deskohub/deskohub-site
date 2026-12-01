@@ -857,6 +857,10 @@ const successValues = {
     },
   ],
   "AdminInvoices.previewInvoice": [adminInvoicePdf.bytes],
+  "AdminInvoices.getInvoiceBreadcrumb": [
+    { invoiceNumber: "2026000001" },
+    { invoiceNumber: null },
+  ],
   "AdminInvoices.createInvoice": [
     {
       result: {
@@ -892,6 +896,25 @@ const successValues = {
           address: adminInvoiceAddress,
           companyName: "Synthetic Company s.r.o.",
           companyId: "00000000",
+        },
+      },
+      {
+        id: "customer-incomplete",
+        displayName: "Unnamed customer",
+        hasName: false,
+        lifecycle: "active",
+        email: null,
+        details: {
+          kind: "person",
+          email: "",
+          firstName: "",
+          lastName: "",
+          address: {
+            line1: "",
+            city: "",
+            postalCode: "",
+            country: "CZ",
+          },
         },
       },
     ],
@@ -2995,7 +3018,15 @@ const getCallSample = (tag: string) => {
     case "AdminInvoices.previewInvoice":
       return {
         request: adminInvoiceCreateInput,
-        rejected: new AdminInvoiceCreationInProgress(),
+        rejected: new AdminInvoiceCustomerRejected({
+          reason: "customer-deleted",
+          message: "The customer was deleted.",
+        }),
+      };
+    case "AdminInvoices.getInvoiceBreadcrumb":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoicesUnavailable(),
       };
     case "AdminInvoices.createInvoice":
       return {

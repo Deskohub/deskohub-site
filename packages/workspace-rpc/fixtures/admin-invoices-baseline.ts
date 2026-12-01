@@ -272,8 +272,16 @@ const creationErrors = Schema.Union([
   invoicesUnavailable,
 ]);
 
+const previewErrors = Schema.Union([customerRejected, invoicesUnavailable]);
+
 const schemasFor = (tag: string) => {
   switch (tag) {
+    case "AdminInvoices.getInvoiceBreadcrumb":
+      return {
+        request: InvoiceRequest,
+        success: Schema.Struct({ invoiceNumber: Schema.NullOr(Schema.String) }),
+        error: invoicesUnavailable,
+      };
     case "AdminInvoices.listInvoices":
       return {
         request: Schema.Struct({
@@ -351,7 +359,7 @@ const schemasFor = (tag: string) => {
       return {
         request: CreateInput,
         success: Schema.Uint8Array,
-        error: creationErrors,
+        error: previewErrors,
       };
     case "AdminInvoices.createInvoice":
       return {
