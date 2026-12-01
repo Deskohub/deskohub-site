@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { Effect, Exit, Layer, Option } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Option } from "effect";
 
 // The sources read the process's configuration, as a worker's would: a
 // preview without PostHog management settings, with one override.
@@ -21,8 +21,21 @@ const assign = (values: Readonly<Record<string, string | undefined>>) => {
     else process.env[name] = value;
   }
 };
+// Effect snapshots process.env into the default ConfigProvider on first
+// use, so a test file that ran earlier in this process would hide these
+// values; drop that snapshot whenever the environment changes here.
+const resetEnvironmentSnapshot = () => {
+  Reflect.deleteProperty(
+    ConfigProvider.ConfigProvider,
+    "~effect/Context/defaultValue"
+  );
+};
 assign(configured);
-afterAll(() => assign(previous));
+resetEnvironmentSnapshot();
+afterAll(() => {
+  assign(previous);
+  resetEnvironmentSnapshot();
+});
 
 const { standaloneFeatureFlagSources, StandaloneFeatureFlagSourcesLayer } =
   await import("./standalone-feature-flag-sources");

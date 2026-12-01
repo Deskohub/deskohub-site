@@ -240,9 +240,8 @@ const finalization = ProviderPaymentFinalizationService.Default.pipe(
       PaymentAttemptRepository.Default,
       orderPaymentHandlers,
       CheckoutAnalyticsLive.pipe(Layer.provide(WorkspaceServerAnalyticsLayer)),
-      database,
       WorkerPaymentProviders
-    )
+    ).pipe(Layer.provideMerge(database))
   )
 );
 
@@ -262,7 +261,6 @@ export const WorkerPassPurchaseReconciliationLive = Layer.mergeAll(
     Layer.provideMerge(reservations),
     Layer.provide(Layer.mergeAll(database, lock, WorkspaceDotyposLayer))
   ),
-  database,
   lock,
   WorkspaceDotyposLayer,
   passReservationCanceller,
@@ -271,5 +269,5 @@ export const WorkerPassPurchaseReconciliationLive = Layer.mergeAll(
   finalization
 ).pipe(
   Layer.provideMerge(ConfiguredCloudTasksPublisher),
-  Layer.provide(database)
+  Layer.provideMerge(database)
 );
