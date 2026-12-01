@@ -1,11 +1,11 @@
 import "server-only";
 
+import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { PayState } from "@/features/checkout/backend/checkout/pay-state";
 import type { LocaleBoundContinuation } from "@/features/checkout/locale-bound-continuation";
-import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";

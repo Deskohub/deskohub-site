@@ -5,6 +5,7 @@ import {
   CallerContextLive,
   CapabilityRpcHandlers,
 } from "@deskohub/workspace-backend";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   CapabilitiesRpcs,
   WorkspaceRpcSerialization,
@@ -18,7 +19,6 @@ import {
   getReservationAccessCookieName,
   openReservationAccessCookie,
 } from "./reservation-access-cookie";
-import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 
 mock.module("@vercel/oidc", () => ({
   getVercelOidcToken: async () => "synthetic-vercel-identity",

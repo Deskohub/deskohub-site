@@ -1,7 +1,7 @@
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import type CookieConsent from "vanilla-cookieconsent";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
-import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { consentCategories } from "@/shared/utils/consent-cookie";
 
 /** Links to the privacy notice and the cookie policy the choice is made under. */

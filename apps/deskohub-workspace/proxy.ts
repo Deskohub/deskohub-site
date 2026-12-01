@@ -4,6 +4,7 @@ import {
   setLocaleCookie,
 } from "@deskohub/i18n/next";
 import { stripLocaleFromPathname } from "@deskohub/i18n/pathname";
+import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { getSessionCookie } from "better-auth/cookies";
 import { Result } from "effect";
 import {
@@ -25,7 +26,6 @@ import {
   localeCookieName,
   locales,
 } from "@/features/i18n/routing";
-import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { getInAppLegalDocumentPath } from "@/features/legal/legal-document-path";
 import { entryPackCheckoutPath } from "@/features/passes/routes";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";

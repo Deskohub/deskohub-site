@@ -1,3 +1,4 @@
+import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import {
   cloneElement,
   isValidElement,
@@ -5,7 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import { withOpenedFromApp } from "@/shared/utils/opened-from-app";
-import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 
 type LegalElementProps = {
   readonly children?: ReactNode;

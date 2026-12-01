@@ -1,5 +1,6 @@
 "use client";
 
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import Interpolate from "@doist/react-interpolate";
 import { useRef, useState } from "react";
 import { getAnalyticsAccountIdentity } from "@/features/account/analytics-identity";
@@ -7,7 +8,6 @@ import { visitorConsent } from "@/features/cookie-consent/visitor-consent";
 import { type Locale, m } from "@/features/i18n";
 import { saveAccountAnalyticsPreference } from "@/features/legal/actions";
 import type { AnalyticsPreferenceState } from "@/features/legal/analytics-preference";
-import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { GuardedLink } from "@/shared/components/guarded-link";
 import { PreferenceRow } from "@/shared/components/ui/preference-row";
 import { Switch } from "@/shared/components/ui/switch";

@@ -1,10 +1,10 @@
 import { supportedLocales as locales } from "@deskohub/i18n/locale-registry";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import { parseLocalizedPathname } from "@deskohub/i18n/pathname";
 import {
   type LegalDocumentKey,
   legalDocumentKeys,
 } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
-import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 
 // The proxy imports this module, so it stays clear of the documents and the
 // message catalogs.

@@ -1,9 +1,9 @@
+import { isLegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-path";
+import { legalDocumentKeys } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { InAppLegalPage } from "@/features/legal/components/in-app-legal-page";
-import { isLegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-path";
-import { legalDocumentKeys } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { getLegalDocumentSummary } from "@/features/legal/legal-document-summaries";
 import { createNoindexedPageMetadata } from "@/features/public-pages/page-metadata";
 

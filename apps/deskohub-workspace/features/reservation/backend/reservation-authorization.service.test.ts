@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer, Option } from "effect";
 import { CustomerAccountAccessError } from "@/features/account";
@@ -29,7 +30,6 @@ import {
   reservationAccessCookieMaxAgeMilliseconds,
   sealReservationAccessCookie,
 } from "./reservation-access-cookie";
-import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   type ReservationAuthorizationInput,
   ReservationAuthorizationService,

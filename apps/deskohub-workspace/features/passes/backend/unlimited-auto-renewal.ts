@@ -1,9 +1,9 @@
 import "server-only";
 
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import type { passPurchases } from "@/db/schema";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { supportsUnlimitedAutoRenewalTerms } from "@/features/legal/unlimited-auto-renewal-terms";
 import { getUnlimitedPassPrice } from "../pass-offer";
 import {

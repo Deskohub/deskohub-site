@@ -1,3 +1,4 @@
+import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { ReservationAuthorizationUnavailableError } from "@deskohub/workspace-backend/features/reservation/backend/reservation-authorization-error";
 import {
   authorizeReservationCustomer,
@@ -18,7 +19,6 @@ import {
   openReservationAccessCookie,
   type ReservationAccessCookieOptions,
 } from "./reservation-access-cookie";
-import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import {
   openReservationInvitationCookie,
   openReservationInvitationToken,
