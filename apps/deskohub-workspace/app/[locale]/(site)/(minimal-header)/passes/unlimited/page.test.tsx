@@ -374,6 +374,57 @@ test("a bare renewal link resumes the existing draft, which retains its source w
   ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
 });
 
+test("an auto-renew renewal link replaces a pending one-time draft and preserves autoRenew", async () => {
+  autoRenewPreviewEnabled = true;
+  pendingRenewal = true;
+  submittedOrderCommitted = true;
+  submittedGift = false;
+
+  await expect(
+    renderContent({ renew: renewalSource, autoRenew: "true" })
+  ).rejects.toHaveProperty(
+    "digest",
+    expect.stringMatching(
+      new RegExp(
+        `renew=${renewalSource}&autoRenew=true.*supersedeOrder=${submittedOrder}`
+      )
+    )
+  );
+
+  const replaced = await renderContent({
+    ...selectionQuery,
+    supersedeOrder: submittedOrder,
+    renew: renewalSource,
+    autoRenew: "true",
+  });
+  expect(replaced.props.children.props).toMatchObject({
+    renewsPassId: renewalSource,
+    autoRenewAvailable: true,
+    initialAutoRenew: true,
+    draft: { kind: "replace", orderId: submittedOrder, holderEmail: null },
+  });
+
+  storedAutoRenew = true;
+  await expect(
+    renderContent({ renew: renewalSource, autoRenew: "true" })
+  ).rejects.toHaveProperty(
+    "digest",
+    expect.stringMatching(
+      new RegExp(
+        `renew=${renewalSource}&autoRenew=true.*order=${submittedOrder}`
+      )
+    )
+  );
+
+  autoRenewPreviewEnabled = false;
+  await expect(
+    renderContent({ renew: renewalSource, autoRenew: "true" })
+  ).rejects.toHaveProperty(
+    "digest",
+    expect.not.stringContaining("autoRenew=true")
+  );
+});
+
 test("reload restores an owned submitted draft to Details using the committed selection and holder", async () => {
   submittedOrderCommitted = true;
   const content = await renderContent({

@@ -19,6 +19,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import type { Locale } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -98,7 +99,7 @@ export const loadEntryPackStatusPage = Effect.fn(
             CurrentCustomerAccount.Live,
             ProviderPaymentFinalizationService.Live,
             LatePaymentVerificationService.Live
-          )
+          ).pipe(Layer.provide(VercelQueuePublisher))
         )
       );
     }

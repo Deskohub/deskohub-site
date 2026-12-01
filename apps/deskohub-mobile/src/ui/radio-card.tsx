@@ -30,12 +30,15 @@ export function RadioCardContent({
   label,
   labelLocale,
   description,
+  detail,
   checked,
   disabled,
 }: {
   readonly label: string;
   readonly labelLocale?: AppLocale;
   readonly description?: string;
+  /** A quieter line under the description. */
+  readonly detail?: string;
   readonly checked: boolean;
   readonly disabled: boolean;
 }) {
@@ -53,6 +56,11 @@ export function RadioCardContent({
         {description === undefined ? null : (
           <Text variant="bodySmall" style={disabled && styles.disabledText}>
             {description}
+          </Text>
+        )}
+        {detail === undefined ? null : (
+          <Text variant="hint" style={disabled && styles.disabledText}>
+            {detail}
           </Text>
         )}
       </View>

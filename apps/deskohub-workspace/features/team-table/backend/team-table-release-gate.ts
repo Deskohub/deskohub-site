@@ -1,11 +1,7 @@
-import type { TeamTableReleaseGate as CheckoutGate } from "@deskohub/workspace-backend/features/team-table/backend/team-table-release-gate";
-import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/** `team_table_page`: the Team Table page and reservations. */
-export type TeamTableReleaseGate = CheckoutGate;
-export const TeamTableReleaseGate = ReleaseGate<CheckoutGate>()(
-  "@deskohub-workspace/team-table/TeamTableReleaseGate",
-  "team_table_page"
-);
-
-export { ensureTeamTableReservationsEnabled } from "@deskohub/workspace-backend/features/team-table/backend/team-table-release-gate";
+export {
+  ensureTeamTableReservationsEnabled,
+  TeamTableReleaseGate,
+} from "@deskohub/workspace-backend/features/team-table/backend/team-table-release-gate";

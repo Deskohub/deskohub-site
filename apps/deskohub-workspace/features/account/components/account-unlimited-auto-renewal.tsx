@@ -2,6 +2,7 @@
 
 import Interpolate from "@doist/react-interpolate";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import type { AccountUnlimitedAutoRenewal } from "@/features/account/account-unlimited-passes.server";
 import { cancelAccountUnlimitedAutoRenewal } from "@/features/account/unlimited-auto-renewal-actions";
 import { type Locale, m } from "@/features/i18n";
@@ -57,11 +58,15 @@ export function AccountUnlimitedAutoRenewalControls({
   readonly paidPeriodEnded?: boolean;
 }) {
   const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
   const { execute, hasErrored, isPending, result } = useWorkspaceAction(
     cancelAccountUnlimitedAutoRenewal,
     {
       onSuccess: ({ data }) => {
-        if (data.status === "cancelled") router.refresh();
+        if (data.status === "cancelled") {
+          setConfirming(false);
+          router.refresh();
+        }
       },
     }
   );
@@ -111,11 +116,10 @@ export function AccountUnlimitedAutoRenewalControls({
             {m.accountUnlimitedAutoRenewalManualRenewNote({}, { locale })}
           </p>
         )}
-        {pendingRenewal && (
+        {pendingRenewal && !confirming && (
           <Button
             className="mt-3"
-            onClick={() => execute({ orderId })}
-            pending={isPending}
+            onClick={() => setConfirming(true)}
             size="sm"
             type="button"
             variant="secondary"
@@ -123,6 +127,35 @@ export function AccountUnlimitedAutoRenewalControls({
           >
             {m.accountUnlimitedAutoRenewalCancel({}, { locale })}
           </Button>
+        )}
+        {pendingRenewal && confirming && (
+          <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-sm text-slate-700">
+              {m.accountUnlimitedAutoRenewalConfirmPrompt({}, { locale })}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={() => execute({ orderId })}
+                pending={isPending}
+                size="sm"
+                type="button"
+                variant="secondary"
+                wrap
+              >
+                {m.accountUnlimitedAutoRenewalConfirm({}, { locale })}
+              </Button>
+              <Button
+                disabled={isPending}
+                onClick={() => setConfirming(false)}
+                size="sm"
+                type="button"
+                variant="ghost"
+                wrap
+              >
+                {m.accountUnlimitedAutoRenewalKeep({}, { locale })}
+              </Button>
+            </div>
+          </div>
         )}
         <div className="text-sm text-red-700 [&:not(:empty)]:mt-2" role="alert">
           {pendingRenewal && !isPending && permanentlyUnavailable && (

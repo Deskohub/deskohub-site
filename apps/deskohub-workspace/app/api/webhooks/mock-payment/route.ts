@@ -1,10 +1,11 @@
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import {
   MockPaymentWebhookError,
   MockPaymentWebhookService,
 } from "@/features/checkout/backend/payment/mock-payment-webhook.service";
 import { isMockPaymentEnabled } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { paymentWebhookDisposition } from "@/features/checkout/backend/payment/payment-webhook-disposition";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import {
   defineWebhookRoute,
   WebhookRefusal,
@@ -45,7 +46,9 @@ const handleMockPaymentWebhook = defineWebhookRoute(
             cause: error.cause,
           })
       ),
-      Effect.provide(MockPaymentWebhookService.Live)
+      Effect.provide(
+        MockPaymentWebhookService.Live.pipe(Layer.provide(VercelQueuePublisher))
+      )
     )
 );
 

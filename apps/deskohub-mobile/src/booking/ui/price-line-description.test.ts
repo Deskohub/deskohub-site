@@ -326,4 +326,33 @@ describe.each([
     );
     expect(first).toBe(second);
   });
+
+  test("spells Team Table time in hours, with minutes only for a remainder", () => {
+    const describe = describePriceLine(openSpaceWithCoffee.selection, locale);
+    const hours = (count: number) =>
+      m.booking_team_table_duration_hours({ count }, { locale });
+    const minutes = (count: number) =>
+      m.booking_team_table_duration_minutes({ count }, { locale });
+    const label = (subject: PriceLineSubject) =>
+      describe({ _tag: "Charge", key: "line", subject, amount: czk(100) })
+        .label;
+    for (const [booked, duration] of [
+      [60, hours(1)],
+      [75, `${hours(1)} ${minutes(15)}`],
+      [90, `${hours(1)} ${minutes(30)}`],
+      [120, hours(2)],
+      [300, hours(5)],
+      [15, minutes(15)],
+    ] as const) {
+      expect(label({ _tag: "TeamTableAdditionalTime", minutes: booked })).toBe(
+        m.booking_team_table_additional_time_line({ duration }, { locale })
+      );
+    }
+    expect(label({ _tag: "TeamTableShortBooking", minutes: 30 })).toBe(
+      m.booking_team_table_short_booking_line(
+        { duration: minutes(30) },
+        { locale }
+      )
+    );
+  });
 });

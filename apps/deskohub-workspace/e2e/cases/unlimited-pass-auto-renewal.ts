@@ -645,6 +645,13 @@ export const makeUnlimitedPassAutoRenewalCase = ({
               await stop
                 .filter({ visible: true })
                 .click({ timeout: timeouts.browserAction });
+              const confirmStop = page.getByRole("button", {
+                name: m.accountUnlimitedAutoRenewalConfirm({}, localized),
+                exact: true,
+              });
+              await confirmStop
+                .filter({ visible: true })
+                .click({ timeout: timeouts.browserAction });
               await expect(
                 page.getByText(stoppedText, { exact: true })
               ).toBeVisible({ timeout: timeouts.uiTransition });

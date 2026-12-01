@@ -1,14 +1,4 @@
-import { releaseGateForRun } from "@/features/feature-flags/backend/release-gate-run";
-import {
-  OfficeReleaseGate,
-  officeReleaseRunPolicy,
-} from "./office-release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * The office gate decided once per build, for a request served outside
- * Next.js, such as the customer HTTP API. Build it once per request.
- */
-export const OfficeReleaseGateForRun = releaseGateForRun(
-  OfficeReleaseGate,
-  officeReleaseRunPolicy
-);
+export { OfficeReleaseGateForRun } from "@deskohub/workspace-backend/features/office/backend/office-release-gate-run";
