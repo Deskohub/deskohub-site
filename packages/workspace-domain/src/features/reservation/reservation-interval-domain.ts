@@ -87,9 +87,10 @@ export const isCoworkReservationInterval = (interval: {
 }) => {
   const { start, end } = getPragueLocalDateTimes(interval);
 
-  // Reserved Desk and historical cowork tiers use a full Prague calendar day.
-  // Open Space ends at 17:00 on that same Prague date. An overnight Reserved
-  // Desk stay runs from noon on its arrival date to noon the next date.
+  // Cowork tiers use a full Prague calendar day. Open Space bookings made
+  // before Open Space became 24/7 end at 17:00 on that same Prague date. An
+  // overnight cowork stay runs from noon on its arrival date to noon the next
+  // date.
   return (
     isFullPragueCalendarDay(start, end) ||
     (isMidnight(start) &&

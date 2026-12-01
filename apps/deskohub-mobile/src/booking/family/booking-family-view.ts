@@ -22,7 +22,10 @@ import {
   toBookingQueryError,
 } from "../data/booking-query-error";
 import type { BookingSelection } from "../selection/booking-selection";
-import type { CoworkOvernightStay } from "../selection/cowork-selection";
+import type {
+  CoworkDayHours,
+  CoworkOvernightStay,
+} from "../selection/cowork-selection";
 
 /** One booking catalog read as a selection screen shows it. */
 export type BookingRead<A> =
@@ -152,6 +155,7 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
   blockers,
   quote,
   earlySetup,
+  dayHours,
   overnightStay,
   people,
 }: {
@@ -161,7 +165,9 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
   readonly quote: Option.Option<CustomerBookingQuote | CustomerTeamTableQuote>;
   /** Meeting room only. */
   readonly earlySetup?: boolean;
-  /** Overnight Reserved Desk only: the stay's times from the catalog. */
+  /** Cowork only: structured day-stay hours from the catalog. */
+  readonly dayHours?: CoworkDayHours;
+  /** Overnight cowork only: the stay's times from the catalog. */
   readonly overnightStay?: CoworkOvernightStay;
   /** Office and Team Table: who is coming. */
   readonly people?: CustomerOfficePeople;
@@ -178,6 +184,7 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
             advertisedPriceToken,
             quote: { summary, regularPrice },
             ...(earlySetup === undefined ? {} : { earlySetup }),
+            ...(dayHours === undefined ? {} : { dayHours }),
             ...(overnightStay === undefined ? {} : { overnightStay }),
             ...(people === undefined ? {} : { people }),
           })

@@ -5,6 +5,7 @@ import type {
 } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { holdsOpenSpaceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { Option } from "effect";
 import { workspaceBookingSeatCount } from "../../checkout/backend/reservation/workspace-table-occupancy";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
@@ -51,11 +52,14 @@ export const matchesUnlimitedPassDayHold = (
       booked.seats,
       (seats) => seats === workspaceBookingSeatCount
     ) &&
-    Option.exists(
-      booked.interval,
-      ({ startsAt, endsAt }) =>
-        startsAt.equals(day.interval.startsAt) &&
-        endsAt.equals(day.interval.endsAt)
+    Option.exists(booked.interval, (interval) =>
+      holdsOpenSpaceDay(
+        {
+          startsAt: Temporal.Instant.from(day.interval.startsAt),
+          endsAt: Temporal.Instant.from(day.interval.endsAt),
+        },
+        interval
+      )
     )
   );
 };

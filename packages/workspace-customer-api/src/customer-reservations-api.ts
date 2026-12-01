@@ -185,9 +185,9 @@ export const CustomerReservationProduct = Schema.Union([
     kind: Schema.Literal("cowork"),
     tier: CustomerCoworkTier,
     /**
-     * The stay its booked time shows: overnight for a Reserved Desk held from
-     * noon to noon the next date. Absent when its time can't be read; read an
-     * absent stay as a day.
+     * The stay its booked time shows: overnight for an Open Space or Reserved
+     * Desk seat held from noon to noon the next date. Absent when its time
+     * can't be read; read an absent stay as a day.
      */
     stay: Schema.optionalKey(CustomerCoworkStay),
   }),

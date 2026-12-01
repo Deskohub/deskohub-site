@@ -537,7 +537,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       deliveredAt: "2027-04-20T12:00:00Z",
       tier: "open-space",
     });
-    const close = Temporal.Instant.from("2027-04-25T15:00:00Z");
+    const close = Temporal.Instant.from("2027-04-25T22:00:00Z");
     const contract = Option.getOrThrow(await find(pass.id, pass.buyer));
     expect(contract.assess(close)).toEqual({
       withdrawable: false,
@@ -582,7 +582,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
         earlyPerformanceConsent: false,
         tier: "open-space",
       });
-      const close = Temporal.Instant.from("2027-04-25T15:00:00Z");
+      const close = Temporal.Instant.from("2027-04-25T22:00:00Z");
       const statement = await statementFor(pass, close.add({ hours }));
       expect(statement).toMatchObject({
         refundAmount: amount,

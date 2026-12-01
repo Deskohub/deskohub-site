@@ -172,13 +172,18 @@ describe("resolveBookingQuoteSelection overnight stays", () => {
     });
   });
 
-  test("rejects an overnight Open Space", async () => {
-    expect(
-      await rejectQuote(
-        { ...reservedDesk, tier: "open-space", stay: "overnight" },
-        makeServices({ overnightStayOpen: true })
-      )
-    ).toEqual({ kind: "invalid-field", field: "stay" });
+  test("books an overnight Open Space while the gate is open", async () => {
+    const overnight = await quote(
+      { ...reservedDesk, tier: "open-space", stay: "overnight" },
+      makeServices({ overnightStayOpen: true })
+    );
+
+    expect(overnight.reservation).toMatchObject({
+      kind: "cowork",
+      entryTier: "open-space",
+      date: tomorrow,
+      stay: "overnight",
+    });
   });
 
   test("books a day stay without a stay key while the gate is closed", async () => {

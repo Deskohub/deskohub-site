@@ -25,6 +25,11 @@ const openSpaceCoworkReservationDetailsSchema = Schema.Struct({
   kind: Schema.Literal(coworkReservationKind),
   ...normalizedOpenSpaceCoworkReservationProductSchema.fields,
   date: coworkReservationDetailsDateSchema,
+  /**
+   * Present only for an overnight stay. Checkout details carry it into hold
+   * creation; stored details never do.
+   */
+  stay: Schema.optionalKey(Schema.Literal("overnight")),
 });
 
 const reservedDeskCoworkReservationDetailsSchema = Schema.Struct({
@@ -202,6 +207,9 @@ export const getCoworkReservationDetails = (
           entryTier: openSpaceReservation.entryTier,
           date: openSpaceReservation.date,
           coffee: openSpaceReservation.coffee,
+          ...(openSpaceReservation.stay && {
+            stay: openSpaceReservation.stay,
+          }),
         }),
       "reserved-desk": (reservedDeskReservation) =>
         reservedDeskCoworkReservationDetailsSchema.make({

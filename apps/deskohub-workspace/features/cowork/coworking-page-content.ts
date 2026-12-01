@@ -1,19 +1,13 @@
 import { type Locale, m } from "@/features/i18n";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 /** What the coworking page says about each desk, in `locale`. */
-export const getCoworkingDesks = (locale: Locale) => {
-  const until = workspaceSiteConstants.openingHours.openSpaceUsableUntil;
-
-  return [
+export const getCoworkingDesks = (locale: Locale) =>
+  [
     {
       tier: "open-space",
-      hours: m.coworkingOpenSpaceHours({ until }, { locale }),
-      /** The hour of the day the desk can be used until. */
-      usableUntilHour: Number.parseInt(until, 10),
       text: m.coworkingOpenSpaceText({}, { locale }),
       points: [
-        m.coworkingOpenSpacePointHours({ until }, { locale }),
+        m.coworkingOpenSpacePointAccess({}, { locale }),
         m.coworkingOpenSpacePointInternet({}, { locale }),
         m.coworkingOpenSpacePointCoffee({}, { locale }),
       ],
@@ -21,18 +15,15 @@ export const getCoworkingDesks = (locale: Locale) => {
     },
     {
       tier: "reserved-desk",
-      hours: m.coworkingReservedDeskHours({}, { locale }),
-      usableUntilHour: 24,
       text: m.coworkingReservedDeskText({}, { locale }),
       points: [
-        m.coworkingReservedDeskPointAccess({}, { locale }),
+        m.coworkingReservedDeskPointOwnDesk({}, { locale }),
         m.coworkingReservedDeskPointCoffee({}, { locale }),
         m.coworkingReservedDeskPointWorkstation({}, { locale }),
       ],
       cta: m.coworkingReservedDeskCta({}, { locale }),
     },
   ] as const;
-};
 
 /**
  * The coworking space's amenities in `locale`, in page order. The calls

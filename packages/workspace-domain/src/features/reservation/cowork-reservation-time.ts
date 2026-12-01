@@ -24,7 +24,7 @@ const decodeInstant = Schema.decodeSync(instantStringSchema);
  * assignment/hold creation, and recovery. Open Space uses the configured
  * service-day hours; every other tier spans
  * Prague midnight to the next midnight (DST-correct calendar day). An
- * overnight Reserved Desk stay spans wall-clock noon on the arrival date to
+ * overnight Open Space or Reserved Desk stay spans wall-clock noon on the arrival date to
  * noon on the next date; the stay is ignored for every other tier.
  */
 export const getCoworkReservationIntervalInput = (

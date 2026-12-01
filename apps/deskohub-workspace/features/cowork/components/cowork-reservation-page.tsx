@@ -26,6 +26,7 @@ import {
   getCoworkReservationDefaultValues,
 } from "@/features/reservation/cowork-reservation";
 import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
 import { getCoworkPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import {
@@ -113,7 +114,7 @@ const applyEntryPack = (
       pack.tier === "reserved-desk-workstation"
         ? (values.monitorOption ?? workspaceProductMonitorOptions[0])
         : undefined,
-    stay: entryTier === "reserved-desk" ? values.stay : undefined,
+    stay: canCoworkTierHaveOvernightStay(entryTier) ? values.stay : undefined,
   };
 };
 

@@ -1,5 +1,3 @@
-import "@/shared/testing/workspace-test-env";
-
 import { describe, expect, test } from "bun:test";
 import { DotyposDiscountGroupIdSchema } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";

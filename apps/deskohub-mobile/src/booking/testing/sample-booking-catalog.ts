@@ -130,6 +130,7 @@ export const sampleOfferings = (
       price: czk(samplePrices.openSpace),
       advertisedPrice: { price: czk(samplePrices.openSpace), ...noSale },
       bookableDates: sampleBookableDates(advertisedOn, "cowork"),
+      dayHours: {},
       addOns: [
         {
           id: "coffee",
@@ -157,6 +158,7 @@ export const sampleOfferings = (
       price: czk(samplePrices.reservedDesk),
       advertisedPrice: { price: czk(samplePrices.reservedDesk), ...noSale },
       bookableDates: sampleBookableDates(advertisedOn, "cowork"),
+      dayHours: {},
       addOns: [
         {
           id: "coffee",

@@ -80,6 +80,7 @@ import { BookingStepLayout } from "../ui/booking-step-layout";
 import { MonthCalendar } from "../ui/month-calendar";
 import {
   formatPragueDate,
+  formatPragueTime,
   formatShortPragueDate,
 } from "../ui/prague-date-format";
 import { bookingClockAtom } from "./booking-clock";
@@ -137,19 +138,27 @@ const decodePassId = Schema.decodeUnknownOption(CustomerPassId);
 
 const coworkDraftAtom = Atom.make(Option.none<KeptCoworkDraft>());
 
-const blockerMessage = (blocker: CoworkBlocker, locale: AppLocale) =>
-  ({
-    DateRequired: () => m.booking_choose_date_reason({}, { locale }),
-    AvailabilityPending: () => undefined,
-    DateOutOfRange: () => m.booking_error_date_out_of_range({}, { locale }),
-    OpenSpaceClosedToday: () =>
-      m.booking_cowork_open_space_closed_today({}, { locale }),
-    OfferUnavailable: () => m.booking_cowork_offer_unavailable({}, { locale }),
-    WorkstationUnavailable: () =>
-      m.booking_cowork_workstation_unavailable({}, { locale }),
-    WorkstationRequired: () =>
-      m.booking_cowork_workstation_required({}, { locale }),
-  })[blocker._tag]();
+const blockerMessage = (blocker: CoworkBlocker, locale: AppLocale) => {
+  switch (blocker._tag) {
+    case "DateRequired":
+      return m.booking_choose_date_reason({}, { locale });
+    case "AvailabilityPending":
+      return undefined;
+    case "DateOutOfRange":
+      return m.booking_error_date_out_of_range({}, { locale });
+    case "OpenSpaceClosedToday":
+      return m.booking_cowork_open_space_closed_today(
+        { time: formatPragueTime(blocker.closesAt, locale) },
+        { locale }
+      );
+    case "OfferUnavailable":
+      return m.booking_cowork_offer_unavailable({}, { locale });
+    case "WorkstationUnavailable":
+      return m.booking_cowork_workstation_unavailable({}, { locale });
+    case "WorkstationRequired":
+      return m.booking_cowork_workstation_required({}, { locale });
+  }
+};
 
 /**
  * Cowork: an Open Space or Reserved Desk day with its extras, opened empty
@@ -509,6 +518,8 @@ function CoworkSelection({
     overnightStay !== undefined && model.draft.stay === "overnight"
       ? { overnightStay }
       : {};
+  const dayHoursOption =
+    chosen?.dayHours === undefined ? {} : { dayHours: chosen.dayHours };
   const checkoutBlockers =
     coverage === "checking" || coverage === "unknown"
       ? [...enablement.blockers, { _tag: "PassCoverage" as const }]
@@ -519,6 +530,7 @@ function CoworkSelection({
     selection: selectedBooking,
     blockers: checkoutBlockers,
     quote: freshQuote,
+    ...dayHoursOption,
     ...overnightTimes,
   });
   const continuation = useContinueWhenAvailable({
@@ -551,6 +563,7 @@ function CoworkSelection({
             ...(model.draft.stay === "overnight" && {
               unit: m.booking_price_unit_per_night({}, { locale }),
             }),
+            ...dayHoursOption,
             ...overnightTimes,
           },
           selection: selectedBooking,
