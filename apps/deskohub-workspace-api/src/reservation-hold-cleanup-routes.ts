@@ -19,14 +19,16 @@ import {
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerDotypos } from "@deskohub/workspace-backend/shared/container-dotypos";
+import { QueuedCacheInvalidation } from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
 import { WorkerPaymentProviders } from "@deskohub/workspace-backend/workers/payment-provider";
 import { Effect, Layer } from "effect";
 import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
 
 /**
  * Hold cleanup over the deployment's database, Dotypos, payment providers and
- * analytics. A cancelled hold's cache tags expire through the Dotypos write
- * invalidation, since a worker has no request collector to replay them.
+ * analytics. A cancelled hold's reservation cache tags are queued for the
+ * website through `QueuedCacheInvalidation`, which the Dotypos write
+ * invalidation finds in the run's context.
  */
 const HoldCleanupLive = ReservationHoldCleanupService.Default.pipe(
   Layer.provide(
@@ -60,6 +62,9 @@ const HoldCleanupLive = ReservationHoldCleanupService.Default.pipe(
     )
   ),
   Layer.provide(ContainerDotypos),
+  Layer.provideMerge(
+    QueuedCacheInvalidation.pipe(Layer.provide(ConfiguredCloudTasksPublisher))
+  ),
   Layer.provideMerge(WorkspaceDatabase.Default)
 );
 
