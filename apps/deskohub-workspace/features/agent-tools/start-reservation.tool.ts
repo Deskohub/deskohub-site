@@ -1,7 +1,7 @@
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
 import { Duration, Effect, Match, Schema } from "effect";
-import { CustomerAccountContactService } from "@/features/account";
+import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { type Locale, m } from "@/features/i18n";
 import { prepareAgentPayState } from "@/features/reservation/backend/agent-booking";
