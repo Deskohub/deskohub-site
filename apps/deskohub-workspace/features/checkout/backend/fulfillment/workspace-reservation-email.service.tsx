@@ -17,7 +17,14 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
-import { Context, Effect, Layer, Option } from "effect";
+import {
+  renderCustomerReservationEmail,
+  renderReservationAuthorEmail,
+  renderReservationCancellationEmail,
+  renderReservationNotificationEmail,
+  renderReservationRestorationEmail,
+} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/reservation-emails";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { env } from "@/env";
 import {
   CustomerEmailLocaleService,
@@ -49,13 +56,6 @@ import {
   WorkspaceCheckoutNetworkDetailsService,
   workspaceCheckoutCustomerNetworkDetails,
 } from "./network-details.service";
-import {
-  renderCustomerReservationEmail,
-  renderReservationAuthorEmail,
-  renderReservationCancellationEmail,
-  renderReservationNotificationEmail,
-  renderReservationRestorationEmail,
-} from "./reservation-emails";
 
 export interface IWorkspaceReservationEmailService {
   readonly sendPaidReservationEmails: (input: {

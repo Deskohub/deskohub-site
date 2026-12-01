@@ -1,18 +1,15 @@
+import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import { Effect } from "effect";
 import {
   InvoiceDeliveryEmail,
   type InvoiceDeliveryEmailProps,
   invoiceDeliveryEmailTitle,
-} from "@/emails/invoice-delivery";
-import { getInvoiceEmailReference } from "@/features/accounting/invoice";
-import type { InvoiceEmailDeliveryAudience } from "@/features/accounting/invoice-email-delivery";
-import {
-  getInvoiceSettlement,
-  InvoiceSettlement,
-} from "@/features/accounting/invoice-settlement";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
-import { internalWorkspaceEmailSubject } from "@/shared/backend/email/workspace-email-recipients";
-import type { Invoice } from "./invoice.repository";
+} from "../../../emails/invoice-delivery";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { internalWorkspaceEmailSubject } from "../../../shared/backend/email/workspace-email-recipients";
+import type { Invoice } from "../invoice.repository";
+import { getInvoiceEmailReference } from "../invoice-email-reference";
+import { getInvoiceSettlement, InvoiceSettlement } from "../invoice-settlement";
 
 /** Renders the email that carries an issued invoice to one audience. */
 export const renderInvoiceDeliveryEmail = (input: {

@@ -8,20 +8,18 @@ import {
   type EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
-import { InvoiceEmailDeliveryError } from "@deskohub/workspace-backend/features/accounting/invoice-email-delivery-error";
+import type { InvoiceEmailDeliveryFailureCode } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Effect, Layer } from "effect";
-import { env } from "@/env";
-import { isLineItemInvoiceDocument } from "@/features/accounting/invoice";
-import type { InvoiceEmailDeliveryFailureCode } from "@/features/accounting/invoice-email-delivery";
-import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
-import { workspaceEmailRecipient } from "@/shared/backend/email/workspace-email-recipients";
-import { censorLogValue } from "@/shared/backend/logging/censorship";
-import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
-import { AccountingStorage } from "./accounting-storage";
+import { Effect } from "effect";
+import { workspaceEmailRecipient } from "../../../shared/backend/email/workspace-email-recipients";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
+import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import type { Invoice } from "../invoice.repository";
+import { isLineItemInvoiceDocument } from "../invoice-document-schema";
+import { InvoiceEmailDeliveryError } from "../invoice-email-delivery-error";
 import type { CorrectiveDocumentPdfRenderingError } from "./corrective-document-pdf";
-import type { Invoice } from "./invoice.repository";
 import type { InvoicePdfRenderingError } from "./invoice-pdf";
 
 export { InvoiceEmailDeliveryError };
@@ -135,6 +133,7 @@ export interface ClaimedInvoiceEmail {
 export const makeClaimedInvoiceEmailSender = Effect.gen(function* () {
   const emailConfig = yield* EmailConfigTag;
   const emailService = yield* EmailServiceTag;
+  const deploymentEnvironment = yield* deploymentStageConfig.pipe(Effect.orDie);
 
   return Effect.fn("ClaimedInvoiceEmailSender.send")(function* (
     input: ClaimedInvoiceEmail
@@ -201,7 +200,7 @@ export const makeClaimedInvoiceEmailSender = Effect.gen(function* () {
       ],
       tags: [input.category],
       metadata: {
-        deploymentEnvironment: env.VERCEL_ENV,
+        deploymentEnvironment,
         source: input.source,
         ...(input.invoice.workspaceReservationId && {
           workspaceReservationId: input.invoice.workspaceReservationId,
@@ -250,11 +249,3 @@ export const settleDelivery = <A,>(
     Effect.map((value) => ({ success: true as const, value })),
     Effect.catch((error) => Effect.succeed({ success: false as const, error }))
   );
-
-/**
- * The storage and email layers invoice emails read through: issued invoices,
- * their source snapshots for the recipient, and the email service.
- */
-export function invoiceEmailDependencies() {
-  return Layer.merge(AccountingStorage.Live, WorkspaceEmailLayer);
-}
