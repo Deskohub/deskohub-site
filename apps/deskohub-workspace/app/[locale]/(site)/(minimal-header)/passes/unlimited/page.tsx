@@ -15,7 +15,6 @@ import { isCoworkUnlimitedAutoRenewalOpenAfterConnection } from "@/features/pass
 import { readOwnedPassPurchaseOrderLocale } from "@/features/passes/backend/entry-pack-order";
 import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
 import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
-import { offersUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal";
 import {
   loadUnlimitedCheckoutContinuation,
   readUnlimitedCheckoutRenewal,
@@ -28,6 +27,7 @@ import {
   getUnlimitedRenewalPath,
   withPassCheckoutHandoff,
 } from "@/features/passes/routes";
+import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
 import {
   beginUnlimitedCheckout,
   getUnlimitedCheckoutAvailability,

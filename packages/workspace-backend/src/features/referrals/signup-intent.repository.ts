@@ -234,4 +234,6 @@ export class ReferralSignupIntentRepository extends Context.Service<
       } satisfies IReferralSignupIntentRepository;
     })
   );
+
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

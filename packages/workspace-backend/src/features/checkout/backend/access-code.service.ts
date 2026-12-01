@@ -48,4 +48,8 @@ export class WorkspaceCheckoutAccessCodeService extends Context.Service<
       });
     })
   );
+
+  static Live = this.Default.pipe(
+    Layer.provide(ReservationAccessProvisioningService.Live)
+  );
 }
