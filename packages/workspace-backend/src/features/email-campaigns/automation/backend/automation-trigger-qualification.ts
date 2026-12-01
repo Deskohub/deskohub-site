@@ -13,7 +13,10 @@ import {
   workspaceCoworkTiers,
 } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import { automationTriggerKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
-import { overnightCoworkStayTier } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
+import {
+  canCoworkTierHaveOvernightStay,
+  overnightCoworkStayTiers,
+} from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { and, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -225,11 +228,11 @@ export const loadStayTiers = (
 /**
  * Selects `workspace_reservations` rows whose stored tier can give the
  * stay, as `mayBeOfTriggerStay` judges a tier: cowork reservations, and
- * for an overnight stay only Reserved Desk ones.
+ * for an overnight stay only Open Space and Reserved Desk ones.
  */
 export const stayTierCondition = (stay: ReservationStay): SQL => {
   const tiers =
-    stay === "overnight" ? [overnightCoworkStayTier] : workspaceCoworkTiers;
+    stay === "overnight" ? overnightCoworkStayTiers : workspaceCoworkTiers;
   return (
     and(
       sql`${StoredReservationDetails.kind} = 'cowork'`,
@@ -244,8 +247,9 @@ export const stayTierCondition = (stay: ReservationStay): SQL => {
 /**
  * Whether a visit of this stored tier can be of the trigger's stay without
  * reading its interval (D1): a reservation without a cowork tier has no
- * stay, and only Reserved Desk can be overnight, so another tier is a day
- * stay. Only a Reserved Desk visit needs its interval to tell.
+ * stay, and only Open Space and Reserved Desk can be overnight, so another
+ * tier is a day stay. Only an Open Space or Reserved Desk visit needs its
+ * interval to tell.
  */
 export const mayBeOfTriggerStay = (
   stay: Option.Option<ReservationStay>,
@@ -255,7 +259,7 @@ export const mayBeOfTriggerStay = (
     onNone: () => true,
     onSome: (stay) =>
       tier !== undefined &&
-      (tier === overnightCoworkStayTier || stay === "day"),
+      (canCoworkTierHaveOvernightStay(tier) || stay === "day"),
   });
 
 /**

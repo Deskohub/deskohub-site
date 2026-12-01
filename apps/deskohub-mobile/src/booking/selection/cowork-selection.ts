@@ -3,6 +3,7 @@ import type {
   CustomerBookableCoworkTier,
   CustomerBookableDates,
   CustomerBookingSelection,
+  CustomerCoworkDayHours,
   CustomerCoworkStay,
   CustomerMonitorOption,
   CustomerOffering,
@@ -22,8 +23,8 @@ export type CoworkWorkstationOrigin = "customer" | "requirement";
 export type CoworkDraft = {
   readonly tier: CustomerBookableCoworkTier;
   /**
-   * Reserved Desk only, while its offering advertises an overnight stay;
-   * `date` is then the arrival date. A day otherwise.
+   * While the tier's offering advertises an overnight stay; `date` is then the
+   * arrival date. A day otherwise.
    */
   readonly stay: CustomerCoworkStay;
   /** None until the customer picks a day; the screen never picks one. */
@@ -45,10 +46,31 @@ export type CoworkOffering = Extract<
 /** When an overnight stay starts on its arrival date and ends the next day. */
 export type CoworkOvernightStay = NonNullable<CoworkOffering["overnightStay"]>;
 
-// Bookable from 00:00 to 17:00 Prague time; same-day booking ends with it.
-const openSpaceClosingHour = 17;
-/** When Open Space access ends, Prague HH:mm. */
-export const openSpaceClosingTime = `${openSpaceClosingHour}:00`;
+/** Structured day-stay hours from the cowork offering. */
+export type CoworkDayHours = CustomerCoworkDayHours;
+
+const parsePragueMinutes = (hhmm: string): number => {
+  const [hour = 0, minute = 0] = hhmm.split(":").map(Number);
+  return hour * 60 + minute;
+};
+
+/**
+ * The Prague HH:mm closing time of a cowork day stay on `date`, or none when
+ * the tier is usable all day (24/7) on that date.
+ */
+export const coworkDayEndTime = (
+  dayHours: CoworkDayHours | undefined,
+  date: PragueDate
+): Option.Option<string> => {
+  if (dayHours === undefined) return Option.none();
+  if (
+    dayHours.upcoming !== undefined &&
+    date >= dayHours.upcoming.effectiveFrom
+  ) {
+    return Option.fromNullishOr(dayHours.upcoming.endsAt);
+  }
+  return Option.fromNullishOr(dayHours.endsAt);
+};
 
 /** The cowork tiers the catalog offers, in catalog order. */
 export const coworkOfferings = (offerings: ReadonlyArray<CustomerOffering>) =>
@@ -56,15 +78,24 @@ export const coworkOfferings = (offerings: ReadonlyArray<CustomerOffering>) =>
     (offering): offering is CoworkOffering => offering.family === "cowork"
   );
 
+/** The structured day hours a cowork tier's offering advertises. */
+export const coworkDayHours = (
+  offerings: ReadonlyArray<CustomerOffering>,
+  tier: CustomerBookableCoworkTier
+): CoworkDayHours | undefined =>
+  coworkOfferings(offerings).find((offering) => offering.tier === tier)
+    ?.dayHours;
+
 /**
- * The overnight stay the catalog's Reserved Desk advertises; none while it
- * can only be booked by the day.
+ * The overnight stay a cowork tier's offering advertises (Reserved Desk when
+ * omitted); none while that tier can only be booked by the day.
  */
 export const coworkOvernightStay = (
-  offerings: ReadonlyArray<CustomerOffering>
+  offerings: ReadonlyArray<CustomerOffering>,
+  tier: CustomerBookableCoworkTier = "reserved-desk"
 ): Option.Option<CoworkOvernightStay> =>
   Option.fromNullishOr(
-    coworkOfferings(offerings).find(({ tier }) => tier === "reserved-desk")
+    coworkOfferings(offerings).find((offering) => offering.tier === tier)
       ?.overnightStay
   );
 
@@ -131,16 +162,15 @@ export const coworkDraftFromSelection = (
 
 /**
  * The draft with a stay its tier and the catalog offer: an overnight stay
- * falls back to a day off a Reserved Desk, or once the catalog no longer
- * advertises one. The same draft when it already fits.
+ * falls back to a day once the tier's catalog offering no longer advertises
+ * one. The same draft when it already fits.
  */
 export const fitCoworkStay = (
   draft: CoworkDraft,
   offerings: ReadonlyArray<CustomerOffering>
 ): CoworkDraft =>
   draft.stay === "day" ||
-  (draft.tier === "reserved-desk" &&
-    Option.isSome(coworkOvernightStay(offerings)))
+  Option.isSome(coworkOvernightStay(offerings, draft.tier))
     ? draft
     : { ...draft, stay: "day" };
 
@@ -151,8 +181,7 @@ export const selectCoworkDate = (
 ): CoworkDraft => ({ ...draft, date: Option.some(date) });
 
 /**
- * The draft with another tier; Open Space drops the workstation and goes
- * back to a day.
+ * The draft with another tier; Open Space drops the workstation.
  */
 export const selectCoworkTier = (
   draft: CoworkDraft,
@@ -160,7 +189,6 @@ export const selectCoworkTier = (
 ): CoworkDraft => ({
   ...draft,
   tier,
-  stay: tier === "reserved-desk" ? draft.stay : "day",
   workstation: tier === "reserved-desk" ? draft.workstation : Option.none(),
 });
 
@@ -171,13 +199,11 @@ export const selectCoworkStay = (
 ): CoworkDraft => ({ ...draft, stay });
 
 /**
- * The stay as the booking contract takes it: only an overnight Reserved
- * Desk names one, so a day books as it always has.
+ * The stay as the booking contract takes it: only an overnight stay names one,
+ * so a day books as it always has.
  */
-const coworkStayFields = (draft: Pick<CoworkDraft, "tier" | "stay">) =>
-  draft.tier === "reserved-desk" && draft.stay === "overnight"
-    ? { stay: "overnight" as const }
-    : {};
+const coworkStayFields = (draft: Pick<CoworkDraft, "stay">) =>
+  draft.stay === "overnight" ? { stay: "overnight" as const } : {};
 
 /** The draft with the customer's own workstation choice, or none. */
 export const selectCoworkWorkstation = (
@@ -304,8 +330,8 @@ export type CoworkBlocker = Data.TaggedEnum<{
   /** A query the draft needs hasn't settled. */
   AvailabilityPending: Record<never, never>;
   DateOutOfRange: Record<never, never>;
-  /** Same-day Open Space can't be booked from 17:00 Prague time. */
-  OpenSpaceClosedToday: Record<never, never>;
+  /** Same-day day stay can't be booked once today's closing time passes. */
+  OpenSpaceClosedToday: { readonly closesAt: string };
   /** The tier is taken or not offered on the date. */
   OfferUnavailable: Record<never, never>;
   /** The chosen workstation is taken on the date. */
@@ -320,7 +346,7 @@ export type CoworkEnablement = {
   readonly dates: DateChoice;
   /** Tiers taken on the date, or across the calendar before it settles. */
   readonly unavailableTiers: ReadonlySet<string>;
-  /** Whether Open Space can no longer be booked for today. */
+  /** Whether a same-day Open Space day stay can no longer be booked today. */
   readonly openSpaceClosedToday: boolean;
   /** The Reserved Desk workstation configurations, in catalog order. */
   readonly workstations: ReadonlyArray<{
@@ -361,8 +387,16 @@ export const isOfferAvailable = (
       ))
   );
 
-const isOpenSpaceClosedToday = (now: Date) =>
-  pragueDateTimeAt(now).hour >= openSpaceClosingHour;
+const dayClosesTodayAt = (
+  dayHours: CoworkDayHours | undefined,
+  now: Date
+): Option.Option<string> => {
+  const local = pragueDateTimeAt(now);
+  return Option.filter(
+    coworkDayEndTime(dayHours, local.date),
+    (endsAt) => local.hour * 60 + local.minute >= parsePragueMinutes(endsAt)
+  );
+};
 
 export const coworkEnablement = (
   draft: CoworkDraft,
@@ -409,7 +443,18 @@ export const coworkEnablement = (
       ).pipe(Option.map(({ id }) => id))
     : Option.none();
 
-  const openSpaceClosedToday = isOpenSpaceClosedToday(context.now);
+  const openSpaceClosedAt = dayClosesTodayAt(
+    coworkDayHours(context.offerings, "open-space"),
+    context.now
+  );
+  const openSpaceClosedToday = Option.isSome(openSpaceClosedAt);
+  const tierClosedTodayAt =
+    draft.stay === "day"
+      ? dayClosesTodayAt(
+          coworkDayHours(context.offerings, draft.tier),
+          context.now
+        )
+      : Option.none();
   const chosenWorkstation = Option.map(
     Option.filter(draft.workstation, () => isReservedDesk),
     ({ option }) => option
@@ -428,12 +473,10 @@ export const coworkEnablement = (
   if (Option.exists(draft.date, (date) => date < earliest || date > latest)) {
     blockers.push(CoworkBlocker.DateOutOfRange());
   }
-  if (
-    draft.tier === "open-space" &&
-    Option.contains(draft.date, today) &&
-    openSpaceClosedToday
-  ) {
-    blockers.push(CoworkBlocker.OpenSpaceClosedToday());
+  if (Option.contains(draft.date, today) && Option.isSome(tierClosedTodayAt)) {
+    blockers.push(
+      CoworkBlocker.OpenSpaceClosedToday({ closesAt: tierClosedTodayAt.value })
+    );
   }
   if (
     Option.exists(draft.date, (date) =>

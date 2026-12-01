@@ -107,11 +107,11 @@ type CheckoutRedirectResult = {
 
 /**
  * Exclusive-end guard for cowork days, tier-aware via the reservation
- * domain's shared interval constructor: an Open Space day spans Prague-local
- * 00:00 until 17:00 exclusive on the reserved date, every other tier spans
- * Prague midnight to the next midnight (DST-correct calendar day). A new
- * payment attempt fails once the current instant is at or after the reserved
- * day's exclusive end — exactly at the end included, and always for dates
+ * domain's shared interval constructor: an Open Space day spans its
+ * configured service day, every other tier spans Prague midnight to the next
+ * midnight (DST-correct calendar day), and an overnight stay noon to noon. A
+ * new payment attempt fails once the current instant is at or after the
+ * reserved day's exclusive end — exactly at the end included, and always for dates
  * already before the current local date, whose exclusive end is past.
  */
 const isCoworkReservationExclusiveEndReached = (input: {
@@ -150,11 +150,9 @@ const ensureReservationHasNotEnded = Effect.fn(
               "This cowork offer is no longer available. Please start a new reservation with the current offers.",
           });
         }
-        // Exclusive-day end: a new payment attempt for an Open Space day
-        // fails once the current Prague time is at or after 17:00 on the
-        // reserved date, and a Reserved Desk day once it is at or after
-        // midnight after the reserved date (noon the next day for an
-        // overnight stay) — including reservations whose date is already
+        // Exclusive-day end: a new payment attempt for a cowork day fails
+        // once the current Prague time is at or after the end of its service
+        // day (noon the next day for an overnight stay) — including reservations whose date is already
         // before the current local date. Idempotent
         // provider-session reuse above is not affected.
         if (isCoworkReservationExclusiveEndReached(coworkReservation)) {

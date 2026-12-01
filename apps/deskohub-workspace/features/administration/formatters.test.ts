@@ -96,10 +96,19 @@ describe("formatAdministrationReservationDate", () => {
     }
   });
 
-  test("shows a noon-to-noon booking of another tier as its date", () => {
+  test("shows a noon-to-noon Open Space booking as an overnight stay", () => {
     expect(
       formatAdministrationReservationDate(
         { ...overnightStay, product: { kind: "cowork", tier: "open-space" } },
+        "en-US"
+      )
+    ).toBe(formatAdministrationReservationDate(overnightStay, "en-US"));
+  });
+
+  test("shows a noon-to-noon booking of a tier without overnight stays as its date", () => {
+    expect(
+      formatAdministrationReservationDate(
+        { ...overnightStay, product: { kind: "cowork", tier: "profi" } },
         "en-US"
       )
     ).toBe(formatAdministrationPlainDate(overnightStay.date, "en-US"));

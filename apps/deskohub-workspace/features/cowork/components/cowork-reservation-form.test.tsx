@@ -3014,12 +3014,12 @@ describe("CoworkReservationForm advertised pricing", () => {
       expect(overnightTimes(view)).toBeNull();
     });
 
-    test("offers the stay choice for a Reserved Desk only", async () => {
+    test("offers the stay choice for Open Space and Reserved Desk", async () => {
       const view = renderForm({
         overnightStayOffered: true,
         initialValues: { ...reservedDeskFormValues(), entryTier: "open-space" },
       });
-      expect(overnightSwitch(view)).toBeNull();
+      expect(overnightSwitch(view)).not.toBeNull();
 
       await act(async () => fireEvent.click(tierRadio(view, "reserved-desk")));
 
@@ -3205,7 +3205,7 @@ describe("CoworkReservationForm advertised pricing", () => {
       }
     });
 
-    test("switching to Open Space drops the stay from the link, the availability and the order", async () => {
+    test("switching to Open Space keeps the overnight stay in the link, the availability and the order", async () => {
       window.history.replaceState(
         null,
         "",
@@ -3219,25 +3219,25 @@ describe("CoworkReservationForm advertised pricing", () => {
 
       await act(async () => fireEvent.click(tierRadio(view, "open-space")));
 
-      expect(overnightSwitch(view)).toBeNull();
-      expect(overnightTimes(view)).toBeNull();
+      expect(isOvernight(view)).toBe(true);
       await waitFor(() => {
         expect(
           new URL(window.location.href).searchParams.get("entryTier")
         ).toBe("open-space");
+        expect(
+          availabilityRequests.some(
+            (params) =>
+              params.get("entryTier") === "open-space" &&
+              params.get("stay") === "overnight"
+          )
+        ).toBe(true);
       });
-      expect(linkedStay()).toBeNull();
-      const openSpaceRequests = availabilityRequests.filter(
-        (params) => params.get("entryTier") === "open-space"
-      );
-      expect(openSpaceRequests.length).toBeGreaterThan(0);
-      expect(openSpaceRequests.some((params) => params.has("stay"))).toBe(
-        false
-      );
+      expect(linkedStay()).toBe("overnight");
 
-      const reservation = await submitReservation(view);
-      expect(reservation).toMatchObject({ entryTier: "open-space" });
-      expect(reservation?.stay).toBeUndefined();
+      expect(await submitReservation(view)).toMatchObject({
+        entryTier: "open-space",
+        stay: "overnight",
+      });
     });
   });
 

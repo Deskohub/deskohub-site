@@ -127,10 +127,7 @@ export const coworkBookingModel = ({
   return {
     draft: fitted,
     enablement,
-    overnightStay: Option.filter(
-      coworkOvernightStay(offerings),
-      () => fitted.tier === "reserved-desk"
-    ),
+    overnightStay: coworkOvernightStay(offerings, fitted.tier),
     selection,
     quotable: quotableSelection(selection, enablement.blockers),
   };

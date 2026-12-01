@@ -1671,7 +1671,7 @@ describe.skipIf(!testDatabase)(
     test("a stay its stored tiers rule out reads no visits, so Dotypos can't stall the replay", async () => {
       const [rita, sven] = [customerId("rita"), customerId("sven")];
       const finishedAt = ago({ hours: 24 * 2 });
-      const labels = { "rita-open-space": rita, "sven-open-space": sven };
+      const labels = { "rita-basic": rita, "sven-basic": sven };
       await seedReservations(
         Object.entries(labels).map(([label, customer]) => ({
           label,
@@ -1686,7 +1686,7 @@ describe.skipIf(!testDatabase)(
           .set({
             reservationDetails: {
               kind: "cowork",
-              entryTier: "open-space",
+              entryTier: "basic",
               coffee: false,
             },
           })
@@ -1710,14 +1710,14 @@ describe.skipIf(!testDatabase)(
           flow: decodeFlow({
             trigger: {
               _tag: "ReservationFinished",
-              // Only this test's Open Space visits are candidates.
+              // Only this test's historical Basic visits are candidates.
               product: {
                 family: "cowork",
                 properties: [
                   {
                     property: "tier",
                     operator: "anyOf",
-                    value: ["open-space"],
+                    value: ["basic"],
                   },
                 ],
               },
