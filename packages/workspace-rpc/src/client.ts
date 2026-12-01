@@ -478,6 +478,14 @@ export const makeWorkspaceRpcClient = () =>
         ),
       runCampaignOperation: (payload: typeof CampaignOperationRequest.Type) =>
         withBackendFailures(client("AdminCampaigns.runOperation", payload)),
+      listPublishedCampaignEmails: () =>
+        withBackendFailures(
+          client("AdminCampaigns.listPublishedEmails", undefined)
+        ),
+      listAudienceDiscountGroups: () =>
+        withBackendFailures(
+          client("AdminCampaigns.listDiscountGroups", undefined)
+        ),
       listReusableEmails: () =>
         withBackendFailures(client("AdminEmails.listLibrary", undefined)),
       getReusableEmail: (payload: typeof ReusableEmailRequest.Type) =>

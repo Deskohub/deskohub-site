@@ -19,6 +19,32 @@ const schemasFor = (tag: string) => {
         ]),
         error: Schema.TaggedStruct("AdminCampaignsUnavailable", {}),
       };
+    case "AdminCampaigns.listPublishedEmails":
+      return {
+        request: Schema.Void,
+        success: Schema.Array(
+          Schema.Struct({
+            emailId: Schema.String,
+            title: Schema.String,
+            locales: Schema.Array(Schema.String),
+            compatibleWithOnce: Schema.Boolean,
+            compatibleWithAutomated: Schema.Boolean,
+            requiredTriggers: Schema.Array(Schema.String),
+          })
+        ),
+        error: Schema.TaggedStruct("AdminCampaignsUnavailable", {}),
+      };
+    case "AdminCampaigns.listDiscountGroups":
+      return {
+        request: Schema.Void,
+        success: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            name: Schema.NullOr(Schema.String),
+          })
+        ),
+        error: Schema.TaggedStruct("AdminCampaignsUnavailable", {}),
+      };
     default:
       throw new Error(`Unknown campaign administration RPC: ${tag}`);
   }

@@ -70,7 +70,8 @@ const bounded = (maxRetryDuration: Duration.Duration) =>
 export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
     topic: "workspace-email-campaign-send",
-    producers: ["scheduler-worker"],
+    // The API sends and retries a campaign for an administrator.
+    producers: ["scheduler-worker", "api"],
     queueId: "workspace-email-campaign-send",
     handlerPath: "/api/queues/workspace/email-campaign-send",
     // 48 h transport lifetime; the 23 h replay window inside the provider's

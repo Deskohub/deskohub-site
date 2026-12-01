@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { baseLocale } from "@deskohub/i18n/paraglide/runtime";
 import {
   OperationInputInvalid,
@@ -7,12 +8,23 @@ import {
   OperationUnavailable,
 } from "@deskohub/workspace-admin-api";
 import {
+  decodePublishedCampaignEmails,
+  listAudienceDiscountGroups,
+  PublishedCampaignEmails,
+} from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-composer-options";
+import {
   campaignOperationErrorFromJson,
   campaignOperationOutputFromJson,
 } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-operation-wire";
 import { Effect, Layer, Schema } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
+import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
 import { requestLocaleScope } from "@/features/i18n/server/request-locale-scope";
-import { withAdministrationBackend } from "@/shared/rpc/administration-transport.server";
+import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
+import {
+  withAdministrationBackend,
+  withAdministrationTransport,
+} from "@/shared/rpc/administration-transport.server";
 import { CampaignOperations } from "../backend/campaign-operations.service";
 import { OperationRequestLedger } from "../backend/operation-request-ledger.service";
 
@@ -93,3 +105,44 @@ export const remoteCampaignOperations = Layer.merge(
   }),
   OperationRequestLedger.unscoped
 );
+
+const refusedPage = () =>
+  Effect.fail(
+    new AdministratorUnauthorizedError({
+      message: "The Workspace backend refused the administrator.",
+    })
+  );
+
+const pageRefusals = {
+  CallerUnauthenticated: refusedPage,
+  CallerForbidden: refusedPage,
+};
+
+/** Every published reusable email the campaign composer can offer. */
+export const loadPublishedCampaignEmails = (locale: SupportedLocale) =>
+  withAdministrationTransport(
+    locale,
+    PublishedCampaignEmails.use((emails) => emails.list).pipe(
+      Effect.provide(
+        PublishedCampaignEmails.Default.pipe(
+          Layer.provide(WorkspaceDatabase.Default)
+        )
+      )
+    ),
+    (client) =>
+      client
+        .listPublishedCampaignEmails()
+        .pipe(
+          Effect.flatMap(decodePublishedCampaignEmails),
+          Effect.catchTags(pageRefusals)
+        )
+  );
+
+/** The Dotypos discount groups an audience can filter by; blank names null. */
+export const loadAudienceDiscountGroups = (locale: SupportedLocale) =>
+  withAdministrationTransport(
+    locale,
+    listAudienceDiscountGroups.pipe(Effect.provide(WorkspaceDotyposLayer)),
+    (client) =>
+      client.listAudienceDiscountGroups().pipe(Effect.catchTags(pageRefusals))
+  );

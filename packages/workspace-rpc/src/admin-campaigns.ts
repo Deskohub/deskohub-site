@@ -30,6 +30,25 @@ export const CampaignOperationAnswer = Schema.Union([
 ]);
 
 /**
+ * A published reusable email the composer offers. Locales and triggers are
+ * the admin API's literals, which the website decodes.
+ */
+export const PublishedCampaignEmailEntry = Schema.Struct({
+  emailId: Schema.NonEmptyString,
+  title: Schema.String,
+  locales: Schema.Array(Schema.String),
+  compatibleWithOnce: Schema.Boolean,
+  compatibleWithAutomated: Schema.Boolean,
+  requiredTriggers: Schema.Array(Schema.String),
+});
+
+/** A Dotypos discount group an audience can filter by; a blank name is null. */
+export const AudienceDiscountGroup = Schema.Struct({
+  id: Schema.String,
+  name: Schema.NullOr(Schema.String),
+});
+
+/**
  * Campaign and automation administration through the campaign operations
  * port, the one the CLI calls too. The website expires the pages an
  * operation changes by path, so answers invalidate no cache tags.
@@ -38,6 +57,14 @@ export class AdminCampaignsRpcs extends RpcGroup.make(
   Rpc.make("AdminCampaigns.runOperation", {
     payload: CampaignOperationRequest,
     success: CampaignOperationAnswer,
+    error: AdminCampaignsUnavailable,
+  }),
+  Rpc.make("AdminCampaigns.listPublishedEmails", {
+    success: Schema.Array(PublishedCampaignEmailEntry),
+    error: AdminCampaignsUnavailable,
+  }),
+  Rpc.make("AdminCampaigns.listDiscountGroups", {
+    success: Schema.Array(AudienceDiscountGroup),
     error: AdminCampaignsUnavailable,
   })
 )

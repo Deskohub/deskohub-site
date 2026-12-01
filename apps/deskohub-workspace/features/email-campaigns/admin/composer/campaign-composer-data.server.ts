@@ -2,7 +2,6 @@ import "server-only";
 
 import { emailDocumentRequiredTriggers } from "@deskohub/workspace-admin-api";
 import { Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
 import { m } from "@/features/administration/i18n";
 import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
@@ -23,6 +22,7 @@ import {
   campaignOperationCapabilities,
   invokeCampaignOperation,
 } from "../campaign-operation-query.server";
+import { loadPublishedCampaignEmails } from "../campaign-operations-transport.server";
 import type { CampaignComposerTemplate } from "./campaign-composer";
 
 /** Placeholder content that shows a template's typography and footer. */
@@ -116,29 +116,6 @@ const loadAdminInbox = invokeCampaignOperation("getCampaignSettings", {}).pipe(
   Effect.map(({ testSendInbox }) => testSendInbox)
 );
 
-const loadPublishedEmails = Effect.flatMap(WorkspaceDatabase, ({ db }) =>
-  listCampaignEmailPublications(db).pipe(
-    Effect.map((rows) =>
-      rows.map(({ emailId, title, document }) => ({
-        emailId,
-        title,
-        locales: campaignContentLocaleOrder.filter((locale) =>
-          Object.hasOwn(document.translations, locale)
-        ),
-        compatibleWithOnce: isPublishedEmailCompatibleWithDelivery(
-          document,
-          "once"
-        ),
-        compatibleWithAutomated: isPublishedEmailCompatibleWithDelivery(
-          document,
-          "automated"
-        ),
-        requiredTriggers: emailDocumentRequiredTriggers(document),
-      }))
-    )
-  )
-);
-
 const loadComposerOptions = () =>
   runAdministrationPage(
     "email-campaigns.admin.load-composer",
@@ -148,13 +125,13 @@ const loadComposerOptions = () =>
           {
             templates: loadTemplates(locale),
             adminInbox: loadAdminInbox,
-            publishedEmails: loadPublishedEmails,
+            publishedEmails: loadPublishedCampaignEmails(locale),
           },
           { concurrency: "unbounded" }
         )
       )
     ),
-    Layer.merge(campaignOperationCapabilities, WorkspaceDatabase.Default)
+    campaignOperationCapabilities
   );
 
 /** Audiences, templates, and the test inbox the composer offers. */

@@ -197,6 +197,7 @@ describe("Alchemy beta.87 surface", () => {
         Object.entries(dormant).map(([id, entry]) => [id, entry.Props.member])
       )
     ).toEqual({
+      WorkspaceEmailCampaignSendEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspaceEmailCampaignSendEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
       WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
@@ -241,7 +242,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants plus one enqueuer grant per queue producer.
-      "GCP.IAM.Member": 7,
+      "GCP.IAM.Member": 8,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -375,7 +376,7 @@ describe("Alchemy beta.87 surface", () => {
     ).toMatchObject({
       "GCP.Run.Service": 3,
       // Seven foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 13,
+      "GCP.IAM.Member": 14,
     });
     for (const id of [
       "TasksWorkerInvoker",
@@ -862,11 +863,13 @@ describe("Alchemy beta.87 surface", () => {
       WORKSPACE_SCHEDULER_INVOKER_EMAIL:
         jobTarget.httpTarget?.oidcToken?.serviceAccountEmail,
     });
-    // The API service takes no Cloud Tasks or Scheduler invoker identity.
-    const api = apiServiceProps(sandboxConfig, record, now);
-    expect(
-      JSON.stringify(api?.template?.containers?.[0]).includes("INVOKER")
-    ).toBe(false);
+    // The API publishes campaign sends as the Cloud Tasks invoker and takes
+    // no Scheduler invoker identity.
+    const api = JSON.stringify(
+      apiServiceProps(sandboxConfig, record, now)?.template?.containers?.[0]
+    );
+    expect(api).toContain("WORKSPACE_TASKS_INVOKER_EMAIL");
+    expect(api).not.toContain("SCHEDULER_INVOKER");
   });
 
   test("sets Info and exports OTLP only when configured in production", () => {
@@ -970,12 +973,12 @@ describe("Alchemy beta.87 surface", () => {
     }
   });
 
-  test("gives the API Cloud Tasks publishing settings only with cache invalidation", () => {
+  test("gives the API Cloud Tasks publishing settings for campaign sends", () => {
     const envOf = (config: typeof sandboxConfig) =>
       JSON.stringify(
         apiServiceProps(config, servingRecord(), now)?.template?.containers
       );
-    expect(envOf(sandboxConfig)).not.toContain("WORKSPACE_TASKS_");
+    expect(envOf(sandboxConfig)).toContain("WORKSPACE_TASKS_PROJECT_ID");
     expect(
       envOf({
         ...sandboxConfig,

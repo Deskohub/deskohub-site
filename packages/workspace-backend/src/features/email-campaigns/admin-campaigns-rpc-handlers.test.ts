@@ -1,8 +1,15 @@
 import { expect, mock, test } from "bun:test";
+import {
+  DotyposDiscountGroupSchema,
+  DotyposRejected,
+  type DotyposService,
+} from "@deskohub/dotypos";
+import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   type AdministrationOperationError,
   type CampaignOperationName,
+  EmailId,
   OperationConflict,
 } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
@@ -22,6 +29,7 @@ import { AccountRoleGrants } from "../administrators/backend/account-role-grants
 import { CurrentAdministrator } from "../administrators/backend/current-administrator";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AdminCampaignsRpcHandlersOver } from "./admin-campaigns-rpc-handlers";
+import { PublishedCampaignEmails } from "./backend/campaign-composer-options";
 import type { CampaignOperationAnswers } from "./backend/campaign-operation-wire";
 import {
   CampaignOperations,
@@ -49,13 +57,21 @@ const makeClient = () => RpcTest.makeClient(AdminCampaignsRpcs);
 type Client = Effect.Success<ReturnType<typeof makeClient>>;
 
 /** The handlers behind the real session gate, which reads the role grant. */
+let discountGroups: ReturnType<DotyposService["Service"]["getDiscountGroups"]> =
+  Effect.succeed([]);
+
+let publishedEmails: PublishedCampaignEmails["Service"]["list"] =
+  Effect.succeed([]);
+
 const handlersAs = (session: Session, invoke: Invoke) =>
   Layer.mergeAll(
     AdminCampaignsRpcHandlersOver.pipe(
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
           Layer.succeed(CampaignOperations, { invoke }),
-          OperationRequestLedger.unscoped
+          OperationRequestLedger.unscoped,
+          DotyposServiceMock({ getDiscountGroups: () => discountGroups }),
+          Layer.succeed(PublishedCampaignEmails, { list: publishedEmails })
         )
       )
     ),
@@ -202,4 +218,96 @@ test("refuses a signed-out caller", async () => {
     failure: { _tag: "CallerUnauthenticated" },
   });
   expect(calls).not.toHaveBeenCalled();
+});
+
+/** Calls one of the audience lookups as the session. */
+const lookUpAs = <A, E>(
+  session: Session,
+  call: (client: Client) => Effect.Effect<A, E>
+) =>
+  Effect.runPromise(
+    makeClient().pipe(
+      Effect.flatMap((client) => call(client).pipe(Effect.result)),
+      Effect.scoped,
+      Effect.provide(
+        handlersAs(session, () => Effect.die("no operation expected"))
+      )
+    )
+  );
+
+test("lists Dotypos discount groups for a granted administrator", async () => {
+  discountGroups = Effect.succeed(
+    Schema.decodeUnknownSync(Schema.Array(DotyposDiscountGroupSchema))([
+      { id: "10", name: " Zulu ", deleted: false, discountPercent: "10" },
+      { id: "2", name: "   ", deleted: false, discountPercent: null },
+      { id: "4", name: "Deleted", deleted: true, discountPercent: "2" },
+    ])
+  );
+
+  expect(
+    await lookUpAs("administrator", (client) =>
+      client["AdminCampaigns.listDiscountGroups"]()
+    )
+  ).toMatchObject({
+    success: [
+      { id: "10", name: "Zulu" },
+      { id: "2", name: null },
+    ],
+  });
+});
+
+test("answers unavailable when Dotypos refuses the discount groups", async () => {
+  discountGroups = Effect.fail(
+    new DotyposRejected({
+      operation: "getDiscountGroups",
+      reason: "invalid-response",
+      message: "Synthetic provider outage",
+    })
+  );
+
+  expect(
+    await lookUpAs("administrator", (client) =>
+      client["AdminCampaigns.listDiscountGroups"]()
+    )
+  ).toMatchObject({ failure: { _tag: "AdminCampaignsUnavailable" } });
+});
+
+test("lists the published emails the composer offers", async () => {
+  publishedEmails = Effect.succeed([
+    {
+      emailId: EmailId.make("email-1"),
+      title: "Synthetic newsletter",
+      locales: ["cs-CZ"],
+      compatibleWithOnce: true,
+      compatibleWithAutomated: false,
+      requiredTriggers: ["entry-pack-expiring"],
+    },
+  ]);
+
+  expect(
+    await lookUpAs("administrator", (client) =>
+      client["AdminCampaigns.listPublishedEmails"]()
+    )
+  ).toMatchObject({
+    success: [
+      { emailId: "email-1", requiredTriggers: ["entry-pack-expiring"] },
+    ],
+  });
+});
+
+test("answers unavailable when the published emails can't be read", async () => {
+  publishedEmails = Effect.die("Synthetic database outage");
+  expect(
+    await lookUpAs("administrator", (client) =>
+      client["AdminCampaigns.listPublishedEmails"]()
+    )
+  ).toMatchObject({ failure: { _tag: "AdminCampaignsUnavailable" } });
+});
+
+test("refuses the audience lookups to a customer without the grant", async () => {
+  expect(
+    await lookUpAs("customer", (client) =>
+      client["AdminCampaigns.listDiscountGroups"]()
+    )
+  ).toMatchObject({ failure: { _tag: "CallerForbidden" } });
 });

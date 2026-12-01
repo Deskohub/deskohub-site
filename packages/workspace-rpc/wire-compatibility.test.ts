@@ -1869,6 +1869,26 @@ const successValues = {
   "AdminEmails.previewDraft": [
     { subject: "Synthetic subject", html: "<p>Synthetic body</p>" },
   ],
+  "AdminCampaigns.listPublishedEmails": [
+    [
+      {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        locales: ["cs-CZ", "en-US"],
+        compatibleWithOnce: true,
+        compatibleWithAutomated: false,
+        requiredTriggers: ["reservation-booked"],
+      },
+    ],
+    [],
+  ],
+  "AdminCampaigns.listDiscountGroups": [
+    [
+      { id: "12", name: "Synthetic members" },
+      { id: "13", name: null },
+    ],
+    [],
+  ],
   "AdminCampaigns.runOperation": [
     {
       _tag: "Success",
@@ -2749,6 +2769,9 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminEmailsUnavailable(),
       };
+    case "AdminCampaigns.listPublishedEmails":
+    case "AdminCampaigns.listDiscountGroups":
+      return { request: undefined, rejected: new AdminCampaignsUnavailable() };
     case "AdminCampaigns.runOperation":
       return {
         request: {

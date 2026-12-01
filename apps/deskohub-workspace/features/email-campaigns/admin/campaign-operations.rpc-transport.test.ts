@@ -42,13 +42,22 @@ const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 type RpcClient = Effect.Success<
   ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
 >;
-type CampaignsClient = Pick<RpcClient, "runCampaignOperation">;
+type CampaignsClient = Pick<
+  RpcClient,
+  | "runCampaignOperation"
+  | "listPublishedCampaignEmails"
+  | "listAudienceDiscountGroups"
+>;
 type RemotePayload = Parameters<CampaignsClient["runCampaignOperation"]>[0];
 
 let remoteResult: Effect.Effect<
   typeof CampaignOperationAnswer.Type,
   CallerForbidden | Error
 > = Effect.die("unset");
+let remoteEmails: ReturnType<CampaignsClient["listPublishedCampaignEmails"]> =
+  Effect.succeed([]);
+let remoteGroups: ReturnType<CampaignsClient["listAudienceDiscountGroups"]> =
+  Effect.succeed([]);
 const remoteCalls = mock((_payload: RemotePayload) => remoteResult);
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
@@ -60,6 +69,8 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     run({
       runCampaignOperation: (payload) =>
         Effect.suspend(() => remoteCalls(payload)),
+      listPublishedCampaignEmails: () => Effect.suspend(() => remoteEmails),
+      listAudienceDiscountGroups: () => Effect.suspend(() => remoteGroups),
     }),
 }));
 
@@ -67,9 +78,11 @@ const { runCampaignOperation } = await import("./campaign-operations.actions");
 const { CampaignOperations } = await import(
   "../backend/campaign-operations.service"
 );
-const { remoteCampaignOperations } = await import(
-  "./campaign-operations-transport.server"
-);
+const {
+  loadAudienceDiscountGroups,
+  loadPublishedCampaignEmails,
+  remoteCampaignOperations,
+} = await import("./campaign-operations-transport.server");
 
 const campaignId = "019a7c1e-5b2d-7f3a-9c4e-2d8b6a1f0e37";
 const audienceId = "019a7c1e-6c3e-7a4b-8d5f-3e9c7b2a1f48";
@@ -252,6 +265,69 @@ describe("campaign page loads over the Workspace backend", () => {
 
     expect(await listRuns()).toMatchObject({
       failure: { _tag: "OperationUnavailable", code: "backend-unavailable" },
+    });
+  });
+});
+
+/** Runs one composer or audience lookup as a page in this request. */
+const lookUp = <A, E>(lookup: Effect.Effect<A, E>) =>
+  Effect.runPromise(
+    lookup.pipe(
+      Effect.result,
+      withWorkspaceRequestContext(
+        new Headers({ referer: "https://deskohub.test/en-US/admin" })
+      )
+    )
+  );
+
+describe("composer and audience lookups over the Workspace backend", () => {
+  test("decodes the published emails the backend lists", async () => {
+    remoteEmails = Effect.succeed([
+      {
+        emailId: "email-1",
+        title: "Synthetic newsletter",
+        locales: ["cs-CZ"],
+        compatibleWithOnce: true,
+        compatibleWithAutomated: false,
+        requiredTriggers: ["entry-pack-expiring"],
+      },
+    ]);
+
+    expect(await lookUp(loadPublishedCampaignEmails("en-US"))).toMatchObject({
+      success: [{ emailId: "email-1", locales: ["cs-CZ"] }],
+    });
+  });
+
+  test("refuses published emails whose literals the website doesn't know", async () => {
+    remoteEmails = Effect.succeed([
+      {
+        emailId: "email-1",
+        title: "Synthetic newsletter",
+        locales: ["xx-XX"],
+        compatibleWithOnce: true,
+        compatibleWithAutomated: false,
+        requiredTriggers: [],
+      },
+    ]);
+
+    expect(await lookUp(loadPublishedCampaignEmails("en-US"))).toMatchObject({
+      _tag: "Failure",
+    });
+  });
+
+  test("answers a backend refusal of the published emails as unauthorized", async () => {
+    remoteEmails = Effect.fail(new CallerForbidden());
+
+    expect(await lookUp(loadPublishedCampaignEmails("en-US"))).toMatchObject({
+      failure: { _tag: "AdministratorUnauthorizedError" },
+    });
+  });
+
+  test("returns the discount groups the backend reads from Dotypos", async () => {
+    remoteGroups = Effect.succeed([{ id: "12", name: null }]);
+
+    expect(await lookUp(loadAudienceDiscountGroups("en-US"))).toMatchObject({
+      success: [{ id: "12", name: null }],
     });
   });
 });

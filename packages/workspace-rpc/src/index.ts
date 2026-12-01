@@ -55,8 +55,10 @@ export {
 export {
   AdminCampaignsRpcs,
   AdminCampaignsUnavailable,
+  AudienceDiscountGroup,
   CampaignOperationAnswer,
   CampaignOperationRequest,
+  PublishedCampaignEmailEntry,
 } from "./admin-campaigns";
 export {
   AdminCustomerActivity,

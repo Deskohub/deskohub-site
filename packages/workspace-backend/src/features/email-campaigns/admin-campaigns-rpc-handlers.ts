@@ -1,3 +1,4 @@
+import type { DotyposService } from "@deskohub/dotypos";
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import {
   AdminCampaignsRpcs,
@@ -18,6 +19,10 @@ import { AdvisoryAvailabilityInventory } from "../reservation/backend/availabili
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { calendarExpressionPhrasingLayer } from "./backend/calendar-expression-phrasing";
 import {
+  listAudienceDiscountGroups,
+  PublishedCampaignEmails,
+} from "./backend/campaign-composer-options";
+import {
   campaignOperationErrorToJson,
   campaignOperationOutputToJson,
   decodeCampaignOperationCall,
@@ -27,7 +32,7 @@ import { CampaignOperations } from "./backend/campaign-operations.service";
 import { OperationRequestLedger } from "./backend/operation-request-ledger.service";
 
 /**
- * The port as the Admin UI runs it, with advisory availability read from
+ * The port as the Admin UI runs it, and Dotypos for the audience lookups, with advisory availability read from
  * the providers and sends queued on Cloud Tasks. The UI applies each
  * request directly, as it does locally: Workspace RPC doesn't retry a call
  * on its own.
@@ -48,7 +53,9 @@ const operationsLive = Layer.mergeAll(
       )
     )
   ),
-  OperationRequestLedger.unscoped
+  OperationRequestLedger.unscoped,
+  ContainerDotypos,
+  PublishedCampaignEmails.Default
 );
 
 /** Runs one call through the port, with the port's failure as data. */
@@ -86,7 +93,11 @@ const failureOf = (error: Parameters<typeof campaignOperationErrorToJson>[0]) =>
     Effect.map((encoded) => ({ _tag: "Failure" as const, error: encoded }))
   );
 
-type PortServices = CampaignOperations | OperationRequestLedger;
+type PortServices =
+  | CampaignOperations
+  | OperationRequestLedger
+  | DotyposService
+  | PublishedCampaignEmails;
 
 /** The handlers with each call scoped to the port it provides. */
 const handlersWith = <Provided = never, ProvisionError = never>(
@@ -105,6 +116,16 @@ const handlersWith = <Provided = never, ProvisionError = never>(
             )
           ),
           Effect.catchCause(() => Effect.fail(new AdminCampaignsUnavailable()))
+        ),
+      "AdminCampaigns.listPublishedEmails": () =>
+        withPort(PublishedCampaignEmails.use((emails) => emails.list)).pipe(
+          Effect.catchCause(() => Effect.fail(new AdminCampaignsUnavailable())),
+          Effect.withSpan("AdminCampaigns.listPublishedEmails")
+        ),
+      "AdminCampaigns.listDiscountGroups": () =>
+        withPort(listAudienceDiscountGroups).pipe(
+          Effect.catchCause(() => Effect.fail(new AdminCampaignsUnavailable())),
+          Effect.withSpan("AdminCampaigns.listDiscountGroups")
         ),
     })
   );
