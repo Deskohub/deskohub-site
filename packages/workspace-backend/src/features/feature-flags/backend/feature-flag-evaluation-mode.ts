@@ -1,14 +1,21 @@
 import { loadPostHogFeatureFlagDefinitions } from "@deskohub/analytics-posthog/feature-flags/management";
 import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { postHogFeatureFlagSnapshot } from "@deskohub/workspace-domain/features/feature-flags/generated/flag-snapshot";
 import { Effect, Option } from "effect";
-import { env } from "@/env";
-import { postHogRuntimeConfig } from "@/shared/backend/config/posthog.config";
-import { postHogFeatureFlagSnapshot } from "../generated/flag-snapshot";
+import type { PostHogManagementConnection } from "../../../shared/backend/config/posthog.config";
 import {
   type ConstantFeatureFlagValues,
   makeFeatureFlagClassifier,
 } from "./feature-flag-classification";
 import type { WorkspaceFeatureFlagConstancy } from "./workspace-feature-flag.service";
+
+/** The deployment settings flag classification reads. */
+export interface WorkspaceFeatureFlagSettings {
+  readonly environment: string;
+  readonly overrides: ConstantFeatureFlagValues;
+  /** Where flag definitions come from; none without management configuration. */
+  readonly management: Option.Option<PostHogManagementConnection>;
+}
 
 /**
  * The constant flags, and whether any classification backs them. Without
@@ -44,26 +51,20 @@ const classifyFeatureFlags = makeFeatureFlagClassifier({
   snapshot: postHogFeatureFlagSnapshot,
 });
 
+const loadDefinitions = (connection: PostHogManagementConnection) =>
+  Effect.suspend(() => loadPostHogFeatureFlagDefinitions(connection));
+
 /** Classifies the workspace's flags through the runtime's cache. */
 export function classifyWorkspaceFeatureFlags(
-  cache: WorkspaceFeatureFlagClassificationCache
+  cache: WorkspaceFeatureFlagClassificationCache,
+  { management, overrides }: WorkspaceFeatureFlagSettings
 ): Promise<WorkspaceFeatureFlagClassification> {
-  const overrides = postHogRuntimeConfig.featureFlagOverrides ?? {};
-  const apiKey = env.POSTHOG_API_KEY;
-  const host = env.POSTHOG_API_HOST;
-  const projectId = env.POSTHOG_PROJECT_ID;
-  if (!(apiKey && host && projectId))
+  if (Option.isNone(management))
     return cache.unconfigured({ classified: true, values: overrides });
 
   return cache.configured(
     classifyFeatureFlags({
-      definitions: Effect.suspend(() =>
-        loadPostHogFeatureFlagDefinitions({
-          apiKey,
-          host: new URL(host),
-          projectId,
-        })
-      ),
+      definitions: loadDefinitions(management.value),
       overrides,
     })
   );
@@ -97,23 +98,17 @@ export const makeWorkspaceFeatureFlagEvaluationMode = (
 /** A live constant for an unattended side effect, without snapshot fallback. */
 export const readLiveWorkspaceFeatureFlagConstantValue = Effect.fn(
   "readLiveWorkspaceFeatureFlagConstantValue"
-)(function* (key: PostHogFeatureFlagKey) {
-  const override = postHogRuntimeConfig.featureFlagOverrides?.[key];
+)(function* (
+  key: PostHogFeatureFlagKey,
+  { environment, management, overrides }: WorkspaceFeatureFlagSettings
+) {
+  const override = overrides[key];
   if (override !== undefined) return Option.some(override);
-  if (env.VERCEL_ENV !== "production") return Option.none<boolean>();
+  if (environment !== "production") return Option.none<boolean>();
 
-  const {
-    POSTHOG_API_KEY: apiKey,
-    POSTHOG_API_HOST: host,
-    POSTHOG_PROJECT_ID: projectId,
-  } = env;
-  if (!(apiKey && host && projectId))
+  if (Option.isNone(management))
     return yield* Effect.fail("configuration-unavailable" as const);
-  const definitions = yield* loadPostHogFeatureFlagDefinitions({
-    apiKey,
-    host: new URL(host),
-    projectId,
-  });
+  const definitions = yield* loadDefinitions(management.value);
   return Option.fromNullishOr(
     definitions.find((flag) => flag.key === key)?.constantEnabledValue
   );

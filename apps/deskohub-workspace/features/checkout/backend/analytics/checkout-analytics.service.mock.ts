@@ -1,13 +1,13 @@
+import {
+  type IReservationAnalyticsPerson,
+  ReservationAnalyticsPerson,
+} from "@deskohub/workspace-backend/features/checkout/backend/analytics/reservation-analytics-person";
 import { Effect, Layer, Option } from "effect";
 import { recordServerAnalytics } from "@/shared/backend/analytics/server-analytics.service.mock";
 import {
   CheckoutAnalytics,
   type ICheckoutAnalytics,
 } from "./checkout-analytics.service";
-import {
-  type IReservationAnalyticsPerson,
-  ReservationAnalyticsPerson,
-} from "./reservation-analytics-person";
 
 /** No reservation's events join a person, as for an author without consent. */
 const noLinkedAccount: IReservationAnalyticsPerson["linkedAccount"] = () =>

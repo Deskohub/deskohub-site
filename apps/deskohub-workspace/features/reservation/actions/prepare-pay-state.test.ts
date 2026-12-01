@@ -141,7 +141,7 @@ import { ReviewSandbox } from "@/features/review-accounts";
 import { NoReviewAccounts } from "@/features/review-accounts/backend/review-accounts.repository.mock";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
-import { savedConsentCookie } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   captureLogAnnotationsWithExit,
   expectScalarLogAnnotations,

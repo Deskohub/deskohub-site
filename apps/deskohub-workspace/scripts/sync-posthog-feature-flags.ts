@@ -19,7 +19,7 @@ const outputFile = new URL(
   import.meta.url
 );
 const snapshotFile = new URL(
-  "../features/feature-flags/generated/flag-snapshot.ts",
+  "../../../packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts",
   import.meta.url
 );
 const workspacePostHogProjectId = PostHogProjectId.make("204184");

@@ -21,7 +21,7 @@ import {
   discardWorkspaceBrowserLogs,
   reportWorkspaceBrowserFailure,
 } from "@/shared/browser/workspace-browser-logs";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
