@@ -1,4 +1,3 @@
-<<<<<<<< HEAD:packages/workspace-backend/src/features/checkout/backend/analytics/reservation-analytics-person.ts
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { publishedLegalDocumentVersions } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -77,9 +76,3 @@ export class ReservationAnalyticsPerson extends Context.Service<
     )
   );
 }
-========
-export {
-  type IReservationAnalyticsPerson,
-  ReservationAnalyticsPerson,
-} from "@deskohub/workspace-backend/features/checkout/backend/analytics/reservation-analytics-person";
->>>>>>>> 5dab710c5b:apps/deskohub-workspace/features/checkout/backend/analytics/reservation-analytics-person.ts
