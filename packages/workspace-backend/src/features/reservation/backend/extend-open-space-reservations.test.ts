@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   DotyposCustomerIdSchema,
+  type DotyposOperation,
   type DotyposReservation,
   DotyposReservationIdSchema,
   DotyposReservationSchema,
   type DotyposTable,
   DotyposTableIdSchema,
   DotyposTableSchema,
+  DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { AlgoPinSchema } from "@deskohub/igloohome";
@@ -77,6 +79,8 @@ const makeHarness = (input: {
   tables: DotyposTable[];
   reservations: DotyposReservation[];
   grants?: Map<WorkspaceReservationId, ReservationAccessGrant>;
+  /** Fails the Dotypos operation's first call with an unavailable error. */
+  failOnce?: DotyposOperation;
 }) => {
   const rows: Array<{
     id: WorkspaceReservationId;
@@ -86,10 +90,21 @@ const makeHarness = (input: {
     dotyposCustomerId: OpenSpaceExtensionRow["dotyposCustomerId"];
     dotyposReservationId: OpenSpaceExtensionRow["dotyposReservationId"];
   }> = input.rows.map((row) => ({ ...row }));
-  const dotypos = makeInMemoryDotypos({
-    tables: input.tables,
-    reservations: input.reservations,
-  });
+  let failurePending = input.failOnce !== undefined;
+  const dotypos = makeInMemoryDotypos(
+    { tables: input.tables, reservations: input.reservations },
+    {
+      onRequest: ({ operation }) => {
+        if (!failurePending || operation !== input.failOnce) {
+          return Effect.void;
+        }
+        failurePending = false;
+        return Effect.fail(
+          new DotyposUnavailable({ operation, reason: "transport" })
+        );
+      },
+    }
+  );
   const grants = new Map(input.grants ?? []);
   const reissued: Array<{
     reservationId: WorkspaceReservationId;
@@ -410,5 +425,97 @@ describe("extendOpenSpaceReservations", () => {
       harness.dotypos.reservations.get(dotyposReservationId("dot-november"))
         ?.endDate
     ).toBe(pragueIso("2026-11-30T17:00"));
+  });
+
+  test("reports a failed extension and still extends the other bookings", async () => {
+    const harness = makeHarness({
+      rows: ["1", "2"].map((n) => ({
+        id: reservationId(`res-${n}`),
+        passId: null,
+        serviceDate: "2026-12-03",
+        passDayTableId: null,
+        dotyposCustomerId: dotyposCustomerId(`cust-${n}`),
+        dotyposReservationId: dotyposReservationId(`dot-${n}`),
+      })),
+      tables: [
+        makeTable("t-1", ["cowork:open-space"], 1),
+        makeTable("t-2", ["cowork:open-space"], 1),
+      ],
+      reservations: ["1", "2"].map((n) =>
+        makeDotyposReservation({
+          id: `dot-${n}`,
+          tableId: `t-${n}`,
+          customerId: `cust-${n}`,
+          startLocal: "2026-12-03T00:00",
+          endLocal: "2026-12-03T17:00",
+        })
+      ),
+      failOnce: "updateReservation",
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items.map(({ outcome }) => outcome).sort()).toEqual([
+      "extended-in-place",
+      "failed",
+    ]);
+    expect(
+      report.items.find(({ outcome }) => outcome === "failed")
+    ).toMatchObject({ failure: "DotyposUnavailable" });
+  });
+
+  test("cancels the new booking when a re-seat fails before the row moves", async () => {
+    const resId = reservationId("res-pass");
+    const harness = makeHarness({
+      rows: [
+        {
+          id: resId,
+          passId: "pass-1",
+          serviceDate: "2026-12-03",
+          passDayTableId: dotyposTableId("t-1"),
+          dotyposCustomerId: dotyposCustomerId("cust-1"),
+          dotyposReservationId: dotyposReservationId("dot-1"),
+        },
+      ],
+      tables: [
+        makeTable("t-1", ["cowork:open-space"], 1),
+        makeTable("t-2", ["cowork:open-space"], 1),
+      ],
+      reservations: [
+        makeDotyposReservation({
+          id: "dot-1",
+          tableId: "t-1",
+          startLocal: "2026-12-03T00:00",
+          endLocal: "2026-12-03T17:00",
+        }),
+        makeDotyposReservation({
+          id: "dot-evening",
+          tableId: "t-1",
+          customerId: "cust-2",
+          startLocal: "2026-12-03T17:00",
+          endLocal: "2026-12-03T22:00",
+        }),
+      ],
+      failOnce: "confirmReservation",
+    });
+
+    const report = await harness.run(true);
+
+    expect(report.items[0]).toMatchObject({
+      reservationId: resId,
+      dotyposReservationId: "dot-1",
+      outcome: "failed",
+      failure: "DotyposUnavailable",
+    });
+    expect(harness.rows[0]?.dotyposReservationId).toBe(
+      dotyposReservationId("dot-1")
+    );
+    const created = [...harness.dotypos.reservations.values()].filter(
+      ({ id }) => id !== "dot-1" && id !== "dot-evening"
+    );
+    expect(created.map(({ status }) => status)).toEqual(["CANCELLED"]);
+    expect(
+      harness.dotypos.reservations.get(dotyposReservationId("dot-1"))?.status
+    ).toBe("CONFIRMED");
   });
 });

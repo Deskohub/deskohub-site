@@ -147,16 +147,13 @@ const failedItem = (
     OpenSpaceExtensionItem,
     "reservationId" | "passId" | "date" | "dotyposReservationId"
   >,
-  error: unknown,
+  error: { readonly _tag: string },
   pinNeedsReissue: boolean
 ): OpenSpaceExtensionItem => ({
   ...base,
   outcome: "failed",
   pinNeedsReissue,
-  failure:
-    typeof error === "object" && error !== null && "_tag" in error
-      ? String(error._tag)
-      : "UnknownError",
+  failure: error._tag,
 });
 
 export const extendOpenSpaceReservations = Effect.fn(
