@@ -53,6 +53,12 @@ export {
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
 export {
+  AdminCampaignsRpcs,
+  AdminCampaignsUnavailable,
+  CampaignOperationAnswer,
+  CampaignOperationRequest,
+} from "./admin-campaigns";
+export {
   AdminCustomerActivity,
   AdminCustomerExportRequest,
   AdminCustomerExportUnavailable,

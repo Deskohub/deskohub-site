@@ -70,7 +70,7 @@ import { OperationRequestLedger } from "./operation-request-ledger.service";
 type Registry = CampaignOperationRegistry;
 
 /** The dry run's and run log's reads add each customer's lifecycle for the Admin UI. */
-type CampaignOperationResults = OperationResults<
+export type CampaignOperationResults = OperationResults<
   Registry,
   {
     readonly getAutomationDryRun: AutomationDryRunWithLifecycle;

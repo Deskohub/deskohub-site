@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { Effect, Exit, Layer } from "effect";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import type { ICampaignService } from "../backend/campaign.service";
@@ -16,7 +17,6 @@ import {
   campaignIdSchema,
 } from "../campaign-identifiers";
 import { CampaignConfirmationRejected, CampaignReadOnly } from "../errors";
-import { calendarExpressionPhrasingLayer } from "./calendar-expression-phrasing";
 
 const { access } = await mockAdministrationActionRequest({
   administrator: "campaign-operations-actions",

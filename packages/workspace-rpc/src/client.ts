@@ -33,6 +33,7 @@ import type {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
+import type { CampaignOperationRequest } from "./admin-campaigns";
 import type {
   AdminCustomerExportRequest,
   AdminCustomerListRequest,
@@ -475,6 +476,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminEmails.authorizeImageUpload", undefined)
         ),
+      runCampaignOperation: (payload: typeof CampaignOperationRequest.Type) =>
+        withBackendFailures(client("AdminCampaigns.runOperation", payload)),
       listReusableEmails: () =>
         withBackendFailures(client("AdminEmails.listLibrary", undefined)),
       getReusableEmail: (payload: typeof ReusableEmailRequest.Type) =>

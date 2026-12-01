@@ -1,10 +1,10 @@
 import type { CalendarPreviewInputType as CalendarPreviewInput } from "@deskohub/workspace-admin-api";
-import { Layer } from "effect";
-import { CalendarExpressionPhrasing } from "../automation/automation-calendar-preview";
 import {
   type CalendarExpressionUsage,
   describeCalendarExpression,
-} from "./calendar-expression-phrases";
+} from "@deskohub/workspace-domain/features/email-campaigns/admin/calendar-expression-phrases";
+import { CalendarExpressionPhrasing } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-calendar-preview";
+import { Layer } from "effect";
 
 /** A trigger reads as a schedule: it names when each period starts. */
 const phrasedUsage = {
@@ -15,7 +15,7 @@ const phrasedUsage = {
   CalendarExpressionUsage
 >;
 
-/** Phrases previews with the app's Paraglide admin copy. */
+/** Phrases previews with the Paraglide admin copy. */
 export const calendarExpressionPhrasingLayer = Layer.succeed(
   CalendarExpressionPhrasing,
   {

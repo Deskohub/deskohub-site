@@ -18,6 +18,10 @@ import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
   type: "json",
 };
+import { readAdminCampaignsBaseline } from "./fixtures/admin-campaigns-baseline";
+import adminCampaignsRecorded from "./fixtures/admin-campaigns-baseline.json" with {
+  type: "json",
+};
 import { readAdminCustomersBaseline } from "./fixtures/admin-customers-baseline";
 import adminCustomersRecorded from "./fixtures/admin-customers-baseline.json" with {
   type: "json",
@@ -118,6 +122,7 @@ import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
   type: "json",
 };
 import {
+  AdminCampaignsUnavailable,
   AdminCliUnavailable,
   AdminCustomerExportUnavailable,
   AdminCustomersUnavailable,
@@ -178,6 +183,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
+  ...adminCampaignsRecorded,
   ...adminPaymentsRecorded,
   ...adminCustomersRecorded,
   ...checkoutRecorded,
@@ -1863,6 +1869,24 @@ const successValues = {
   "AdminEmails.previewDraft": [
     { subject: "Synthetic subject", html: "<p>Synthetic body</p>" },
   ],
+  "AdminCampaigns.runOperation": [
+    {
+      _tag: "Success",
+      output: {
+        campaigns: [
+          { campaignId: reusableEmailId, name: "Synthetic campaign" },
+        ],
+      },
+    },
+    {
+      _tag: "Failure",
+      error: {
+        _tag: "OperationNotFound",
+        code: "campaign-not-found",
+        message: "The campaign doesn't exist.",
+      },
+    },
+  ],
   "AdminPayments.listOrders": [
     { items: [], providerAvailable: false, truncated: false },
     { items: [staffOrder], providerAvailable: true, truncated: true },
@@ -2725,6 +2749,14 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminEmailsUnavailable(),
       };
+    case "AdminCampaigns.runOperation":
+      return {
+        request: {
+          operation: "getCampaign",
+          input: { campaignId: reusableEmailId },
+        },
+        rejected: new AdminCampaignsUnavailable(),
+      };
     case "AdminCustomers.listCustomers":
       return {
         request: {
@@ -3398,6 +3430,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag.startsWith("AdminCli.")
       ) {
         reader = readAdminAccessBaseline;
+      } else if (sample.tag.startsWith("AdminCampaigns.")) {
+        reader = readAdminCampaignsBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("AdminCustomers.")) {
