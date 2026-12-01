@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  getWorkspaceProductByTier,
-  getWorkspaceProductCoffeeLinePriceForTier,
-  workspaceProductWorkstationAddonPrice,
-} from "@/features/checkout/product-catalog";
-import { currencyCZK } from "@/shared/money/currencies";
-import { getPreloadedOptionPrices } from "./advertised-option-prices";
-import { advertiseCowork } from "./advertised-price.test-utils";
+import { getPreloadedOptionPrices } from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
 import {
   coworkTierOptions,
   findCoworkAdvertisedPriceRequest,
@@ -14,7 +7,14 @@ import {
   getCoworkCoffeeAdvertisedPriceRequest,
   getCoworkFormAdvertisedPriceRequests,
   getCoworkTierOptionPrice,
-} from "./cowork-advertised-price";
+} from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  getWorkspaceProductByTier,
+  getWorkspaceProductCoffeeLinePriceForTier,
+  workspaceProductWorkstationAddonPrice,
+} from "@/features/checkout/product-catalog";
+import { currencyCZK } from "@/shared/money/currencies";
+import { advertiseCowork } from "./advertised-price.test-utils";
 
 const requests = getCoworkFormAdvertisedPriceRequests({
   coffee: false,

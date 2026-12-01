@@ -2453,4 +2453,6 @@ export class WorkspaceReservationRepository extends Context.Service<
       } satisfies IWorkspaceReservationRepository;
     })
   );
+
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

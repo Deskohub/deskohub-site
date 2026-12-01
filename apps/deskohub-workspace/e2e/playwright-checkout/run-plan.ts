@@ -5,13 +5,13 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import { storedMeetingRoomReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { storedOfficeReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { storedTableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Option, Schema } from "effect";
 import { storedCoworkReservationDetailsSchema } from "@/features/reservation/cowork-reservation-product";
-import { storedMeetingRoomReservationDetailsSchema } from "@/features/reservation/meeting-room-reservation";
 import { meetingRoomReservationDurationSchema } from "@/features/reservation/meeting-room-reservation-duration";
-import { storedOfficeReservationDetailsSchema } from "@/features/reservation/office-reservation";
-import { storedTableReservationDetailsSchema } from "@/features/reservation/table-reservation";
 import { instantStringSchema } from "@/shared/utils/temporal";
 import type { WorkspaceE2EPreparation } from "../cases";
 import { writeReservationJournal } from "../reservation-journal";

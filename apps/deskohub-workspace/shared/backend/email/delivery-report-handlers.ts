@@ -1,9 +1,7 @@
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import {
-  customerAccessDeliveryReports,
-  ReservationFulfillment,
-} from "@/features/checkout/backend/fulfillment";
+import { customerAccessDeliveryReports } from "@/features/checkout/backend/fulfillment/reservation-delivery-reports";
+import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { campaignDeliveryReports } from "@/features/email-campaigns/backend/campaign-delivery-reports";
 import { CampaignDeliveryStatusService } from "@/features/email-campaigns/backend/campaign-delivery-status.service";
 import {

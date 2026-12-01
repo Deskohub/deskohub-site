@@ -1,11 +1,11 @@
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
-import { Effect, Match, Schema } from "effect";
-import { loadPublicOfferings } from "@/features/checkout/backend/checkout/public-offerings";
 import {
   getPublicOfferingSelection,
   getPublicOpeningHours,
   type PublicOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Effect, Match, Schema } from "effect";
+import { loadPublicOfferings } from "@/features/checkout/backend/checkout/public-offerings";
 import { type Locale, m } from "@/features/i18n";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
 import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";

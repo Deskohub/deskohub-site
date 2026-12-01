@@ -1,6 +1,6 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import { aiAssistantsPageMarkdown } from "@/features/ai-assistants/ai-assistants-page-markdown";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { contactPageMarkdown } from "@/features/contact/contact-page-markdown";
 import { coworkReservationPageMarkdown } from "@/features/cowork/cowork-reservation-page-markdown";
 import { coworkingPageMarkdown } from "@/features/cowork/coworking-page-markdown";

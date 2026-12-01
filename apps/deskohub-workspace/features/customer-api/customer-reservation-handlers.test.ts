@@ -4,10 +4,6 @@ import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
-import type {
-  CustomerReservationHistory,
-  CustomerReservationSummary,
-} from "@/features/account";
 import {
   testCustomerSession,
   testLinkedAccount,
@@ -19,6 +15,10 @@ import {
 } from "@/features/account/backend/current-customer-account.test-utils";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerReservationHistoryWithAccessService } from "@/features/account/backend/customer-reservation-history-with-access.service";
+import type {
+  CustomerReservationHistory,
+  CustomerReservationSummary,
+} from "@/features/account/contracts";
 import {
   CustomerAccountAccessError,
   customerAccountUnavailable,

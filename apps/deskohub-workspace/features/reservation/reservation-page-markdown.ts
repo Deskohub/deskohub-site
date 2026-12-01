@@ -1,4 +1,4 @@
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getWorkspacePageUrl, type Locale } from "@/features/i18n";
 import { publicPageDefinitions } from "@/features/public-pages/public-page-definitions";
 import type { PublicPagePathname } from "@/features/public-pages/public-pages";

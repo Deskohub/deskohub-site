@@ -1,3 +1,4 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Data, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
 import { reservationInviteeNotices } from "@/db/schema";
@@ -8,7 +9,6 @@ import {
   type InviteeEmail,
 } from "@/features/office/office-people";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";

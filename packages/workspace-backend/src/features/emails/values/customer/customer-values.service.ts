@@ -179,8 +179,8 @@ const hasIncompatibleFrozenFields = (
   fields: ReturnType<typeof selectedEmailCustomerFields>
 ) =>
   Boolean(
-    definition["customerShape"] &&
-      (!fields || !sameFields(definition["customerShape"], fields))
+    definition.customerShape &&
+      (!fields || !sameFields(definition.customerShape, fields))
   );
 
 /** The catalogue's current field at a list selection's sort path. */
@@ -203,9 +203,9 @@ const frozenSortField = (
   definition: EmailValueDefinition,
   sortPath: readonly string[]
 ) => {
-  const frozenOutput = definition["customerShape"];
+  const frozenOutput = definition.customerShape;
   return (
-    definition["customerSortShape"] ??
+    definition.customerSortShape ??
     (frozenOutput?.kind === "list"
       ? emailCustomerFieldAtPath(frozenOutput.element, sortPath)
       : undefined)

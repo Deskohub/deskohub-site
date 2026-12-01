@@ -124,7 +124,7 @@ export const checkoutProviderLookup = Effect.fnUntraced(function* (
       )
     );
   const mock = mockEnabled
-    ? yield* makeMockPaymentProvider(() => true)
+    ? yield* makeMockPaymentProvider(Effect.succeed(true))
     : undefined;
   return {
     timeout: Duration.millis(timeout),

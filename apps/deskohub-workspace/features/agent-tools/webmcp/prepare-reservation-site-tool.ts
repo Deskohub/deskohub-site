@@ -1,3 +1,8 @@
+import {
+  getOfficeReservationDayCount,
+  type OfficeReservationDetails,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { readQuotedOfficeSelection } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
 import { Data, Duration, Effect, Option, Schema } from "effect";
 import {
   agentToolMoneySchema,
@@ -6,11 +11,6 @@ import {
 import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import type { ReservationFormSubmission } from "@/features/reservation/components/reservation-checkout-form";
-import {
-  getOfficeReservationDayCount,
-  type OfficeReservationDetails,
-} from "@/features/reservation/office-reservation";
-import { readQuotedOfficeSelection } from "@/features/reservation/office-selection-link";
 import { workspaceReservationKindSchema } from "@/features/reservation/reservation-kind";
 import { runWorkspaceBrowserEffectUntilAbort } from "@/shared/browser/workspace-browser-effect";
 import type { InvalidFormField } from "@/shared/utils/form-field-errors";

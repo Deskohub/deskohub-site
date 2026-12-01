@@ -3,6 +3,22 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getCoworkAdvertisedPriceReservation,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import {
+  getMeetingRoomAdvertisedPriceReservation,
+  normalizeMeetingRoomReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import {
+  getOfficeAdvertisedPriceReservation,
+  officeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  getTableAdvertisedPriceReservation,
+  tableReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Layer, Schema } from "effect";
 import { getOfficeEditPriceSummary } from "@/features/checkout/checkout-summary-office";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
@@ -23,24 +39,8 @@ import {
   PromotionCodeUnavailableError,
 } from "@/features/discounts/errors";
 import type { Locale } from "@/features/i18n";
-import {
-  getCoworkAdvertisedPriceReservation,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import {
-  getMeetingRoomAdvertisedPriceReservation,
-  normalizeMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
-import {
-  getOfficeAdvertisedPriceReservation,
-  officeReservationOrderSchema,
-} from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import {
-  getTableAdvertisedPriceReservation,
-  tableReservationOrderSchema,
-} from "@/features/reservation/table-reservation";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
   localDateTimeSchema,

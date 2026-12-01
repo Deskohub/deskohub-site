@@ -1,4 +1,4 @@
-import type { WorkspaceReservationRow } from "@deskohub/workspace-backend/db/schema";
+import type { WorkspaceReservationRow } from "../../db/schema";
 
 /** How long a `cancelling` claim stays its owner's before another may resume it. */
 export const REQUESTED_CANCELLATION_RETRY_AFTER_MS = 60 * 1000;
