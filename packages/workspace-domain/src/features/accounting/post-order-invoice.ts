@@ -1,7 +1,7 @@
+import { locales } from "@deskohub/i18n/paraglide/runtime";
 import { Schema } from "effect";
-import { invoiceBuyerAddressSchema } from "@/features/accounting/billing-identity";
-import { locales } from "@/features/i18n";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { workspaceReservationIdSchema } from "../reservation/persistence-contracts";
+import { invoiceBuyerAddressSchema } from "./billing-identity.i18n";
 
 const access = {
   locale: Schema.Literals(locales),
