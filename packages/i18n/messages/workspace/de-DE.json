@@ -2086,6 +2086,8 @@
   "passGiftMailBuyerOpen": "Paket im Konto ansehen",
   "unlimitedPassStatusPaidTitle": "Deine unbegrenzte Mitgliedschaft ist bezahlt",
   "unlimitedPassOpenAccess": "Heutigen Code anzeigen",
+  "unlimitedPassViewDetails": "Mitgliedschaftsdetails anzeigen",
+  "unlimitedPassStatusManageAutoRenewal": "Verwalten unter Konto → Pakete und Mitgliedschaften",
   "unlimitedPassEmailBody": "Unten siehst du, wann und wo deine unbegrenzte Mitgliedschaft gilt.",
   "unlimitedPassGiftMailTitle": "Du hast eine unbegrenzte Mitgliedschaft geschenkt bekommen",
   "unlimitedPassGiftMailBody": "Löse deine unbegrenzte Mitgliedschaft im Deskohub Workspace mit der unten angegebenen E-Mail-Adresse ein.",

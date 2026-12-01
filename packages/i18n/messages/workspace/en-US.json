@@ -2086,6 +2086,8 @@
   "passGiftMailBuyerOpen": "See the pass in your account",
   "unlimitedPassStatusPaidTitle": "Your Unlimited membership is paid",
   "unlimitedPassOpenAccess": "See today’s code",
+  "unlimitedPassViewDetails": "View pass details",
+  "unlimitedPassStatusManageAutoRenewal": "Manage in Account → Packs and memberships",
   "unlimitedPassEmailBody": "Below are the dates and space covered by your Unlimited membership.",
   "unlimitedPassGiftMailTitle": "You received an Unlimited membership",
   "unlimitedPassGiftMailBody": "Claim your Unlimited membership at Deskohub Workspace with the email address below.",

@@ -2128,6 +2128,8 @@
   "passGiftMailBuyerOpen": "Переглянути пакет в обліковому записі",
   "unlimitedPassStatusPaidTitle": "Ваше необмежене членство оплачено",
   "unlimitedPassOpenAccess": "Переглянути сьогоднішній код",
+  "unlimitedPassViewDetails": "Переглянути деталі членства",
+  "unlimitedPassStatusManageAutoRenewal": "Керувати в Обліковий запис → Пакети й членство",
   "unlimitedPassEmailBody": "Нижче наведено дати й зону, на які поширюється ваше необмежене членство.",
   "unlimitedPassGiftMailTitle": "Ви отримали необмежене членство в подарунок",
   "unlimitedPassGiftMailBody": "Активуйте необмежене членство в Deskohub Workspace за адресою електронної пошти, яку наведено нижче.",

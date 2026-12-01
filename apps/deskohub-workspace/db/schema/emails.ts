@@ -4,7 +4,6 @@ export {
   type EmailPreparationFailureReason,
   type EmailPreparationRow,
   type EmailPreparationSkipReason,
-  type EmailRow,
   type EmailVersionRow,
   emailDiscountIssuances,
   emailPreparationOutcomeReasons,

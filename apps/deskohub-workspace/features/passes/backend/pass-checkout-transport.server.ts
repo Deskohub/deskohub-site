@@ -55,6 +55,10 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
+import {
+  CoworkUnlimitedAutoRenewalReleaseGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun,
+} from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
 import { passCheckoutTerms } from "./pass-payment-terms.server";
 
@@ -138,16 +142,25 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
 /** The release gates and documents every backend step reads. */
-const remoteContext = Effect.map(paymentRelease, (release) => ({
-  release: {
-    coworkPasses: release.coworkPasses,
-    calendarSales: release.calendarSales,
-    customerDiscounts: release.customerDiscounts,
-    discountCodes: release.discountCodes,
-    referrals: release.referrals,
-  },
-  terms: passCheckoutTerms(),
-})).pipe(Effect.provide(ReferralReleaseGateRequest));
+const remoteContext = Effect.all({
+  release: paymentRelease,
+  unlimitedAutoRenewalEnabled:
+    CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
+      Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun)
+    ),
+}).pipe(
+  Effect.map(({ release, unlimitedAutoRenewalEnabled }) => ({
+    release: {
+      coworkPasses: release.coworkPasses,
+      calendarSales: release.calendarSales,
+      customerDiscounts: release.customerDiscounts,
+      discountCodes: release.discountCodes,
+      referrals: release.referrals,
+    },
+    terms: passCheckoutTerms(unlimitedAutoRenewalEnabled),
+  })),
+  Effect.provide(ReferralReleaseGateRequest)
+);
 
 const paymentProvider = () =>
   isMockPaymentEnabled() ? configuredPaymentProvider() : ("nexi" as const);
