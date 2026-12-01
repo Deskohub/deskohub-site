@@ -1,16 +1,16 @@
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
-import { findInvoicePaymentAccount } from "@deskohub/workspace-backend/features/accounting/manual-invoice";
+import {
+  findWorkspaceCurrencyDefinition,
+  type WorkspaceCurrencyCode,
+} from "@deskohub/workspace-domain/shared/money/currencies";
 import { BigDecimal, Data, Effect } from "effect";
-import type { InvoiceDocument } from "@/features/accounting/invoice";
+import type { InvoiceDocument } from "../invoice-document-schema";
 import {
   getInvoiceSettlement,
   getInvoiceTotal,
   InvoiceSettlement,
-} from "@/features/accounting/invoice-settlement";
-import {
-  findWorkspaceCurrencyDefinition,
-  type WorkspaceCurrencyCode,
-} from "@/shared/money/currencies";
+} from "../invoice-settlement";
+import { findInvoicePaymentAccount } from "../manual-invoice";
 
 const maximumQrPayment = BigDecimal.fromStringUnsafe("9999999.99");
 

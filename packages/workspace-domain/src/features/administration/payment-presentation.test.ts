@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PaymentAttemptState } from "@/db/schema";
-import { m } from "./i18n";
+import * as m from "@deskohub/i18n/administration/paraglide/messages";
+import type { PaymentAttemptState } from "../checkout/payment-attempt-states";
 import {
   formatProviderCode,
   getAdministrationPaymentAttemptStateLabel,

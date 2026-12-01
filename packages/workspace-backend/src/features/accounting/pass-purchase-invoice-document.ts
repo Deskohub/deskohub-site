@@ -1,27 +1,30 @@
-import { getInvoiceGenerationProvenance } from "@deskohub/workspace-backend/features/accounting/invoice-document";
-import {
-  type EntryPackInvoiceDocument,
-  entryPackInvoiceDocumentSchema,
-} from "@deskohub/workspace-backend/features/accounting/invoice-document-schema";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import type { InvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/billing-identity-schema";
 import {
   getInvoiceVariableSymbol,
   type InvoiceNumber,
 } from "@deskohub/workspace-domain/features/accounting/invoice";
-import { Schema } from "effect";
-import { m } from "@/features/i18n";
-import { getPassTierName } from "@/features/passes/pass-offer.i18n";
-import { withPassPurchaseCoffee } from "@/features/passes/pass-purchase-quote";
-import { workspaceCurrencyCodeSchema } from "@/shared/money/currencies";
-import { moneyToDecimalString, moneyWithValue } from "@/shared/money/money";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { getPassTierName } from "@deskohub/workspace-domain/features/passes/pass-offer.i18n";
+import { withPassPurchaseCoffee } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import { workspaceCurrencyCodeSchema } from "@deskohub/workspace-domain/shared/money/currencies";
+import {
+  moneyToDecimalString,
+  moneyWithValue,
+} from "@deskohub/workspace-domain/shared/money/money";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   instantStringSchema,
   plainDateStringSchema,
   temporalInstantToIsoString,
   temporalInstantToPlainDate,
-} from "@/shared/utils/temporal";
-import type { PassPurchaseAccountingSnapshot } from "./accounting-document-snapshot";
+} from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Schema } from "effect";
+import type { PassPurchaseAccountingSnapshot } from "./accounting-document-snapshot-schema";
+import { getInvoiceGenerationProvenance } from "./invoice-document";
+import {
+  type EntryPackInvoiceDocument,
+  entryPackInvoiceDocumentSchema,
+} from "./invoice-document-schema";
 
 /** A pass-purchase invoice with its lines worded in the purchase's locale. */
 export const makePassPurchaseInvoiceDocument = (input: {

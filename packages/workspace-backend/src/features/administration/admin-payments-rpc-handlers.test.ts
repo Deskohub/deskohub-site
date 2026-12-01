@@ -1,13 +1,16 @@
 import { expect, test } from "bun:test";
+import { NexiOperationIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   AdminPaymentsRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Effect, Layer, Option, type Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
@@ -21,6 +24,10 @@ import {
 } from "../checkout/backend/repositories/fio-payment-settlement.repository";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AdminPaymentsRpcHandlersOver } from "./admin-payments-rpc-handlers";
+import {
+  type AdministrationOrder,
+  PaymentAdministrationService,
+} from "./payment-administration.service";
 
 const settlementId = "0199a6f0-0000-7000-8000-000000000001";
 const orderId = orderIdSchema.make("0199a6f0-0000-7000-8000-0000000000aa");
@@ -44,6 +51,43 @@ const pendingRefund: FioStaffSettlement = {
   refundTargetValue: 125_000,
 };
 
+const nexiOrderId = NexiOrderIdSchema.make("synthetic-nexi-order");
+const nexiOperationId = NexiOperationIdSchema.make("synthetic-operation");
+const reservationId = workspaceReservationIdSchema.make(
+  "synthetic-reservation"
+);
+const money = { value: 125_000, exponent: 2, currency: "CZK" };
+const nexiOperation = {
+  orderId: nexiOrderId,
+  operationId: nexiOperationId,
+  operationType: "AUTHORIZATION",
+};
+const administrationOrder: AdministrationOrder = {
+  orderId: nexiOrderId,
+  provider: {
+    orderId: nexiOrderId,
+    operations: [nexiOperation],
+  },
+  providerAvailable: true,
+  providerStatus: "available",
+  link: {
+    paymentAttemptId: paymentAttemptIdSchema.make("synthetic-payment-attempt"),
+    reservationId,
+    state: "paid",
+    refundState: "not_required",
+    stateLabel: "Paid",
+    failureCode: null,
+    amount: money,
+    refundTarget: null,
+    refundedAmount: null,
+    refundedAt: null,
+    attemptCreatedAt: "2026-11-01T09:00:00Z",
+    providerOrderCreatedAt: null,
+    providerOrderCreatedAtEstimated: true,
+    updatedAt: "2026-11-01T09:05:00Z",
+  },
+};
+
 const storageFailure = () =>
   new EffectDrizzleQueryError({
     query: "",
@@ -57,11 +101,23 @@ type Scenario =
   | "refund"
   | "refundMissing"
   | "refundFailing"
-  | "queueDefect";
+  | "queueDefect"
+  | "orders"
+  | "order"
+  | "operations"
+  | "operation"
+  | "ordersFailing";
 
 type Caller = "administrator" | "customer" | "anonymous";
 
-type Calls = { refunded?: string; queueBeforeId?: string };
+type Calls = {
+  refunded?: string;
+  queueBeforeId?: string;
+  ordersInput?: unknown;
+  operationsInput?: unknown;
+  loadedOrder?: string;
+  loadedOperation?: string;
+};
 
 const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
   const calls: Calls = {};
@@ -81,6 +137,40 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
           ? null
           : { ...pendingRefund, disposition: "refunded", refundedAt }
       );
+    },
+  });
+  const payments = Layer.mock(PaymentAdministrationService)({
+    listOrders: (input) => {
+      calls.ordersInput = input;
+      return scenario === "ordersFailing"
+        ? Effect.fail(storageFailure())
+        : Effect.succeed({
+            items: [administrationOrder],
+            providerAvailable: true,
+            truncated: false,
+          });
+    },
+    loadOrder: (id) => {
+      calls.loadedOrder = id;
+      return Effect.succeed(administrationOrder);
+    },
+    listOperations: (input) => {
+      calls.operationsInput = input;
+      return Effect.succeed({
+        items: [{ ...nexiOperation, linkedReservationId: reservationId }],
+        providerAvailable: true,
+        truncated: true,
+      });
+    },
+    loadOperation: (id) => {
+      calls.loadedOperation = id;
+      return Effect.succeed({
+        operationId: id,
+        operation: null,
+        providerAvailable: true,
+        providerStatus: "not_found",
+        linkedReservationId: null,
+      });
     },
   });
   const session = Layer.succeed(WorkspaceSessionAuthority, {
@@ -113,7 +203,9 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
     cookie: "__Secure-better-auth.session_token=synthetic-session",
   });
   const layer = Layer.mergeAll(
-    AdminPaymentsRpcHandlersOver.pipe(Layer.provide(settlements)),
+    AdminPaymentsRpcHandlersOver.pipe(
+      Layer.provide(Layer.merge(settlements, payments))
+    ),
     RequireAdministratorLive.pipe(Layer.provide(grants)),
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
     callerContext
@@ -133,6 +225,31 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
                 client("AdminPayments.listFioSettlementQueue", {
                   kind: "refund_required",
                   beforeId: settlementId,
+                })
+              );
+            case "orders":
+            case "ordersFailing":
+              return Effect.result(
+                client("AdminPayments.listOrders", {
+                  fromTime: "2026-11-01T00:00:00Z",
+                  maxRecords: 50,
+                })
+              );
+            case "order":
+              return Effect.result(
+                client("AdminPayments.loadOrder", { orderId: nexiOrderId })
+              );
+            case "operations":
+              return Effect.result(
+                client("AdminPayments.listOperations", {
+                  maxRecords: 100,
+                  channel: "synthetic-channel",
+                })
+              );
+            case "operation":
+              return Effect.result(
+                client("AdminPayments.loadOperation", {
+                  operationId: nexiOperationId,
                 })
               );
             default:
@@ -193,6 +310,69 @@ test("reads storage failures and defects as unavailable", async () => {
       failure: { _tag: "AdminPaymentsUnavailable" },
     });
   }
+});
+
+const successOf = (result: Result.Result<unknown, unknown>) =>
+  Result.isSuccess(result) ? result.success : result;
+
+test("lists Nexi orders with their local payment links", async () => {
+  const { result, calls } = await runPayments("orders");
+  expect(successOf(result)).toEqual({
+    items: [administrationOrder],
+    providerAvailable: true,
+    truncated: false,
+  });
+  expect(calls.ordersInput).toEqual({
+    fromTime: "2026-11-01T00:00:00Z",
+    maxRecords: 50,
+  });
+});
+
+test("loads one Nexi order by its identifier", async () => {
+  const { result, calls } = await runPayments("order");
+  expect(successOf(result)).toEqual(administrationOrder);
+  expect(calls.loadedOrder).toBe(nexiOrderId);
+});
+
+test("lists Nexi operations with the filters the caller sent", async () => {
+  const { result, calls } = await runPayments("operations");
+  expect(successOf(result)).toEqual({
+    items: [{ ...nexiOperation, linkedReservationId: reservationId }],
+    providerAvailable: true,
+    truncated: true,
+  });
+  expect(calls.operationsInput).toEqual({
+    maxRecords: 100,
+    channel: "synthetic-channel",
+  });
+});
+
+test("loads one Nexi operation by its identifier", async () => {
+  const { result, calls } = await runPayments("operation");
+  expect(successOf(result)).toEqual({
+    operationId: nexiOperationId,
+    operation: null,
+    providerAvailable: true,
+    providerStatus: "not_found",
+    linkedReservationId: null,
+  });
+  expect(calls.loadedOperation).toBe(nexiOperationId);
+});
+
+test("reads order storage failures as unavailable", async () => {
+  expect((await runPayments("ordersFailing")).result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "AdminPaymentsUnavailable" },
+  });
+});
+
+test("refuses order reads without an administrator grant", async () => {
+  const { result, calls } = await runPayments("orders", "customer");
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "CallerForbidden" },
+  });
+  expect(calls.ordersInput).toBeUndefined();
 });
 
 test("refuses a customer without an administrator grant", async () => {

@@ -4,13 +4,15 @@ import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounti
 import type { InvoiceCancellationCause } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
-import { Context } from "effect";
+import { Context, Layer } from "effect";
 import type { PassPurchaseAccountingSnapshot } from "./accounting-document-snapshot-schema";
+import { makeCorrectiveDocument } from "./corrective-document";
 import type { CorrectiveDocument } from "./corrective-document-schema";
 import type {
   EntryPackInvoiceDocument,
   InvoiceDocument,
 } from "./invoice-document-schema";
+import { makePassPurchaseInvoiceDocument } from "./pass-purchase-invoice-document";
 
 /**
  * Builds the localized invoice for a paid pass purchase. Its line wording
@@ -28,7 +30,10 @@ export class PassPurchaseInvoiceDocuments extends Context.Service<
       readonly paidAt: Temporal.Instant;
     }) => EntryPackInvoiceDocument;
   }
->()("@deskohub-workspace/accounting/PassPurchaseInvoiceDocuments") {}
+>()("@deskohub-workspace/accounting/PassPurchaseInvoiceDocuments") {
+  /** Lines worded from the message catalog. */
+  static Live = Layer.succeed(this, { make: makePassPurchaseInvoiceDocument });
+}
 
 /**
  * Builds the corrective document that cancels an issued invoice. It restates
@@ -48,4 +53,7 @@ export class CorrectiveDocuments extends Context.Service<
       readonly issuedAt: Temporal.Instant;
     }) => CorrectiveDocument;
   }
->()("@deskohub-workspace/accounting/CorrectiveDocuments") {}
+>()("@deskohub-workspace/accounting/CorrectiveDocuments") {
+  /** Restates the invoice lines the customer was shown. */
+  static Live = Layer.succeed(this, { make: makeCorrectiveDocument });
+}

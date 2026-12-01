@@ -1,5 +1,24 @@
 import { Pool } from "pg";
 
+/**
+ * Ends `pool` once every connection has closed. pg-pool's `end` resolves as
+ * soon as it has asked its idle clients to end, before their sockets close;
+ * dropping the database `with (force)` in that window terminates them, and
+ * the pool re-emits that FATAL 57P01 with no listener as an unhandled error.
+ */
+export const endPoolConnections = async (pool: Pool): Promise<void> => {
+  let open = pool.totalCount;
+  const closed = new Promise<void>((resolve) => {
+    if (open === 0) return resolve();
+    pool.on("remove", () => {
+      open -= 1;
+      if (open === 0) resolve();
+    });
+  });
+  await pool.end();
+  await closed;
+};
+
 /** Postgres truncates longer identifiers, which would cut into the suffix. */
 const maxIdentifierLength = 63;
 
