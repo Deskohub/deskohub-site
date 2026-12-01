@@ -422,6 +422,125 @@ test("automatic renewal requires a payment for the first period", () => {
   expect(view.getByRole("alert").textContent).toContain(
     m.unlimitedPassCheckoutAutoRenewRequiresPayment({}, { locale })
   );
+  expect(
+    view.getByRole("button", {
+      name: m.unlimitedPassCheckoutSwitchToOneTime({}, { locale }),
+    })
+  ).toBeDefined();
+});
+
+test("switching to one-time purchase on Pay downgrades a 100%-discounted auto-renew order and preserves billing and discount code", async () => {
+  const originalOrderId = orderIdSchema.make(crypto.randomUUID());
+  const billing = { purpose: "business" as const, invoice: "none" as const };
+  const freePrice = {
+    ...readyCheckout.price,
+    total: currencyCZK(0),
+    appliedDiscountCode: "FREE100",
+    fingerprint: "fp-free-100",
+  };
+  const beginRequests: { orderId: OrderId }[] = [];
+  const repriceRequests: unknown[] = [];
+  const payRequests: unknown[] = [];
+  const view = render(
+    <QueryProvider>
+      <UnlimitedPassCheckout
+        {...base}
+        autoRenewAvailable
+        initialAutoRenew
+        initialPayment={{
+          orderId: originalOrderId,
+          selection: { ...base.initialOptions, startDate: openSpaceStart },
+          state: {
+            ...readyCheckout,
+            autoRenew: true,
+            price: freePrice,
+            disclosure: { documents: [], renewal: renewalDisclosure },
+            billing,
+          },
+        }}
+        beginCheckout={async (input) => {
+          beginRequests.push(input);
+          return {
+            data: {
+              ...readyCheckout,
+              status: "ready",
+              disclosure: { documents: [] },
+            },
+          };
+        }}
+        repriceCheckout={async (input) => {
+          repriceRequests.push(input);
+          return {
+            data: {
+              status: "ready",
+              price: freePrice,
+            },
+          };
+        }}
+        payCheckout={async (input) => {
+          payRequests.push(input);
+          return {
+            data: {
+              status: "paid",
+              statusUrl: `/${locale}/status/${input.orderId}`,
+            },
+          };
+        }}
+      />
+    </QueryProvider>
+  );
+
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.unlimitedPassCheckoutSwitchToOneTime({}, { locale }),
+    })
+  );
+
+  await waitFor(() => expect(beginRequests).toHaveLength(1));
+  expect(beginRequests[0]).toMatchObject({
+    supersedeOrderId: originalOrderId,
+    supersedeOrderIds: [originalOrderId],
+    buyerEmail,
+  });
+  expect(beginRequests[0]).not.toHaveProperty("autoRenew");
+
+  await waitFor(() => expect(repriceRequests).toHaveLength(1));
+  const switchedOrderId = beginRequests[0]?.orderId;
+  expect(switchedOrderId).toBeDefined();
+  expect(switchedOrderId).not.toBe(originalOrderId);
+  expect(repriceRequests[0]).toMatchObject({
+    orderId: switchedOrderId,
+    submittedCode: "FREE100",
+  });
+
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", {
+        name: m.unlimitedPassCheckoutSwitchToOneTime({}, { locale }),
+      })
+    ).toBeNull()
+  );
+  expect(
+    view.queryByRole("checkbox", {
+      name: m.unlimitedPassCheckoutAutoRenewConsent({}, { locale }),
+    })
+  ).toBeNull();
+  expect(checkoutUrl().searchParams.has("autoRenew")).toBe(false);
+
+  fireEvent.click(view.getByRole("checkbox", { name: /general terms/i }));
+  const submitButton = view.getByRole<HTMLButtonElement>("button", {
+    name: /order and pay/i,
+  });
+  expect(submitButton.disabled).toBe(false);
+  fireEvent.click(submitButton);
+
+  await waitFor(() => expect(payRequests).toHaveLength(1));
+  expect(payRequests[0]).toMatchObject({
+    orderId: switchedOrderId,
+    billing,
+    displayedPriceFingerprint: freePrice.fingerprint,
+  });
+  expect(payRequests[0]).not.toHaveProperty("renewalAuthorization");
 });
 
 test("Continue uses the selected tier's full-window starts and discards irrelevant add-ons", async () => {

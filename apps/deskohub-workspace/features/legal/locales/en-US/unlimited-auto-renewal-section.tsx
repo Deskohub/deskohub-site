@@ -38,8 +38,9 @@ export const unlimitedAutoRenewalSection: LegalSection = {
       Prague time (Europe/Prague) on the scheduled renewal date. In the Account,
       cancellation takes effect immediately upon submission; for email to{" "}
       {contactEmail}, the timestamp of receipt in the Europe/Prague time zone is
-      decisive. If a timely notice is processed only after a renewal charge has
-      already been initiated, the Provider cancels the renewed period and
+      decisive. Deleting the Account also cancels active automatic renewal
+      immediately. If a timely notice is processed only after a renewal charge
+      has already been initiated, the Provider cancels the renewed period and
       refunds that renewal charge in full without undue delay. The Provider
       confirms cancellation without undue delay, initiates no further renewal
       charges after cancellation, and access continues through the end of the
