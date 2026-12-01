@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { m } from "@/features/i18n";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -32,7 +33,7 @@ test("describes the membership period and included coffee on Reserved Desk tiers
   const card = tierCards("unlimited");
 
   expect(card("open-space")).toContain(
-    "Any free desk in Open Space every day, 00:00–17:00."
+    m.unlimitedPassDiscoveryOpenSpaceDescription({}, { locale: "en-US" })
   );
   expect(card("open-space")).not.toContain("Coffee included");
   expect(card("reserved-desk")).toContain(
@@ -48,7 +49,9 @@ test("describes the membership period and included coffee on Reserved Desk tiers
 test("keeps the daily description and perks for Entry packs", () => {
   const card = tierCards("entry-pack");
 
-  expect(card("open-space")).toContain("Any free desk, until 17:00");
+  expect(card("open-space")).toContain(
+    m.entryPackCheckoutFreeDesk({}, { locale: "en-US" })
+  );
   expect(card("reserved-desk")).toContain("Your own desk all day");
   expect(card("reserved-desk-workstation")).toContain("Your own desk all day");
 });

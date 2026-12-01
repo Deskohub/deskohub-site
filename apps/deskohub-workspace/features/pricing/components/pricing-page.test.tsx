@@ -417,7 +417,6 @@ describe("PricingPage", () => {
       for (const expected of [
         m.pricingPageTitle({}, { locale }),
         m.pricingOpeningHoursSpace({}, { locale }),
-        m.pricingOpeningHoursOpenSpace({ until: "17:00" }, { locale }),
         m.pricingOpeningHoursCodeAccess({}, { locale }),
         m.pricingPerDay({ price: price(29_000) }, { locale }),
         m.pricingPerDay({ price: price(41_000) }, { locale }),
@@ -469,14 +468,6 @@ describe("PricingPage", () => {
       }
     });
   }
-
-  test("says the space is open 24/7 and Open Space closes at 17:00", async () => {
-    const text = visibleText(await renderPage("en-US"));
-
-    expect(text).toContain("The space is open 24/7");
-    expect(text).toContain("until 17:00");
-    expect(text).toContain("24/7 code access");
-  });
 
   test("keeps the shared prices visible while a gate decided per visitor streams the visitor's list", async () => {
     // A gate decided per visitor stays closed in the shared list.

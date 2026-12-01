@@ -12,9 +12,7 @@ import {
   moneyMajorAmount,
   moneyWithValue,
 } from "@/shared/money/money";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
-  getEveryDayOpeningHours,
   getStructuredDataDocument,
   workspaceBusinessId,
 } from "@/shared/utils/structured-data";
@@ -139,11 +137,6 @@ const getOfferingService = (
               ...getPrice(addOn.price),
               priceSpecification: getUnitPriceSpecification(addOn.price, day),
             })),
-        }),
-        ...(cowork.tier === "open-space" && {
-          hoursAvailable: getEveryDayOpeningHours(
-            workspaceSiteConstants.openingHours.openSpaceUsableUntil
-          ),
         }),
       }),
       "meeting-room": (meetingRoom) => {

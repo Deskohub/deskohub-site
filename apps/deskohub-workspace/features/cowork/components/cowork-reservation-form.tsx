@@ -3,6 +3,7 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import {
   AlertTriangle,
+  Armchair,
   Clock3,
   Coffee,
   Monitor,
@@ -788,8 +789,8 @@ function CoworkTierPerks({
   const content: WorkspaceProductTierCardMessages =
     workspaceProductTierCardMessages[tier];
   const perkIcons = {
-    "open-space": [Wifi],
-    "reserved-desk": [Clock3, Coffee, Monitor],
+    "open-space": [Clock3, Wifi],
+    "reserved-desk": [Armchair, Coffee, Monitor],
   }[tier];
   const perksLabelId = `cowork-tier-perks-label-${tier}`;
 
