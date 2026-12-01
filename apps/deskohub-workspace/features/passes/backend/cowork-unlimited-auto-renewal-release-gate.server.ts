@@ -16,5 +16,3 @@ export const isCoworkUnlimitedAutoRenewalEnabled =
   coworkUnlimitedAutoRenewalRequest.decision;
 export const isCoworkUnlimitedAutoRenewalOpenAfterConnection =
   coworkUnlimitedAutoRenewalRequest.isOpen;
-export const CoworkUnlimitedAutoRenewalReleaseGateRequest =
-  coworkUnlimitedAutoRenewalRequest.layer;
