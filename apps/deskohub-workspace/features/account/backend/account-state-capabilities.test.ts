@@ -37,9 +37,14 @@ class RequestFeatureFlags extends Context.Service<
 const { currentRequestHeaders, withWorkspaceRequestContext } = await import(
   "@/shared/backend/workspace-request-context"
 );
+// Release gates decide over the backend service, so mock it where they read it.
+const realFeatureFlagService = await import(
+  "@deskohub/workspace-backend/features/feature-flags/backend/workspace-feature-flag.service"
+);
 mock.module(
-  "@/features/feature-flags/backend/workspace-feature-flag.service",
+  "@deskohub/workspace-backend/features/feature-flags/backend/workspace-feature-flag.service",
   () => ({
+    ...realFeatureFlagService,
     WorkspaceFeatureFlagService: Object.assign(RequestFeatureFlags, {
       Default: Layer.succeed(RequestFeatureFlags, {
         isEnabled: (key: string) =>

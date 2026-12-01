@@ -1,14 +1,4 @@
-import { releaseGateForRun } from "@/features/feature-flags/backend/release-gate-run";
-import {
-  WithdrawalReleaseGate,
-  withdrawalReleaseRunPolicy,
-} from "./withdrawal-release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/**
- * The online-withdrawal gate decided once per build, for a request served
- * outside Next.js, such as the customer HTTP API. Build it once per request.
- */
-export const WithdrawalReleaseGateForRun = releaseGateForRun(
-  WithdrawalReleaseGate,
-  withdrawalReleaseRunPolicy
-);
+export { WithdrawalReleaseGateForRun } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-release-gate-run";
