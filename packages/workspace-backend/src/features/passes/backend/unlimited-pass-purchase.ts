@@ -1,5 +1,6 @@
 import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import type { CustomerProfileSave } from "@deskohub/workspace-customer-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
@@ -11,14 +12,13 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import * as m from "@deskohub/i18n/paraglide/messages";
-import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   getEntryPackLastUsableDate,
   getUnlimitedPassPrice,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import {
   type UnlimitedPassSelection,
   unlimitedPassRequiresEarlyStart,

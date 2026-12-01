@@ -219,6 +219,7 @@ export const makeCustomerApiTestServer = (
     }),
     CustomerPassLayers.withLayers({
       release: CoworkPassesReleaseGate.fromDecision(false),
+      currentAccount: Layer.mock(CurrentCustomerAccount, {}),
       ...options.passes,
     })
   );

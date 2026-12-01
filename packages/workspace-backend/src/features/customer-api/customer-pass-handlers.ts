@@ -1,3 +1,4 @@
+import { defaultLocale } from "@deskohub/i18n/locale-routing";
 import {
   CustomerBookingSelectionInvalid,
   CustomerPassesUnavailable,
@@ -5,20 +6,18 @@ import {
   CustomerPassPurchaseRefused,
   WorkspaceCustomerApi,
 } from "@deskohub/workspace-customer-api";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
+import { providePerRequest } from "../../shared/backend/provide-per-request";
+import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
-import { checkoutSubmitDeadline } from "../checkout/backend/checkout/checkout-submit-deadline";
-import { defaultLocale } from "@deskohub/i18n/locale-routing";
-import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   CustomerPassesClosed,
   HeldPassNotFound,
 } from "../passes/backend/customer-pass-reads";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { EntryPackPurchaseError } from "../passes/backend/entry-pack-purchase";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
-import { runToCompletion } from "../../shared/backend/run-to-completion";
 import {
   answerCustomerApiFailure,
   type CustomerAccountApiFailure,
@@ -184,7 +183,9 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
       .handle("getUnlimitedStartDates", ({ query }) =>
         loadCustomerUnlimitedStartDates(query).pipe(
           providePerRequest(
-            Layer.mergeAll(shared, layers.purchases.availability)
+            Layer.mergeAll(shared, layers.purchases.availability).pipe(
+              Layer.provide(authentication)
+            )
           ),
           Effect.timeout("18 seconds"),
           answerPurchaseFailure("customerApi.getUnlimitedStartDates")
@@ -204,7 +205,11 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
             orderIdSchema.make(params.orderId),
             locale
           ).pipe(
-            providePerRequest(Layer.mergeAll(shared, layers.purchases.status)),
+            providePerRequest(
+              Layer.mergeAll(shared, layers.purchases.status).pipe(
+                Layer.provide(authentication)
+              )
+            ),
             Effect.timeout("50 seconds"),
             runToCompletion,
             Effect.catch(
@@ -224,24 +229,20 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
           )
       )
       .handle("submitPassPurchase", ({ params, payload }) =>
-        submitCustomerPassPurchase(
-          orderIdSchema.make(params.orderId),
-          payload
-        ).pipe(
-          providePerRequest(purchasePayment),
-          Effect.timeout(checkoutSubmitDeadline),
-          answerPurchaseFailure("customerApi.submitPassPurchase")
-        )
+        Effect.flatMap(layers.submitDeadline, (deadline) =>
+          submitCustomerPassPurchase(
+            orderIdSchema.make(params.orderId),
+            payload
+          ).pipe(providePerRequest(purchasePayment), Effect.timeout(deadline))
+        ).pipe(answerPurchaseFailure("customerApi.submitPassPurchase"))
       )
       .handle("updatePassPurchasePrice", ({ params, payload }) =>
-        updateCustomerPassPurchasePrice(
-          orderIdSchema.make(params.orderId),
-          payload
-        ).pipe(
-          providePerRequest(purchaseReprice),
-          Effect.timeout(checkoutSubmitDeadline),
-          answerPurchaseFailure("customerApi.updatePassPurchasePrice")
-        )
+        Effect.flatMap(layers.submitDeadline, (deadline) =>
+          updateCustomerPassPurchasePrice(
+            orderIdSchema.make(params.orderId),
+            payload
+          ).pipe(providePerRequest(purchaseReprice), Effect.timeout(deadline))
+        ).pipe(answerPurchaseFailure("customerApi.updatePassPurchasePrice"))
       );
   })
 );
