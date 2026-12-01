@@ -53,6 +53,7 @@ export {
   CustomerBookableDates,
   CustomerBookingOfferings,
   CustomerBookingQuote,
+  CustomerCoworkDayHours,
   CustomerLegalDocument,
   CustomerLegalDocuments,
   CustomerMeetingRoomStartTimes,

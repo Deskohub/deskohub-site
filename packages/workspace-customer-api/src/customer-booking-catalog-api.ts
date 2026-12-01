@@ -89,6 +89,22 @@ export const CustomerOfferingAddOn = Schema.Struct({
   ),
 }).annotate({ identifier: "CustomerOfferingAddOn" });
 
+/**
+ * When a cowork day stay can be used, Prague HH:mm. An absent `endsAt` means
+ * the whole Prague calendar day (24/7). `upcoming` advertises a scheduled
+ * change taking effect from `effectiveFrom` onward.
+ */
+export const CustomerCoworkDayHours = Schema.Struct({
+  endsAt: Schema.optionalKey(CustomerStartTime),
+  upcoming: Schema.optionalKey(
+    Schema.Struct({
+      effectiveFrom: CustomerPlainDate,
+      endsAt: Schema.optionalKey(CustomerStartTime),
+    })
+  ),
+}).annotate({ identifier: "CustomerCoworkDayHours" });
+export type CustomerCoworkDayHours = typeof CustomerCoworkDayHours.Type;
+
 /** One bookable product at its regular and its advertised price. */
 export const CustomerOffering = Schema.Union([
   Schema.Struct({
@@ -106,14 +122,22 @@ export const CustomerOffering = Schema.Union([
     bookableDates: CustomerBookableDates,
     addOns: Schema.Array(CustomerOfferingAddOn),
     /**
+     * Structured day-stay hours, Prague HH:mm, with any scheduled change.
+     * Optional while servers that don't send it are still deployed.
+     */
+    dayHours: Schema.optionalKey(CustomerCoworkDayHours),
+    /**
      * Present only while the offering can be booked as an overnight stay
      * (`stay: "overnight"`): it starts at `startTime` on the arrival date and
      * ends at `endTime` on the next date, Prague time, at the same price.
+     * When `earliestArrivalDate` is present, overnight arrivals start on that
+     * Prague date.
      */
     overnightStay: Schema.optionalKey(
       Schema.Struct({
         startTime: CustomerStartTime,
         endTime: CustomerStartTime,
+        earliestArrivalDate: Schema.optionalKey(CustomerPlainDate),
       })
     ),
   }),
