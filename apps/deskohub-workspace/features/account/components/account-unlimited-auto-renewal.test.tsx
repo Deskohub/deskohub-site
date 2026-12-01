@@ -14,6 +14,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { formatPlainDate } from "@/shared/utils/date-time-format";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 registerWorkspaceComponentTestEnv();
 const { act, cleanup, fireEvent, render, waitFor } = await import(
@@ -141,14 +142,11 @@ test("shows permanent unavailable copy with support email when cancellation is u
 
   fireEvent.click(view.getByRole("button"));
 
-  await waitFor(() =>
-    expect(alert.textContent).toContain("workspace@deskohub.cz")
-  );
+  const supportEmail = workspaceSiteConstants.contact.infoEmail;
+  await waitFor(() => expect(alert.textContent).toContain(supportEmail));
   expect(
-    view
-      .getByRole("link", { name: "workspace@deskohub.cz" })
-      .getAttribute("href")
-  ).toBe("mailto:workspace@deskohub.cz");
+    view.getByRole("link", { name: supportEmail }).getAttribute("href")
+  ).toBe(`mailto:${supportEmail}`);
   expect(view.getByRole("status").textContent).toContain(nextRenewalOn);
   expect(refresh).not.toHaveBeenCalled();
 });
