@@ -4,6 +4,7 @@ import {
   AdminCustomersRpcHandlers,
   AdminDiscountsRpcHandlers,
   AdminPassesRpcHandlers,
+  AdminPaymentsRpcHandlers,
   WorkspaceBackendLive,
 } from "@deskohub/workspace-backend";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
@@ -42,5 +43,10 @@ test("pass administration starts without Dotypos configuration", async () => {
 
 test("discount administration starts without Dotypos configuration", async () => {
   const exit = await buildsWithoutDotypos(AdminDiscountsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("payment administration starts without Dotypos configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminPaymentsRpcHandlers);
   expect(Exit.isSuccess(exit)).toBe(true);
 });
