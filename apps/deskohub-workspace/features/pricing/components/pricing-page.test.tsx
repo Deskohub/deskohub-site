@@ -59,8 +59,10 @@ mock.module(
   })
 );
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-preview.server",
-  () => ({ isUnlimitedAutoRenewalPreviewEnabled: () => autoRenewalEnabled })
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
+  () => ({
+    isCoworkUnlimitedAutoRenewalEnabled: async () => autoRenewalEnabled,
+  })
 );
 
 type PriceListLoad = (

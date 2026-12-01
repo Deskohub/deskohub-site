@@ -2118,6 +2118,8 @@
   "passGiftMailBuyerOpen": "Zobraziť darček v účte",
   "unlimitedPassStatusPaidTitle": "Tvoje neobmedzené členstvo je zaplatené",
   "unlimitedPassOpenAccess": "Zobraziť dnešný kód",
+  "unlimitedPassViewDetails": "Zobraziť podrobnosti členstva",
+  "unlimitedPassStatusManageAutoRenewal": "Spravovať v Účet → Balíky a členstvo",
   "unlimitedPassEmailBody": "Nižšie nájdeš termín a priestor, na ktoré sa tvoje neobmedzené členstvo vzťahuje.",
   "unlimitedPassGiftMailTitle": "Máš darček: Neobmedzené členstvo",
   "unlimitedPassGiftMailBody": "Neobmedzené členstvo v Deskohub Workspace si vyzdvihni pomocou e-mailovej adresy uvedenej nižšie.",

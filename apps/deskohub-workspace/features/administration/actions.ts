@@ -4,7 +4,7 @@ import {
   AdministrationWorkspaceReservationId,
   CliServiceUnavailable,
 } from "@deskohub/workspace-admin-api";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
 import { recordAdministrationAction } from "@/features/admin-cli/administration-action-record.server";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
@@ -26,9 +26,8 @@ import {
   reservationRestorationStandardSchema,
   reservationWithdrawalSettlementStandardSchema,
 } from "./contracts";
-import { AdministrationCustomerDirectory } from "./customer-directory.service";
-import { describeAdministrationCustomer } from "./customer-identity";
 import { customerSearchQuerySchema } from "./customer-search-query";
+import { searchAdministrationCustomers as searchCustomersWhereTransportPlaces } from "./customer-transport.server";
 import { m } from "./i18n";
 import {
   ReservationAccessAdministration,
@@ -87,21 +86,11 @@ const searchAdministrationCustomersAction = defineAdministrationAction(
     failureCopy,
     schema: customerSearchQuerySchema,
     logInput: false,
-    capabilities: AdministrationCustomerDirectory.Live,
+    capabilities: Layer.empty,
     publicFailure: (_, locale) =>
       m.administrationCustomerSearchUnavailable({}, { locale }),
   },
-  Effect.fn(function* (input) {
-    const directory = yield* AdministrationCustomerDirectory;
-    const { kind, customers } = yield* directory.search(input.query);
-    const now = yield* DateTime.nowAsDate;
-    return {
-      kind,
-      customers: customers.map((customer) =>
-        describeAdministrationCustomer(customer, now)
-      ),
-    };
-  })
+  ({ query }, { locale }) => searchCustomersWhereTransportPlaces(locale, query)
 );
 
 export const searchAdministrationCustomers: typeof searchAdministrationCustomersAction =

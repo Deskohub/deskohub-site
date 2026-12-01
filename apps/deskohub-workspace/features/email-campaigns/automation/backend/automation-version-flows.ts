@@ -1,5 +1,4 @@
 export {
-  type AutomationStepPosition,
   automationRunStepKind,
   automationStepPosition,
   loadAutomationVersionFlows,

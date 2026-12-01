@@ -44,9 +44,10 @@ mock.module(
   })
 );
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-preview.server",
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
   () => ({
-    isUnlimitedAutoRenewalPreviewEnabled: () => autoRenewPreviewEnabled,
+    isCoworkUnlimitedAutoRenewalOpenAfterConnection: async () =>
+      autoRenewPreviewEnabled,
   })
 );
 mock.module("@/features/i18n/server/request-locale", () => ({
