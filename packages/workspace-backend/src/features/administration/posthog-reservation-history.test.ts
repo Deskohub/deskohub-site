@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   mergeReservationHistory,
   PostHogHistoryRuntimeConfig,
@@ -19,22 +19,25 @@ const reservationId = workspaceReservationIdSchema.make("reservation-id");
 describe("PostHog reservation history", () => {
   test("uses a parameterized scoped query and decodes approved fields", async () => {
     let capturedBody: unknown;
-    globalThis.fetch = async (input, init) => {
-      const request =
-        input instanceof Request ? input : new Request(input, init);
-      capturedBody = await request.clone().json();
-      return Response.json({
-        results: [
-          [
-            "payment started",
-            "2026-08-04T12:30:00.000",
-            "event-uuid",
-            "attempt-id",
-            "nexi",
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request ? input : new Request(input, init);
+        capturedBody = await request.clone().json();
+        return Response.json({
+          results: [
+            [
+              "payment started",
+              "2026-08-04T12:30:00.000",
+              "event-uuid",
+              "attempt-id",
+              "nexi",
+            ],
           ],
-        ],
-      });
-    };
+        });
+      },
+      { preconnect: originalFetch.preconnect }
+    );
     const layer = PostHogReservationHistory.Default.pipe(
       Layer.provide(
         Layer.succeed(PostHogHistoryRuntimeConfig, {
@@ -146,6 +149,7 @@ describe("PostHog reservation history", () => {
     const durable = [
       {
         id: "durable-paid",
+        event: { source: "reservation", kind: "payment_completed" } as const,
         title: "Payment received",
         description: "The reservation payment completed.",
         occurredAt: "2026-08-04T12:30:00Z",
@@ -160,6 +164,7 @@ describe("PostHog reservation history", () => {
           items: [
             {
               id: "observed-payment-started",
+              event: { source: "reservation", kind: "payment_started" },
               title: "Payment started",
               description: "An online payment attempt began.",
               occurredAt: "2026-08-04T12:25:00Z",
@@ -167,6 +172,7 @@ describe("PostHog reservation history", () => {
             },
             {
               id: "observed-paid",
+              event: { source: "reservation", kind: "payment_completed" },
               title: "Payment received",
               description: "A completed payment was observed.",
               occurredAt: "2026-08-04T12:30:01Z",

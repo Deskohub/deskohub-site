@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   buildLatePaymentRecoveryTimeline,
   buildLatePaymentTimeline,

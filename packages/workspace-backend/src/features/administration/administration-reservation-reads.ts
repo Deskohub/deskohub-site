@@ -35,6 +35,33 @@ import {
   toIsoString,
   toReservationSummary,
 } from "@deskohub/workspace-backend/features/administration/administration-read-core";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type AdministrationCustomerName,
+  unnamedCustomerDisplayName,
+} from "@deskohub/workspace-domain/features/administration/customer-name";
+import {
+  getAdministrationExternalOrderPageIds,
+  getAdministrationPagination,
+} from "@deskohub/workspace-domain/features/administration/listing";
+import type { AdministrationPaymentTimelineEvent } from "@deskohub/workspace-domain/features/administration/payment-timeline-copy";
+import {
+  degradeProviderRead,
+  failProviderRead,
+  type ProviderReadPolicy,
+  recoverProviderRead,
+} from "@deskohub/workspace-domain/features/administration/provider-read-policy";
+import { getAdministrationReservationDateRange } from "@deskohub/workspace-domain/features/administration/reservation-date-range";
+import { getUniqueReservationId } from "@deskohub/workspace-domain/features/administration/reservation-lookup";
+import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import type { AdministrationReservationTimelineEvent } from "@deskohub/workspace-domain/features/administration/reservation-timeline";
+import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  getReservationAccessName,
+  getRestoredReservationAccess,
+} from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import {
   and,
@@ -49,8 +76,8 @@ import {
   sql,
 } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { equalsAny } from "@/db/equals-any";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { equalsAny } from "../../db/equals-any";
 import {
   contractWithdrawals,
   discountApplications,
@@ -61,50 +88,36 @@ import {
   reservationAccessGrants,
   webhookEvents,
   workspaceReservations,
-} from "@/db/schema";
+} from "../../db/schema";
 import {
   isCustomerOwnAuthor,
   ReservationAuthorDirectory,
-} from "@/features/account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+} from "../account/backend/reservation-author-directory.service";
+import { ReservationInvoiceService } from "../accounting/backend/reservation-invoice.service";
 import {
   isInvoiceReplacedOnRestoration,
   type ReservationInvoiceStanding,
   readReservationInvoiceStanding,
-} from "@/features/accounting/backend/reservation-invoice-standing";
-import type { CheckoutSessionKey } from "@/features/checkout/checkout-identifiers";
-import type { DiscountApplicationId } from "@/features/discounts/persistence-contracts";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import { loadEarlySetupDetails } from "@/features/reservation/backend/early-setup-details";
-import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getDotyposReservationAccessTiming } from "@/features/reservation/backend/workspace-reservation.service";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { canCancelReservation } from "@/features/reservation/reservation-cancellation-policy";
-import { getReservationAccessName } from "@/features/reservation-access";
-import { getRestoredReservationAccess } from "@/features/reservation-access/reservation-access";
-import { toContractWithdrawal } from "@/features/withdrawal/backend/withdrawal.repository";
+} from "../accounting/reservation-invoice-standing";
+import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
+import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
+import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
+import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
+import { canCancelReservation } from "../reservation/reservation-cancellation-policy";
+import { toContractWithdrawal } from "../withdrawal/backend/withdrawal.repository";
+import { toAdministrationWithdrawal } from "./administration-withdrawal";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { nameAdministrationCustomer } from "./customer-identity";
-import {
-  type AdministrationCustomerName,
-  unnamedCustomerDisplayName,
-} from "./customer-name";
 import {
   buildLatePaymentRecoveryTimeline,
   buildLatePaymentTimeline,
   type LatePaymentEventRow,
 } from "./late-payment-timeline";
 import {
-  getAdministrationExternalOrderPageIds,
-  getAdministrationPagination,
-} from "./listing";
-import {
   type AdministrationOrder,
   PaymentAdministrationService,
 } from "./payment-administration.service";
-import type { AdministrationPaymentTimelineEvent } from "./payment-timeline";
 import {
   buildPaymentAttemptTimeline,
   getOrderTimeline,
@@ -114,24 +127,15 @@ import {
   PostHogReservationHistory,
 } from "./posthog-reservation-history";
 import {
-  degradeProviderRead,
-  failProviderRead,
-  type ProviderReadPolicy,
-  recoverProviderRead,
-} from "./provider-read-policy";
-import {
   getEarlySetupOrderCandidates,
   getReservationDate,
   sortByBookedStart,
 } from "./reservation-booked-date";
-import { getAdministrationReservationDateRange } from "./reservation-date-range";
-import { getUniqueReservationId } from "./reservation-lookup.server";
 import { getReservationLookupConditions } from "./reservation-lookup-conditions";
 import {
   type AdministrationReservationOperatorNotice,
   getReservationOperatorNotice,
 } from "./reservation-notices";
-import { getAdministrationReservationProduct } from "./reservation-product";
 import {
   getRestorationRefund,
   type RestorationRefundedPayment,
@@ -141,8 +145,6 @@ import {
   getAdministrationReservationLifecycle,
 } from "./reservation-status";
 import { reservationStatusCondition } from "./reservation-status-condition";
-import type { AdministrationReservationTimelineEvent } from "./reservation-timeline";
-import { toAdministrationWithdrawal } from "./reservation-withdrawal";
 
 const reservationPageSize = 24;
 

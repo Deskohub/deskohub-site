@@ -29,6 +29,13 @@ import {
   makeAdministrationReadCore,
   type ReservationFamilyExclusion,
 } from "@deskohub/workspace-backend/features/administration/administration-read-core";
+import {
+  type AdministrationReservationDetail,
+  type AdministrationReservationExportInput,
+  type AdministrationReservationPage,
+  makeAdministrationReservationReads,
+  type ReservationListInput,
+} from "@deskohub/workspace-backend/features/administration/administration-reservation-reads";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -38,13 +45,6 @@ import type { WorkspaceReservationDetailsMalformedError } from "@/features/reser
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import {
-  type AdministrationReservationDetail,
-  type AdministrationReservationExportInput,
-  type AdministrationReservationPage,
-  makeAdministrationReservationReads,
-  type ReservationListInput,
-} from "./administration-reservation-reads";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import {
   type IPaymentAdministrationService,
@@ -89,7 +89,7 @@ export type {
   AdministrationReservationListInput,
   AdministrationReservationPage,
   AdministrationTimelineItem,
-} from "./administration-reservation-reads";
+} from "@deskohub/workspace-backend/features/administration/administration-reservation-reads";
 
 export class AdministrationService extends Context.Service<
   AdministrationService,

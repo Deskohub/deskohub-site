@@ -1,7 +1,7 @@
-import type { LatePaymentRecoveryState } from "@/db/schema";
-import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { AdministrationTimelineItem } from "./administration.service";
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { LatePaymentRecoveryState } from "../../db/schema";
+import type { AdministrationTimelineItem } from "./administration-reservation-reads";
 
 /** A Nexi webhook that reported payment after Workspace released the reservation. */
 export type LatePaymentEventRow = {
