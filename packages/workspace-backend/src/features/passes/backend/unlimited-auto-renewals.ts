@@ -2,11 +2,15 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, or } from "drizzle-orm";
 import { Effect } from "effect";
-import { WorkspaceDatabase } from "../../../db/database.service";
+import {
+  WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
+} from "../../../db/database.service";
 import {
   unlimitedAutoRenewalAuthorizations as authorizations,
+  customerAccounts,
   orders,
   passPurchases,
   paymentAttempts,
@@ -19,6 +23,7 @@ export const unlimitedRenewalIntentOpen = and(
 );
 
 export const eligibleUnlimitedRenewalSource = and(
+  isNull(customerAccounts.deletedAt),
   eq(passPurchases.product, "unlimited"),
   eq(passPurchases.autoRenew, true),
   eq(passPurchases.buyerAccountId, passPurchases.holderAccountId),
@@ -30,8 +35,44 @@ export const eligibleUnlimitedRenewalSource = and(
   eq(paymentAttempts.refundState, "not_required")
 );
 
+/** Cancels every open Unlimited auto-renewal authorization belonging to an account. */
+export const cancelOpenUnlimitedAutoRenewalsForAccount = (
+  db: WorkspaceDatabaseClient,
+  accountId: CustomerAccountId,
+  cancelledAt: Temporal.Instant
+) => {
+  const ownedAttempt = db
+    .select({ id: paymentAttempts.id })
+    .from(paymentAttempts)
+    .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
+    .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+    .where(
+      and(
+        eq(paymentAttempts.id, authorizations.paymentAttemptId),
+        or(
+          eq(passPurchases.holderAccountId, accountId),
+          eq(passPurchases.buyerAccountId, accountId)
+        )
+      )
+    );
+
+  return db
+    .update(authorizations)
+    .set({ cancelledAt })
+    .where(and(unlimitedRenewalIntentOpen, exists(ownedAttempt)))
+    .pipe(Effect.asVoid);
+};
+
+export type UnlimitedAutoRenewalStopReason = "customer" | "replaced";
+
 export type UnlimitedAutoRenewal = {
   readonly status: "pending" | "cancelled";
+  readonly reason?: UnlimitedAutoRenewalStopReason;
+  readonly nextRenewalOn: PlainDate;
+  readonly amount: Money;
+};
+
+export type ActiveUnlimitedAutoRenewal = {
   readonly nextRenewalOn: PlainDate;
   readonly amount: Money;
 };
@@ -44,6 +85,9 @@ export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
   return db
     .select({
       orderId: passPurchases.id,
+      locale: passPurchases.locale,
+      validUntil: passPurchases.validUntil,
+      accessEndsOn: passPurchases.accessEndsOn,
       paymentAttemptId: authorizations.paymentAttemptId,
       nextRenewalOn: authorizations.nextRenewalOn,
       amountValue: authorizations.amountValue,
@@ -53,6 +97,10 @@ export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
       prepaidSuccessorOrderId: authorizations.prepaidSuccessorOrderId,
     })
     .from(passPurchases)
+    .innerJoin(
+      customerAccounts,
+      eq(customerAccounts.id, passPurchases.holderAccountId)
+    )
     .innerJoin(orders, eq(orders.id, passPurchases.id))
     .innerJoin(
       paymentAttempts,
@@ -80,21 +128,44 @@ export const listUnlimitedAutoRenewals = Effect.fn("listUnlimitedAutoRenewals")(
     const query = yield* ownedUnlimitedAutoRenewals(accountId);
     const rows = yield* query;
     return new Map<OrderId, UnlimitedAutoRenewal>(
-      rows.map((row) => [
-        row.orderId,
-        {
-          status:
-            row.cancelledAt || row.prepaidSuccessorOrderId
-              ? "cancelled"
-              : "pending",
-          nextRenewalOn: row.nextRenewalOn,
-          amount: {
-            value: row.amountValue,
-            exponent: row.amountExponent,
-            currency: row.currency,
+      rows.map((row) => {
+        let reason: UnlimitedAutoRenewalStopReason | undefined;
+        if (row.prepaidSuccessorOrderId) {
+          reason = "replaced";
+        } else if (row.cancelledAt) {
+          reason = "customer";
+        }
+        return [
+          row.orderId,
+          {
+            status: reason ? "cancelled" : "pending",
+            ...(reason && { reason }),
+            nextRenewalOn: row.nextRenewalOn,
+            amount: {
+              value: row.amountValue,
+              exponent: row.amountExponent,
+              currency: row.currency,
+            },
           },
-        },
-      ])
+        ];
+      })
     );
   }
 );
+
+/** Returns the active auto-renewal schedule for a single paid Unlimited order, if any. */
+export const findActiveUnlimitedAutoRenewal = Effect.fn(
+  "findActiveUnlimitedAutoRenewal"
+)(function* (accountId: CustomerAccountId, orderId: OrderId) {
+  const query = yield* ownedUnlimitedAutoRenewals(accountId, orderId);
+  const [row] = yield* query;
+  if (!row || row.cancelledAt || row.prepaidSuccessorOrderId) return undefined;
+  return {
+    nextRenewalOn: row.nextRenewalOn,
+    amount: {
+      value: row.amountValue,
+      exponent: row.amountExponent,
+      currency: row.currency,
+    },
+  } satisfies ActiveUnlimitedAutoRenewal;
+});

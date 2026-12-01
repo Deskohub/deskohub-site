@@ -1,4 +1,4 @@
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getPublicOfferingsStructuredData } from "@/features/checkout/public-offerings-structured-data";
 import type { Locale } from "@/features/i18n";
 import { StructuredData } from "@/shared/components/structured-data";

@@ -2,9 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { NetworkError, NexiService } from "@deskohub/nexi";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, type Duration, Effect, Exit, Layer, Predicate } from "effect";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { unavailableQueue } from "@/shared/backend/queue/memory-queue.test-utils";
 import {
   type EffectTrace,

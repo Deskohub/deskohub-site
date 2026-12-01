@@ -1,5 +1,6 @@
 import { Effect, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
@@ -11,7 +12,7 @@ import {
   type MockPaymentCapability,
   mockHostedPaymentPath,
 } from "./mock-payment-provider";
-import { isMockPaymentEnabled } from "./payment-provider-selection";
+import { paymentProviderSettings } from "./payment-provider-selection";
 
 const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -112,7 +113,11 @@ const handleMockHostedPaymentRoute = defineWorkspaceRoute(
   }
 );
 
-export const mockHostedPaymentRoute = (request: Request) =>
-  isMockPaymentEnabled()
+export const mockHostedPaymentRoute = async (request: Request) =>
+  (
+    await runWorkspaceEffect("checkout.payment-provider-settings")(
+      paymentProviderSettings
+    )
+  ).mockEnabled
     ? handleMockHostedPaymentRoute(request)
-    : Promise.resolve(notFound());
+    : notFound();

@@ -1,12 +1,12 @@
 "use client";
 
+import type { OfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import type { ReservationFormSubmission } from "@/features/reservation/components/reservation-checkout-form";
-import type { OfficeReservationDetails } from "@/features/reservation/office-reservation";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 import { getReservationStartPath } from "@/features/reservation/routes";
 import { publishReservationForm, useQuoteTool } from "./site-tool-catalog";
 import { getModelContext } from "./webmcp-detection";

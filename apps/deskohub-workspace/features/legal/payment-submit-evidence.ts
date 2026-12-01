@@ -1,10 +1,11 @@
 import { makePaymentSubmitLegalEvidence } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-evidence";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import type { Locale } from "@/features/i18n";
 import {
   getLegalDocumentVersion,
+  type LegalDocumentVersionOptions,
   legalDocumentHashAlgorithm,
 } from "./document-version";
-import { getLegalDocumentPath } from "./legal-document-path";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 
 /** The documents a customer accepts when they submit a payment. */
@@ -26,10 +27,11 @@ export type PaymentSubmitLegalDocument = {
 
 const getAcceptedDocument = (
   locale: Locale,
-  documentKey: PaymentSubmitLegalDocumentKey
+  documentKey: PaymentSubmitLegalDocumentKey,
+  options?: LegalDocumentVersionOptions
 ): Omit<PaymentSubmitLegalDocument, "key"> => ({
   path: getLegalDocumentPath(locale, documentKey),
-  hash: getLegalDocumentVersion(locale, documentKey),
+  hash: getLegalDocumentVersion(locale, documentKey, options),
   hashAlgorithm: legalDocumentHashAlgorithm,
 });
 
@@ -38,11 +40,12 @@ const getAcceptedDocument = (
  * evidence records: the terms and conditions, then the operating rules.
  */
 export const getPaymentSubmitLegalDocuments = (
-  locale: Locale
+  locale: Locale,
+  options?: LegalDocumentVersionOptions
 ): ReadonlyArray<PaymentSubmitLegalDocument> =>
   paymentSubmitLegalDocumentKeys.map((key) => ({
     key,
-    ...getAcceptedDocument(locale, key),
+    ...getAcceptedDocument(locale, key, options),
   }));
 
 /**
@@ -55,9 +58,10 @@ export const isCurrentPaymentSubmitLegalAcceptance = (
   acceptedDocuments: ReadonlyArray<{
     readonly key: string;
     readonly hash: string;
-  }>
+  }>,
+  options?: LegalDocumentVersionOptions
 ): boolean => {
-  const current = getPaymentSubmitLegalDocuments(locale);
+  const current = getPaymentSubmitLegalDocuments(locale, options);
   const accepted = new Map(
     acceptedDocuments.map(({ key, hash }) => [key, hash])
   );
@@ -79,13 +83,19 @@ export const getPaymentSubmitLegalEvidence = (
   input: Omit<
     Parameters<typeof makePaymentSubmitLegalEvidence>[0],
     "termsAndConditions" | "operatingRules"
-  >
+  >,
+  options?: LegalDocumentVersionOptions
 ) =>
   makePaymentSubmitLegalEvidence({
     ...input,
     termsAndConditions: getAcceptedDocument(
       input.locale,
-      "terms-and-conditions"
+      "terms-and-conditions",
+      options
     ),
-    operatingRules: getAcceptedDocument(input.locale, "operating-rules"),
+    operatingRules: getAcceptedDocument(
+      input.locale,
+      "operating-rules",
+      options
+    ),
   });

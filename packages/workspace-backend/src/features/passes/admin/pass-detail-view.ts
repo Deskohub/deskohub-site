@@ -18,20 +18,21 @@ const passTableIds = (detail: AdminPassDetail) =>
   ]);
 
 /** Desk names for the given tables; none when Dotypos can't list its tables. */
-const passDeskLabels = (tableIds: ReadonlySet<DeskLabel["tableId"]>) =>
-  Effect.gen(function* () {
-    if (tableIds.size === 0) return [];
-    const dotypos = yield* DotyposService;
-    const tables = yield* dotypos
-      .getTables()
-      .pipe(Effect.orElseSucceed(() => []));
-    return tables.flatMap((table): DeskLabel[] => {
-      const label = table.name?.trim();
-      return label && tableIds.has(table.id)
-        ? [{ tableId: table.id, label }]
-        : [];
-    });
+const passDeskLabels = Effect.fn("passDeskLabels")(function* (
+  tableIds: ReadonlySet<DeskLabel["tableId"]>
+) {
+  if (tableIds.size === 0) return [];
+  const dotypos = yield* DotyposService;
+  const tables = yield* dotypos
+    .getTables()
+    .pipe(Effect.orElseSucceed(() => []));
+  return tables.flatMap((table): DeskLabel[] => {
+    const label = table.name?.trim();
+    return label && tableIds.has(table.id)
+      ? [{ tableId: table.id, label }]
+      : [];
   });
+});
 
 /** A pass as administration shows it, with instants as ISO strings. */
 export const toAdminPassDetailView = (

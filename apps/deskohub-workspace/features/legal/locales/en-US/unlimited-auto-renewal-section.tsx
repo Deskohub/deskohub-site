@@ -38,27 +38,27 @@ export const unlimitedAutoRenewalSection: LegalSection = {
       Prague time (Europe/Prague) on the scheduled renewal date. In the Account,
       cancellation takes effect immediately upon submission; for email to{" "}
       {contactEmail}, the timestamp of receipt in the Europe/Prague time zone is
-      decisive. If a timely notice is processed only after a renewal charge has
-      already been initiated, the Provider cancels the renewed period and
+      decisive. Deleting the Account also cancels active automatic renewal
+      immediately. If a timely notice is processed only after a renewal charge
+      has already been initiated, the Provider cancels the renewed period and
       refunds that renewal charge in full without undue delay. The Provider
       confirms cancellation without undue delay, initiates no further renewal
       charges after cancellation, and access continues through the end of the
       paid period.
     </>,
-    "16.7 The Provider secures capacity for the entire next period before charging. If the agreed service or the specific Reserved Desk cannot be provided, the Provider asks the Client to agree to a suitable alternative or stops renewal without charging for the next period. A different price, a change to a recurring add-on, or a material service change requires the Client's fresh agreement before charging. If the Client buys another Unlimited membership for their own use that covers the scheduled renewal date, the earlier membership stops renewing. Entry packs and memberships bought as gifts for someone else leave the earlier renewal in place. If the earlier membership is still charged for that renewal, the Provider cancels the duplicate renewal period and refunds the charge in full without undue delay. The new membership renews automatically only if the Client authorizes it separately at checkout.",
+    "16.7 The Provider secures capacity for the entire next period before charging. If the agreed service or the specific Reserved Desk cannot be provided, the Provider asks the Client to agree to a suitable alternative or stops renewal without charging for the next period. A different price, a change to a recurring add-on, or a material service change requires the Client's fresh agreement before charging. If the Client buys another Unlimited membership for their own use, or receives a gifted Unlimited membership, that covers the scheduled renewal date, the earlier membership stops renewing. Entry packs and memberships the Client buys as gifts for someone else leave the Client's earlier renewal in place. If the earlier membership is still charged for that renewal, the Provider cancels the duplicate renewal period and refunds the charge in full without undue delay. The new membership renews automatically only if the Client authorizes it separately at checkout.",
     <>
       16.8 If a renewal payment fails, the Provider informs the Client and
       offers a new checkout. The Provider does not retry the unsuccessful charge
       automatically. If the next period is unpaid, access ends when the paid
       period ends. To replace a card, including one that is about to expire, the
       Client must stop renewal and place a new order with the new card. During a
-      paid membership period, Open Space is available each day from 00:00 to
-      17:00 Prague time and Reserved Desk is available around the clock. The
-      Client must use the current access PIN, which changes daily. The Client
-      may leave belongings at their assigned Reserved Desk overnight while paid
-      access continues and must remove them when that access ends, including if
-      renewal fails. If anything is left behind, the Client can arrange
-      collection by writing to{" "}
+      paid membership period, Open Space and Reserved Desk are both available
+      around the clock. The Client must use the current access PIN, which
+      changes daily. The Client may leave belongings at their assigned Reserved
+      Desk overnight while paid access continues and must remove them when that
+      access ends, including if renewal fails. If anything is left behind, the
+      Client can arrange collection by writing to{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href={`mailto:${contactEmail}`}

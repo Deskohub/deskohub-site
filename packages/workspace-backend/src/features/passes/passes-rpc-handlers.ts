@@ -5,6 +5,8 @@ import {
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { ServerAnalytics } from "../../shared/backend/analytics/server-analytics.service";
+import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
   ContainerCalendarResources,
@@ -88,7 +90,17 @@ const resendForCaller = (orderId: OrderId) =>
 
 const cancelForCaller = (orderId: OrderId) =>
   cancelSessionUnlimitedAutoRenewal(orderId).pipe(
-    Effect.provide(Layer.merge(checkoutAccountAuthentication, sections))
+    Effect.provide(
+      Layer.mergeAll(
+        checkoutAccountAuthentication,
+        sections,
+        WorkspaceEmailLayer.pipe(
+          Layer.provide(
+            Layer.succeed(ServerAnalytics, { capture: () => Effect.void })
+          )
+        )
+      )
+    )
   );
 
 /** Tests replace the ledger reads and writes behind the caller's session. */

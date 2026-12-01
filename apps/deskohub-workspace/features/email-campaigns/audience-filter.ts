@@ -16,7 +16,6 @@ export {
   audienceReservationStatusesOf,
   audienceSingleLocale,
   audienceTopLevelClauses,
-  type CountParamsInContext,
   collectAudienceFactRequests,
   compareCount,
   countFactRequest,

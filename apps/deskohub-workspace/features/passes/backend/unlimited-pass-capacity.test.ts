@@ -11,20 +11,20 @@ import {
   type DotyposTable,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import {
+  type PendingPassDayCapacity,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/product-catalog";
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import {
-  type PendingPassDayCapacity,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
 import {
@@ -171,7 +171,7 @@ test("Open Space changes tables by date and keeps the local DST interval", async
   const [firstDay] = plan.days;
   assert(firstDay);
   const { startsAt, endsAt } = firstDay.interval;
-  expect(Temporal.Instant.from(endsAt).since(startsAt).total("hours")).toBe(16);
+  expect(Temporal.Instant.from(endsAt).since(startsAt).total("hours")).toBe(23);
   expect(entered).toEqual(
     plan.days.map(({ serviceDate }) => [
       "reservation-capacity",
@@ -273,7 +273,7 @@ test.each([
   );
 });
 
-test("the selected tier determines availability after the Open Space cutoff on a renewal date", async () => {
+test("keeps Open Space bookable through the evening of a renewal date", async () => {
   const clock = spyOn(Temporal.Now, "instant").mockReturnValue(
     Temporal.Instant.from("2027-03-28T15:00:00Z")
   );
@@ -284,7 +284,7 @@ test("the selected tier determines availability after the Open Space cutoff on a
       startsOn: startDate,
       endsBefore: startDate.add({ days: 1 }),
     }).pipe(Effect.provide(services), Effect.runPromise);
-    expect(matrix["open-space"]).toEqual([]);
+    expect(matrix["open-space"].map(String)).toEqual([startDate.toString()]);
     expect(matrix["reserved-desk"].map(String)).toEqual([startDate.toString()]);
   } finally {
     clock.mockRestore();

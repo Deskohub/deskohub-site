@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import {
+  type ReservationOrderData,
+  reservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Schema } from "effect";
 import type {
   WorkspaceCoworkProductTier,
@@ -10,10 +14,6 @@ import {
 } from "@/features/checkout/reservation-quote-cowork";
 import type { AppliedDiscount, DiscountQuote } from "@/features/discounts";
 import { discountIdSchema } from "@/features/discounts/contracts";
-import {
-  type ReservationOrderData,
-  reservationOrderSchema,
-} from "@/features/reservation/reservation-order";
 import "@/shared/polyfills/temporal";
 import { testEmailAddress } from "@deskohub/test-email";
 import { buildReservationQuote } from "./reservation-quote";

@@ -10,6 +10,15 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  type ReservationBillingSelection,
+  reservationBillingSelectionSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Match, Schema } from "effect";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import {
@@ -27,20 +36,11 @@ import {
 import { PromotionCodeUnavailableError } from "@/features/discounts/errors";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
-import {
   dotyposHoldFixture,
   payableReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import {
-  type ReservationBillingSelection,
-  reservationBillingSelectionSchema,
-} from "@/features/reservation/reservation-billing";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";
@@ -176,7 +176,9 @@ type Harness = {
   readonly enteredCode?: string;
   readonly reprice?: (quote: RepricedPayment["quote"]) => RepricedPayment;
   readonly codeUnavailable?: boolean;
-  /** The bounds of the order's Dotypos reservation; undefined fails the read. */
+  /** The order's Dotypos reservation can't be read. */
+  readonly dotyposUnreadable?: true;
+  /** The bounds of the order's Dotypos reservation, over the hold fixture's. */
   readonly dotyposBounds?: {
     readonly startDate: string;
     readonly endDate: string;
@@ -291,7 +293,7 @@ const runPrepare = (harness: Harness = {}) => {
               })
             ),
           getReservationWithoutCustomer: (id) =>
-            harness.dotyposBounds
+            !harness.dotyposUnreadable
               ? Effect.succeed({
                   ...dotyposHoldFixture(id),
                   ...harness.dotyposBounds,
@@ -608,6 +610,7 @@ describe("CheckoutPaymentRetryService.prepare", () => {
           coffee: true,
         },
       }),
+      dotyposUnreadable: true,
     });
 
     await expect(result).rejects.toBeInstanceOf(PaymentRetryUnavailableError);

@@ -6,6 +6,7 @@ import "@/shared/testing/workspace-test-env";
 import { expect, mock, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
 import { nexiCurrencyOverride } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-currency";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -13,7 +14,6 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";

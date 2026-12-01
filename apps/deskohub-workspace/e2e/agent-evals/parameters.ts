@@ -1,3 +1,8 @@
+import {
+  getOfficeReservationIntervalInput,
+  getOfficeReservationMaximumEndsOn,
+  officeReservationDetailsSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import type { MeetingRoomReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
@@ -5,11 +10,6 @@ import {
   getMeetingRoomReservationDate,
   getMeetingRoomReservationInterval,
 } from "@/features/reservation/meeting-room-reservation-time";
-import {
-  getOfficeReservationIntervalInput,
-  getOfficeReservationMaximumEndsOn,
-  officeReservationDetailsSchema,
-} from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import {
   loadAvailableCoworkDates,

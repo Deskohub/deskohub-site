@@ -1,5 +1,9 @@
 "use server";
 
+import {
+  checkoutOfficeSelectionSchema,
+  reservationCheckoutContactSchema,
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Result, Schema } from "effect";
 import { defaultPhoneRegion, type Locale } from "@/features/i18n";
 import { validateOfficePeople } from "@/features/office/office-people";
@@ -9,10 +13,6 @@ import {
   checkoutOfficeSelectionMaxAge,
   sealCheckoutOfficeSelection,
 } from "@/features/reservation/backend/checkout-contact-return-state";
-import {
-  checkoutOfficeSelectionSchema,
-  reservationCheckoutContactSchema,
-} from "@/features/reservation/reservation-checkout-contact";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";

@@ -10,7 +10,10 @@ import {
   type RepricePassCheckoutInput,
   repricePassCheckout,
 } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
+import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { updateTag } from "next/cache";
@@ -30,10 +33,7 @@ import {
   fulfillPassPurchases,
   liveOrderPaymentHandlers,
 } from "@/features/checkout/backend/payment/order-payment-handlers.service";
-import {
-  configuredPaymentProvider,
-  isMockPaymentEnabled,
-} from "@/features/checkout/backend/payment/payment-provider-selection";
+import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
@@ -43,9 +43,6 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { GoogleCalendarWorkspaceLimitationsLive } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { reservationBillingSelectionSchema } from "@/features/reservation/reservation-billing";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
@@ -55,6 +52,10 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
+import {
+  CoworkUnlimitedAutoRenewalReleaseGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun,
+} from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
 import { passCheckoutTerms } from "./pass-payment-terms.server";
 
@@ -85,7 +86,7 @@ export const unlimitedPurchaseLayer = Layer.mergeAll(
   purchaseLayer,
   WorkspaceDotyposLayer,
   WorkspaceDatabaseAdvisoryLock.Default,
-  GoogleCalendarWorkspaceLimitationsLive,
+  GoogleCalendarWorkspaceLimitationsService.Live,
   WorkspaceReservationRepository.Default.pipe(
     Layer.provide(WorkspaceDatabase.Default)
   )
@@ -138,19 +139,25 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
 /** The release gates and documents every backend step reads. */
-const remoteContext = Effect.map(paymentRelease, (release) => ({
-  release: {
-    coworkPasses: release.coworkPasses,
-    calendarSales: release.calendarSales,
-    customerDiscounts: release.customerDiscounts,
-    discountCodes: release.discountCodes,
-    referrals: release.referrals,
-  },
-  terms: passCheckoutTerms(),
-})).pipe(Effect.provide(ReferralReleaseGateRequest));
-
-const paymentProvider = () =>
-  isMockPaymentEnabled() ? configuredPaymentProvider() : ("nexi" as const);
+const remoteContext = Effect.all({
+  release: paymentRelease,
+  unlimitedAutoRenewalEnabled:
+    CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
+      Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun)
+    ),
+}).pipe(
+  Effect.map(({ release, unlimitedAutoRenewalEnabled }) => ({
+    release: {
+      coworkPasses: release.coworkPasses,
+      calendarSales: release.calendarSales,
+      customerDiscounts: release.customerDiscounts,
+      discountCodes: release.discountCodes,
+      referrals: release.referrals,
+    },
+    terms: passCheckoutTerms(unlimitedAutoRenewalEnabled),
+  })),
+  Effect.provide(ReferralReleaseGateRequest)
+);
 
 const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
   Effect.map(currentRequestHeaders, (headers) =>
@@ -362,6 +369,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
         billing
       ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)))
     : undefined;
+  const provider = yield* checkoutPaymentProviderMode;
   const result: PayResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
@@ -369,7 +377,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
       client.payPassCheckout({
         ...details,
         ...context,
-        provider: paymentProvider(),
+        provider,
         ...(encodedBilling && { billing: encodedBilling }),
         ...(renewalAuthorization && { renewalAuthorization }),
       }),
@@ -398,6 +406,7 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
   preview: Effect.Success<typeof passesBackend>["preview"]
 ) {
   const headers = yield* currentRequestHeaders;
+  const provider = yield* checkoutPaymentProviderMode;
   const refresh = withWorkspaceRpcClient(
     RequestCaller.customer(headers, locale),
     preview,
@@ -405,7 +414,7 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
       client.refreshPassPurchaseStatus({
         orderId,
         viewer,
-        provider: paymentProvider(),
+        provider,
       }),
     "protected-reservation"
   );

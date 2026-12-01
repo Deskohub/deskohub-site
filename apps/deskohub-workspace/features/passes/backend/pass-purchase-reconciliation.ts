@@ -1,5 +1,7 @@
 import "server-only";
 
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import {
   and,
   asc,
@@ -37,9 +39,7 @@ import { PaymentProvidersLive } from "@/features/checkout/backend/payment/paymen
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { providerOrderAbandonmentTimeoutMinutes } from "@/features/checkout/provider-order-abandonment";
 import { endedUnpaidPaymentStates } from "@/features/order";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
-import { reconcileTeamTableHolds } from "@/features/team-table/backend/reconcile-team-table-holds";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { reconcilePassChanges } from "../admin/complete-pass-change";

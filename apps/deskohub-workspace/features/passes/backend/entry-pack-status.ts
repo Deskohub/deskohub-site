@@ -1,10 +1,5 @@
 import "server-only";
 
-export {
-  type EntryPackStatus,
-  loadEntryPackStatus,
-} from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
-
 import {
   type EntryPackStatus,
   loadEntryPackStatus,
@@ -42,7 +37,7 @@ const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
         validUntil: plainDateStringSchema.make(status.validUntil),
       };
     case "paid": {
-      const { gift, ...details } = status;
+      const { gift, autoRenewal, ...details } = status;
       const paid = {
         ...details,
         orderId,
@@ -58,7 +53,18 @@ const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
             claimed: gift.claimed,
             maskedHolderEmail: gift.maskedHolderEmail,
           }
-        : { ...paid, gift: false };
+        : {
+            ...paid,
+            gift: false,
+            ...(autoRenewal && {
+              autoRenewal: {
+                nextRenewalOn: plainDateStringSchema.make(
+                  autoRenewal.nextRenewalOn
+                ),
+                amount: autoRenewal.amount,
+              },
+            }),
+          };
     }
     case "cancelled":
     case "expired":

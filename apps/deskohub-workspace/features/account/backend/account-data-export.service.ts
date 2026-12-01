@@ -6,6 +6,7 @@ import {
   type AccountDataExportUnavailableError,
   failAccountDataExportLoad,
 } from "@deskohub/workspace-backend/features/account/backend/account-data-export-records";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Context, Effect, Layer, type Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
@@ -17,7 +18,6 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { PaymentAttemptRepository } from "@/features/checkout/backend/repositories/payment-attempt.repository";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "@/features/reservation/backend/customer-booked-reservations";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { buildZipArchive } from "@/shared/backend/utils/zip-archive";

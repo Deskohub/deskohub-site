@@ -325,7 +325,7 @@ describe.skipIf(!database)(
       });
     });
 
-    test("an expired event takes no receipt when its stored tier rules the stay out", async () => {
+    test("an expired event of either overnight tier needs its visit to tell the stay", async () => {
       const at = await begin(9);
       const overnightOnly = await activate(
         finishedSend({ product: cowork, stay: "overnight" }),
@@ -359,8 +359,10 @@ describe.skipIf(!database)(
       });
 
       expect(await unprocessedFinishes([openSpace, reservedDesk])).toEqual([]);
-      // Open Space can't be overnight; a Reserved Desk stay needs the visit.
+      // Open Space and Reserved Desk can both be overnight, so each stay
+      // needs its visit.
       expect(await dispositions(overnightOnly)).toEqual({
+        [finishedKey(openSpace)]: "failed",
         [finishedKey(reservedDesk)]: "failed",
       });
     });

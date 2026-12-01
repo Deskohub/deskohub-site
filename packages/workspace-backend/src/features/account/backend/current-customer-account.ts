@@ -399,4 +399,20 @@ export class CurrentCustomerAccount extends Context.Service<
       });
     })
   );
+
+  /**
+   * The standing reading the session through the `CustomerAuthentication`
+   * the caller provides later, such as a customer API request's.
+   */
+  static ForProvidedAuthentication = this.resolvingThrough(
+    CustomerDotyposAdapter.Live
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ReviewAccounts.Live,
+        CustomerAccountLinkRepository.Live,
+        CustomerAccountSections.ForProvidedAuthentication
+      )
+    )
+  );
 }

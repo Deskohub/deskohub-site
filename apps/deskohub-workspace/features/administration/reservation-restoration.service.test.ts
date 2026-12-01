@@ -20,6 +20,11 @@ import {
 } from "@deskohub/dotypos";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+  WorkspaceReservationSessionTakenError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Data, Effect, Layer, Logger, References } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
@@ -32,11 +37,6 @@ import {
 } from "@/features/checkout/backend/payment/payment-refund.service";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { checkoutSessionKeySchema } from "@/features/checkout/checkout-identifiers";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-  WorkspaceReservationSessionTakenError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   WorkspaceReservationDetailsError,
   WorkspaceReservationService,
@@ -58,7 +58,7 @@ import type { RestorationRefundAttempt } from "./reservation-restoration-refund"
 // getRestorationBooking is a plain function, so the test swaps it per case and
 // otherwise delegates, keeping every other importer on the real one.
 const restorationBookingModule = await import(
-  "@/features/checkout/backend/reservation/restoration-booking"
+  "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking"
 );
 const realGetRestorationBooking =
   restorationBookingModule.getRestorationBooking;
@@ -66,7 +66,7 @@ let getRestorationBooking:
   | typeof restorationBookingModule.getRestorationBooking
   | undefined;
 mock.module(
-  "@/features/checkout/backend/reservation/restoration-booking",
+  "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking",
   () => ({
     ...restorationBookingModule,
     getRestorationBooking: (

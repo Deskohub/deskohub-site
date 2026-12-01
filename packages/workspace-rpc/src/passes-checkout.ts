@@ -361,6 +361,13 @@ const PassPurchaseStatus = Schema.Union([
         maskedHolderEmail: Schema.optionalKey(Schema.String),
       })
     ),
+    /** Active automatic renewal schedule for a paid Unlimited pass bought for oneself. */
+    autoRenewal: Schema.optionalKey(
+      Schema.Struct({
+        nextRenewalOn: plainDate,
+        amount: Money,
+      })
+    ),
   }),
   Schema.Struct({
     status: Schema.Literal("pending"),

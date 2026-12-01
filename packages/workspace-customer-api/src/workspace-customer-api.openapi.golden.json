@@ -7078,7 +7078,7 @@
       "CustomerCoworkStay": {
         "type": "string",
         "enum": ["day", "overnight"],
-        "description": "day (the arrival date's Prague calendar day) or overnight (noon on the arrival date to noon the next date, Prague time). Reserved Desk only."
+        "description": "day (the arrival date's Prague calendar day) or overnight (noon on the arrival date to noon the next date, Prague time). Open Space and Reserved Desk only."
       },
       "CustomerBookableCoworkTier": {
         "type": "string",
@@ -8697,6 +8697,9 @@
                 },
                 "required": ["startTime", "endTime"],
                 "additionalProperties": false
+              },
+              "dayHours": {
+                "$ref": "#/components/schemas/CustomerCoworkDayHours"
               }
             },
             "required": [
@@ -12354,6 +12357,28 @@
           }
         },
         "required": ["advertisedOn", "bookableDates", "offerings"],
+        "additionalProperties": false
+      },
+      "CustomerCoworkDayHours": {
+        "type": "object",
+        "properties": {
+          "endsAt": {
+            "$ref": "#/components/schemas/CustomerStartTime"
+          },
+          "upcoming": {
+            "type": "object",
+            "properties": {
+              "effectiveFrom": {
+                "$ref": "#/components/schemas/CustomerPlainDate"
+              },
+              "endsAt": {
+                "$ref": "#/components/schemas/CustomerStartTime"
+              }
+            },
+            "required": ["effectiveFrom"],
+            "additionalProperties": false
+          }
+        },
         "additionalProperties": false
       }
     },

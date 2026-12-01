@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
+import { getBookedSelection } from "@deskohub/workspace-backend/features/reservation/booked-selection";
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -10,7 +11,6 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
-import { getBookedSelection } from "@/features/reservation/booked-selection";
 import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 

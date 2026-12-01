@@ -1,8 +1,9 @@
+import type { LegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
+import { isCoworkUnlimitedAutoRenewalEnabled } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
 import { getServedLegalDocument } from "../content.server";
 import { keepLegalLinksInApp } from "../in-app-legal-links";
-import type { LegalDocumentKey } from "../legal-document-path";
 import { LegalDocumentSections } from "./legal-document-sections";
 
 type InAppLegalPageProps = {
@@ -15,8 +16,15 @@ type InAppLegalPageProps = {
  * page's text and date on plain paper, without the site's header, footer and
  * eyebrow card. Links to other legal documents stay in this variant.
  */
-export function InAppLegalPage({ locale, documentKey }: InAppLegalPageProps) {
-  const document = getServedLegalDocument(locale, documentKey);
+export async function InAppLegalPage({
+  locale,
+  documentKey,
+}: InAppLegalPageProps) {
+  const unlimitedAutoRenewalEnabled =
+    await isCoworkUnlimitedAutoRenewalEnabled();
+  const document = getServedLegalDocument(locale, documentKey, {
+    unlimitedAutoRenewalEnabled,
+  });
   const sections = document.sections.map((section) => ({
     heading: section.heading,
     body: section.body.map(keepLegalLinksInApp),

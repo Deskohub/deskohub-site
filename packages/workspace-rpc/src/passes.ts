@@ -79,7 +79,10 @@ const unlimitedSummary = {
           currency: Schema.String,
         }),
       }),
-      Schema.Struct({ status: Schema.Literals(["cancelled", "unavailable"]) }),
+      Schema.Struct({
+        status: Schema.Literals(["cancelled", "unavailable"]),
+        reason: Schema.optionalKey(Schema.Literals(["customer", "replaced"])),
+      }),
     ])
   ),
 };

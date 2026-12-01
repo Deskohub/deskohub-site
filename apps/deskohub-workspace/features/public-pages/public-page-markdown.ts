@@ -1,6 +1,6 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import { aiAssistantsPageMarkdown } from "@/features/ai-assistants/ai-assistants-page-markdown";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { contactPageMarkdown } from "@/features/contact/contact-page-markdown";
 import { coworkReservationPageMarkdown } from "@/features/cowork/cowork-reservation-page-markdown";
 import { coworkingPageMarkdown } from "@/features/cowork/coworking-page-markdown";
@@ -48,6 +48,8 @@ export interface PublicPageMarkdownSources {
   readonly saleBanner: Effect.Effect<LandingPageSaleBannerContent | undefined>;
   /** Pass purchase options shown on the pricing page while released. */
   readonly pricingPasses?: { readonly offersAutoRenewal: boolean };
+  /** Whether legal pages include the Unlimited Pass automatic renewal terms. */
+  readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
 export interface PublicPageMarkdown {
@@ -61,7 +63,12 @@ export interface PublicPageMarkdown {
 
 const legalPage = (documentKey: LegalDocumentKey): PublicPageMarkdown => ({
   topic: "legal",
-  render: (locale) => Effect.succeed(legalPageMarkdown(locale, documentKey)),
+  render: (locale, sources) =>
+    Effect.succeed(
+      legalPageMarkdown(locale, documentKey, {
+        unlimitedAutoRenewalEnabled: sources.unlimitedAutoRenewalEnabled,
+      })
+    ),
 });
 
 const reservationPage = (

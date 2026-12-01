@@ -5,10 +5,16 @@ import {
   DotyposService,
   type RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
+import { getRestorationBooking } from "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking";
 import {
   type ReservationRecord,
   toReservationRecord,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+  type WorkspaceReservationSessionTakenError,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import {
   Context,
@@ -28,7 +34,6 @@ import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accou
 import type { AdministrationActor } from "@/features/administrators/administration-source";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
-import { getRestorationBooking } from "@/features/checkout/backend/reservation/restoration-booking";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { baseLocale } from "@/features/i18n";
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
@@ -36,11 +41,6 @@ import {
   type ReservationAuditAttempt,
   startReservationAudit,
 } from "@/features/reservation/backend/reservation-audit";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-  type WorkspaceReservationSessionTakenError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   getDotyposReservationAccessTiming,
   WorkspaceReservationService,

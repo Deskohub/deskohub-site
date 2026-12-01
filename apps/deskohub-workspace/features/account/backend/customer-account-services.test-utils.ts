@@ -46,7 +46,9 @@ export const fakeAccountServiceStores = async (
     browserAccount = accountId;
   };
 
-  const linksModule = await import("./customer-account-link.repository");
+  const linksModule = await import(
+    "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository"
+  );
   class TestCustomerAccountLinkRepository extends linksModule.CustomerAccountLinkRepository {
     static override Live = Layer.mock(
       linksModule.CustomerAccountLinkRepository,
@@ -61,13 +63,16 @@ export const fakeAccountServiceStores = async (
       }
     );
   }
-  mock.module("./customer-account-link.repository", () => ({
-    ...linksModule,
-    CustomerAccountLinkRepository: TestCustomerAccountLinkRepository,
-  }));
+  mock.module(
+    "@deskohub/workspace-backend/features/account/backend/customer-account-link.repository",
+    () => ({
+      ...linksModule,
+      CustomerAccountLinkRepository: TestCustomerAccountLinkRepository,
+    })
+  );
 
   const reviewAccountsModule = await import(
-    "@/features/review-accounts/backend/review-accounts.repository"
+    "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository"
   );
   class TestReviewAccounts extends reviewAccountsModule.ReviewAccounts {
     static override Live = Layer.mock(reviewAccountsModule.ReviewAccounts, {
@@ -75,11 +80,13 @@ export const fakeAccountServiceStores = async (
     });
   }
   mock.module(
-    "@/features/review-accounts/backend/review-accounts.repository",
+    "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository",
     () => ({ ...reviewAccountsModule, ReviewAccounts: TestReviewAccounts })
   );
 
-  const advisoryLockModule = await import("@/db/postgres-advisory-lock");
+  const advisoryLockModule = await import(
+    "@deskohub/workspace-backend/db/postgres-advisory-lock"
+  );
   const recordLock = <A, E, R>(
     key: readonly [string, string],
     effect: Effect.Effect<A, E, R>
@@ -98,12 +105,14 @@ export const fakeAccountServiceStores = async (
       }
     );
   }
-  mock.module("@/db/postgres-advisory-lock", () => ({
+  mock.module("@deskohub/workspace-backend/db/postgres-advisory-lock", () => ({
     ...advisoryLockModule,
     WorkspaceDatabaseAdvisoryLock: TestWorkspaceDatabaseAdvisoryLock,
   }));
 
-  const dotyposModule = await import("./customer-dotypos-adapter.service");
+  const dotyposModule = await import(
+    "@deskohub/workspace-backend/features/account/backend/customer-dotypos-adapter.service"
+  );
   const linkedProfile: CustomerProfile = {
     firstName: "Ada",
     lastName: "Lovelace",
@@ -119,10 +128,13 @@ export const fakeAccountServiceStores = async (
         }),
     });
   }
-  mock.module("./customer-dotypos-adapter.service", () => ({
-    ...dotyposModule,
-    CustomerDotyposAdapter: TestCustomerDotyposAdapter,
-  }));
+  mock.module(
+    "@deskohub/workspace-backend/features/account/backend/customer-dotypos-adapter.service",
+    () => ({
+      ...dotyposModule,
+      CustomerDotyposAdapter: TestCustomerDotyposAdapter,
+    })
+  );
 
   mock.module("@/features/account/server/auth.server", () => ({
     auth: {

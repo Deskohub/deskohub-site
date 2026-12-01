@@ -568,6 +568,7 @@ describe.skipIf(!testDatabase)(
           tier: "Open Space",
           boughtForYou: false,
           period: expect.any(String),
+          endsOn: expect.any(String),
           statusPath: `/en-US/reservation/status/${passId}`,
           seating: { kind: "shared" },
           status: "active",

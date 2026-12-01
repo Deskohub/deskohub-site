@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Schema } from "effect";
 import {
   workspaceCoworkCurrentTiers,
@@ -8,7 +9,6 @@ import {
   type BookingSelectionInput,
   resolveBookingQuoteSelection,
 } from "@/features/reservation/backend/booking-selection";
-import { AgentToolError } from "./agent-tool-error";
 import {
   coworkStayArgument,
   quoteSelectionFields,
