@@ -1,5 +1,6 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { EmailMessage, EmailRecipient } from "@deskohub/email";
+import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
 import { Data, Effect, Match } from "effect";
 import { isValidElement } from "react";
 import { Text } from "react-email";
@@ -15,7 +16,6 @@ import type {
   CampaignPurpose,
   CampaignTemplateKey,
 } from "./body/campaign-content";
-import { campaignTemplates } from "./body/campaign-templates";
 import {
   campaignEmailKind,
   campaignTestEmailCategory,
