@@ -6,7 +6,7 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Effect, Layer, Schema } from "effect";
 import { updateTag } from "next/cache";
-import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
+import { capturePaymentAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/captured-payment-analytics";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
 import {
   configuredPaymentProvider,

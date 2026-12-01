@@ -109,7 +109,7 @@ const captureAnalytics = mock((_events: readonly unknown[]) =>
   Effect.succeed(undefined)
 );
 mock.module(
-  "@/features/checkout/backend/analytics/captured-payment-analytics.server",
+  "@deskohub/workspace-backend/features/checkout/backend/analytics/captured-payment-analytics",
   () => ({ capturePaymentAnalytics: captureAnalytics })
 );
 const handlersModule = await import(

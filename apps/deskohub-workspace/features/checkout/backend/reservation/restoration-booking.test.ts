@@ -35,7 +35,7 @@ import {
   instantStringSchema,
   plainDateStringSchema,
 } from "@/shared/utils/temporal";
-import { getRestorationBooking } from "./restoration-booking";
+import { getRestorationBooking } from "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking";
 
 const reservationId = workspaceReservationIdSchema.make("restored-reservation");
 const paymentAttemptId = paymentAttemptIdSchema.make("restored-payment");

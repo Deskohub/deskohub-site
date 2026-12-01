@@ -10,7 +10,7 @@ import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-uti
 import { instantStringSchema } from "@/shared/utils/temporal";
 import { buildCheckoutPayPath } from "./checkout-pay-url";
 import { PayState } from "./pay-state";
-import { acceptPayStatePriceChange } from "./pay-state-price-acceptance";
+import { acceptPayStatePriceChange } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance";
 import {
   sealSyntheticPayStateToken,
   syntheticChangedKeys,

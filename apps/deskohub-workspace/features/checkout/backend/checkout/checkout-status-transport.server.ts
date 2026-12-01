@@ -2,7 +2,7 @@ import "server-only";
 
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { Effect, Schema } from "effect";
-import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
+import { capturePaymentAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/captured-payment-analytics";
 import {
   configuredPaymentProvider,
   isMockPaymentEnabled,

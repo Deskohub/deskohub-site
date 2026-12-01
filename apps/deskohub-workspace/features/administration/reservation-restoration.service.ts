@@ -28,7 +28,7 @@ import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accou
 import type { AdministrationActor } from "@/features/administrators/administration-source";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
-import { getRestorationBooking } from "@/features/checkout/backend/reservation/restoration-booking";
+import { getRestorationBooking } from "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { baseLocale } from "@/features/i18n";
 import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";

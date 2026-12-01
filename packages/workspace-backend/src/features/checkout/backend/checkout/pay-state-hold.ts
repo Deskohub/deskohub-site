@@ -1,6 +1,11 @@
 import { Effect } from "effect";
 import { CheckoutUnavailableError } from "./checkout-unavailable";
-import type { PayStateWithHoldExpiry, SignedPayState } from "./pay-state";
+import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
+import {
+  PayState,
+  type PayStateWithHoldExpiry,
+  type SignedPayState,
+} from "./pay-state";
 import { withPayStateHoldExpiry } from "./pay-state-hold-deadline";
 
 /**
@@ -42,4 +47,18 @@ export const loadPayStateHoldExpiryWith = Effect.fn("payState.loadHoldExpiry")(
     }
     return withPayStateHoldExpiry(state, { reservationHoldExpiresAt });
   }
+);
+
+/** Loads a Pay state's hold deadline from the stored reservation when needed. */
+export const loadPayStateHoldExpiry = Effect.fnUntraced(function* (
+  state: SignedPayState
+) {
+  const reservations = yield* WorkspaceReservationRepository;
+  return yield* loadPayStateHoldExpiryWith(state, reservations.findById);
+});
+
+/** Opens a Pay state token with its hold deadline. */
+export const openPayStateWithHoldExpiry = Effect.fn("payState.openHeld")(
+  (token: string) =>
+    PayState.open(token).pipe(Effect.flatMap(loadPayStateHoldExpiry))
 );

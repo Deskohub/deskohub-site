@@ -3,7 +3,7 @@ import "server-only";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import { Effect, Option, type Schema } from "effect";
 import { revalidateTag } from "next/cache";
-import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
+import { capturePaymentAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/captured-payment-analytics";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";

@@ -36,6 +36,6 @@ export {
 } from "./pay-state-author";
 export { getPayStateCheckoutView } from "./pay-state-checkout-view";
 export { openPayStateWithHoldExpiry } from "./pay-state-hold";
-export { acceptPayStatePriceChange } from "./pay-state-price-acceptance";
+export { acceptPayStatePriceChange } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance";
 export { PayableCheckout } from "./payable-checkout.service";
 export { getPaymentReturnDestination } from "./payment-return-destination";
