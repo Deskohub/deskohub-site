@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getReviewSampleReservations } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-reservation";
 import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect, Layer, Option } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -20,7 +21,6 @@ import {
   ReviewSandbox,
   type ReviewSandboxHoldRequest,
 } from "./review-sandbox.service";
-import { getReviewSampleReservations } from "./review-sandbox-reservation";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 

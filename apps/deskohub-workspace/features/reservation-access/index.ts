@@ -5,6 +5,5 @@ export {
 export type { ReservationAccessGrant } from "./reservation-access";
 export {
   getReservationAccessName,
-  isReservationAccessProvisioningStale,
   reservationAccessProvisioningStaleAfterMilliseconds,
 } from "./reservation-access";

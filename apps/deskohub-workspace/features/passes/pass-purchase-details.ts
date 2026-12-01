@@ -1,29 +1,13 @@
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  type PassPurchaseBuyer,
+  unlimitedGiftRecipientNameMaxLength,
+  unlimitedGiftRecipientNameSchema,
+} from "@deskohub/workspace-domain/features/passes/pass-purchase-details";
 import { Schema } from "effect";
 import { updateCustomerProfileSchema } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-
-export type PassPurchaseBuyer =
-  | { readonly kind: "signed-out" }
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "profile-required"; readonly email: string }
-  | { readonly kind: "linked"; readonly name: string; readonly email: string };
-
-export const unlimitedGiftRecipientNameMaxLength = 100;
-
-export const unlimitedGiftRecipientNameSchema = (locale: Locale) =>
-  Schema.Trim.check(
-    Schema.isNonEmpty({
-      message: m.unlimitedPassRecipientNameRequired({}, { locale }),
-    }),
-    Schema.isMaxLength(unlimitedGiftRecipientNameMaxLength, {
-      message: m.contactValidationNameMaximum(
-        { max: unlimitedGiftRecipientNameMaxLength },
-        { locale }
-      ),
-    })
-  );
 
 export const missingUnlimitedGiftRecipientName = (
   input: { readonly holderEmail?: string; readonly recipientName?: string },
@@ -52,3 +36,9 @@ export const passPurchaseDetailsSchema = (
         : undefined
     )
   );
+
+export {
+  type PassPurchaseBuyer,
+  unlimitedGiftRecipientNameMaxLength,
+  unlimitedGiftRecipientNameSchema,
+};

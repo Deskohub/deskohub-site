@@ -1,7 +1,3 @@
-import { withPreviewBackendDeadline } from "@/shared/rpc/workspace-backend-preview.server";
-import "@/shared/polyfills/temporal";
-import "@/shared/testing/workspace-test-env";
-
 import { describe, expect, type Mock, mock, test } from "bun:test";
 import type { GoogleCalendarEvent } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
@@ -37,6 +33,7 @@ import {
   withActionDeadline,
   workspaceActionDeadline,
 } from "@/shared/backend/workspace-action";
+import { withPreviewBackendDeadline } from "@/shared/rpc/workspace-backend-preview.server";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
@@ -66,6 +63,8 @@ import {
   syntheticPayStateOrderId,
   withoutPayStateHoldExpiry,
 } from "./signed-pay-state.test-utils";
+import "@/shared/polyfills/temporal";
+import "@/shared/testing/workspace-test-env";
 
 mock.module("server-only", () => ({}));
 

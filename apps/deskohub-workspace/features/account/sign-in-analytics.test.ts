@@ -15,7 +15,7 @@ import {
 } from "@/features/cookie-consent/analytics-events";
 import { bindVisitorConsentRevision } from "@/features/cookie-consent/visitor-consent";
 import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 
 const completionStorageKey = "deskohub:account-sign-in-completion";
 const consentCookie = `cc_cookie=${savedConsentCookieValue({ categories: ["necessary", "analytics"] })}; path=/`;

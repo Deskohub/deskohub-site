@@ -5,12 +5,6 @@ import { AccountingStorage } from "./accounting-storage";
 import { InvoiceCancellationNotices } from "./invoice-cancellation-notices";
 import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.repository";
 
-export type {
-  InvoiceCancellationOutcome,
-  InvoiceCancellationPlan,
-  ReservationInvoiceRecording,
-} from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
-
 export class InvoiceCancellationService extends InvoiceCancellationServiceTag {
   static Live = this.Default.pipe(
     Layer.provide(

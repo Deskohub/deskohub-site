@@ -7,6 +7,7 @@ import {
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
+import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import {
   type BookedWorkspaceReservation,
   ReservationBookingDetails,
@@ -37,7 +38,6 @@ import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { applyPackAdjustment } from "../admin/apply-pass-adjustment";
 import { consumeEntryPackClaim } from "./entry-pack-redemption";
-import { EntryPackWithdrawals } from "./entry-pack-withdrawals";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "entry_pack_withdrawals"
