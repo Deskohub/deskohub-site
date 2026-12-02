@@ -173,7 +173,7 @@ export function SignInCodeStep({
                   index={slot}
                   className={cn(
                     "relative flex h-14 w-full items-center justify-center rounded-xl border bg-white text-2xl font-semibold tabular-nums text-navy-blue transition data-active:z-10 data-active:border-burned-orange data-active:ring-2 data-active:ring-burned-orange/70 data-[fake-caret]:after:h-6 data-[fake-caret]:after:w-px data-[fake-caret]:after:animate-caret-blink data-[fake-caret]:after:bg-navy-blue",
-                    invalid ? "border-danger/70" : "border-navy-blue/45"
+                    invalid ? "border-account-danger/70" : "border-navy-blue/45"
                   )}
                 />
               ))}
@@ -192,7 +192,7 @@ export function SignInCodeStep({
           {
             neutral: "text-navy-blue/68",
             success: "text-aquamarine-ink",
-            error: "text-danger",
+            error: "text-account-danger",
           }[statusTone]
         )}
       >

@@ -434,7 +434,7 @@ function WithdrawalStatementForm({
               />
               {nameError && (
                 <p
-                  className="text-sm font-medium text-danger"
+                  className="text-sm font-medium text-admin-danger"
                   id="withdrawal-name-error"
                 >
                   {m.withdrawalConfirmNameRequired({}, { locale })}
@@ -507,7 +507,7 @@ function WithdrawalStatementForm({
         </p>
 
         <p
-          className="empty:hidden text-sm font-medium text-danger"
+          className="empty:hidden text-sm font-medium text-admin-danger"
           role="alert"
         >
           {!pending && submitError}

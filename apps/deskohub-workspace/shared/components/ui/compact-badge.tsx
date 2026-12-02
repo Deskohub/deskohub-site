@@ -4,7 +4,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { cn } from "@/shared/utils";
 
 /** Class names that shrink a `Badge` to sit inside a tab or a dense row. */
-const compactBadgeVariants = cva("px-1.5 py-0 text-(length:--text-2xs)", {
+const compactBadgeVariants = cva("px-1.5 py-0 text-(length:--text-admin-2xs)", {
   variants: { font: { sans: "", mono: "font-mono" } },
   defaultVariants: { font: "sans" },
 });

@@ -187,7 +187,7 @@ export function AccountShell({
       navigation={
         <nav
           aria-label={m.accountNavigationLabel({}, { locale })}
-          className="-mx-4 min-w-0 rounded-none border-0 bg-white p-0 sm:-mx-6 md:mx-0 md:rounded-panel md:border md:border-line md:p-4"
+          className="-mx-4 min-w-0 rounded-none border-0 bg-white p-0 sm:-mx-6 md:mx-0 md:rounded-account-panel md:border md:border-line md:p-4"
         >
           <div className="md:hidden">
             <fieldset

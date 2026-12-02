@@ -91,7 +91,7 @@ function SyntheticContent({
       aria-labelledby="account-sticky-content-heading"
       data-account-sticky-content
       className={cn(
-        "rounded-panel border border-line bg-white/76 p-6",
+        "rounded-account-panel border border-line bg-white/76 p-6",
         variant === "tall" ? "min-h-400" : "min-h-80"
       )}
     >

@@ -150,14 +150,14 @@ export function AnalyticsPreferenceRow({
           )}
           {isExecuting && <p>{m.analyticsPreferenceSaving({}, { locale })}</p>}
           {feedback === "saved" && (
-            <p className="text-success">
+            <p className="text-admin-success">
               {m.analyticsPreferenceSaved({}, { locale })}
             </p>
           )}
         </div>
         <div role="alert">
           {feedback === "error" && (
-            <p className="text-danger">
+            <p className="text-admin-danger">
               {m.analyticsPreferenceSaveError({}, { locale })}
             </p>
           )}

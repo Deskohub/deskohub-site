@@ -556,7 +556,7 @@ function CompactReservationItem({
             </span>
             {dateTile ? (
               <>
-                <span className="max-w-full break-words text-2xs font-semibold uppercase leading-3 text-subtle-foreground">
+                <span className="max-w-full break-words text-account-2xs font-semibold uppercase leading-3 text-subtle-foreground">
                   {dateTile.month}
                 </span>
                 <span className="text-lg font-bold leading-5 text-navy-blue">
@@ -564,7 +564,7 @@ function CompactReservationItem({
                 </span>
               </>
             ) : (
-              <span className="break-words text-2xs font-semibold uppercase leading-3 text-subtle-foreground">
+              <span className="break-words text-account-2xs font-semibold uppercase leading-3 text-subtle-foreground">
                 {m.accountFeatureUnavailable({}, { locale })}
               </span>
             )}

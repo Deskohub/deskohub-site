@@ -12,7 +12,7 @@ function DangerFormMessage({
 }: React.ComponentProps<typeof FormMessage>) {
   return (
     <FormMessage
-      className={cn("font-normal text-danger", className)}
+      className={cn("font-normal text-account-danger", className)}
       {...props}
     />
   );

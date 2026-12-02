@@ -89,7 +89,10 @@ export function PasskeyPromptDialog({
               </li>
             ))}
           </ul>
-          <div aria-live="polite" className="mt-4 min-h-5 text-sm text-danger">
+          <div
+            aria-live="polite"
+            className="mt-4 min-h-5 text-sm text-account-danger"
+          >
             {failed && m.accountPasskeyCreateFailed({}, { locale })}
           </div>
           <div className="mt-2 flex flex-col gap-2">

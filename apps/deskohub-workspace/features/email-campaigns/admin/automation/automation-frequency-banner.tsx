@@ -17,7 +17,7 @@ export function AutomationFrequencyBanner({
   return (
     frequency.firesMoreThanHourly && (
       <div
-        className="flex items-start gap-3 rounded-xl border-2 border-danger bg-danger-surface px-4 py-4 text-danger-ink"
+        className="flex items-start gap-3 rounded-xl border-2 border-admin-danger bg-admin-danger-surface px-4 py-4 text-danger-ink"
         role="note"
       >
         <TriangleAlert aria-hidden className="mt-0.5 size-6 shrink-0" />

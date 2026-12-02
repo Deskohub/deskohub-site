@@ -133,7 +133,7 @@ describe("sign-in code step", () => {
       expect(status().textContent).toBe(
         m.accountSignInAutomatedRequest({}, { locale: stepLocale })
       );
-      expect(status().classList.contains("text-danger")).toBe(true);
+      expect(status().classList.contains("text-account-danger")).toBe(true);
     }
   );
 

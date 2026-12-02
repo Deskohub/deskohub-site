@@ -290,7 +290,7 @@ function AresLookupStatus({ locale, aresLookup }: ProfileBillingFieldsProps) {
           aresLookup.state.status === "invalid-ico" ||
           aresLookup.state.status === "not-found" ||
           aresLookup.state.status === "unavailable"
-            ? "text-danger"
+            ? "text-account-danger"
             : "text-success-ink"
         }
       >

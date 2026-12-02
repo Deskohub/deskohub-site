@@ -75,14 +75,14 @@ export function LegalScreen({
           >
             {m.legalScreenExportTitle({}, { locale })}
           </h3>
-          <p className="mt-1 break-words text-base leading-6 text-ink-muted">
+          <p className="mt-1 break-words text-base leading-6 text-account-ink-muted">
             {m.legalScreenExportDescription({}, { locale })}
           </p>
           <AccountDataExport
             href={getAccountDataExportPath(locale)}
             locale={locale}
           />
-          <p className="mt-4 break-words text-sm leading-5 text-ink-muted">
+          <p className="mt-4 break-words text-sm leading-5 text-account-ink-muted">
             {m.legalScreenExportOmissions({}, { locale })}
           </p>
           <p className="mt-2 text-sm leading-5">

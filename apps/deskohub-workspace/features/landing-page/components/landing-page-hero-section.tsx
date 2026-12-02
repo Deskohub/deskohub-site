@@ -163,7 +163,7 @@ function Background({ locale }: { readonly locale: Locale }) {
       <div className="absolute inset-0 bg-hero-vignette" />
       <div className="absolute inset-0 bg-hero-glow" />
       <div className="absolute right-0 top-28 size-56 translate-x-1/4 rotate-45 rounded-5xl border border-white/10 bg-burned-orange/50 shadow-burned-orange-glow" />
-      <div className="absolute right-28 top-30 size-20 rotate-45 rounded-panel border border-white/12 bg-burned-orange/50" />
+      <div className="absolute right-28 top-30 size-20 rotate-45 rounded-site-panel border border-white/12 bg-burned-orange/50" />
       <div className="absolute -left-18 top-[55%] h-30 w-40 -translate-y-1/2 text-sunset-yellow/60">
         <LandingPageHexagon />
       </div>

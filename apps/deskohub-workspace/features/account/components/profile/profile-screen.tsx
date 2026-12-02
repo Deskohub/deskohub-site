@@ -85,10 +85,10 @@ export function ProfileScreen({
       <div className="flex min-w-0 flex-col gap-5 @xl:flex-row @xl:items-start">
         {avatar}
         <div className="min-w-0">
-          <p className="break-words text-2xl font-semibold leading-tight text-ink-strong">
+          <p className="break-words text-2xl font-semibold leading-tight text-account-ink-strong">
             {displayName}
           </p>
-          <span className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent-surface px-2.5 py-1 text-sm font-semibold text-accent-ink">
+          <span className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent-surface px-2.5 py-1 text-sm font-semibold text-account-accent-ink">
             <Check aria-hidden="true" className="size-4 shrink-0" />
             <span className="break-words">
               {m.accountProfileScreenVerifiedEmail({}, { locale })}
@@ -110,7 +110,7 @@ export function ProfileScreen({
           >
             {m.accountProfileEmailLabel({}, { locale })}
           </legend>
-          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-field-border bg-surface-muted px-3 py-2 text-base leading-6 text-ink-strong">
+          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-field-border bg-surface-muted px-3 py-2 text-base leading-6 text-account-ink-strong">
             <span className="min-w-0 flex-1 break-all">{email}</span>
             <EmailVerificationStatus emailVerified={true} locale={locale} />
           </div>

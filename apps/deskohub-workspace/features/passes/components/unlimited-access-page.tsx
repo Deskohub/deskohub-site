@@ -38,7 +38,7 @@ export function UnlimitedAccessPage({
           <ArrowLeft aria-hidden="true" className="size-4" />
           {m.accountSectionPasses({}, { locale })}
         </Link>
-        <section className="mt-4 overflow-hidden rounded-panel border border-white/55 bg-white/94 text-navy-blue shadow-panel-float">
+        <section className="mt-4 overflow-hidden rounded-admin-panel border border-white/55 bg-white/94 text-navy-blue shadow-panel-float">
           <div className="p-6 sm:p-10">
             <div className="flex items-center gap-4 sm:gap-6">
               <div className="flex size-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:size-16">
@@ -76,7 +76,7 @@ export function UnlimitedAccessPage({
             )}
           </div>
           {"day" in access && (
-            <div className="flex items-center gap-4 border-t border-navy-blue/10 bg-paper-muted px-6 py-5 sm:gap-5 sm:px-10">
+            <div className="flex items-center gap-4 border-t border-navy-blue/10 bg-admin-paper-muted px-6 py-5 sm:gap-5 sm:px-10">
               {access.state === "available" && access.deskLabel && (
                 <div className="shrink-0 rounded-2xl bg-aquamarine-green/10 px-3 py-2 text-center ring-1 ring-aquamarine-green/40 sm:px-4">
                   <p className="text-pass-eyebrow font-bold uppercase tracking-[0.14em] text-aquamarine-ink">

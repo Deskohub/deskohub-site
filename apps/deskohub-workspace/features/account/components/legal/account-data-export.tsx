@@ -143,7 +143,9 @@ export function AccountDataExport({
         {state !== "idle" && (
           <p
             className={
-              state === "error" ? "mt-2 text-danger" : "mt-2 text-ink-muted"
+              state === "error"
+                ? "mt-2 text-account-danger"
+                : "mt-2 text-account-ink-muted"
             }
           >
             {{
@@ -174,7 +176,7 @@ export function AccountDataExport({
         {m.legalScreenExportContentsToggle({}, { locale })}
       </DisclosureButton>
       <ul
-        className="mt-1 list-disc pl-5 text-sm leading-5 text-ink-muted"
+        className="mt-1 list-disc pl-5 text-sm leading-5 text-account-ink-muted"
         data-slot="account-data-export-contents"
         hidden={!contentsOpen}
         id={contentsId}

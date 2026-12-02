@@ -4,8 +4,8 @@ language js(typescript, jsx)
 // Port of outtrue `design-system/no-inline-style`: a `style` object property holds a
 // fixed string or number. Colors belong to `no-raw-values`, custom properties
 // (`--x`) pass, as do `motion.*`/`m.*` elements and files that import `next/og`.
-// `Glass` (@samasante/liquid-glass) passes too: its root sets an inline
-// `display`, which only an inline style can override without `!important`.
+// `display` on `Glass` (@samasante/liquid-glass) passes too: its root sets an
+// inline `display`, which only an inline style can override without `!important`.
 file($name, $body) where {
   $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
   $body <: r"(?s).*style=\{\{.*",
@@ -14,7 +14,7 @@ file($name, $body) where {
     JsxSelfClosingElement(name = $element, attributes = $attributes),
     JsxOpeningElement(name = $element, attributes = $attributes)
   } where {
-    not $element <: r"^(?:(?:motion|m)(?:\..*)?|Glass)$",
+    not $element <: r"^(?:motion|m)(?:\..*)?$",
     $attributes <: some JsxAttribute(
       name = r"^style$",
       initializer = JsxAttributeInitializerClause(
@@ -26,6 +26,7 @@ file($name, $body) where {
       not $value <: r"^[\"'](?:#(?:[\da-fA-F]{3,4}|[\da-fA-F]{6}|[\da-fA-F]{8})|(?i:rgba?|hsla?|oklch|oklab|lab|lch|color)\(.+\))[\"']$",
       not $key <: r"^[\"']?--.*",
       not $key <: JsComputedMemberName(),
+      not and { $key <: r"^display$", $property <: within or { JsxSelfClosingElement(name = r"^Glass$"), JsxOpeningElement(name = r"^Glass$") } },
       register_diagnostic(
         span = $property,
         message = "style sets a property to a fixed value. Use a class or a token, and keep style for values computed at runtime.",

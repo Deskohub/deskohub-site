@@ -54,7 +54,7 @@ export function ReservationAccessButton({
           {label}
         </Button>
         {unavailableNote && (
-          <p className="mt-2 max-w-sm break-words text-xs leading-5 text-ink-muted">
+          <p className="mt-2 max-w-sm break-words text-xs leading-5 text-site-ink-muted">
             {unavailableNote}
           </p>
         )}

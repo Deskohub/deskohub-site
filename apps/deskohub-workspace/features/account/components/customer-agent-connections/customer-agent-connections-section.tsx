@@ -118,7 +118,7 @@ export function CustomerAgentConnectionsSection({
                           >
                             <Check
                               aria-hidden
-                              className="mt-1 size-4 shrink-0 text-success"
+                              className="mt-1 size-4 shrink-0 text-account-success"
                             />
                             {describeCustomerAgentScope(scope, locale)}
                           </li>

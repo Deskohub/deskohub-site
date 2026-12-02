@@ -31,9 +31,9 @@ async function WorkspaceMapPreviewContent() {
       <h1 className="sr-only">
         {m.checkoutEmailLocationHeading({}, { locale })}
       </h1>
-      <div className="mx-auto max-w-150 rounded-panel border border-border-warm bg-page-warm shadow-2xl shadow-navy-blue/12">
+      <div className="mx-auto max-w-150 rounded-site-panel border border-border-warm bg-page-warm shadow-2xl shadow-navy-blue/12">
         <div className="px-5 py-4.5">
-          <div className="mb-1.75 font-extrabold text-accent-ink text-xs uppercase tracking-[0.16em]">
+          <div className="mb-1.75 font-extrabold text-site-accent-ink text-xs uppercase tracking-[0.16em]">
             {m.checkoutEmailLocationHeading({}, { locale })}
           </div>
           <a

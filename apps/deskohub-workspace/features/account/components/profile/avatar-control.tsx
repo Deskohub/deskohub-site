@@ -417,7 +417,9 @@ function AvatarStatusRegion({
   return (
     <div aria-live="polite" className="min-h-5 text-sm" role="status">
       {message && (
-        <p className={failed ? "text-danger" : "text-success-ink"}>{message}</p>
+        <p className={failed ? "text-account-danger" : "text-success-ink"}>
+          {message}
+        </p>
       )}
     </div>
   );

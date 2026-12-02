@@ -158,7 +158,7 @@ export function ContactFormClient({
     <PanelCard id="contact-form" padding="none" size="frosted">
       <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-sunset-yellow/70 to-transparent" />
       <div className="space-y-1.5 p-6">
-        <h2 className="text-3xl text-navy-blue sm:text-section-title">
+        <h2 className="text-3xl text-navy-blue sm:text-site-section-title">
           {m.contactFormTitle({}, { locale })}
         </h2>
       </div>

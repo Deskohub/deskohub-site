@@ -59,15 +59,15 @@ export function DotyposTablesPreview({ tables }: DotyposTablesPreviewProps) {
 function TableIdentityFacts({ table }: { readonly table: Table }) {
   return (
     <>
-      <dt className="text-ink-muted">Name</dt>
+      <dt className="text-site-ink-muted">Name</dt>
       <dd className="font-semibold">{table.name}</dd>
-      <dt className="text-ink-muted">ID</dt>
+      <dt className="text-site-ink-muted">ID</dt>
       <dd className="break-all">{table.id}</dd>
-      <dt className="text-ink-muted">Type</dt>
+      <dt className="text-site-ink-muted">Type</dt>
       <dd>{table.type ?? "GENERIC"}</dd>
-      <dt className="text-ink-muted">Location</dt>
+      <dt className="text-site-ink-muted">Location</dt>
       <dd>{table.locationName ?? "-"}</dd>
-      <dt className="text-ink-muted">Seats</dt>
+      <dt className="text-site-ink-muted">Seats</dt>
       <dd>{table.seats ?? "-"}</dd>
     </>
   );
@@ -77,15 +77,15 @@ function TableIdentityFacts({ table }: { readonly table: Table }) {
 function TablePlacementFacts({ table }: { readonly table: Table }) {
   return (
     <>
-      <dt className="text-ink-muted">Position</dt>
+      <dt className="text-site-ink-muted">Position</dt>
       <dd>
         {table.positionX ?? "0"}, {table.positionY ?? "0"}
       </dd>
-      <dt className="text-ink-muted">Rotation</dt>
+      <dt className="text-site-ink-muted">Rotation</dt>
       <dd>{table.rotation ?? "0"}</dd>
-      <dt className="text-ink-muted">Visible</dt>
+      <dt className="text-site-ink-muted">Visible</dt>
       <dd>{table.display === false ? "No" : "Yes"}</dd>
-      <dt className="text-ink-muted">Enabled</dt>
+      <dt className="text-site-ink-muted">Enabled</dt>
       <dd>{table.enabled === false ? "No" : "Yes"}</dd>
     </>
   );

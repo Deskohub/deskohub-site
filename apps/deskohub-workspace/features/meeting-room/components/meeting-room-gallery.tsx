@@ -31,7 +31,7 @@ export function MeetingRoomGallery({
     >
       <div className="mx-auto w-full max-w-8xl px-4 py-24 sm:px-6 sm:py-32 lg:px-8 xl:px-14">
         <div className="mb-14 max-w-215 sm:mb-18">
-          <p className="mb-7 font-mono text-caption font-semibold uppercase tracking-[0.13em] text-burned-orange-ink">
+          <p className="mb-7 font-mono text-site-caption font-semibold uppercase tracking-[0.13em] text-burned-orange-ink">
             {m.meetingRoomGalleryEyebrow({}, { locale })}
           </p>
           <h2

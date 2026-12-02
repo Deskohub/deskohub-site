@@ -149,7 +149,7 @@ export function SignInSecurityScreen({
             {
               created: m.accountPasskeyCreated({}, { locale }),
               "create-failed": (
-                <span className="text-danger">
+                <span className="text-account-danger">
                   {m.accountPasskeyCreateFailed({}, { locale })}
                 </span>
               ),

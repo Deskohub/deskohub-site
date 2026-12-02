@@ -47,7 +47,7 @@ export function InvoiceReviewDialog({
         locale={locale}
       >
         <DialogHeader>
-          <div className="mb-2 flex size-11 items-center justify-center rounded-full bg-danger-subtle text-danger-strong">
+          <div className="mb-2 flex size-11 items-center justify-center rounded-full bg-danger-subtle text-admin-danger-strong">
             <CircleAlert aria-hidden className="size-6" />
           </div>
           <DialogTitle>

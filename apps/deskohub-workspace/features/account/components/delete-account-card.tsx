@@ -243,7 +243,7 @@ function DeleteAccountConfirmation({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="mt-5 flex items-start gap-3 rounded-2xl border border-danger-strong/12 bg-danger-surface/70 p-4">
+      <div className="mt-5 flex items-start gap-3 rounded-2xl border border-account-danger-strong/12 bg-account-danger-surface/70 p-4">
         <Checkbox
           id="confirm-account-deletion"
           checked={confirmed}
@@ -294,7 +294,10 @@ function DeletionRequestFeedback({
   locale,
 }: DeletionRequestOutcome) {
   return (
-    <div aria-live="assertive" className="mt-4 min-h-5 text-sm text-danger">
+    <div
+      aria-live="assertive"
+      className="mt-4 min-h-5 text-sm text-account-danger"
+    >
       {deletionStatus === "failed"
         ? m.accountDeletionRetryableError({}, { locale })
         : null}

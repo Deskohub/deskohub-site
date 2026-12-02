@@ -38,7 +38,7 @@ async function DotyposTablesPreviewContent() {
     <main className="min-h-dvh bg-page-warm px-4 py-10 text-navy-blue">
       <div className="mx-auto max-w-7xl">
         <div className="mb-6">
-          <p className="font-extrabold text-accent-ink text-xs uppercase tracking-[0.16em]">
+          <p className="font-extrabold text-site-accent-ink text-xs uppercase tracking-[0.16em]">
             Testing-only preview
           </p>
           <h1 className="mt-2 font-black text-4xl tracking-tight">

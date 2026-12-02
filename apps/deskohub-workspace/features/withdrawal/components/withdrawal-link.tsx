@@ -100,7 +100,7 @@ export function WithdrawalLink({
         }
         onClick={openDialog}
       >
-        <span className="block py-1 text-right text-2xs leading-4 text-danger-action underline-offset-4 group-hover:text-danger-action-strong group-hover:underline">
+        <span className="block py-1 text-right text-admin-2xs leading-4 text-danger-action underline-offset-4 group-hover:text-danger-action-strong group-hover:underline">
           {m.reservationWithdrawalAction({}, { locale })}
         </span>
       </UnstyledButton>

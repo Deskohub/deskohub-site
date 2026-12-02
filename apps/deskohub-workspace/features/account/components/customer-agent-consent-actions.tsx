@@ -154,7 +154,7 @@ function ConsentPhaseAnnouncements({
         {phase === "navigating" &&
           m.customerAgentConsentReturning({ client: clientName }, { locale })}
       </p>
-      <p className="mt-2 text-sm text-danger" role="alert">
+      <p className="mt-2 text-sm text-account-danger" role="alert">
         {phase === "expired" && m.customerAgentConsentExpired({}, { locale })}
         {phase === "failed" && m.customerAgentConsentFailed({}, { locale })}
       </p>

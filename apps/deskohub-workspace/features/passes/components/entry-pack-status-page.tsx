@@ -149,7 +149,7 @@ export function EntryPackStatusPage({
       className={
         presentation === "modal"
           ? "bg-white p-6 text-navy-blue sm:p-10"
-          : "rounded-panel border border-white/55 bg-white/94 p-6 text-navy-blue shadow-panel-float backdrop-blur-sm sm:p-10"
+          : "rounded-admin-panel border border-white/55 bg-white/94 p-6 text-navy-blue shadow-panel-float backdrop-blur-sm sm:p-10"
       }
       data-entry-pack-status={status.status}
     >

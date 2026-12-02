@@ -142,7 +142,7 @@ export function CheckoutPayProviderHandoff({
           mapping={{
             backToShop: showsProviderLabel ? (
               // Nexi's button: indigo, white bold capitals, 4px corners.
-              <span className="mx-0.5 inline-block whitespace-nowrap rounded-chip bg-nexi px-2 align-[0.1em] text-caption font-bold uppercase leading-5 tracking-[0.08em] text-white">
+              <span className="mx-0.5 inline-block whitespace-nowrap rounded-chip bg-nexi px-2 align-[0.1em] text-site-caption font-bold uppercase leading-5 tracking-[0.08em] text-white">
                 {returnToShop}
               </span>
             ) : (

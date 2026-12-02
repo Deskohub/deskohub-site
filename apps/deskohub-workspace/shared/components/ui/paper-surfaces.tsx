@@ -7,11 +7,11 @@ import { SheetContent } from "@/shared/components/ui/sheet";
 import { cn } from "@/shared/utils";
 
 const paperDialogVariants = cva(
-  "rounded-paper-dialog border-white/20 bg-paper p-7"
+  "rounded-paper-dialog border-white/20 bg-admin-paper p-7"
 );
 
 const paperSheetVariants = cva(
-  "rounded-t-3xl border-0 bg-paper px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]"
+  "rounded-t-3xl border-0 bg-admin-paper px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]"
 );
 
 const eyebrowDialogTitleVariants = cva(

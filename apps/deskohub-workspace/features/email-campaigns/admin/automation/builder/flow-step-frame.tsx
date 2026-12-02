@@ -241,7 +241,7 @@ export function StepMenu({
           }}
           className="group"
         >
-          <span className="flex items-center gap-2 text-danger group-focus:text-danger-strong">
+          <span className="flex items-center gap-2 text-admin-danger group-focus:text-admin-danger-strong">
             <Trash2 className="size-4" aria-hidden />
             {m.emailAutomationFlowStepDelete({}, { locale })}
           </span>

@@ -56,7 +56,7 @@ export function ProfileCompletionReferralNotice({
           className={cn(
             "mb-6 flex items-start justify-between gap-4 rounded-2xl border px-4 py-3 text-sm leading-6",
             outcome.status === "applied"
-              ? "border-success-border bg-success-surface text-success-strong"
+              ? "border-success-border bg-success-surface text-account-success-strong"
               : "border-navy-blue/12 bg-white/92 text-navy-blue"
           )}
         >

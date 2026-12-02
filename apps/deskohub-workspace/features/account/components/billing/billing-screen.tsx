@@ -45,7 +45,7 @@ export function BillingScreen({
       <section aria-labelledby={paymentMethodsTitleId} className="min-w-0">
         <h3
           id={paymentMethodsTitleId}
-          className="break-words text-section-title font-bold uppercase tracking-[0.075em] text-ink"
+          className="break-words text-account-section-title font-bold uppercase tracking-[0.075em] text-ink"
         >
           {m.accountBillingPaymentMethodsTitle({}, { locale })}
         </h3>
@@ -54,7 +54,7 @@ export function BillingScreen({
             <Button disabled type="button" variant="tile">
               <Plus
                 aria-hidden="true"
-                className="size-5 shrink-0 text-icon-muted"
+                className="size-5 shrink-0 text-account-icon-muted"
               />
               <span className="min-w-0 max-w-full break-words">
                 {m.accountBillingAddPaymentCard({}, { locale })}

@@ -220,14 +220,14 @@ function MarketingPreferencesFeedback({
           <p>{m.marketingPreferencesFormSavingStatus({}, { locale })}</p>
         )}
         {feedback && !hasError && (
-          <p className="text-success">
+          <p className="text-admin-success">
             {getMarketingFeedbackMessage(feedback, locale)}
           </p>
         )}
       </div>
       <div role="alert">
         {feedback && hasError && (
-          <p className="text-danger">
+          <p className="text-admin-danger">
             {getMarketingFeedbackMessage(feedback, locale)}
           </p>
         )}

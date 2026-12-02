@@ -1089,6 +1089,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits a custom property", "export const Box = () => <div style={{ \"--offset\": \"4px\" }} />;\n", false],
       ["permits overriding the liquid-glass root style", "export const Card = () => <Glass style={{ display: \"block\" }} />;\n", false],
       ["still rejects other components named like Glass", "export const Card = () => <GlassPanel style={{ display: \"block\" }} />;\n", true],
+      ["still rejects other fixed properties on Glass", "export const Card = () => <Glass style={{ padding: 12 }} />;\n", true],
     ],
   },
   {
@@ -1161,6 +1162,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     cases: [
       ["rejects a value import", "import { Dialog } from \"@base-ui/react/dialog\";\nexport const probe = Dialog;\n", true],
       ["permits a type-only import", "import type { DialogProps } from \"@base-ui/react/dialog\";\nexport type Probe = DialogProps;\n", false],
+      ["rejects liquid-glass outside the primitives", "import { Glass } from \"@samasante/liquid-glass\";\nexport const probe = Glass;\n", true],
     ],
   },
 ];

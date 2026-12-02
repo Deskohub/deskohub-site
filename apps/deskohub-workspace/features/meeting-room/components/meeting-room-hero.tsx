@@ -32,7 +32,7 @@ export function MeetingRoomHero({ image, locale }: MeetingRoomHeroProps) {
 
       <div className="mx-auto grid min-h-[calc(100dvh-var(--site-header-height))] w-full max-w-8xl items-center gap-14 px-4 py-18 sm:px-6 sm:py-22 lg:grid-cols-[minmax(0,1.02fr)_minmax(26rem,0.98fr)] lg:gap-[clamp(3rem,5vw,5.625rem)] lg:px-8 lg:py-16 xl:px-14">
         <div className="relative z-10">
-          <p className="mb-7 font-mono text-caption font-semibold uppercase tracking-[0.13em] text-sunset-yellow">
+          <p className="mb-7 font-mono text-site-caption font-semibold uppercase tracking-[0.13em] text-sunset-yellow">
             {m.meetingRoomHeroEyebrow({}, { locale })}
           </p>
           <h1

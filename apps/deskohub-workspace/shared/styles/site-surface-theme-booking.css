@@ -4,7 +4,6 @@
 @theme {
   /* Corner radii of booking fields, tiles and hero frames. */
   --radius-chip: 0.25rem;
-  --radius-field: 1.1rem;
   --radius-card-lg: 1.75rem;
   --radius-hero: 2.25rem;
   --radius-arch: 16rem;
@@ -12,7 +11,7 @@
 
   /* Type steps between Tailwind's defaults. */
   --text-micro: 0.625rem;
-  --text-caption: 0.6875rem;
+  --text-site-caption: 0.6875rem;
   --text-title-sm: 1.375rem;
   --text-title: 1.75rem;
   --text-hero-title: 2.35rem;
@@ -29,7 +28,6 @@
   --color-failure-ink: var(--color-red-600);
 
   /* Nexi's own button colour, used when the copy names its button. */
-  --color-nexi: #2d32aa;
   /* Dark pass-link surface on the coworking page. */
   --color-pass-link: #10115a;
   --color-pass-link-hover: #1c1e66;

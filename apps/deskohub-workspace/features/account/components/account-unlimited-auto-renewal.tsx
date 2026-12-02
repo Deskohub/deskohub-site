@@ -107,7 +107,10 @@ export function AccountUnlimitedAutoRenewalControls({
             </div>
           </div>
         )}
-        <div className="text-sm text-danger [&:not(:empty)]:mt-2" role="alert">
+        <div
+          className="text-sm text-account-danger [&:not(:empty)]:mt-2"
+          role="alert"
+        >
           {pendingRenewal &&
             !isPending &&
             failed &&

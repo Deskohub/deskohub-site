@@ -80,7 +80,10 @@ export function PasskeyDeleteDialog({
             {m.accountPasskeyDeleteLastBody({}, { locale })}
           </p>
         )}
-        <div aria-live="assertive" className="mt-4 min-h-5 text-sm text-danger">
+        <div
+          aria-live="assertive"
+          className="mt-4 min-h-5 text-sm text-account-danger"
+        >
           {failed && m.accountPasskeyDeleteFailed({}, { locale })}
         </div>
         <DialogFooter>

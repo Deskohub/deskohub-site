@@ -162,7 +162,7 @@ export function SignInPasswordForm({
         aria-live="polite"
         className={cn(
           "mt-3 flex min-h-5 items-start gap-2 text-sm leading-5",
-          signedIn ? "text-aquamarine-ink" : "text-danger"
+          signedIn ? "text-aquamarine-ink" : "text-account-danger"
         )}
       >
         {signedIn && (

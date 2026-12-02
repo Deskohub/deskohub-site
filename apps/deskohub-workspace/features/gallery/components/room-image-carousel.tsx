@@ -100,7 +100,7 @@ export function RoomImageCarousel({
     return (
       <div
         className={cn(
-          "mb-7 grid aspect-[4/3] place-items-center rounded-panel border border-dashed border-navy-blue/24 bg-white/36 px-6 text-center text-sm text-navy-blue/62",
+          "mb-7 grid aspect-[4/3] place-items-center rounded-site-panel border border-dashed border-navy-blue/24 bg-white/36 px-6 text-center text-sm text-navy-blue/62",
           className
         )}
       >
@@ -132,7 +132,7 @@ export function RoomImageCarousel({
     <section aria-label={openLabel} className={cn("mb-7 space-y-3", className)}>
       <motion.div
         className={cn(
-          "relative aspect-[4/3] w-full touch-pan-y overflow-hidden rounded-panel bg-navy-blue",
+          "relative aspect-[4/3] w-full touch-pan-y overflow-hidden rounded-site-panel bg-navy-blue",
           stageClassName
         )}
         onClickCapture={(event) => {

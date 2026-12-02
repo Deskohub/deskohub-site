@@ -75,7 +75,7 @@ export function LandingPageSaleBanner({
                 }}
               />
             </p>
-            <p className="text-caption font-semibold uppercase tracking-[0.16em] text-burned-orange">
+            <p className="text-site-caption font-semibold uppercase tracking-[0.16em] text-burned-orange">
               {content.statusLabel}
             </p>
           </div>

@@ -63,7 +63,9 @@ export function ProfileFormFooter({
               : m.accountProfileSaved({}, { locale })}
           </p>
         )}
-        {failureMessage && <p className="text-danger">{failureMessage}</p>}
+        {failureMessage && (
+          <p className="text-account-danger">{failureMessage}</p>
+        )}
       </div>
 
       <ProfileFormSubmitButton

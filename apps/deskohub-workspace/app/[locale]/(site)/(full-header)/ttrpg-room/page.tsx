@@ -149,7 +149,7 @@ async function RoomCarouselContent({
 export function RoomCarouselFallback({ label }: { label: string }) {
   return (
     <section aria-busy="true" aria-label={label} className="mb-7 space-y-3">
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-panel bg-linear-to-br from-navy-blue via-navy-blue/88 to-burned-orange/42">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-site-panel bg-linear-to-br from-navy-blue via-navy-blue/88 to-burned-orange/42">
         <Skeleton className="absolute inset-0" />
       </div>
       <div

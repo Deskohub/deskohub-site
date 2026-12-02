@@ -107,7 +107,7 @@ export function AddPasskeyDialog({
             </DialogHeader>
             <div
               aria-live="polite"
-              className="mt-4 min-h-5 text-sm text-danger"
+              className="mt-4 min-h-5 text-sm text-account-danger"
             >
               {failed && m.accountPasskeyCreateFailed({}, { locale })}
             </div>

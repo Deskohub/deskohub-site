@@ -4,19 +4,18 @@
   --color-page-warm: #f4f1ea;
   --color-page-stone: #f4f3ef;
   --color-page-sand: #fbf8f3;
-  --color-ink-muted: #64748b;
-  --color-ink-secondary: #344258;
+  --color-site-ink-muted: #64748b;
   --color-border-subtle: #dfe4ec;
   --color-tile-peach: #f8efe3;
   --color-tile-cream: #fff9ef;
   --color-border-warm: #e6ded2;
-  --color-accent-ink: #006b55;
+  --color-site-accent-ink: #006b55;
   --color-preview-backdrop: var(--color-gray-500);
 
   --radius-tile: 1.35rem;
 
   --text-md: 1.0625rem;
-  --text-section-title: 2.2rem;
+  --text-site-section-title: 2.2rem;
 
   --shadow-panel-lg: 0 44px 140px -54px rgba(0, 2, 79, 0.62);
   --shadow-panel-md: 0 32px 100px -48px rgba(0, 2, 79, 0.55);

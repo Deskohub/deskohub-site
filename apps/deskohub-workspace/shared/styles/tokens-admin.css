@@ -1,15 +1,15 @@
 /* Design tokens for administration and customer self-service features:
    feedback roles, type steps, surfaces and the pass products. */
 @theme inline {
-  --color-danger: var(--color-red-700);
-  --color-danger-strong: var(--color-red-800);
+  --color-admin-danger: var(--color-red-700);
+  --color-admin-danger-strong: var(--color-red-800);
   --color-danger-subtle: var(--color-red-100);
   /* Destructive text actions, matching the Button danger tone. */
   --color-danger-action: var(--color-rose-700);
   --color-danger-action-strong: var(--color-rose-800);
-  --color-success: var(--color-emerald-800);
+  --color-admin-success: var(--color-emerald-800);
   --color-success-subtle: var(--color-emerald-50);
-  --text-2xs: 0.6875rem;
+  --text-admin-2xs: 0.6875rem;
 
   /* In-app legal pages match the mobile app's native screens. */
   --color-in-app-surface: #f8f5ef;
@@ -24,10 +24,8 @@
   --text-flow-title: 1.75rem;
 
   /* A floating card on account pages. */
-  --shadow-account-card: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
 
   /* Form fields share the Input primitive's corner. */
-  --radius-field: 1.1rem;
 
   /* Administration shell, AI assistant surfaces and the team page. */
   /* Administration shell */
@@ -42,7 +40,7 @@
   --color-danger-muted: var(--color-red-200);
 
   /* AI assistant booking surfaces */
-  --color-paper: #fbf8f3;
+  --color-admin-paper: #fbf8f3;
   --color-paper-tile: #f3f1ec;
   --text-body-compact: 0.9375rem;
   --text-agent-tile: 0.8125rem;
@@ -69,8 +67,8 @@
   --tracking-eyebrow: 0.12em;
   --tracking-code: 0.2em;
   --text-editor: 15px;
-  --color-paper-muted: #fbfaf7;
-  --color-danger-surface: var(--color-red-50);
+  --color-admin-paper-muted: #fbfaf7;
+  --color-admin-danger-surface: var(--color-red-50);
   --color-danger-ink: var(--color-red-900);
   --color-success-accent: var(--color-emerald-700);
   --color-success-indicator: var(--color-emerald-600);
@@ -107,7 +105,7 @@
   --color-pass-foil-mid: #d999bf;
   --color-pass-foil-end: #f3d9c6;
 
-  --radius-panel: 2.25rem;
+  --radius-admin-panel: 2.25rem;
   --radius-pass-ticket: 10px;
   --radius-pass-ticket-edge: 11px;
 

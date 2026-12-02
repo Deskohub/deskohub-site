@@ -192,7 +192,10 @@ export function SignInEmailStep({
           />
         </form>
       </Form>
-      <div aria-live="polite" className="mt-4 min-h-5 text-sm text-danger">
+      <div
+        aria-live="polite"
+        className="mt-4 min-h-5 text-sm text-account-danger"
+      >
         {failure && signInEmailFailureMessage(failure, locale)}
       </div>
       {passkeysEnabled && (

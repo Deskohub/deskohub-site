@@ -238,7 +238,7 @@ function WithdrawalStepRow({
         <p
           className={cn(
             "mt-0.5",
-            failed ? "text-danger-strong" : "text-navy-blue/65"
+            failed ? "text-admin-danger-strong" : "text-navy-blue/65"
           )}
         >
           {stepProgressText(step, locale)}

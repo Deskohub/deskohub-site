@@ -17,7 +17,7 @@ export function MeetingRoomSpecifications({
     >
       <div className="mx-auto grid w-full max-w-8xl gap-14 px-4 py-24 sm:px-6 sm:py-32 lg:grid-cols-[minmax(16rem,0.58fr)_minmax(0,1.42fr)] lg:gap-[clamp(4rem,8vw,8.125rem)] lg:px-8 xl:px-14">
         <div>
-          <p className="mb-7 font-mono text-caption font-semibold uppercase tracking-[0.13em] text-sunset-yellow">
+          <p className="mb-7 font-mono text-site-caption font-semibold uppercase tracking-[0.13em] text-sunset-yellow">
             {m.meetingRoomSpecificationsEyebrow({}, { locale })}
           </p>
           <h2

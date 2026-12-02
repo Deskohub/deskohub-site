@@ -7,7 +7,7 @@ language js(typescript, jsx)
 file($name, $body) where {
   $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
   not $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
-  $body <: r"(?s).*(?:@base-ui|@radix-ui/|radix-ui|@headlessui/react|@ark-ui/react|react-aria-components).*",
+  $body <: r"(?s).*(?:@base-ui|@radix-ui/|radix-ui|@headlessui/react|@ark-ui/react|react-aria-components|@samasante/liquid-glass).*",
   $body <: contains bubble or {
     JsImport() as $import where {
       $import <: contains JsModuleSource() as $source,
@@ -16,7 +16,7 @@ file($name, $body) where {
     },
     JsImportCallExpression(arguments = JsCallArguments(args = [JsStringLiteralExpression() as $source]))
   } where {
-    $source <: r"^[\"'](?:@base-ui/react|@base-ui-components/react|radix-ui|@headlessui/react|@ark-ui/react|react-aria-components)(?:/[^\"']*)?[\"']$|^[\"']@radix-ui/[^\"']*[\"']$",
+    $source <: r"^[\"'](?:@base-ui/react|@base-ui-components/react|radix-ui|@headlessui/react|@ark-ui/react|react-aria-components|@samasante/liquid-glass)(?:/[^\"']*)?[\"']$|^[\"']@radix-ui/[^\"']*[\"']$",
     register_diagnostic(
       span = $source,
       message = "This is a library the design system wraps. Import the primitive from shared/components/ui, or add one there.",
