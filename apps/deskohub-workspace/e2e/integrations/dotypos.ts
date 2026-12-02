@@ -203,7 +203,10 @@ export const validateDotypos = (
           "Dotypos customer mismatch"
         );
         assert(result.reservation._tableId, "Dotypos table id missing");
-        const expectedSeats = data.office?.seats ?? data.table?.seats ?? 1;
+        const expectedSeats =
+          data.office?.seats ??
+          (data.table ? 1 + data.table.checkoutInvitees.length : undefined) ??
+          1;
         assert(
           result.reservation.seats === String(expectedSeats),
           "Dotypos reservation seats do not match the checkout"
