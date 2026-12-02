@@ -11,8 +11,8 @@ import {
 import type { useAresBusinessLookup } from "@/features/account/components/use-ares-business-lookup";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
-import { FormControl, FormField, FormItem } from "@/shared/components/ui/form";
 import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
+import { FormControl, FormField, FormItem } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 

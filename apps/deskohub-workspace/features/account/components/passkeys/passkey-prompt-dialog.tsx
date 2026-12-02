@@ -5,12 +5,9 @@ import { useState } from "react";
 import type { PasskeyCreationResult } from "@/features/account/passkeys";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-} from "@/shared/components/ui/dialog";
+import { Dialog, DialogHeader } from "@/shared/components/ui/dialog";
 import { DialogDisplayTitle } from "@/shared/components/ui/dialog-display-title";
+import { FlushDialogContent } from "@/shared/components/ui/flush-dialog-content";
 
 type PasskeyPromptDialogProps = {
   readonly locale: Locale;
@@ -60,9 +57,8 @@ export function PasskeyPromptDialog({
         if (!nextOpen && !creating) onDismiss();
       }}
     >
-      <DialogContent
+      <FlushDialogContent
         aria-describedby="passkey-prompt-points"
-        className="max-w-sm overflow-hidden p-0"
         locale={locale}
       >
         <div className="flex justify-center bg-(image:--gradient-passkey-glow) bg-surface-sand px-6 pt-8 pb-6">
@@ -124,7 +120,7 @@ export function PasskeyPromptDialog({
             {m.accountPasskeyPromptLater({}, { locale })}
           </p>
         </div>
-      </DialogContent>
+      </FlushDialogContent>
     </Dialog>
   );
 }

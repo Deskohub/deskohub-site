@@ -17,7 +17,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { EmailVerificationStatus } from "./email-verification-status";
@@ -129,12 +128,9 @@ export function ProfileScreen({
           onValueChange={handleLanguageChange}
           value={switchingLocale ?? locale}
         >
-          <SelectTrigger
-            id={languageId}
-            className="mt-2 min-h-11 w-full rounded-2xl border border-field-border bg-surface-muted px-3 py-2 text-base text-ink-quiet outline-none focus-visible:ring-2 focus-visible:ring-burned-orange"
-          >
+          <SoftSelectTrigger id={languageId} className="mt-2">
             <SelectValue />
-          </SelectTrigger>
+          </SoftSelectTrigger>
           <SelectContent>
             {locales.map((optionLocale) => (
               <SelectItem key={optionLocale} value={optionLocale}>

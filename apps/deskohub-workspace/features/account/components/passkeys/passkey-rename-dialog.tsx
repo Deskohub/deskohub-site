@@ -12,6 +12,7 @@ import {
 } from "@/features/account/passkeys";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {
   Dialog,
   DialogContent,
@@ -27,7 +28,6 @@ import {
   FormItem,
   FormLabel,
 } from "@/shared/components/ui/form";
-import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import { Input } from "@/shared/components/ui/input";
 
 const createRenameFormSchema = (locale: Locale) =>

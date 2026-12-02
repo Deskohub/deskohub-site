@@ -45,6 +45,7 @@
   --color-surface-muted: oklch(98.4% 0.003 247.858);
   --color-surface-paper: oklch(98.5% 0.001 106.423);
   --color-surface-sand: #f4f3ef;
+  --color-surface-quiet: #f7f8fa;
 
   /* Account screens: neutral ink, lines, label type and raised-card shadows. */
   --color-ink-heading: #1f2d43;
