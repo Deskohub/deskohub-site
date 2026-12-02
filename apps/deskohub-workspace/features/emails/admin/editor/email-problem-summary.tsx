@@ -2,6 +2,7 @@
 
 import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
+import { LinkRowButton } from "@/shared/components/ui/compact-field-controls";
 import { useEmailEditor } from "./email-editor-context";
 
 /**
@@ -39,17 +40,15 @@ export function EmailProblemSummary() {
               // biome-ignore lint/suspicious/noArrayIndexKey: see above.
               key={index}
             >
-              <button
-                className="w-full rounded px-2 py-1 text-left text-burned-orange-ink text-sm underline-offset-2 hover:bg-burned-orange/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:no-underline"
+              <LinkRowButton
                 disabled={!problem.fieldId}
                 onClick={() => focusProblem(problem)}
-                type="button"
               >
                 {m.emailsEditorProblemSummaryItem(
                   { place: problem.place, message: problem.message },
                   { locale }
                 )}
-              </button>
+              </LinkRowButton>
             </li>
           ))}
         </ul>

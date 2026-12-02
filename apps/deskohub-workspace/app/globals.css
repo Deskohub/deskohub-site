@@ -4,6 +4,7 @@
 @import "../shared/styles/tokens-admin.css";
 @import "../shared/styles/tokens-passes.css";
 @import "../shared/styles/tokens-email-campaigns.css";
+@import "../shared/styles/tokens-emails.css";
 @import "../shared/styles/glow-border.css";
 
 @theme inline {
