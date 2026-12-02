@@ -7,6 +7,8 @@ import {
   accountSectionLabel,
 } from "@/features/account/sections";
 import { type Locale, m } from "@/features/i18n";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
+import { cn } from "@/shared/utils";
 import "../../app/globals.css";
 
 type ContentVariant = "short" | "tall";
@@ -88,13 +90,10 @@ function SyntheticContent({
     <section
       aria-labelledby="account-sticky-content-heading"
       data-account-sticky-content
-      style={{
-        backgroundColor: "rgba(255, 255, 255, 0.76)",
-        border: "1px solid #dfe4ec",
-        borderRadius: "20px",
-        minHeight: variant === "tall" ? "1600px" : "320px",
-        padding: "24px",
-      }}
+      className={cn(
+        "rounded-panel border border-line bg-white/76 p-6",
+        variant === "tall" ? "min-h-400" : "min-h-80"
+      )}
     >
       <h2 id="account-sticky-content-heading">
         {accountSectionLabel(activeSection, locale)}
@@ -116,31 +115,24 @@ function SyntheticSidebarFooter({
   return (
     <div
       data-account-sticky-sidebar-footer
-      style={{
-        backgroundColor: "#eeebe5",
-        border: "1px solid #dfe4ec",
-        borderRadius: "16px",
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-        justifyContent: variant === "tall" ? "flex-end" : "flex-start",
-        minHeight: variant === "tall" ? "820px" : "144px",
-        padding: "16px",
-      }}
+      className={cn(
+        "flex flex-col gap-3 rounded-2xl border border-line bg-surface-linen p-4",
+        variant === "tall" ? "min-h-205 justify-end" : "min-h-36 justify-start"
+      )}
     >
-      <h2 style={{ margin: 0 }}>{m.accountHelpTitle({}, { locale })}</h2>
-      <p style={{ margin: 0 }}>
+      <h2 className="m-0">{m.accountHelpTitle({}, { locale })}</h2>
+      <p className="m-0">
         {m.accountHelpBody(
           { contact: m.accountHelpContact({}, { locale }) },
           { locale }
         )}
       </p>
-      <button id="account-sticky-sidebar-help" type="button">
+      <UnstyledButton id="account-sticky-sidebar-help">
         {m.accountHelpContact({}, { locale })}
-      </button>
-      <button id="account-sticky-sidebar-final" type="button">
+      </UnstyledButton>
+      <UnstyledButton id="account-sticky-sidebar-final">
         {m.accountHelpTitle({}, { locale })}
-      </button>
+      </UnstyledButton>
     </div>
   );
 }
@@ -149,19 +141,7 @@ function SyntheticSiteHeader({ locale }: { readonly locale: Locale }) {
   return (
     <header
       data-account-sticky-site-header
-      style={{
-        alignItems: "center",
-        backgroundColor: "#00024f",
-        color: "white",
-        display: "flex",
-        height: "var(--site-header-height)",
-        insetBlockStart: 0,
-        insetInline: 0,
-        paddingInline: "24px",
-        position: "fixed",
-        width: "100%",
-        zIndex: 10,
-      }}
+      className="fixed inset-x-0 top-0 z-10 flex h-(--site-header-height) w-full items-center bg-navy-blue px-6 text-white"
     >
       {m.accountTitle({}, { locale })}
     </header>
@@ -173,17 +153,12 @@ function SyntheticPageFooter({ locale }: { readonly locale: Locale }) {
     <footer
       id="account-sticky-page-footer"
       data-account-sticky-page-footer
-      style={{
-        backgroundColor: "#00024f",
-        color: "white",
-        minHeight: "160px",
-        padding: "32px 24px",
-      }}
+      className="min-h-40 bg-navy-blue px-6 py-8 text-white"
     >
       <h2 id="account-sticky-page-footer-heading">
         {m.footerLegalLabel({}, { locale })}
       </h2>
-      <a href="#account-sticky-page-footer" style={{ color: "white" }}>
+      <a className="text-white" href="#account-sticky-page-footer">
         {m.footerPrivacyLink({}, { locale })}
       </a>
     </footer>
@@ -222,7 +197,7 @@ function Fixture() {
           onSectionChange={setActiveSection}
           reservationCount={2}
           signOut={
-            <button type="button">{m.accountSignOut({}, { locale })}</button>
+            <UnstyledButton>{m.accountSignOut({}, { locale })}</UnstyledButton>
           }
           sidebarFooter={
             <SyntheticSidebarFooter locale={locale} variant={sidebar} />

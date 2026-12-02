@@ -187,7 +187,7 @@ export function AccountShell({
       navigation={
         <nav
           aria-label={m.accountNavigationLabel({}, { locale })}
-          className="-mx-4 min-w-0 rounded-none border-0 bg-white p-0 sm:-mx-6 md:mx-0 md:rounded-[20px] md:border md:border-[#dfe4ec] md:p-4"
+          className="-mx-4 min-w-0 rounded-none border-0 bg-white p-0 sm:-mx-6 md:mx-0 md:rounded-panel md:border md:border-line md:p-4"
         >
           <div className="md:hidden">
             <fieldset
@@ -203,28 +203,28 @@ export function AccountShell({
                 ref={mobileNavigationRef}
               >
                 {sections.map((section) => (
-                  <NavItem
-                    active={activeSection === section.key}
-                    asChild={!disabledSections.includes(section.key)}
-                    className="shrink-0 snap-start"
-                    data-account-section={section.key}
-                    disabled={disabledSections.includes(section.key)}
-                    key={section.key}
-                    layout="tab"
-                    tone={section.key === "danger" ? "danger" : "neutral"}
-                  >
-                    {sectionItemContent(
-                      section.key,
-                      accountSectionLabel(section.key, locale)
-                    )}
-                  </NavItem>
+                  <div className="flex shrink-0 snap-start" key={section.key}>
+                    <NavItem
+                      active={activeSection === section.key}
+                      asChild={!disabledSections.includes(section.key)}
+                      data-account-section={section.key}
+                      disabled={disabledSections.includes(section.key)}
+                      layout="tab"
+                      tone={section.key === "danger" ? "danger" : "neutral"}
+                    >
+                      {sectionItemContent(
+                        section.key,
+                        accountSectionLabel(section.key, locale)
+                      )}
+                    </NavItem>
+                  </div>
                 ))}
               </div>
             </fieldset>
           </div>
 
           <div className="hidden md:block">
-            <div className="grid gap-[6px]">
+            <div className="grid gap-1.5">
               {sections.map((section) => {
                 const Icon = section.icon;
                 const isActive = activeSection === section.key;
@@ -298,7 +298,7 @@ function NavigationBadge({
       data-account-navigation-badge={section}
       className={cn(
         "ml-auto min-w-9 shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-center text-sm font-bold leading-none text-white [font-family:var(--font-sculpin,Arial),sans-serif]",
-        tone === "positive" ? "bg-aquamarine-ink" : "bg-[#b06147]",
+        tone === "positive" ? "bg-aquamarine-ink" : "bg-count-badge",
         tone === "positive" && active && "ring-1 ring-white/40"
       )}
     >

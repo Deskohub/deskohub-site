@@ -46,3 +46,40 @@
   --color-surface-paper: oklch(98.5% 0.001 106.423);
   --color-surface-sand: #f4f3ef;
 }
+
+/* Clone B: account shell, sign-in and auth surfaces. */
+@theme inline {
+  /* Warm stone fill for account help and sidebar footers. */
+  --color-surface-linen: #eeebe5;
+  /* Large panel corners on the account shell. */
+  --radius-panel: 20px;
+  /* Count badges on account navigation, such as open reservations. */
+  --color-count-badge: #b06147;
+  /* Secondary body text on warm help panels. */
+  --color-ink-muted: #52647c;
+  /* Resting shadow of a raised white card. */
+  --shadow-card: 0 18px 40px -28px rgba(0, 2, 79, 0.45);
+  /* Floating shadow of the sign-in and auth cards. */
+  --shadow-auth-card: 0 32px 100px -48px rgba(0, 2, 79, 0.55);
+  /* Page title between text-2xl and text-4xl on standard phones. */
+  --text-title-compact: 28px;
+  /* Standard phone width (375px), for type that steps up past small phones. */
+  --breakpoint-phone: 23.4375rem;
+}
+
+/* Clone B: page backgrounds, read through var() in arbitrary properties. */
+:root {
+  --background-account-page: radial-gradient(
+      circle at 0% 0%,
+      rgba(255, 242, 214, 0.9),
+      transparent 34%
+    ),
+    radial-gradient(circle at 100% 0%, rgba(218, 244, 235, 0.82), transparent 38%),
+    #f8f5ef;
+  --background-auth-glow: radial-gradient(
+      circle at 15% 15%,
+      rgba(236, 164, 35, 0.22),
+      transparent 34%
+    ),
+    radial-gradient(circle at 85% 75%, rgba(0, 223, 153, 0.12), transparent 30%);
+}

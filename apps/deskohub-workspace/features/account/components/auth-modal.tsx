@@ -2,10 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import type { Locale } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
+import { CardDialogContent } from "@/shared/components/ui/card-dialog-content";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -37,10 +37,9 @@ export function AuthModal({
       }}
       open
     >
-      <DialogContent
+      <CardDialogContent
         aria-describedby="auth-modal-description"
-        locale={locale}
-        className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto border-0 bg-transparent p-0 shadow-none [&>button]:right-4 [&>button]:top-4 [&>div]:bg-white"
+        closeLabel={m.closeDialogLabel({}, { locale })}
       >
         {/* The card shows its own heading, so the dialog's label isn't one. */}
         <DialogHeader className="sr-only">
@@ -52,7 +51,7 @@ export function AuthModal({
           </DialogDescription>
         </DialogHeader>
         {children}
-      </DialogContent>
+      </CardDialogContent>
     </Dialog>
   );
 }
