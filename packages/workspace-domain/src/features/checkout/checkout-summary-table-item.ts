@@ -1,5 +1,8 @@
 import { Schema } from "effect";
-import { nonNegativeMoneyCodec, positiveMoneyCodec } from "../../shared/money/money";
+import {
+  nonNegativeMoneyCodec,
+  positiveMoneyCodec,
+} from "../../shared/money/money";
 import { workspaceTableProductIdentitySchema } from "../reservation/table-reservation-product";
 import {
   checkoutSummaryDiscountSchema,
