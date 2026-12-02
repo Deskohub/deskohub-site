@@ -486,7 +486,7 @@ const isPackPaid = (row: ReservationListRow): boolean =>
 function EntryPackBadge() {
   const locale = useAppLocale();
   return (
-    <View style={{ alignItems: "flex-start" }}>
+    <View style={styles.packBadge}>
       <Badge tone="info" label={m.passes_paid_with_pack({}, { locale })} />
     </View>
   );
@@ -1086,6 +1086,7 @@ function TodayPin({
 const rowChevronColumn = 20 + space.md;
 
 const styles = StyleSheet.create({
+  packBadge: { alignItems: "flex-start" },
   invited: { marginTop: space.xl },
   invitedBadge: { marginTop: space.xs },
   paneMasthead: { backgroundColor: color.navy, paddingBottom: space.md },

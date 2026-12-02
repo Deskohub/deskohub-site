@@ -1,8 +1,8 @@
-import { brandColors } from "@deskohub/brand-tokens";
 import { Context, Data, Deferred, Effect, Layer } from "effect";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import type { TrustedWebActivityProvider } from "../../modules/trusted-web-activity";
+import { color } from "../ui/tokens";
 import {
   AuthSessionDevice,
   type CustomTabOptions,
@@ -75,8 +75,8 @@ export class AuthSessionBrowser extends Context.Service<
 
 // The brand navy, so the browser's bars match the app around them.
 const signInBarColors = {
-  toolbar: brandColors.navyBlue,
-  navigationBar: brandColors.navyBlue,
+  toolbar: color.navy,
+  navigationBar: color.navy,
 };
 
 /**

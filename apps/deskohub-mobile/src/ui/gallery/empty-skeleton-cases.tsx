@@ -4,7 +4,7 @@ import CircleCheck from "lucide-react-native/icons/circle-check";
 import Key from "lucide-react-native/icons/key";
 import Receipt from "lucide-react-native/icons/receipt";
 import Trash2 from "lucide-react-native/icons/trash-2";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { ErrorState, LoadingState, RefreshingIndicator } from "../async-states";
 import { Card } from "../card";
 import { Button } from "../controls";
@@ -100,7 +100,7 @@ export function EmptyAndSkeletonCases() {
       <GalleryCase label="Skeleton blocks in a card">
         <SkeletonGroup label={sample("Loading the reservation")}>
           <Card>
-            <View style={{ gap: 10 }}>
+            <View style={styles.skeletonBlocks}>
               <Skeleton width="40%" height={12} />
               <Skeleton width="75%" height={18} />
               <Skeleton width="55%" height={12} />
@@ -117,3 +117,7 @@ export function EmptyAndSkeletonCases() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  skeletonBlocks: { gap: 10 },
+});

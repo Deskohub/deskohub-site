@@ -3,7 +3,10 @@ import { useProfileContentWidth } from "../../../src/account/profile/profile-lay
 import { renderChooseHeader } from "../../../src/booking/ui/choose-header";
 import { useAppLocale } from "../../../src/i18n/locale-context";
 import { m } from "../../../src/i18n/messages";
-import { StackHeader, stackScreenOptions } from "../../../src/ui/navigation";
+import {
+  StackHeader,
+  stackScreenOptions,
+} from "../../../src/navigation/navigation";
 import { useUpdateOfferHost } from "../../../src/updates/update-offer";
 
 /**

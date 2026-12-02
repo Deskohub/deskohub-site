@@ -2,6 +2,7 @@ import {
   brandColors,
   brandFontFamilies,
   brandFontVariation,
+  brandLogoMark,
 } from "@deskohub/brand-tokens";
 import { Platform, type TextStyle } from "react-native";
 
@@ -68,6 +69,22 @@ export const color = {
   onNavyMuted: "#C9CCE6",
   /** Subtle outlines and dividers on navy. */
   onNavyBorder: "rgba(255, 255, 255, 0.18)",
+  /** A pressed control on navy, and a quiet chip on navy. */
+  onNavyPressed: "rgba(255, 255, 255, 0.12)",
+  /** A filled box on navy, such as a PIN digit's. */
+  onNavyFill: "rgba(255, 255, 255, 0.1)",
+  /** An empty box on navy. */
+  onNavyFillEmpty: "rgba(255, 255, 255, 0.08)",
+  /** Ink on navy for something that has ended, and its strike. */
+  onNavyEnded: "rgba(255, 255, 255, 0.38)",
+  /** Skeleton blocks on navy, where the warm skeleton would glare. */
+  onNavySkeleton: "rgba(255, 255, 255, 0.18)",
+  /** Skeleton text lines on navy. */
+  onNavySkeletonLine: "rgba(255, 255, 255, 0.14)",
+  /** A pressed text button: a navy wash over whatever it sits on. */
+  textPressed: "rgba(0, 2, 79, 0.06)",
+  /** The light panel behind text that runs over an illustration. */
+  overArtPanel: "rgba(255, 255, 255, 0.84)",
   /** A toast's action on navy or green. */
   toastAction: "#FFC86B",
   /** The grab handle of a bottom sheet. */
@@ -229,6 +246,15 @@ export const brandFontFamily = Platform.select({
   web: brandFontFamilies.web,
   default: brandFontFamilies.native,
 });
+
+/**
+ * The variation-axis setting that pins the brand face to a weight; set it
+ * beside `fontWeight` wherever a style leaves the type scale.
+ */
+export const fontVariation = brandFontVariation;
+
+/** The brand logo mark: its SVG path and view box. */
+export const logoMark = brandLogoMark;
 
 /** Every weight the type scale draws; each needs a registered native face. */
 export const fontWeights = [400, 500, 600, 700] as const;

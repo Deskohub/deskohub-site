@@ -10,10 +10,10 @@ import { accountTabOptions } from "../../../src/account/account-root";
 import { accountAtom } from "../../../src/customer-api/customer-data-runtime";
 import { useAppLocale } from "../../../src/i18n/locale-context";
 import { m } from "../../../src/i18n/messages";
+import { tabScreenOptions } from "../../../src/navigation/navigation";
 import { useBackToStartTab } from "../../../src/routing/back-to-start-tab";
 import { startTabAtom } from "../../../src/routing/start-tab";
 import { tabBarHidden } from "../../../src/routing/tab-bar-visibility";
-import { tabScreenOptions } from "../../../src/ui/navigation";
 import { TabBar, type TabBarItem } from "../../../src/ui/tab-bar";
 import { useViewport } from "../../../src/ui/viewport";
 

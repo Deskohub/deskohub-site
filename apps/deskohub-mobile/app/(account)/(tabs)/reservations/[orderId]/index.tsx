@@ -15,7 +15,7 @@ import { m } from "../../../../../src/i18n/messages";
 import {
   renderClosingStackHeader,
   stackScreenOptions,
-} from "../../../../../src/ui/navigation";
+} from "../../../../../src/navigation/navigation";
 import { SplitPane } from "../../../../../src/ui/split-pane";
 import { useViewport } from "../../../../../src/ui/viewport";
 

@@ -30,9 +30,9 @@ import {
   type SignedInDestination,
   signedInDestination,
 } from "../routing/signed-in-destination";
-import { Icon } from "./icon";
-import { Text } from "./text";
-import { color, radius, space, touchTarget } from "./tokens";
+import { Icon } from "../ui/icon";
+import { Text } from "../ui/text";
+import { color, radius, space, touchTarget } from "../ui/tokens";
 
 export const navigationRailWidth = 112;
 const railIconHeight = 32;

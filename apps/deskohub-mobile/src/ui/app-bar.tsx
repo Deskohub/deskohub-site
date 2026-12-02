@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     width: touchTarget,
   },
   pressed: { backgroundColor: color.sunken },
-  navyPressed: { backgroundColor: "rgba(255, 255, 255, 0.12)" },
+  navyPressed: { backgroundColor: color.onNavyPressed },
   lead: { width: space.md },
   title: {
     flexBasis: 0,

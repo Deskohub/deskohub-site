@@ -4,10 +4,10 @@ import { Schema } from "effect";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useAppLocale } from "../../../../src/i18n/locale-context";
 import { m } from "../../../../src/i18n/messages";
+import { StackHeader } from "../../../../src/navigation/navigation";
 import { heldPassesAtom } from "../../../../src/passes/pass-reads";
 import { PassPurchaseStatusScreen } from "../../../../src/passes/purchase/status/pass-purchase-status-screen";
 import { Button } from "../../../../src/ui/controls";
-import { StackHeader } from "../../../../src/ui/navigation";
 import { Notice } from "../../../../src/ui/notice";
 import { ScrollScreen } from "../../../../src/ui/scroll-screen";
 
