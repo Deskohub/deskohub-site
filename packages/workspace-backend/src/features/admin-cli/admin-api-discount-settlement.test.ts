@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { discountAdminMutationSchema } from "@deskohub/workspace-domain/features/discounts/admin/contracts";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -37,8 +38,9 @@ test("the admin API's discount settlement creates a cache-invalidation task", as
                 WORKSPACE_TASKS_PROJECT_ID: "deskohub-test",
                 WORKSPACE_TASKS_LOCATION: "europe-west3",
                 WORKSPACE_TASKS_AUDIENCE: "https://worker.example.test",
-                WORKSPACE_TASKS_INVOKER_EMAIL:
-                  "invoker@deskohub-test.iam.example",
+                WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress(
+                  "discount-settlement-invoker"
+                ),
               })
             )
           )
