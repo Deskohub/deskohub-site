@@ -48,10 +48,20 @@ test("FAQ focus indicator has at least 3:1 contrast against its navy offset", as
   const focusRingToken = focusRingColorClass.slice(
     "focus-visible:ring-".length
   );
-  const ringOffsetColor = summary?.className.match(
-    /focus-visible:ring-offset-\[(#[\da-f]{6})\]/i
+  const ringOffsetToken = summary?.className.match(
+    /focus-visible:ring-offset-([a-z-]+)(?:\s|$)/
   )?.[1];
-  if (!ringOffsetColor) {
+  const siteTheme = await readFile(
+    join(
+      import.meta.dir,
+      "../../../shared/styles/site-surface-theme-landing.css"
+    ),
+    "utf8"
+  );
+  const ringOffsetColor = siteTheme.match(
+    new RegExp(`--color-${ringOffsetToken}: (#[\\da-f]{6});`, "i")
+  )?.[1];
+  if (!ringOffsetToken || !ringOffsetColor) {
     throw new Error("FAQ summary is missing its explicit navy ring offset.");
   }
 

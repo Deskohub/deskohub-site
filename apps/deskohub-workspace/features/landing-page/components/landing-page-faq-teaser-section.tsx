@@ -9,7 +9,7 @@ export function LandingPageFaqTeaserSection({ locale }: { locale: Locale }) {
   return (
     <section
       aria-labelledby="landing-faq-teaser-heading"
-      className="bg-[#f4f1ea] text-navy-blue"
+      className="bg-page-warm text-navy-blue"
     >
       <Container className="grid gap-10 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
         <div>

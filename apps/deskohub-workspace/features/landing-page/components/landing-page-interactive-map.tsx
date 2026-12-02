@@ -128,11 +128,5 @@ export function LandingPageInteractiveMap({
   }, []);
 
   // Transparent, so the static map shows through until the tiles cover it.
-  return (
-    <div
-      ref={mapContainerRef}
-      className="h-full w-full"
-      style={{ background: "transparent" }}
-    />
-  );
+  return <div ref={mapContainerRef} className="size-full bg-transparent" />;
 }

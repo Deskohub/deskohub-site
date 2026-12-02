@@ -505,7 +505,7 @@ export function OfficeReservationForm({
             <span className="text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72">
               {m.officePeoplePriceLabel({}, { locale })}
             </span>
-            <dl className="rounded-[1.4rem] border border-aquamarine-green/25 bg-aquamarine-green/8 px-5 py-4 text-navy-blue">
+            <dl className="rounded-tile border border-aquamarine-green/25 bg-aquamarine-green/8 px-5 py-4 text-navy-blue">
               <div
                 className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-1"
                 data-office-base-price=""
@@ -595,11 +595,11 @@ export function OfficeReservationFormFallback({ locale }: { locale: Locale }) {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         <div className="space-y-2" data-office-people-fallback="">
           <ReservationSkeletonBlock className="h-4 w-40" />
-          <ReservationSkeletonBlock className="h-44 w-full rounded-[1.4rem]" />
+          <ReservationSkeletonBlock className="h-44 w-full rounded-tile" />
         </div>
         <div className="space-y-2">
           <ReservationSkeletonBlock className="h-4 w-20" />
-          <ReservationSkeletonBlock className="h-36 w-full rounded-[1.4rem] bg-aquamarine-green/15" />
+          <ReservationSkeletonBlock className="h-36 w-full rounded-tile bg-aquamarine-green/15" />
         </div>
       </div>
       <ReservationCustomerFieldsFallback />

@@ -9,12 +9,9 @@ export const LandingPageBackgroundNoise = ({
   <div
     aria-hidden="true"
     className={cn(
-      "pointer-events-none absolute inset-0 bg-repeat opacity-20",
+      "pointer-events-none absolute inset-0 bg-repeat bg-size-[calc(var(--spacing)*125)] opacity-20",
       className
     )}
-    style={{
-      backgroundImage: `url(${noiseTexture.src})`,
-      backgroundSize: "500px 500px",
-    }}
+    style={{ backgroundImage: `url(${noiseTexture.src})` }}
   />
 );

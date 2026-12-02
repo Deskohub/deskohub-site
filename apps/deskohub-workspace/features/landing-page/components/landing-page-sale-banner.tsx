@@ -34,20 +34,11 @@ export function LandingPageSaleBanner({
   return (
     <aside
       aria-label={content.statusLabel}
-      className="relative z-20 mx-auto mt-6 w-[calc(100%-2rem)] max-w-4xl text-left text-navy-blue drop-shadow-[0_30px_45px_rgba(0,2,79,0.42)]"
+      className="relative z-20 mx-auto mt-6 w-[calc(100%-2rem)] max-w-4xl text-left text-navy-blue drop-shadow-banner"
     >
       <div
-        className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-3xl bg-[#f4f1ea] px-7 py-3 sm:px-9"
-        style={{
-          maskImage: ticketMask,
-          maskPosition: "left center, right center",
-          maskRepeat: "no-repeat",
-          maskSize: "51% 100%",
-          WebkitMaskImage: ticketMask,
-          WebkitMaskPosition: "left center, right center",
-          WebkitMaskRepeat: "no-repeat",
-          WebkitMaskSize: "51% 100%",
-        }}
+        className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-3xl bg-page-warm mask-no-repeat mask-position-[left_center,right_center] mask-size-[51%_100%] px-7 py-3 sm:px-9"
+        style={{ maskImage: ticketMask, WebkitMaskImage: ticketMask }}
       >
         <div className="flex min-w-0 items-center gap-3">
           {
@@ -84,7 +75,7 @@ export function LandingPageSaleBanner({
                 }}
               />
             </p>
-            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-burned-orange">
+            <p className="text-2xs font-semibold uppercase tracking-[0.16em] text-burned-orange">
               {content.statusLabel}
             </p>
           </div>
