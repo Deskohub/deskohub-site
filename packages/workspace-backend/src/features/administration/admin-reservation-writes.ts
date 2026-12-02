@@ -116,8 +116,8 @@ const reservationAccess = ReservationAccessService.Default.pipe(
 const reservationInvitations = ReservationInvitations.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
-      ReservationInvitees.Live.pipe(
-        Layer.provide(ReservationInviteeEmailKeys.Live),
+      ReservationInvitees.OverDatabaseAndKeys.pipe(
+        Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys),
         Layer.provide(SealedStateKeys.Default)
       ),
       WorkspaceReservationRepository.Default,

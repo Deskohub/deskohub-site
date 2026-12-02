@@ -41,8 +41,8 @@ export const makeContainerAccountDeletion = <E, R>(
         CustomerAccountSections.Default.pipe(
           Layer.provide(CustomerAuthentication.NoSession)
         ),
-        ReservationInvitees.Live.pipe(
-          Layer.provide(ReservationInviteeEmailKeys.Live),
+        ReservationInvitees.OverDatabaseAndKeys.pipe(
+          Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys),
           Layer.provide(SealedStateKeys.Default)
         )
       )
