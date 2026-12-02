@@ -32,7 +32,6 @@ import { ReservationInvitees } from "../reservation-invitees/backend/reservation
 import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
-import { AgentToolLegacyRequests } from "./agent-tool-mcp-handler";
 import type { AgentToolViewDocuments } from "./agent-tool-view";
 import { rejectEventStreams } from "./agent-tools-container";
 import { answerWebMcp } from "./web-mcp";
@@ -50,7 +49,10 @@ import { WebMcpGateway } from "./web-mcp-gateway";
  * call is accepted only from that origin. The EdgeGateway's Vercel route
  * checks the per-IP tool-call limit first, so the container admits every
  * call it receives. A started pass purchase runs on after its client
- * disconnects, and requests the gateway can't relay as JSON are rejected.
+ * disconnects. The site's client sends unenveloped 2025-era requests, which
+ * are served: each stateless reply stream closes after its one message, so
+ * the gateway's buffered exchange completes. A `subscriptions/listen`
+ * stream, which would stay open, is rejected.
  */
 export const WebMcpGatewayContainer = Layer.effect(
   WebMcpGateway,
@@ -92,8 +94,7 @@ export const WebMcpGatewayContainer = Layer.effect(
       AgentTrafficEvents.Default.pipe(
         Layer.provide(WorkspaceServerAnalyticsLayer)
       ),
-      RequestBudget.Default,
-      Layer.succeed(AgentToolLegacyRequests, "reject")
+      RequestBudget.Default
     ).pipe(
       Layer.provideMerge(CustomerBookingContainerServices),
       Layer.provideMerge(
