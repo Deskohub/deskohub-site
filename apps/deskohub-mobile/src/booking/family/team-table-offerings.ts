@@ -31,20 +31,25 @@ export const teamTableFollowingHourPrice = ({
 }: TeamTableOffering): TeamTableOffering["price"] =>
   followingHourPrice ?? { ...price, value: Math.round(price.value / 4) };
 
-/** A size's two price lines: its first hour, then each following hour. */
 export const teamTableRateLines = (
   offering: TeamTableOffering,
   locale: AppLocale
-) => ({
-  firstHour: m.booking_team_table_first_hour_rate(
-    { price: formatMoney(offering.price, locale) },
-    { locale }
-  ),
-  followingHour: m.booking_team_table_following_hour_rate(
-    { price: formatMoney(teamTableFollowingHourPrice(offering), locale) },
-    { locale }
-  ),
-});
+) => {
+  const followingHourPrice = teamTableFollowingHourPrice(offering);
+  const price = formatMoney(offering.price, locale);
+  if (followingHourPrice.value === 0) {
+    return {
+      primary: m.booking_team_table_reservation_rate({ price }, { locale }),
+    };
+  }
+  return {
+    primary: m.booking_team_table_first_hour_rate({ price }, { locale }),
+    followingHour: m.booking_team_table_following_hour_rate(
+      { price: formatMoney(followingHourPrice, locale) },
+      { locale }
+    ),
+  };
+};
 
 export type TeamTableOfferSummary = {
   readonly seatCounts: ReadonlyArray<number>;

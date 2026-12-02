@@ -171,9 +171,8 @@ function TeamTableCard({
       role="link"
       accessibilityLabel={[
         name,
-        ...rates.map(
-          ({ label, firstHour, followingHour }) =>
-            `${label}, ${firstHour}, ${followingHour}`
+        ...rates.map(({ label, primary, followingHour }) =>
+          [label, primary, followingHour].filter(Boolean).join(", ")
         ),
       ].join(", ")}
       onPress={onOpen}
@@ -189,12 +188,12 @@ function TeamTableCard({
         <Text tone="default" style={styles.fullTitle}>
           {name}
         </Text>
-        {rates.map(({ seats, label, firstHour, followingHour }) => (
+        {rates.map(({ seats, label, primary, followingHour }) => (
           <View key={seats} style={styles.teamTableRate}>
             <Text variant="hint">{label}</Text>
             <View style={styles.teamTableRatePrices}>
-              <Text variant="bodyStrong">{firstHour}</Text>
-              <Text variant="hint">{followingHour}</Text>
+              <Text variant="bodyStrong">{primary}</Text>
+              {followingHour && <Text variant="hint">{followingHour}</Text>}
             </View>
           </View>
         ))}

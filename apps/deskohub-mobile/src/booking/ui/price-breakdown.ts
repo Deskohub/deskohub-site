@@ -207,6 +207,7 @@ const teamTableCharges = ({
   if (
     baseAmount === undefined ||
     usageAmount === undefined ||
+    usageAmount.value === 0 ||
     minutes === undefined
   ) {
     return undefined;

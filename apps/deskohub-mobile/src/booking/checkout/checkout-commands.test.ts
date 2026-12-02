@@ -100,7 +100,7 @@ test("quotes and holds a Team Table, then reads its status after submitting", as
     _tag: "CheckoutCreated",
     start: {
       status: "ready",
-      summary: { total: { value: 34_000 } },
+      summary: { total: { value: 40_000 } },
       people: { contactAttends: true, invitees: [] },
     },
   });
@@ -137,7 +137,7 @@ test("quotes and holds a Team Table, then reads its status after submitting", as
     kind: "table",
     status: "pending",
     product: { seats: 4, durationMinutes: 75 },
-    total: { value: 34_000 },
+    total: { value: 40_000 },
   });
 });
 

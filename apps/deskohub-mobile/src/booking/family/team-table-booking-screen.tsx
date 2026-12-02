@@ -344,15 +344,17 @@ function TeamTableSelectionStep({
             <ChoiceList
               label={sizeLabel}
               choices={capacities.map((capacity) => {
-                const { firstHour, followingHour } = teamTableRateLines(
+                const { primary, followingHour } = teamTableRateLines(
                   capacity,
                   locale
                 );
                 return {
                   value: String(capacity.product.seats),
                   label: teamTableCapacityLabel(capacity.product.seats, locale),
-                  description: firstHour,
-                  detail: followingHour,
+                  description: primary,
+                  ...(followingHour === undefined
+                    ? {}
+                    : { detail: followingHour }),
                 };
               })}
               selected={String(draft.seats)}

@@ -144,7 +144,7 @@ test("loads Team Table's calendar, slots and quote without spending account read
       )
     )
   );
-  expect(quote).toMatchObject({ family: "table", total: { value: 26_000 } });
+  expect(quote).toMatchObject({ family: "table", total: { value: 40_000 } });
   const unavailable = await settle(
     registry,
     bookingQuoteAtom(

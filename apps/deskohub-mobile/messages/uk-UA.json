@@ -1114,6 +1114,7 @@
   "booking_checkout_line_team_table": "Командний стіл",
   "booking_team_table_for_seats": "Стіл на {seats}",
   "booking_team_table_size": "Розмір стола",
+  "booking_team_table_reservation_rate": "{price} за бронювання",
   "booking_team_table_first_hour_rate": "{price} за першу годину",
   "booking_team_table_following_hour_rate": "+ {price} за кожну наступну годину",
   "booking_team_table_billing_note": "Оплата кроками по 15 хвилин. Бронювання до 1 години коштує менше.",
