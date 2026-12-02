@@ -19,6 +19,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { SoftSelectTrigger } from "@/shared/components/ui/soft-select-trigger";
 import { EmailVerificationStatus } from "./email-verification-status";
 
 /*
