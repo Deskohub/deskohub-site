@@ -2,7 +2,7 @@
   "$schema": "https://v2-9-14.turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
-    "generate": {
+    "generate:openapi": {
       "cache": false,
       "env": ["POSTHOG_OPENAPI_SCHEMA_URL"],
       "outputs": ["src/generated/**"]

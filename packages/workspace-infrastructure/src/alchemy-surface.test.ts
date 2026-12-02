@@ -199,6 +199,8 @@ describe("Alchemy beta.87 surface", () => {
     ).toEqual({
       WorkspaceEmailCampaignSendEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspaceEmailCampaignSendEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspaceEmailAutomationUnitEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspaceEmailAutomationUnitEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
@@ -245,7 +247,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants plus one enqueuer grant per queue producer.
-      "GCP.IAM.Member": 11,
+      "GCP.IAM.Member": 13,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -379,7 +381,7 @@ describe("Alchemy beta.87 surface", () => {
     ).toMatchObject({
       "GCP.Run.Service": 3,
       // Eleven foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 17,
+      "GCP.IAM.Member": 19,
     });
     for (const id of [
       "TasksWorkerInvoker",

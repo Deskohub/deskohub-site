@@ -1,1 +1,4 @@
-export { WorkspaceClockLive } from "@deskohub/workspace-backend/shared/backend/observability/workspace-clock";
+export {
+  WorkspaceClockLive,
+  WorkspacePrerenderClockLive,
+} from "@deskohub/workspace-backend/shared/backend/observability/workspace-clock";
