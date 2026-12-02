@@ -97,6 +97,7 @@ import type {
   ContinueReservationPaymentRequest,
   NexiWebhookRequest,
   OpenPayStateRequest,
+  PaymentReturnDestinationRequest,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
   RefreshReservationStatusRequest,
@@ -133,6 +134,10 @@ import type {
   ReservationMeetingStarts,
   ReservationTableSlots,
 } from "./reservation-availability";
+import type {
+  AddReservationInviteesRequest,
+  ResendReservationInvitationRequest,
+} from "./reservation-invitees";
 import type { ReservationInvoiceStateRequest } from "./reservation-invoice";
 import type {
   ReservationAdvertisement,
@@ -829,6 +834,18 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Checkout.refreshReservationStatus", payload)
         ),
+      paymentReturnDestination: (
+        payload: typeof PaymentReturnDestinationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Checkout.paymentReturnDestination", payload)
+        ),
+      addReservationInvitees: (
+        payload: typeof AddReservationInviteesRequest.Type
+      ) => withBackendFailures(client("ReservationInvitees.add", payload)),
+      resendReservationInvitation: (
+        payload: typeof ResendReservationInvitationRequest.Type
+      ) => withBackendFailures(client("ReservationInvitees.resend", payload)),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>

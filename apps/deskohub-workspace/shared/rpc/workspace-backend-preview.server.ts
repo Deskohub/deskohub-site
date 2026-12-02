@@ -154,6 +154,9 @@ export const webMcpBackend = resolveBackend(
 export const reservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
 );
+export const reservationInviteesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_RESERVATION_INVITEES_TRANSPORT")
+);
 export const protectedReservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT")
 );
