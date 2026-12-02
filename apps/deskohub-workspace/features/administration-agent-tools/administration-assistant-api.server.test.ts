@@ -12,7 +12,6 @@ import {
   CliSessionUnauthorized,
   type CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
-import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { AdministrationAgentDocuments } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
 import {
   administrationOperationTools,
@@ -23,6 +22,7 @@ import {
   AdministrationApiTransport,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
 import type { CustomerAgentCaller } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
+import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";

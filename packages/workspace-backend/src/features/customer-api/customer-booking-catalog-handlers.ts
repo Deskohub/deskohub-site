@@ -18,8 +18,8 @@ import { getReservationQuoteDiscount } from "@deskohub/workspace-domain/features
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { getBookableDates } from "@deskohub/workspace-domain/features/reservation/bookable-dates";
 import {
-  getOvernightStayTimes,
   canCoworkTierHaveOvernightStay,
+  getOvernightStayTimes,
 } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
