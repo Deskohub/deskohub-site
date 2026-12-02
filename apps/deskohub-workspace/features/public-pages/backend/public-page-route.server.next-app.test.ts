@@ -8,7 +8,8 @@ import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils
 // `next start`, against a synthetic PostHog that answers the flag-definition
 // list as each test sets it. Remote evaluation is never reached: the gate is
 // constant or no classification could be read.
-let definitionList: "meeting-room-off" | "unavailable" = "meeting-room-off";
+let definitionList: "meeting-room-off" | "malformed" | "unavailable" =
+  "meeting-room-off";
 
 const synthetic = {
   id: 1,
@@ -56,6 +57,9 @@ const postHog = Bun.serve({
     }
     if (definitionList === "unavailable") {
       return Response.json({ detail: "unavailable" }, { status: 503 });
+    }
+    if (definitionList === "malformed") {
+      return Response.json({ results: "invalid" });
     }
     const results = postHogFeatureFlags.keys.map(definition);
     return Response.json({ count: results.length, next: null, results });
@@ -200,6 +204,22 @@ export function generateStaticParams() {
         }
       }
     );
+  });
+
+  test("reports an unavailable gate during prerender after a malformed flag list", {
+    timeout: 240_000,
+  }, async () => {
+    definitionList = "malformed";
+
+    await expect(
+      fixture(
+        "workspace-snapshot-public-page",
+        { "app/[locale]/gated/page.tsx": gatedPage },
+        async () => {
+          throw new Error("The build unexpectedly succeeded.");
+        }
+      )
+    ).rejects.toThrow(/ReleaseGateUnavailableError/);
   });
 
   test("never answers not found while PostHog can't decide its gate", {

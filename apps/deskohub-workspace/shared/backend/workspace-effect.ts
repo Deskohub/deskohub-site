@@ -14,6 +14,7 @@ import {
   flushServerAnalytics,
   isServerAnalyticsEnabled,
 } from "./analytics/analytics-event-delivery.service";
+import { WorkspacePrerenderClockLive } from "./observability/workspace-clock";
 import {
   exportsWorkspaceTraces,
   flushWorkspaceLogs,
@@ -35,6 +36,8 @@ export type WorkspaceEffectBoundary =
 interface RunWorkspaceEffectOptions {
   readonly boundary?: WorkspaceEffectBoundary;
   readonly signal?: AbortSignal;
+  /** Use the performance clock for runs that can execute during prerender. */
+  readonly prerender?: true;
 }
 
 interface RunWorkspaceEffectOrElseOptions<B> extends RunWorkspaceEffectOptions {
@@ -95,7 +98,8 @@ const runWorkspaceExit = <A, E>(
       Effect.annotateLogs({
         boundary: options.boundary ?? "run",
         operation,
-      })
+      }),
+      options.prerender ? Effect.provide(WorkspacePrerenderClockLive) : identity
     ),
     { signal: options.signal }
   );

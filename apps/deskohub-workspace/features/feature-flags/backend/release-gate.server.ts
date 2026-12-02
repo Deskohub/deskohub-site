@@ -84,10 +84,11 @@ export const releaseGateForRequest = <Self>(
           Effect.provide(gate.Live),
           options.whenRunFails === "close"
             ? runWorkspaceEffectOrElse(options.operation, {
+                prerender: true,
                 failureCode: options.failureCode,
                 orElse: () => Result.succeed(false),
               })
-            : runWorkspaceEffect(options.operation)
+            : runWorkspaceEffect(options.operation, { prerender: true })
         )
     );
   const answer = <E>(result: Result.Result<boolean, E>) =>
