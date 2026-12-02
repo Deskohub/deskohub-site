@@ -195,7 +195,7 @@ const tableOrder = Schema.decodeUnknownSync(tableReservationOrderSchema("CZ"))({
   ...contact,
 });
 
-test("advertises and applies a Team Table discount to both charges", async () => {
+test("advertises and applies a Team Table discount to the booking charge", async () => {
   const advertised = await advertise({
     reservation: getTableAdvertisedPriceReservation(tableOrder),
     locale: "en-US",
@@ -205,22 +205,22 @@ test("advertises and applies a Team Table discount to both charges", async () =>
     throw new Error("expected Team Table pricing");
 
   expect(advertised.quote.items).toMatchObject([
-    { type: "table-base", seats: 4, amount: { value: 24_000 } },
-    { type: "table-usage", durationMinutes: 90, amount: { value: 12_000 } },
+    { type: "table-base", seats: 4, amount: { value: 40_000 } },
+    { type: "table-usage", durationMinutes: 90, amount: { value: 0 } },
   ]);
   expect(advertised.quote.payment).toMatchObject({
-    undiscountedPrice: { value: 36_000 },
-    expectedPrice: { value: 18_000 },
+    undiscountedPrice: { value: 40_000 },
+    expectedPrice: { value: 20_000 },
   });
   expect(getTableCheckoutSummary(advertised.quote).sections[0]).toMatchObject({
     key: "order",
     items: [
       {
         key: "product:table:4:90",
-        baseAmount: { value: 24_000 },
-        usageAmount: { value: 12_000 },
-        originalAmount: { value: 36_000 },
-        amount: { value: 18_000 },
+        baseAmount: { value: 40_000 },
+        usageAmount: { value: 0 },
+        originalAmount: { value: 40_000 },
+        amount: { value: 20_000 },
       },
     ],
   });

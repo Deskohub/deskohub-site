@@ -217,31 +217,19 @@ describe("renderPublicPageMarkdown", () => {
     for (const page of [pricing, booking]) {
       const text = markdownPlainText(page);
       expect(text).toContain(
-        m.reservationTableFirstHourPrice(
-          { price: "CZK 320" },
+        m.reservationTableBookingPrice(
+          { price: "CZK 400" },
           { locale: "en-US" }
         )
       );
       expect(text).toContain(
-        m.reservationTableFollowingHourPrice(
-          { price: "CZK 80" },
+        m.reservationTableBookingPrice(
+          { price: "CZK 600" },
           { locale: "en-US" }
         )
       );
-      expect(text).toContain(
-        m.reservationTableFirstHourPrice(
-          { price: "CZK 480" },
-          { locale: "en-US" }
-        )
-      );
-      expect(text).toContain(
-        m.reservationTableFollowingHourPrice(
-          { price: "CZK 120" },
-          { locale: "en-US" }
-        )
-      );
-      expect(text).toContain("CZK 256 (regular price CZK 320)");
-      expect(text).toContain("CZK 384 (regular price CZK 480)");
+      expect(text).toContain("CZK 320 (regular price CZK 400)");
+      expect(text).toContain("CZK 480 (regular price CZK 600)");
     }
     expect(markdownLinkUrls(pricing)).toContain(
       "https://workspace.deskohub.cz/reservation/table"

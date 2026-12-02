@@ -37,9 +37,9 @@ const legalDocumentKeys = [
 ] as const satisfies ReadonlyArray<LegalDocumentKey>;
 
 const teamTableLegalPages = [
-  "/terms-and-conditions",
-  "/privacy-policy",
-  "/operating-rules",
+  ["/terms-and-conditions", "2026-12-02"],
+  ["/privacy-policy", "2026-12-01"],
+  ["/operating-rules", "2026-12-01"],
 ] as const;
 
 // The legal pages print their date in each locale's long form; English uses
@@ -80,8 +80,10 @@ describe("public page content dates", () => {
         expect(date.toString()).toBe(isoDate);
         const scheduledLegalRevision =
           isoDate === contentDate &&
-          isoDate === "2026-12-01" &&
-          teamTableLegalPages.some((page) => page === pathname);
+          teamTableLegalPages.some(
+            ([page, effectiveDate]) =>
+              page === pathname && effectiveDate === isoDate
+          );
         if (!scheduledLegalRevision) {
           expect(Temporal.PlainDate.compare(date, today)).toBeLessThanOrEqual(
             0
@@ -92,12 +94,12 @@ describe("public page content dates", () => {
   });
 
   test.each(teamTableLegalPages)(
-    "date %s in every locale by the Team Table revision",
-    (pathname) => {
+    "date %s in every locale by its latest Team Table revision",
+    (pathname, effectiveDate) => {
       for (const locale of locales) {
         expect(
           getPublicPageContentDate(publicPageDefinitions[pathname], locale)
-        ).toBe("2026-12-01");
+        ).toBe(effectiveDate);
       }
     }
   );

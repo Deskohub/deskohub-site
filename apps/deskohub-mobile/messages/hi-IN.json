@@ -1096,6 +1096,7 @@
   "booking_checkout_line_team_table": "टीम टेबल",
   "booking_team_table_for_seats": "सीटों की संख्या: {seats}",
   "booking_team_table_size": "टेबल का आकार",
+  "booking_team_table_reservation_rate": "हर बुकिंग के लिए {price}",
   "booking_team_table_first_hour_rate": "पहले घंटे के लिए {price}",
   "booking_team_table_following_hour_rate": "+ हर अगले घंटे के लिए {price}",
   "booking_team_table_billing_note": "बिलिंग 15 मिनट के हिसाब से होती है। 1 घंटे से कम की बुकिंग सस्ती पड़ती है।",

@@ -54,9 +54,7 @@ mock.module("@/features/checkout/backend/checkout/public-offerings", () => ({
 mock.module("@/features/pricing/backend/team-table-price-list.server", () => ({
   loadTeamTablePriceList: () =>
     Effect.succeed({
-      prices: [
-        { seats: 6, base: currencyCZK(36_000), hourly: currencyCZK(12_000) },
-      ],
+      prices: [{ seats: 6, base: currencyCZK(60_000) }],
       complete: true,
     }),
 }));
@@ -190,16 +188,7 @@ describe("public page Markdown route", () => {
     expect(open.status).toBe(200);
     const openText = markdownPlainText(await open.text());
     expect(openText).toContain(
-      m.reservationTableFirstHourPrice(
-        { price: "CZK 480" },
-        { locale: "en-US" }
-      )
-    );
-    expect(openText).toContain(
-      m.reservationTableFollowingHourPrice(
-        { price: "CZK 120" },
-        { locale: "en-US" }
-      )
+      m.reservationTableBookingPrice({ price: "CZK 600" }, { locale: "en-US" })
     );
 
     publishedPages = publicPages.filter(

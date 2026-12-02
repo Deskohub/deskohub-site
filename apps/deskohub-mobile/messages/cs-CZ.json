@@ -1105,6 +1105,7 @@
   "booking_checkout_line_team_table": "Týmový stůl",
   "booking_team_table_for_seats": "Stůl pro {seats}",
   "booking_team_table_size": "Velikost stolu",
+  "booking_team_table_reservation_rate": "{price} za rezervaci",
   "booking_team_table_first_hour_rate": "{price} za první hodinu",
   "booking_team_table_following_hour_rate": "+ {price} za každou další hodinu",
   "booking_team_table_billing_note": "Účtujeme po 15 minutách. Rezervace kratší než 1 hodina vyjde levněji.",

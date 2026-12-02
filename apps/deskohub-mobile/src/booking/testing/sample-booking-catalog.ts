@@ -46,8 +46,8 @@ export const samplePrices = {
   meetingRoom: { "hour:1": 400, "hour:4": 1200, "day:1": 2400 },
   officeDay: 1200,
   officeSeat: 250,
-  tableBasePerSeat: 60,
-  tableHourPerSeat: 20,
+  tableBasePerSeat: 100,
+  tableHourPerSeat: 0,
 } as const;
 
 /** When the sample Reserved Desk's overnight stay starts and ends. */
@@ -95,13 +95,12 @@ export const sampleTeamTableOfferings = (
   advertisedOn,
   bookableDates: sampleBookableDates(advertisedOn, "table"),
   offerings: seats.map((capacity) => {
-    const price = czk(
-      capacity * (samplePrices.tableBasePerSeat + samplePrices.tableHourPerSeat)
-    );
+    const price = czk(capacity * samplePrices.tableBasePerSeat);
     return {
       product: { kind: "table", seats: capacity, durationMinutes: 60 },
       name: m.booking_checkout_line_team_table({}, { locale }),
       price,
+      followingHourPrice: czk(capacity * samplePrices.tableHourPerSeat),
       advertisedPrice: { price, ...noSale },
     };
   }),

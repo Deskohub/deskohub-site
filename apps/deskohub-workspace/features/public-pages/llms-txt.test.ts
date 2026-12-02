@@ -56,7 +56,7 @@ const headings = (markdown: string, depth: number) =>
 describe("llmsTxtMarkdown", () => {
   test("lists the Team Table booking page once and publishes its configured size prices", () => {
     const markdown = renderLlmsTxt(allPages, true, [
-      { seats: 4, base: currencyCZK(24_000), hourly: currencyCZK(8_000) },
+      { seats: 4, base: currencyCZK(40_000) },
     ]);
     const teamTable = "/reservation/table";
     const teamTableLinks = sitePagePaths(markdownLinkUrls(markdown)).filter(
@@ -66,16 +66,7 @@ describe("llmsTxtMarkdown", () => {
     expect(teamTableLinks).toEqual([teamTable]);
     const text = markdownPlainText(markdown);
     expect(text).toContain(
-      m.reservationTableFirstHourPrice(
-        { price: "CZK 320" },
-        { locale: "en-US" }
-      )
-    );
-    expect(text).toContain(
-      m.reservationTableFollowingHourPrice(
-        { price: "CZK 80" },
-        { locale: "en-US" }
-      )
+      m.reservationTableBookingPrice({ price: "CZK 400" }, { locale: "en-US" })
     );
   });
 

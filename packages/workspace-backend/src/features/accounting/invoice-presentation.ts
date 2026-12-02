@@ -414,7 +414,7 @@ export const getInvoiceStatedLines = (
 
   const copy = getInvoiceCopy(document.locale);
   return [
-    ...document.quote.items.map((item) => ({
+    ...getStatedQuoteItems(document).map((item) => ({
       description: getItemLine(document, copy, item).description,
       amount: moneyToDecimalString(item.amount),
     })),
@@ -432,7 +432,14 @@ const getItemLines = (
   document: ReservationInvoiceDocument,
   copy: InvoiceCopy
 ): readonly InvoicePresentationLine[] =>
-  document.quote.items.map((item) => getItemLine(document, copy, item));
+  getStatedQuoteItems(document).map((item) =>
+    getItemLine(document, copy, item)
+  );
+
+const getStatedQuoteItems = (document: ReservationInvoiceDocument) =>
+  document.quote.items.filter(
+    (item) => item.type !== "table-usage" || item.amount.value !== 0
+  );
 
 const getItemLine = (
   document: ReservationInvoiceDocument,

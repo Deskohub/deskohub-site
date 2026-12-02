@@ -7,8 +7,6 @@ import {
   workspaceBusinessId,
 } from "@/shared/utils/structured-data";
 import {
-  getTeamTableFirstHourAmount,
-  getTeamTablePriceCopy,
   getTeamTablePriceSummary,
   type TeamTablePrice,
 } from "../team-table-price";
@@ -38,35 +36,12 @@ export function TeamTableOffersStructuredData({
           const sale = price.advertisedPrice?.discount.value
             ? price.advertisedPrice
             : undefined;
-          const { firstHour, followingHour } = getTeamTablePriceCopy(
-            price,
-            locale
-          );
           return {
             "@type": "Offer",
             url: getWorkspacePageUrl(tableReservationPath),
             description: getTeamTablePriceSummary(price, locale),
-            price: sale && moneyMajorAmount(sale.price),
-            priceCurrency: sale?.price.currency,
+            ...money(sale?.price ?? price.base),
             priceValidUntil: sale?.saleLastDay,
-            priceSpecification: [
-              {
-                "@type": "UnitPriceSpecification",
-                ...money(getTeamTableFirstHourAmount(price)),
-                description: firstHour,
-                referenceQuantity: {
-                  "@type": "QuantitativeValue",
-                  value: 1,
-                  unitCode: "HUR",
-                },
-              },
-              {
-                "@type": "UnitPriceSpecification",
-                ...money(price.hourly),
-                description: followingHour,
-                unitCode: "HUR",
-              },
-            ],
           };
         }),
       })}

@@ -24,10 +24,11 @@ const signedTotal = (lines: ReadonlyArray<PriceLine>) =>
 describe("priceBreakdown", () => {
   const tableSummary = (
     minutes: number,
-    discount?: number
+    discount?: number,
+    hourlyRate = 80
   ): CustomerCheckoutSummary => {
-    const baseAmount = czk(240);
-    const usageAmount = czk((80 * minutes) / 60);
+    const baseAmount = czk(hourlyRate === 0 ? 400 : 240);
+    const usageAmount = czk((hourlyRate * minutes) / 60);
     const original = baseAmount.value + usageAmount.value;
     const total = { ...baseAmount, value: original - (discount ?? 0) * 100 };
     return {
@@ -70,6 +71,13 @@ describe("priceBreakdown", () => {
       priceLineAmount(line).value,
     ]);
   };
+
+  test("shows a flat Team Table fee as one product line before discounts", () => {
+    expect(tableLines(tableSummary(135, 80, 0))).toEqual([
+      [{ _tag: "Product", product: "table:4:135" }, 40_000],
+      ["Reduction", -8000],
+    ]);
+  });
 
   test("prices a Team Table booking under an hour as one line", () => {
     expect(tableLines(tableSummary(45))).toEqual([

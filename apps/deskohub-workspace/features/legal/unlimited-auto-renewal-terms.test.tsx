@@ -55,14 +55,14 @@ describe.each([
   [
     "cs-CZ",
     "16. Automatické obnovování neomezeného členství",
-    "1. prosince 2026",
+    { terms: "2. prosince 2026", other: "1. prosince 2026" },
   ],
   [
     "en-US",
     "16. Automatic renewal of Unlimited memberships",
-    "1 December 2026",
+    { terms: "2 December 2026", other: "1 December 2026" },
   ],
-] as const)("Unlimited renewal terms in %s", (locale, heading, updatedAt) => {
+] as const)("Unlimited renewal terms in %s", (locale, heading, dates) => {
   test.each(membershipDocumentKeys)(
     "serves the same %s in site HTML, in-app HTML, Markdown and version evidence",
     async (key) => {
@@ -74,6 +74,7 @@ describe.each([
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(served)
       );
+      const updatedAt = key === documentKey ? dates.terms : dates.other;
       expect(published.updatedAt).toBe(updatedAt);
       expect(served.updatedAt).toBe(updatedAt);
       expect(served.translationNotice).toBe(published.translationNotice);

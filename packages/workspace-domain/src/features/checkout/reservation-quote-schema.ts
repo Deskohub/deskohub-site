@@ -123,7 +123,7 @@ const tableBaseQuoteItemSchema = Schema.Struct({
 const tableUsageQuoteItemSchema = Schema.Struct({
   type: Schema.Literal("table-usage"),
   durationMinutes: tableDurationMinutesSchema,
-  amount: positiveMoneyCodec,
+  amount: nonNegativeMoneyCodec,
 });
 
 export const tableReservationQuoteItemSchema = Schema.Union([

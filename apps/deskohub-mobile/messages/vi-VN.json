@@ -1087,6 +1087,7 @@
   "booking_checkout_line_team_table": "Bàn nhóm",
   "booking_team_table_for_seats": "Bàn cho {seats} người",
   "booking_team_table_size": "Kích cỡ bàn",
+  "booking_team_table_reservation_rate": "{price} cho mỗi lượt đặt",
   "booking_team_table_first_hour_rate": "{price} cho giờ đầu tiên",
   "booking_team_table_following_hour_rate": "+ {price} cho mỗi giờ tiếp theo",
   "booking_team_table_billing_note": "Tính phí theo từng 15 phút. Đặt dưới 1 giờ sẽ rẻ hơn.",

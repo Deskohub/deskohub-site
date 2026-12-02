@@ -120,7 +120,7 @@ Starts and ends fall on Prague-local 15-minute boundaries. A booking lasts 15 mi
 
 The booking calendar covers six months. A customer can book for today, and can submit and pay after the start, while the exclusive end is still in the future and a table is available. The table is held from the booked start until the exclusive end. Team Table checkout offers neither early setup nor a coffee add-on.
 
-Invoices show two price lines. The base charge is CZK 60 per seat. The time charge is CZK 20 per seat per hour, billed at CZK 5 per seat for every 15-minute slot in the booking. Both charges use the selected table size and are discountable. Public prices and the reservation size choices show, for each bookable table size, the price of the first hour (base charge plus one hour of time) and the amount added for every following hour, and note that bookings are billed in 15-minute steps, so bookings under 1 hour cost less. The reservation form and checkout split the price into the first hour and any additional time; a booking under 1 hour shows one line with its exact price.
+Team Table costs CZK 100 per seat in the selected table size for the entire reservation. The booking charge is discountable and independent of duration. The reservation form, checkout, and invoice show the booking charge. Existing paid reservations retain their original price breakdown.
 
 Within 14 days of concluding the contract, a consumer can withdraw from the entire Team Table booking before its booked start and receive a full refund. The booking counts as one unit. Once it starts, the rest of the booking is ineligible for partial withdrawal.
 

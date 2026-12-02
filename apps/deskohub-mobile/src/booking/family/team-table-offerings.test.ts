@@ -30,12 +30,27 @@ describe("teamTableFollowingHourPrice", () => {
 });
 
 describe("teamTableRateLines", () => {
+  test("shows only the reservation price when the following-hour rate is zero", () => {
+    const locale = "en-US";
+    expect(
+      teamTableRateLines(
+        { ...offering, price: czk(200), followingHourPrice: czk(0) },
+        locale
+      )
+    ).toEqual({
+      primary: m.booking_team_table_reservation_rate(
+        { price: formatMoney(czk(200), locale) },
+        { locale }
+      ),
+    });
+  });
+
   test("names the first-hour price and the following-hour price", () => {
     const locale = "en-US";
     expect(
       teamTableRateLines({ ...offering, followingHourPrice: czk(40) }, locale)
     ).toEqual({
-      firstHour: m.booking_team_table_first_hour_rate(
+      primary: m.booking_team_table_first_hour_rate(
         { price: formatMoney(czk(160), locale) },
         { locale }
       ),

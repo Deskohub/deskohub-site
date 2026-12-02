@@ -30,10 +30,13 @@ describe("Team Table offerings in the customer contract", () => {
     );
   });
 
-  test("carries the following-hour price both ways", () => {
-    const body = offerings({ ...offering, followingHourPrice: czk(4000) });
+  test.each([0, 4_000])("round-trips an hourly charge of %i", (value) => {
+    const followingHourPrice = czk(value);
+    const body = offerings({ ...offering, followingHourPrice });
     const decoded = decode(body);
-    expect(decoded.offerings[0]?.followingHourPrice).toEqual(czk(4000));
+    expect(decoded.offerings[0]?.followingHourPrice).toEqual(
+      followingHourPrice
+    );
     expect(encode(decoded)).toEqual(body);
   });
 });

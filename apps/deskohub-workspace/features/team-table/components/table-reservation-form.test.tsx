@@ -16,7 +16,6 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
-import { formatTeamTableDuration } from "../team-table-duration";
 
 registerWorkspaceComponentTestEnv();
 mockCheckoutEmailVerification();
@@ -159,13 +158,10 @@ test("offers live starts and only the ends for the selected start, and reprices 
   expect(within(end).getByRole("option", { name: "9:15 AM" })).toBeDefined();
   expect(within(end).queryByRole("option", { name: "9:45 AM" })).toBeNull();
   const usage = await screen.findByText(
-    m.reservationTableShortBookingLine(
-      { duration: formatTeamTableDuration(30, locale) },
-      { locale }
-    )
+    m.officePeoplePriceTotal({}, { locale })
   );
   expect(usage.nextElementSibling?.textContent).toBe(
-    formatMoney(currencyCZK(28_000), locale)
+    formatMoney(currencyCZK(40_000), locale)
   );
 
   fireEvent.change(start, { target: { value: "09:15" } });
@@ -173,13 +169,10 @@ test("offers live starts and only the ends for the selected start, and reprices 
   expect(within(end).getByRole("option", { name: "9:45 AM" })).toBeDefined();
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
-    m.reservationTableShortBookingLine(
-      { duration: formatTeamTableDuration(15, locale) },
-      { locale }
-    )
+    m.officePeoplePriceTotal({}, { locale })
   );
   expect(updatedUsage.nextElementSibling?.textContent).toBe(
-    formatMoney(currencyCZK(26_000), locale)
+    formatMoney(currencyCZK(40_000), locale)
   );
 
   fireEvent.click(screen.getByRole("radio", { name: /Table for 6/ }));

@@ -8,6 +8,7 @@ import { Option } from "effect";
 import { useId } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
+import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import { OfficePeopleField } from "@/features/office/components/office-people-field";
 import type { ReservationPageForm } from "@/features/reservation/components/create-reservation-page.server";
@@ -60,13 +61,6 @@ import {
   getTableBookingSelection,
   getTableBookingTimes,
 } from "../table-booking-selection";
-import { formatTeamTableDuration } from "../team-table-duration";
-import {
-  getTableFirstHourAmount,
-  getTableFollowingHourAmount,
-  getTableHourlyBreakdown,
-  type TableHourlyBreakdown,
-} from "../team-table-hourly-price";
 
 type TableReservationFormProps = Omit<
   ReservationPageForm<readonly number[], TableBookingFormInput>,
@@ -320,32 +314,15 @@ export function TableReservationForm({
                 {capacities.map((capacity) => (
                   <ReservationTypeOption
                     key={capacity}
-                    price={
-                      <>
-                        <span>
-                          {m.reservationTableFirstHourPrice(
-                            {
-                              price: formatMoney(
-                                getTableFirstHourAmount(capacity),
-                                locale
-                              ),
-                            },
-                            { locale }
-                          )}
-                        </span>
-                        <span className="text-sm font-normal">
-                          {m.reservationTableFollowingHourPrice(
-                            {
-                              price: formatMoney(
-                                getTableFollowingHourAmount(capacity),
-                                locale
-                              ),
-                            },
-                            { locale }
-                          )}
-                        </span>
-                      </>
-                    }
+                    price={m.reservationTableBookingPrice(
+                      {
+                        price: formatMoney(
+                          getTableBaseAmount(capacity),
+                          locale
+                        ),
+                      },
+                      { locale }
+                    )}
                     title={m.reservationTableSizeOption(
                       { seats: capacity },
                       { locale }
@@ -458,14 +435,6 @@ export function TableReservationForm({
       <div className="empty:sr-only" role="status">
         {selectedPrice && (
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-navy-blue">
-            <TableHourlyBreakdownLines
-              breakdown={getTableHourlyBreakdown({
-                baseAmount: selectedPrice.quote.items[0].amount,
-                usageAmount: selectedPrice.quote.items[1].amount,
-                durationMinutes: selectedPrice.quote.items[1].durationMinutes,
-              })}
-              locale={locale}
-            />
             <dt className="font-semibold">
               {m.officePeoplePriceTotal({}, { locale })}
             </dt>
@@ -481,53 +450,6 @@ export function TableReservationForm({
         )}
       </div>
     </ReservationCheckoutForm>
-  );
-}
-
-function TableHourlyBreakdownLines({
-  breakdown,
-  locale,
-}: {
-  readonly breakdown: TableHourlyBreakdown;
-  readonly locale: Locale;
-}) {
-  if (breakdown.kind === "under-hour") {
-    return (
-      <>
-        <dt>
-          {m.reservationTableShortBookingLine(
-            { duration: formatTeamTableDuration(breakdown.minutes, locale) },
-            { locale }
-          )}
-        </dt>
-        <dd>{formatMoney(breakdown.amount, locale)}</dd>
-        <dd className="col-span-2 text-sm text-navy-blue/72">
-          {m.reservationTableShortBookingNote({}, { locale })}
-        </dd>
-      </>
-    );
-  }
-  return (
-    <>
-      <dt>{m.reservationTableFirstHourLine({}, { locale })}</dt>
-      <dd>{formatMoney(breakdown.firstHour, locale)}</dd>
-      {breakdown.additional && (
-        <>
-          <dt>
-            {m.reservationTableAdditionalTimeLine(
-              {
-                duration: formatTeamTableDuration(
-                  breakdown.additional.minutes,
-                  locale
-                ),
-              },
-              { locale }
-            )}
-          </dt>
-          <dd>{formatMoney(breakdown.additional.amount, locale)}</dd>
-        </>
-      )}
-    </>
   );
 }
 

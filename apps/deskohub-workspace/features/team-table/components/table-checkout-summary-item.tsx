@@ -26,15 +26,24 @@ export function TableCheckoutSummaryItem({
 }) {
   return (
     <>
-      <TableHourlyBreakdownSummaryLines
-        breakdown={getTableHourlyBreakdown({
-          baseAmount: item.baseAmount,
-          usageAmount: item.usageAmount,
-          durationMinutes: item.product.durationMinutes,
-        })}
-        changed={changed}
-        locale={locale}
-      />
+      {item.usageAmount.value === 0 ? (
+        <CheckoutSummaryLine
+          amount={item.baseAmount}
+          changed={changed}
+          label={m.reservationTableBookingLine({}, { locale })}
+          locale={locale}
+        />
+      ) : (
+        <TableHourlyBreakdownSummaryLines
+          breakdown={getTableHourlyBreakdown({
+            baseAmount: item.baseAmount,
+            usageAmount: item.usageAmount,
+            durationMinutes: item.product.durationMinutes,
+          })}
+          changed={changed}
+          locale={locale}
+        />
+      )}
       {item.originalAmount && item.discounts ? (
         <CheckoutSummaryLine
           amount={moneyWithValue(

@@ -65,6 +65,7 @@ import { selectionBar } from "./selection-bar";
 import {
   teamTableCapacities,
   teamTableCapacityLabel,
+  teamTableFollowingHourPrice,
   teamTableRateLines,
 } from "./team-table-offerings";
 import { TeamTableTimeField } from "./team-table-time-field";
@@ -344,15 +345,17 @@ function TeamTableSelectionStep({
             <ChoiceList
               label={sizeLabel}
               choices={capacities.map((capacity) => {
-                const { firstHour, followingHour } = teamTableRateLines(
+                const { primary, followingHour } = teamTableRateLines(
                   capacity,
                   locale
                 );
                 return {
                   value: String(capacity.product.seats),
                   label: teamTableCapacityLabel(capacity.product.seats, locale),
-                  description: firstHour,
-                  detail: followingHour,
+                  description: primary,
+                  ...(followingHour === undefined
+                    ? {}
+                    : { detail: followingHour }),
                 };
               })}
               selected={String(draft.seats)}
@@ -370,9 +373,11 @@ function TeamTableSelectionStep({
                 );
               }}
             />
-            <Text variant="hint" style={styles.billingNote}>
-              {m.booking_team_table_billing_note({}, { locale })}
-            </Text>
+            {offering && teamTableFollowingHourPrice(offering).value > 0 && (
+              <Text variant="hint" style={styles.billingNote}>
+                {m.booking_team_table_billing_note({}, { locale })}
+              </Text>
+            )}
             {offering === undefined ? (
               <Notice
                 tone="warning"

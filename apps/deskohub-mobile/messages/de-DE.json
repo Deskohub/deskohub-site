@@ -1096,6 +1096,7 @@
   "booking_checkout_line_team_table": "Teamtisch",
   "booking_team_table_for_seats": "Tisch für {seats}",
   "booking_team_table_size": "Tischgröße",
+  "booking_team_table_reservation_rate": "{price} pro Buchung",
   "booking_team_table_first_hour_rate": "{price} für die erste Stunde",
   "booking_team_table_following_hour_rate": "+ {price} für jede weitere Stunde",
   "booking_team_table_billing_note": "Abrechnung in 15-Minuten-Schritten. Buchungen unter 1 Stunde kosten weniger.",

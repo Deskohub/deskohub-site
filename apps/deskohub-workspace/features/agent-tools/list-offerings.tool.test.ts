@@ -44,16 +44,16 @@ describe("list_offerings", () => {
       expect.objectContaining({
         seats: 4,
         duration_minutes: 60,
-        price: czk(320),
-        advertised_price: czk(320),
-        following_hour_price: czk(80),
+        price: czk(400),
+        advertised_price: czk(400),
+        following_hour_price: czk(0),
       }),
       expect.objectContaining({
         seats: 8,
         duration_minutes: 60,
-        price: czk(640),
-        advertised_price: czk(640),
-        following_hour_price: czk(160),
+        price: czk(800),
+        advertised_price: czk(800),
+        following_hour_price: czk(0),
       }),
     ]);
   });
