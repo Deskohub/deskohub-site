@@ -6,6 +6,10 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { Effect, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
+import {
+  makeServiceUnavailable,
+  mapAdministrationApiFailure,
+} from "@/features/admin-cli/administration-api-failure";
 import { CliAuthenticationAdmission } from "@/features/admin-cli/cli-authentication-admission.service";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import {
@@ -20,9 +24,27 @@ import {
   workspaceRpcCaller,
 } from "./workspace-rpc-client.server";
 
-const startsCliAuthentication = (request: Request) =>
-  request.method === "POST" &&
-  new URL(request.url).pathname === "/api/v1/cli/auth";
+/**
+ * Whether the Workspace API's router would send the request to the CLI
+ * sign-in start, which decodes, ignores case, and collapses repeated or
+ * trailing slashes, so no spelling of the path skips the edge rate limit.
+ */
+const startsCliAuthentication = (request: Request) => {
+  if (request.method !== "POST") {
+    return false;
+  }
+  const pathname = new URL(request.url).pathname;
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // An undecodable path still gets compared in its raw form.
+  }
+  return (
+    decoded.toLowerCase().replace(/\/+/g, "/").replace(/\/$/, "") ===
+    "/api/v1/cli/auth"
+  );
+};
 
 /**
  * The rejection the administration API answers for a CLI sign-in start the
@@ -49,18 +71,12 @@ const cliAuthenticationRejection = (request: Request) =>
             { status: 429 }
           )
     ),
-    Effect.catch((cause) =>
-      Effect.logWarning("CLI authentication admission failed", cause).pipe(
-        Effect.as(
-          Response.json(
-            Schema.encodeSync(CliServiceUnavailable)(
-              new CliServiceUnavailable({
-                message: "The administration API is temporarily unavailable.",
-              })
-            ),
-            { status: 503 }
-          )
-        )
+    mapAdministrationApiFailure(makeServiceUnavailable),
+    Effect.catchTag("CliServiceUnavailable", (unavailable) =>
+      Effect.succeed(
+        Response.json(Schema.encodeSync(CliServiceUnavailable)(unavailable), {
+          status: 503,
+        })
       )
     )
   );

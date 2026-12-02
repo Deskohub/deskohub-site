@@ -12,13 +12,16 @@ const firewall = await import("@vercel/firewall");
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 
 let rateLimited = false;
+let firewallError: "not-found" | undefined;
 const rateLimitChecks: string[] = [];
 
 mock.module("@vercel/firewall", () => ({
   ...firewall,
   checkRateLimit: async (id: string) => {
     rateLimitChecks.push(id);
-    return { rateLimited };
+    return firewallError
+      ? { error: firewallError, rateLimited: false }
+      : { rateLimited };
   },
 }));
 
@@ -77,11 +80,12 @@ afterEach(() => {
   forwarded.length = 0;
   rateLimitChecks.length = 0;
   rateLimited = false;
+  firewallError = undefined;
   transport = undefined;
 });
 
-const startAuthentication = () =>
-  new Request("https://workspace.example/api/v1/cli/auth", {
+const startAuthentication = (path = "/api/v1/cli/auth") =>
+  new Request(`https://workspace.example${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: '{"clientName":"dhw"}',
@@ -141,5 +145,33 @@ test("rejects a rate-limited CLI sign-in start without calling the gateway", asy
   expect(response.status).toBe(429);
   expect(await response.json()).toMatchObject({
     _tag: "CliAuthenticationRateLimited",
+  });
+});
+
+test.each(["/api/v1/cli/AUTH", "/api/v1/cli/%61uth", "/api/v1/cli//auth/"])(
+  "rate-limits the sign-in start spelled %s",
+  async (path) => {
+    transport = "rpc";
+    rateLimited = true;
+    const response = await routeAdminApi(
+      startAuthentication(path),
+      async () => new Response(null)
+    );
+    expect(response.status).toBe(429);
+    expect(forwarded).toHaveLength(0);
+  }
+);
+
+test("answers 503 without forwarding when the rate limit cannot be checked", async () => {
+  transport = "rpc";
+  firewallError = "not-found";
+  const response = await routeAdminApi(
+    startAuthentication(),
+    async () => new Response(null)
+  );
+  expect(response.status).toBe(503);
+  expect(forwarded).toHaveLength(0);
+  expect(await response.json()).toMatchObject({
+    _tag: "CliServiceUnavailable",
   });
 });
