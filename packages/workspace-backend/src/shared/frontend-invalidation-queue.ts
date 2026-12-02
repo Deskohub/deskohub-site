@@ -105,7 +105,10 @@ export const collectCacheInvalidationQueuingFailures = <A, E, R>(
       Exit.match(exit, {
         onSuccess: (result) => Effect.succeed({ result, invalidated }),
         onFailure: (cause) =>
-          enqueueCacheInvalidation({ tags: invalidated }, crypto.randomUUID()).pipe(
+          enqueueCacheInvalidation(
+            { tags: invalidated },
+            crypto.randomUUID()
+          ).pipe(
             Effect.tapError((error) =>
               Effect.logWarning("Cache invalidation enqueue failed", {
                 tags: invalidated,

@@ -52,7 +52,10 @@ const startsCliAuthentication = (request: Request) => {
  * Workspace API admits every start, so the rate limit runs here, at the edge.
  */
 const cliAuthenticationRejection = (request: Request) =>
-  CliAuthenticationAdmission.use((admission) => admission.isStartAllowed).pipe(
+  Effect.flatMap(
+    CliAuthenticationAdmission,
+    (admission) => admission.isStartAllowed
+  ).pipe(
     Effect.provideService(
       HttpServerRequest.HttpServerRequest,
       HttpServerRequest.fromWeb(request)

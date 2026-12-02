@@ -12,7 +12,6 @@ import { PostHogReservationHistory } from "./posthog-reservation-history";
 export type {
   AdministrationBookingDetail,
   AdministrationBookingListInput,
-  AdministrationBookingPage,
 } from "@deskohub/workspace-backend/features/administration/administration-booking-reads";
 export type {
   AdministrationCustomerActivity,

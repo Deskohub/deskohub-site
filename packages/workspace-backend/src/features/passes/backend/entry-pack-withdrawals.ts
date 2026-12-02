@@ -24,6 +24,7 @@ import { WorkspaceReservationService } from "../../reservation/backend/workspace
 import {
   ContractCancellationError,
   type WithdrawableContractFamily,
+  type WithdrawalBookingInterval,
 } from "../../withdrawal/withdrawable-contract";
 import { isEntryPackClaimCancelledByWithdrawal } from "./entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "./entry-pack-withdrawal-contracts";
@@ -70,6 +71,11 @@ const readConsumedEntries = (
         through && lte(passEntryClaims.date, through)
       )
     );
+
+type ConsumedEntry = Effect.Success<
+  ReturnType<typeof readConsumedEntries>
+>[number];
+type BookingInterval = WithdrawalBookingInterval["interval"];
 
 export class EntryPackWithdrawals extends Context.Service<
   EntryPackWithdrawals,

@@ -5,6 +5,7 @@ import {
   CliSessionAdministrationAuthenticationLive,
   makeWorkspaceAdminApiLayer,
 } from "@deskohub/workspace-backend/features/admin-cli/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { Layer } from "effect";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
@@ -19,7 +20,6 @@ import {
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
-import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";

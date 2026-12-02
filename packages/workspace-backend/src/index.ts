@@ -12,6 +12,7 @@ export { AdminPaymentsRpcHandlers } from "./features/administration/admin-paymen
 export { AdminReservationsRpcHandlers } from "./features/administration/admin-reservations-rpc-handlers";
 export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
 export { AgentToolsGatewayContainer } from "./features/agent-tools/agent-tools-container";
+export { WebMcpGatewayContainer } from "./features/agent-tools/web-mcp-container";
 export { WebMcpRpcHandlers } from "./features/agent-tools/web-mcp-rpc-handlers";
 export { AnalyticsWarehouseRpcHandlers } from "./features/analytics-warehouse/dotypos-customer-source-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";

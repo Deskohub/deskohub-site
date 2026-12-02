@@ -32,6 +32,7 @@ import {
   ReservationAvailabilityRpcHandlers,
   ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
+  WebMcpGatewayContainer,
   WebMcpRpcHandlers,
   WithdrawalRpcHandlers,
   WorkspaceBackendLive,
@@ -131,7 +132,8 @@ const rpcRoutes = RpcServer.layerHttp({
       Layer.mergeAll(
         CustomerApiGatewayContainer,
         AgentToolsGatewayContainer,
-        AdminApiGatewayContainer
+        AdminApiGatewayContainer,
+        WebMcpGatewayContainer
       ).pipe(
         Layer.provideMerge(
           Layer.merge(WorkspaceBackendLive, BundledAgentToolViewDocuments)
