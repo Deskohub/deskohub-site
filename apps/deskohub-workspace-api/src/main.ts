@@ -3,6 +3,7 @@ import {
   AccountDataExportRpcHandlers,
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
+  AdminApiGatewayContainer,
   AdminCustomersRpcHandlers,
   AdminEmailsRpcHandlers,
   AdminPaymentsRpcHandlers,
@@ -86,7 +87,9 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       )
     ),
     Layer.provide(
-      CustomerApiGatewayContainer.pipe(Layer.provideMerge(WorkspaceBackendLive))
+      Layer.merge(CustomerApiGatewayContainer, AdminApiGatewayContainer).pipe(
+        Layer.provideMerge(WorkspaceBackendLive)
+      )
     )
   );
 

@@ -3,6 +3,7 @@ import {
   AccountDataExportRpcHandlers,
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
+  AdminApiGatewayContainer,
   AdminCustomersRpcHandlers,
   AdminEmailsRpcHandlers,
   AdminPaymentsRpcHandlers,
@@ -111,7 +112,7 @@ const rpcRoutes = RpcServer.layerHttp({
   ),
   Layer.provide(
     Layer.merge(
-      CustomerApiGatewayContainer.pipe(
+      Layer.merge(CustomerApiGatewayContainer, AdminApiGatewayContainer).pipe(
         Layer.provideMerge(WorkspaceBackendLive)
       ),
       rejectPreviewGeneration
