@@ -256,7 +256,7 @@ const { HeldPassNotFound } = await import(
 );
 const { getUnlimitedAccessPath } = await import("@/features/passes/routes");
 const entryPackBooking = await import(
-  "@deskohub/workspace-backend/features/reservation/backend/entry-pack-quote"
+  "@deskohub/workspace-backend/features/reservation/backend/entry-pack-booking-quote"
 );
 const readPassAccount = CurrentCustomerAccount.pipe(
   Effect.flatMap((account) => account.requireActive)
@@ -345,7 +345,7 @@ const fakeEntryPackAdvertisement = ({
   });
 
 mock.module(
-  "@deskohub/workspace-backend/features/reservation/backend/entry-pack-quote",
+  "@deskohub/workspace-backend/features/reservation/backend/entry-pack-booking-quote",
   () => ({
     ...entryPackBooking,
     buildEntryPackBookingQuote: fakeEntryPackAdvertisement,

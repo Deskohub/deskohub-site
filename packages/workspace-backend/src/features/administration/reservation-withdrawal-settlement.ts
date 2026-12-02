@@ -2,9 +2,9 @@ import type {
   AdministrationWithdrawalRetryResultType,
   AdministrationWorkspaceReservationIdType,
 } from "@deskohub/workspace-admin-api";
-import { toAdministrationWithdrawal } from "@deskohub/workspace-backend/features/administration/administration-withdrawal";
 import { Data, Effect, Option } from "effect";
-import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
+import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
+import { toAdministrationWithdrawal } from "./administration-withdrawal";
 
 /** The reservation has no customer withdrawal to retry. */
 export class ReservationWithdrawalNotFoundError extends Data.TaggedError(

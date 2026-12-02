@@ -15,9 +15,12 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import type { WorkspaceReservationDetailsMalformedError } from "../../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import { AccountingStorage } from "../accounting-storage";
 import { toDotyposCustomerBillingDetails } from "../billing-identity";
 import {
   type IInvoiceRepository,
@@ -35,6 +38,11 @@ import {
   type InvoiceEmailDeliveryError,
   InvoiceEmailDeliveryService,
 } from "./invoice-email-delivery.service";
+import {
+  makeRestoredInvoicePlanner,
+  type RestoredInvoicePlan,
+  type RestoredInvoiceReissue,
+} from "./restored-invoice-plan";
 
 export type { PostOrderInvoiceState } from "../post-order-invoice-context";
 
@@ -74,27 +82,6 @@ type InvoiceBuyerOrigin<E> =
         committed: InvoiceBuyer
       ) => Effect.Effect<void, E>;
     };
-
-/**
- * What restoring a reservation owes for its latest invoice. `reissue`: the
- * invoice was cancelled with the reservation, and its replacement issues as
- * the cancelled one did: `payment` through paid fulfillment's issuance from
- * the buyer frozen at payment, `post_order` to the cancelled invoice's own
- * buyer as the post-order page issues one the customer requested after the
- * order. `unreadable`: the cancelled invoice or its payment snapshot could
- * not be opened, so no replacement issues. `not_owed`: no invoice, a live
- * one, or one an administrator cancelled on its own.
- */
-type RestoredInvoicePlan =
-  | { readonly kind: "not_owed" }
-  | { readonly kind: "unreadable" }
-  | RestoredInvoiceReissue;
-
-type RestoredInvoiceReissue = {
-  readonly kind: "reissue";
-  readonly origin: "payment" | "post_order";
-  readonly cancelled: ReservationInvoice;
-};
 
 /** The replacement a restore issued. */
 type RestoredInvoice = {
@@ -241,44 +228,9 @@ export class ReservationInvoiceService extends Context.Service<
         });
       });
 
-      /** An unopenable accounting record makes the plan `unreadable`. */
-      const unreadable = (cause: AccountingRecordUnavailable) =>
-        Effect.logWarning(
-          "A restored reservation's cancelled invoice could not be opened, so no replacement is issued.",
-          cause
-        ).pipe(Effect.as("unreadable" as const));
-
-      const planRestoredInvoice = Effect.fn(
-        "ReservationInvoiceService.planRestoredInvoice"
-      )(function* ({
-        reservationId,
-      }: {
-        readonly reservationId: WorkspaceReservationId;
-      }): Effect.fn.Return<RestoredInvoicePlan, EffectDrizzleQueryError> {
-        const cancelled = yield* invoices
-          .findLatestByReservationId(reservationId)
-          .pipe(Effect.catchTag("AccountingRecordUnavailable", unreadable));
-        if (cancelled === "unreadable") return { kind: "unreadable" };
-        if (cancelled?.cancellation?.cause !== "reservation_cancellation") {
-          return { kind: "not_owed" };
-        }
-        const source = yield* accountingSnapshots
-          .find(paymentAttemptIdSchema.make(cancelled.paymentAttemptId))
-          .pipe(Effect.catchTag("AccountingRecordUnavailable", unreadable));
-        if (source === "unreadable") return { kind: "unreadable" };
-        // The same buyer paid fulfillment issues to; without one, the
-        // customer requested the cancelled invoice after the order.
-        const frozenBuyer =
-          source?.billing &&
-          getReservationInvoiceBuyer({
-            billing: source.billing,
-            customerName: source.buyer.legalName,
-          });
-        return {
-          kind: "reissue",
-          origin: frozenBuyer ? "payment" : "post_order",
-          cancelled,
-        };
+      const planRestoredInvoice = makeRestoredInvoicePlanner({
+        accountingSnapshots,
+        invoices,
       });
 
       /**
@@ -399,6 +351,22 @@ export class ReservationInvoiceService extends Context.Service<
         }),
       });
     })
+  );
+
+  /** Over the caller's database, with live storage, Dotypos and invoice email. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountingStorage.LiveOverDatabase,
+        WorkspaceDotyposLayer,
+        WorkspaceReservationRepository.Default,
+        InvoiceEmailDeliveryService.LiveOverDatabase
+      )
+    ),
+    Layer.orDie
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
 

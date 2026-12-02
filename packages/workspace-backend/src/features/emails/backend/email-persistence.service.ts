@@ -24,13 +24,13 @@ import {
 import { desc, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 
-class EmailNotFound extends Data.TaggedError("EmailNotFound")<{
+export class EmailNotFound extends Data.TaggedError("EmailNotFound")<{
   readonly emailId: EmailId;
 }> {}
 export class EmailVersionInvalid extends Data.TaggedError(
   "EmailVersionInvalid"
 )<{ readonly versionId: EmailVersionId }> {}
-class EmailPublicationInvalid extends Data.TaggedError(
+export class EmailPublicationInvalid extends Data.TaggedError(
   "EmailPublicationInvalid"
 )<{ readonly emailId: EmailId }> {}
 

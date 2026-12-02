@@ -6,9 +6,9 @@ import { Effect } from "effect";
 import { workspaceCallbackOriginConfig } from "../../../shared/deployment/workspace-url.config";
 
 /**
- * An absolute reservation page link on the running deployment, without a
- * locale prefix, for links customers receive outside the app. The selection
- * cannot carry contact details.
+ * An absolute reservation page link on the deployment the host settings
+ * describe, without a locale prefix, for links customers receive outside the
+ * app. The selection cannot carry contact details.
  */
 export const getShareableReservationUrl = (selection: ReservationSelection) =>
   workspaceCallbackOriginConfig.pipe(

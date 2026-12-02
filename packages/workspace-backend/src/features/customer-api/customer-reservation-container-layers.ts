@@ -112,7 +112,7 @@ const reservationAuthorization = ReservationAuthorizationService.Default.pipe(
       CustomerAccountReservationOwnership.ForProvidedAuthentication,
       WorkspaceReservationRepository.Default,
       ReviewSandbox.Default,
-      ReservationInvitees.Default
+      ReservationInvitees.Live
     )
   )
 );
@@ -166,7 +166,7 @@ const noticeWorker = ReservationInviteeNoticeWorker.Default.pipe(
       reservationService,
       WithdrawalRepository.Default
     ).pipe(
-      Layer.provideMerge(ReservationInvitees.Default),
+      Layer.provideMerge(ReservationInvitees.Live),
       Layer.provideMerge(WorkspaceReservationRepository.Default)
     )
   )
@@ -352,7 +352,7 @@ const containerLayers = (
           Layer.provideMerge(
             Layer.merge(
               WorkspaceReservationRepository.Default,
-              ReservationInvitees.Default
+              ReservationInvitees.Live
             )
           )
         )
@@ -361,7 +361,7 @@ const containerLayers = (
     invitationAdd: alongside(
       withFlagSources(
         Layer.mergeAll(
-          ReservationInviteeEmailKeys.Default,
+          ReservationInviteeEmailKeys.Live,
           reservationService,
           noticeWorker,
           WithdrawalRepository.Default
@@ -369,7 +369,7 @@ const containerLayers = (
           Layer.provideMerge(
             Layer.merge(
               WorkspaceReservationRepository.Default,
-              ReservationInvitees.Default
+              ReservationInvitees.Live
             )
           )
         )

@@ -55,7 +55,7 @@ import {
   type QuoteSelection,
   resolveBookingQuoteSelection,
 } from "../reservation/backend/booking-selection";
-import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-quote";
+import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
 import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
 import { preparePayStateInputSchema } from "../reservation/prepare-pay-state.schema";
 import { getPreparePayStateDeadline } from "../reservation/prepare-pay-state-deadline";

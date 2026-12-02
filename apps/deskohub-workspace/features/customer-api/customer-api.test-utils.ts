@@ -294,7 +294,9 @@ const unusedReservationServices: CustomerReservationServiceLayers = {
     Layer.unwrap(
       Effect.promise(async () => (await makeRecordingWorkspaceDatabase()).layer)
     ),
-    ReservationInviteeEmailKeys.Live.pipe(Layer.provide(TestSealedStateKeys))
+    ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
+      Layer.provide(TestSealedStateKeys)
+    )
   ),
   currentAccount: Layer.mock(CurrentCustomerAccount, {}),
   history: () => Layer.mock(CustomerReservationHistoryWithAccessService, {}),

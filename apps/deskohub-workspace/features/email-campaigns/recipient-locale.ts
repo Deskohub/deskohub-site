@@ -1,7 +1,6 @@
 export {
   campaignContentCoversAudience,
   campaignContentForRecipient,
-  campaignContentLocaleOrder,
   campaignContentLocales,
   campaignFallbackLocale,
   campaignLocaleEntries,

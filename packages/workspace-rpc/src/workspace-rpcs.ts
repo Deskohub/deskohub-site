@@ -1,11 +1,15 @@
 import { AccountRpcs } from "./account";
 import { AccountDataExportRpcs } from "./account-data-export";
 import { AdminAccessRpcs } from "./admin-access";
+import { AdminCampaignsRpcs } from "./admin-campaigns";
 import { AdminCustomersRpcs } from "./admin-customers";
 import { AdminDiscountsRpcs } from "./admin-discounts";
 import { AdminEmailsRpcs } from "./admin-emails";
+import { AdminInvoicesRpcs } from "./admin-invoices";
 import { AdminPassesRpcs } from "./admin-passes";
 import { AdminPaymentsRpcs } from "./admin-payments";
+import { AdminReservationsRpcs } from "./admin-reservations";
+import { AnalyticsWarehouseRpcs } from "./analytics-warehouse";
 import { AvatarRpcs } from "./avatar";
 import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
@@ -22,17 +26,22 @@ import { ReservationAccessRpcs } from "./reservation-access";
 import { ReservationAvailabilityRpcs } from "./reservation-availability";
 import { ReservationInvoiceRpcs } from "./reservation-invoice";
 import { ReservationPricingRpcs } from "./reservation-pricing";
+import { WebMcpRpcs } from "./web-mcp";
 import { WithdrawalRpcs } from "./withdrawals";
 
 export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   AccountRpcs,
   AccountDataExportRpcs,
   AdminAccessRpcs,
+  AdminCampaignsRpcs,
   AdminCustomersRpcs,
   AdminDiscountsRpcs,
   AdminPassesRpcs,
   AdminEmailsRpcs,
+  AdminInvoicesRpcs,
   AdminPaymentsRpcs,
+  AdminReservationsRpcs,
+  AnalyticsWarehouseRpcs,
   AvatarRpcs,
   CapabilitiesRpcs,
   CheckoutRpcs,
@@ -48,5 +57,6 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   ReservationPricingRpcs,
   ReservationAccessRpcs,
   ReservationInvoiceRpcs,
+  WebMcpRpcs,
   WithdrawalRpcs
 );

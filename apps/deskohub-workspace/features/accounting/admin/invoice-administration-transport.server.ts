@@ -1,0 +1,431 @@
+import "server-only";
+
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import type {
+  AdministrationInvoiceCancellationInput,
+  AdministrationInvoiceCreateInput,
+} from "@deskohub/workspace-admin-api";
+import { InvoiceSettlement } from "@deskohub/workspace-backend/features/accounting/invoice-settlement";
+import {
+  decodeInvoiceAdministrationId,
+  InvoiceAdministrationNotFoundError,
+} from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
+import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
+import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import {
+  invoiceIdSchema,
+  invoiceVariableSymbolSchema,
+} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import type { AdminInvoiceDetail } from "@deskohub/workspace-rpc";
+import { Effect, Layer, Option, Schema } from "effect";
+import { updateTag } from "next/cache";
+import { AdministrationService } from "@/features/administration/administration.service";
+import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
+import { ReservationAdministrationError } from "@/features/administration/reservation-administration.service";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import {
+  InvoiceAdministrationCustomerError,
+  type InvoiceAdministrationDetail,
+  InvoiceAdministrationInProgressError,
+  InvoiceAdministrationService,
+} from "./invoice-administration.service";
+import {
+  readInvoiceCancellationPreview,
+  toCancelledReservationLabel,
+} from "./invoice-cancellation-preview";
+import type { InvoiceListQuery } from "./invoice-list-query";
+import { InvoicePreviews } from "./invoice-previews.service";
+
+/** The app's own invoice administration, for the local transport. */
+const localInvoiceAdministration = InvoiceAdministrationService.Live.pipe(
+  Layer.provide(VercelQueuePublisher)
+);
+
+/** The Admin UI reads hidden invoices as not found. */
+const adminUiScope = { includeArchived: false } as const;
+
+const localInvoices = <A, E, R>(
+  use: (
+    invoices: InvoiceAdministrationService["Service"]
+  ) => Effect.Effect<A, E, R>
+) =>
+  Effect.flatMap(InvoiceAdministrationService, use).pipe(
+    Effect.provide(localInvoiceAdministration)
+  );
+
+/** Expires the cache tags the backend's mutation invalidated. */
+const expireInvalidated = <A>(mutation: {
+  readonly result: A;
+  readonly invalidated: readonly string[];
+}) =>
+  Effect.sync(() => {
+    for (const tag of mutation.invalidated) updateTag(tag);
+    return mutation.result;
+  });
+
+const notFound = (invoiceId: string) => () =>
+  Effect.fail(new InvoiceAdministrationNotFoundError({ invoiceId }));
+
+const decodeBuyer = Schema.decodeUnknownEffect(invoiceBuyerSchema);
+
+const settlementFromWire = (
+  settlement: (typeof AdminInvoiceDetail.Type)["settlement"]
+): InvoiceAdministrationDetail["settlement"] => {
+  switch (settlement._tag) {
+    case "Paid":
+      return InvoiceSettlement.Paid({
+        paidOn:
+          settlement.paidOn === null
+            ? null
+            : plainDateStringSchema.make(settlement.paidOn),
+        variableSymbol:
+          settlement.variableSymbol === null
+            ? null
+            : invoiceVariableSymbolSchema.make(settlement.variableSymbol),
+      });
+    case "PaymentRequested":
+      return InvoiceSettlement.PaymentRequested({
+        dueDate: plainDateStringSchema.make(settlement.dueDate),
+        variableSymbol: invoiceVariableSymbolSchema.make(
+          settlement.variableSymbol
+        ),
+      });
+    case "NothingDue":
+      return InvoiceSettlement.NothingDue({
+        statedDueDate:
+          settlement.statedDueDate === null
+            ? null
+            : plainDateStringSchema.make(settlement.statedDueDate),
+      });
+  }
+};
+
+/** The invoice as the detail page reads it, its buyer branded again. */
+const detailFromWire = (detail: typeof AdminInvoiceDetail.Type) =>
+  decodeBuyer(detail.buyer).pipe(
+    Effect.map(
+      (buyer): InvoiceAdministrationDetail => ({
+        ...detail,
+        buyer,
+        settlement: settlementFromWire(detail.settlement),
+      })
+    )
+  );
+
+/** One page of the Admin UI's invoice list, hidden invoices left out. */
+export const listAdministrationInvoices = (
+  locale: SupportedLocale,
+  query: InvoiceListQuery
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) => invoices.listWithUnreadable(query)),
+    (client) => client.listAdministrationInvoices(query)
+  );
+
+/** An invoice the Admin UI may read. */
+export const getAdministrationInvoice = (
+  locale: SupportedLocale,
+  invoiceId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) => invoices.get(invoiceId, adminUiScope)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
+        client.getAdministrationInvoice({ invoiceId: id })
+      ).pipe(
+        Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)),
+        Effect.flatMap(detailFromWire)
+      )
+  );
+
+/** What a new invoice starts from. */
+export const getAdministrationInvoiceCreationDefaults = (
+  locale: SupportedLocale
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) => invoices.getCreationDefaults()),
+    (client) => client.getAdministrationInvoiceCreationDefaults()
+  );
+
+/** An invoice's PDF. */
+export const getAdministrationInvoicePdf = (
+  locale: SupportedLocale,
+  invoiceId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) => invoices.getPdf(invoiceId, adminUiScope)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
+        client.getAdministrationInvoicePdf({ invoiceId: id })
+      ).pipe(Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)))
+  );
+
+/** A cancelled invoice's corrective document PDF. */
+export const getAdministrationInvoiceCorrectiveDocumentPdf = (
+  locale: SupportedLocale,
+  invoiceId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) =>
+      invoices.getCorrectiveDocumentPdf(invoiceId, adminUiScope)
+    ),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
+        client.getAdministrationInvoiceCorrectiveDocumentPdf({ invoiceId: id })
+      ).pipe(Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)))
+  );
+
+/**
+ * A preview the acting administrator kept and that hasn't expired; none
+ * otherwise.
+ */
+export const openAdministrationInvoicePreview = (
+  locale: SupportedLocale,
+  input: {
+    readonly previewId: Parameters<InvoicePreviews["Service"]["open"]>[0]["id"];
+    readonly administratorAccountId: Parameters<
+      InvoicePreviews["Service"]["open"]
+    >[0]["administratorAccountId"];
+  }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.flatMap(InvoicePreviews, (previews) =>
+      previews.open({
+        id: input.previewId,
+        administratorAccountId: input.administratorAccountId,
+      })
+    ).pipe(Effect.provide(InvoicePreviews.Live)),
+    (client) =>
+      client
+        .getAdministrationInvoicePreviewPdf({ previewId: input.previewId })
+        .pipe(
+          Effect.map((pdf) => Option.some(pdf)),
+          Effect.catchTag("AdminInvoiceNotFound", () =>
+            Effect.succeed(Option.none())
+          )
+        )
+  );
+
+/** A manual invoice's PDF, rendered without issuing it. */
+export const previewAdministrationInvoice = (
+  locale: SupportedLocale,
+  input: AdministrationInvoiceCreateInput
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.preview(input, { source, administrator: actor });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      client.previewAdministrationInvoice(input).pipe(
+        Effect.catchTags({
+          AdminInvoiceCustomerRejected: ({ reason, message }) =>
+            Effect.fail(
+              new InvoiceAdministrationCustomerError({ reason, message })
+            ),
+        })
+      )
+  );
+
+/** Issues a manual invoice as the acting administrator. */
+export const createAdministrationInvoice = (
+  locale: SupportedLocale,
+  input: AdministrationInvoiceCreateInput
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.create(input, { source, administrator: actor });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      client.createAdministrationInvoice(input).pipe(
+        Effect.flatMap(expireInvalidated),
+        Effect.catchTags({
+          AdminInvoiceCustomerRejected: ({ reason, message }) =>
+            Effect.fail(
+              new InvoiceAdministrationCustomerError({ reason, message })
+            ),
+          AdminInvoiceCreationInProgress: () =>
+            Effect.fail(
+              new InvoiceAdministrationInProgressError({
+                invoiceId: input.invoiceId,
+                message: "The invoice is already being created.",
+              })
+            ),
+        })
+      )
+  );
+
+/** The customers an invoice can be issued to. */
+export const searchAdministrationInvoiceCustomers = (
+  locale: SupportedLocale,
+  query: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) => invoices.searchCustomers(query)),
+    (client) => client.searchAdministrationInvoiceCustomers({ query })
+  );
+
+/** Retries an invoice's delivery, or a cancelled invoice's notices. */
+export const retryAdministrationInvoice = (
+  locale: SupportedLocale,
+  invoiceId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) => invoices.retry(invoiceId)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
+        client.resendAdministrationInvoice({ invoiceId: id })
+      ).pipe(
+        Effect.flatMap(expireInvalidated),
+        Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId))
+      )
+  );
+
+const cancellationRejection =
+  (invoiceId: string) =>
+  ({
+    code,
+    message,
+  }: {
+    readonly code: InvoiceCancellationError["code"];
+    readonly message: string;
+  }) =>
+    Effect.fail(
+      new InvoiceCancellationError({
+        code,
+        invoiceId: invoiceIdSchema.make(invoiceId),
+        message,
+      })
+    );
+
+/**
+ * What the cancel confirmation shows, the reservation it also cancels named
+ * in the operator's language.
+ */
+export const previewAdministrationInvoiceCancellation = (
+  locale: SupportedLocale,
+  invoiceId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    readInvoiceCancellationPreview(invoiceId, locale).pipe(
+      Effect.provide(
+        Layer.mergeAll(localInvoiceAdministration, AdministrationService.Live)
+      )
+    ),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
+        client.previewAdministrationInvoiceCancellation({ invoiceId: id })
+      ).pipe(
+        Effect.map((preview) =>
+          preview.state === "cancelled"
+            ? preview
+            : {
+                ...preview,
+                reservation:
+                  preview.reservation === null
+                    ? null
+                    : {
+                        reservationId: preview.reservation.reservationId,
+                        label: toCancelledReservationLabel(
+                          preview.reservation,
+                          locale
+                        ),
+                      },
+              }
+        ),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(invoiceId),
+          AdminInvoiceCancellationRejected: cancellationRejection(invoiceId),
+        })
+      )
+  );
+
+/** Cancels an invoice, and the reservation it bills when confirmed. */
+export const cancelAdministrationInvoice = (
+  locale: SupportedLocale,
+  input: AdministrationInvoiceCancellationInput & {
+    readonly invoiceId: string;
+  }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.cancel({
+        ...input,
+        actor: { source, administrator: actor },
+      });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(input.invoiceId), (id) =>
+        client.cancelAdministrationInvoice({ ...input, invoiceId: id })
+      ).pipe(
+        Effect.flatMap(expireInvalidated),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(input.invoiceId),
+          AdminInvoiceCancellationRejected: cancellationRejection(
+            input.invoiceId
+          ),
+          AdminInvoiceReservationCancellationRejected: ({
+            code,
+            reason,
+            message,
+          }) =>
+            Effect.fail(
+              new ReservationAdministrationError({ code, reason, message })
+            ),
+        })
+      )
+  );
+
+/** Hides a cancelled invoice from the Admin UI. */
+export const archiveAdministrationInvoice = (
+  locale: SupportedLocale,
+  invoiceId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.archive({
+        invoiceId,
+        actor: { source, administrator: actor },
+      });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
+        client.archiveAdministrationInvoice({ invoiceId: id })
+      ).pipe(
+        Effect.flatMap(expireInvalidated),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(invoiceId),
+          AdminInvoiceArchiveRejected: ({ code, message }) =>
+            Effect.fail(
+              new InvoiceArchiveError({
+                code,
+                invoiceId: invoiceIdSchema.make(invoiceId),
+                message,
+              })
+            ),
+        })
+      )
+  );

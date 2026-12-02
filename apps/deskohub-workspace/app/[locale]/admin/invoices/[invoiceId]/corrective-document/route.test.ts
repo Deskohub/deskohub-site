@@ -20,8 +20,10 @@ mock.module("next/server", () => ({
   after: () => {},
   connection: () => Promise.resolve(),
 }));
+// Next refuses root params inside a Route Handler; the route reads its segment.
 mock.module("next/root-params", () => ({
-  locale: () => Promise.resolve("en-US"),
+  locale: () =>
+    Promise.reject(new Error("root params used inside a Route Handler")),
 }));
 
 const { InvoiceAdministrationService } = await import(
@@ -59,7 +61,7 @@ const download = (invoiceId: string) =>
     new Request(
       `https://deskohub.test/en-US/admin/invoices/${invoiceId}/corrective-document`
     ),
-    { params: Promise.resolve({ invoiceId }) }
+    { params: Promise.resolve({ locale: "en-US", invoiceId }) }
   );
 
 /** The digest of the signal Next's `notFound()` throws. */
@@ -97,6 +99,25 @@ describe("GET /admin/invoices/[invoiceId]/corrective-document", () => {
     expect(await rejection(download(invoiceId))).toBe(
       "NEXT_HTTP_ERROR_FALLBACK;404"
     );
+  });
+
+  test("answers the admin 404 for a segment that is not a locale", async () => {
+    expect(
+      await rejection(
+        GET(
+          new Request(
+            `https://deskohub.test/xx/admin/invoices/${cancelledInvoiceId}/corrective-document`
+          ),
+          {
+            params: Promise.resolve({
+              locale: "xx",
+              invoiceId: cancelledInvoiceId,
+            }),
+          }
+        )
+      )
+    ).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(scopes).toEqual([]);
   });
 
   test("answers the admin 404 to an account without the administrator grant", async () => {

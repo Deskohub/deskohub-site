@@ -299,15 +299,17 @@ export class ReservationInvitations extends Context.Service<
     })
   );
 
-  /** The invitations over the live invitee and reservation stores. */
-  static Live = this.Default.pipe(
+  /** Over the caller's database and its email service. */
+  static LiveOverDatabase = this.Default.pipe(
     Layer.provide(
-      Layer.mergeAll(
-        ReservationInvitees.Default,
-        WorkspaceReservationRepository.Default.pipe(
-          Layer.provide(WorkspaceDatabase.Default)
-        )
+      Layer.merge(
+        ReservationInvitees.LiveOverDatabase,
+        WorkspaceReservationRepository.Default
       )
     )
+  );
+  /** Over the Workspace database and the caller's email service. */
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }

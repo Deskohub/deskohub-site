@@ -1,4 +1,4 @@
-import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { customerPassesAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import {
@@ -9,7 +9,7 @@ import { toClosedStandardJSONSchemaV1 } from "@deskohub/workspace-domain/shared/
 import { Effect, Schema } from "effect";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import type { QuoteSelection } from "../reservation/backend/booking-selection";
-import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-quote";
+import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-booking-quote";
 import { getShareableReservationUrl } from "../reservation/backend/shareable-reservation-url";
 import { type AgentTool, hasAgentToolArgument } from "./agent-tool";
 
@@ -17,13 +17,6 @@ export const passFundingScope = {
   argument: "pass_id",
   scope: customerPassesAgentScope,
 } as const;
-
-export const passFundingField = Schema.optionalKey(
-  orderIdSchema.annotate({
-    description:
-      "Cowork only: the ID of the customer's entry pack from list_passes. Requires the customer's permission to use passes. Leave it out for an ordinary quote or booking.",
-  })
-);
 
 /** Publish the ordinary input while the rollout is closed, and reject a stale funded call. */
 export const withoutPassFunding = <R>(
@@ -37,6 +30,13 @@ export const withoutPassFunding = <R>(
       ? Effect.fail(AgentToolError.serviceUnavailable())
       : call(args, caller),
 });
+
+export const passFundingField = Schema.optionalKey(
+  orderIdSchema.annotate({
+    description:
+      "Cowork only: the ID of the customer's entry pack from list_passes. Requires the customer's permission to use passes. Leave it out for an ordinary quote or booking.",
+  })
+);
 
 export const requireAgentPassesOpen = CoworkPassesReleaseGate.isOpen.pipe(
   Effect.filterOrFail(Boolean, AgentToolError.serviceUnavailable)

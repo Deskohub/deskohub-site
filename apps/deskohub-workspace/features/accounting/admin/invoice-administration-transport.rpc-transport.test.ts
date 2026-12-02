@@ -1,0 +1,401 @@
+import "@/shared/testing/workspace-test-env";
+
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  AdminInvoiceArchiveRejected,
+  AdminInvoiceCustomerRejected,
+  AdminInvoiceNotFound,
+  AdminInvoiceReservationCancellationRejected,
+  AdminInvoicesUnavailable,
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer } from "effect";
+import { m } from "@/features/administration/i18n";
+import { getReservationCancellationErrorMessage } from "@/features/administration/reservation-error-messages";
+import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
+import {
+  getInvoiceArchiveErrorMessage,
+  getInvoiceCustomerErrorMessage,
+} from "./invoice-display";
+
+const request = await mockAdministrationActionRequest({
+  administrator: "invoice-rpc-operator",
+  referer: "https://deskohub.test/en-US/admin/invoices",
+});
+
+const localLayer = mock(() => Effect.die("local transport not expected"));
+const serviceModule = await import("./invoice-administration.service");
+mock.module("./invoice-administration.service", () => ({
+  ...serviceModule,
+  InvoiceAdministrationService: Object.assign(
+    class extends serviceModule.InvoiceAdministrationService {},
+    { Live: Layer.effectDiscard(Effect.suspend(localLayer)) }
+  ),
+}));
+
+const previewModule = await import(
+  "@/shared/rpc/workspace-backend-preview.server"
+);
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...previewModule,
+  administrationBackend: Effect.succeed({
+    transport: "rpc",
+    preview: undefined,
+  }),
+}));
+
+const updateTag = mock();
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, updateTag }));
+const revalidate = mock();
+mock.module("@/features/i18n/server/revalidate-localized-path", () => ({
+  revalidateLocalizedPath: revalidate,
+}));
+
+const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
+type RpcClient = Effect.Success<
+  ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
+>;
+type InvoicesClient = Pick<
+  RpcClient,
+  | "archiveAdministrationInvoice"
+  | "cancelAdministrationInvoice"
+  | "createAdministrationInvoice"
+  | "getAdministrationInvoice"
+  | "getAdministrationInvoiceBreadcrumb"
+  | "getAdministrationInvoicePdf"
+  | "getAdministrationInvoicePreviewPdf"
+  | "previewAdministrationInvoiceCancellation"
+>;
+
+type InvoicesPayload = Parameters<InvoicesClient[keyof InvoicesClient]>[0];
+
+const remoteCalls: {
+  readonly name: string;
+  readonly payload: InvoicesPayload;
+}[] = [];
+let remoteResult: Effect.Effect<unknown, unknown> = Effect.die("unset");
+const answer = (name: string) => (payload: InvoicesPayload) => {
+  remoteCalls.push({ name, payload });
+  return remoteResult;
+};
+const remote = mock(
+  (
+    _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
+    run: (client: InvoicesClient) => Effect.Effect<unknown, unknown>
+  ) =>
+    run({
+      archiveAdministrationInvoice: answer("archiveInvoice"),
+      cancelAdministrationInvoice: answer("cancelInvoice"),
+      createAdministrationInvoice: answer("createInvoice"),
+      getAdministrationInvoice: answer("getInvoice"),
+      getAdministrationInvoiceBreadcrumb: answer("getInvoiceBreadcrumb"),
+      getAdministrationInvoicePdf: answer("getInvoicePdf"),
+      getAdministrationInvoicePreviewPdf: answer("getInvoicePreviewPdf"),
+      previewAdministrationInvoiceCancellation: answer(
+        "previewInvoiceCancellation"
+      ),
+    })
+);
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcModule,
+  withWorkspaceRpcClient: remote,
+}));
+
+const {
+  archiveAdministrationInvoice,
+  cancelAdministrationInvoice,
+  createAdministrationInvoice,
+  previewAdministrationInvoiceCancellation,
+} = await import("./actions");
+const { loadInvoiceAdministrationDetail, loadInvoiceAdministrationPdf } =
+  await import("./page-data.server");
+
+const { loadInvoiceAdministrationBreadcrumbLabel } = await import(
+  "./invoice-breadcrumb.server"
+);
+
+const invoiceId = "8f1d5a4e-2b7c-4c1e-9a3f-1d2e3f4a5b6c";
+const reservationId = "reservation-1";
+const locale = "en-US";
+
+const createInput = {
+  invoiceId,
+  customer: {
+    kind: "new",
+    details: {
+      kind: "person",
+      firstName: "Ada",
+      lastName: "Lovelace",
+      email: ["ada", "example.test"].join("@"),
+      address: {
+        line1: "Main 1",
+        city: "Prague",
+        postalCode: "11000",
+        country: "CZ",
+      },
+    },
+  },
+  locale,
+  serviceDate: "2026-11-30",
+  payment: { status: "due", date: "2026-12-14" },
+  currency: "CZK",
+  lines: [{ description: "Desk", price: "100" }],
+} as const;
+
+const wireDetail = {
+  id: invoiceId,
+  invoiceNumber: "2026000001",
+  issuedAt: "2026-11-30T10:00:00Z",
+  customerId: "customer-1",
+  customerName: "Ada Lovelace",
+  reservationId: null,
+  total: "100",
+  currency: "CZK",
+  paymentStatus: "due",
+  source: "admin-ui",
+  actor: null,
+  delivery: { customer: "accepted", internal: "accepted" },
+  needsAttention: false,
+  cancellation: null,
+  archivedAt: null,
+  replacesInvoiceId: null,
+  replacedByInvoiceId: null,
+  cancellationPlan: { customerNotice: "owed", reservation: "none" },
+  locale,
+  serviceDate: "2026-11-30",
+  dueDate: "2026-12-14",
+  paidOn: null,
+  variableSymbol: "2026000001",
+  lines: [{ description: "Desk", price: "100" }],
+  buyer: {
+    kind: "business",
+    legalName: "Analytical Engines s.r.o.",
+    companyId: "12345678",
+    address: {
+      line1: "Main 1",
+      city: "Prague",
+      postalCode: "11000",
+      country: "CZ",
+    },
+  },
+  pdfUrl: `/admin/invoices/${invoiceId}/pdf`,
+  settlement: {
+    _tag: "PaymentRequested",
+    dueDate: "2026-12-14",
+    variableSymbol: "2026000001",
+  },
+} as const;
+
+beforeEach(() => {
+  request.reset();
+  remoteCalls.length = 0;
+  updateTag.mockClear();
+  revalidate.mockClear();
+});
+
+describe("invoice administration over the Workspace backend", () => {
+  test("creates an invoice remotely and replays the backend's cache tags", async () => {
+    remoteResult = Effect.succeed({
+      result: {
+        invoiceId,
+        invoiceNumber: "2026000001",
+        changed: true,
+        needsAttention: false,
+      },
+      invalidated: ["invoices"],
+    });
+
+    expect(await createAdministrationInvoice(createInput)).toEqual({
+      data: {
+        invoiceId,
+        invoiceNumber: "2026000001",
+        changed: true,
+        needsAttention: false,
+      },
+    });
+    expect(remoteCalls).toEqual([
+      { name: "createInvoice", payload: createInput },
+    ]);
+    expect(updateTag).toHaveBeenCalledWith("invoices");
+    expect(revalidate).toHaveBeenCalledWith(`/admin/invoices/${invoiceId}`);
+    expect(localLayer).not.toHaveBeenCalled();
+  });
+
+  test("words a remote customer refusal like the local one", async () => {
+    remoteResult = Effect.fail(
+      new AdminInvoiceCustomerRejected({
+        reason: "customer-deleted",
+        message: "The customer was deleted.",
+      })
+    );
+
+    expect(await createAdministrationInvoice(createInput)).toEqual({
+      serverError: getInvoiceCustomerErrorMessage("customer-deleted", locale),
+    });
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  test("words a remote reservation refusal like the local one", async () => {
+    remoteResult = Effect.fail(
+      new AdminInvoiceReservationCancellationRejected({
+        code: "not_cancellable",
+        reason: "pending_payment",
+        message: "The reservation awaits payment.",
+      })
+    );
+
+    expect(
+      await cancelAdministrationInvoice({
+        invoiceId,
+        confirmedCustomerNotice: true,
+        reservation: { sendCancellationEmail: false },
+      })
+    ).toEqual({
+      serverError: getReservationCancellationErrorMessage(
+        "pending_payment",
+        locale
+      ),
+    });
+    expect(remoteCalls).toEqual([
+      {
+        name: "cancelInvoice",
+        payload: {
+          invoiceId,
+          confirmedCustomerNotice: true,
+          reservation: { sendCancellationEmail: false },
+        },
+      },
+    ]);
+  });
+
+  test("reports the reservation a remote cancellation cancelled", async () => {
+    remoteResult = Effect.succeed({
+      result: {
+        invoiceId,
+        outcome: "cancelled",
+        cancellation: { correctiveDocumentNumber: "D2026000001" },
+        reservation: { reservationId, outcome: "cancelled", email: "sent" },
+      },
+      invalidated: [],
+    });
+
+    expect(
+      await cancelAdministrationInvoice({
+        invoiceId,
+        confirmedCustomerNotice: true,
+        reservation: { sendCancellationEmail: true },
+      })
+    ).toEqual({
+      data: {
+        outcome: "cancelled",
+        correctiveDocumentNumber: "D2026000001",
+        reservationId,
+        reservationEmail: "sent",
+      },
+    });
+    expect(revalidate).toHaveBeenCalledWith(
+      `/admin/reservations/${reservationId}`
+    );
+  });
+
+  test("words a remote archive refusal and a missing invoice like the local ones", async () => {
+    remoteResult = Effect.fail(
+      new AdminInvoiceArchiveRejected({
+        code: "not_cancelled",
+        message: "Only a cancelled invoice can be hidden.",
+      })
+    );
+    expect(await archiveAdministrationInvoice({ invoiceId })).toEqual({
+      serverError: getInvoiceArchiveErrorMessage("not_cancelled", locale),
+    });
+
+    remoteResult = Effect.fail(new AdminInvoiceNotFound());
+    expect(await archiveAdministrationInvoice({ invoiceId })).toEqual({
+      serverError: m.accountingInvoiceNotFound({}, { locale }),
+    });
+  });
+
+  test("names the reservation a remote cancellation preview cancels", async () => {
+    remoteResult = Effect.succeed({
+      state: "live",
+      invoiceNumber: "2026000001",
+      customerNotice: "owed",
+      reservation: {
+        reservationId,
+        type: "meeting-room",
+        product: { kind: "meeting-room" },
+        date: null,
+        startsAt: null,
+        endsAt: null,
+      },
+    });
+
+    const preview = await previewAdministrationInvoiceCancellation({
+      invoiceId,
+    });
+    expect(preview).toEqual({
+      data: {
+        state: "live",
+        invoiceNumber: "2026000001",
+        customerNotice: "owed",
+        reservation: { reservationId, label: expect.any(String) },
+      },
+    });
+  });
+
+  test("keeps the generic failure copy when invoices are unavailable", async () => {
+    remoteResult = Effect.fail(new AdminInvoicesUnavailable());
+
+    expect(await archiveAdministrationInvoice({ invoiceId })).toEqual({
+      serverError: m.accountingInvoiceHideFailed({}, { locale }),
+    });
+  });
+
+  test("reads an invoice remotely with its settlement and buyer restored", async () => {
+    remoteResult = Effect.succeed(wireDetail);
+
+    const detail = await loadInvoiceAdministrationDetail(invoiceId);
+    expect(detail.settlement).toMatchObject({
+      _tag: "PaymentRequested",
+      dueDate: "2026-12-14",
+      variableSymbol: "2026000001",
+    });
+    expect(detail.buyer).toEqual(wireDetail.buyer);
+    expect(remoteCalls).toEqual([
+      { name: "getInvoice", payload: { invoiceId } },
+    ]);
+  });
+
+  test("serves an invoice PDF's bytes and name from the backend", async () => {
+    const bytes = Uint8Array.of(37, 80, 68, 70);
+    remoteResult = Effect.succeed({ fileName: "2026000001.pdf", bytes });
+
+    expect(await loadInvoiceAdministrationPdf("en-US", invoiceId)).toEqual({
+      fileName: "2026000001.pdf",
+      bytes,
+    });
+  });
+
+  test("never calls the backend for a non-administrator", async () => {
+    request.access.set("not-administrator");
+
+    expect(await archiveAdministrationInvoice({ invoiceId })).toHaveProperty(
+      "serverError"
+    );
+    expect(remoteCalls).toHaveLength(0);
+  });
+
+  test("names the breadcrumb from the backend's invoice number", async () => {
+    remoteResult = Effect.succeed({ invoiceNumber: "2026000001" });
+
+    expect(
+      await loadInvoiceAdministrationBreadcrumbLabel(invoiceId, locale)
+    ).toBe(
+      m.accountingInvoiceBreadcrumb({ invoiceNumber: "2026000001" }, { locale })
+    );
+    expect(remoteCalls).toEqual([
+      { name: "getInvoiceBreadcrumb", payload: { invoiceId } },
+    ]);
+  });
+});

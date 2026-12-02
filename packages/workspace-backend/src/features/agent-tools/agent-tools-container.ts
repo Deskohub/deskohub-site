@@ -171,7 +171,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
       Layer.provideMerge(
         Layer.mergeAll(
           WorkspaceReservationRepository.Default,
-          ReservationInvitees.Default,
+          ReservationInvitees.Live,
           ReviewSandbox.Default,
           ReservationRecords.Provider,
           authorization

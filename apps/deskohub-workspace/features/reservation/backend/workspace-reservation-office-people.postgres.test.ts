@@ -28,7 +28,7 @@ import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
-const keys = ReservationInviteeEmailKeys.Live.pipe(
+const keys = ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
   Layer.provide(
     SealedStateKeys.fromConfiguration(
       syntheticSealedStateKeyRing(["office-people", 3])

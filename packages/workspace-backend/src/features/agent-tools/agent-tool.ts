@@ -1,5 +1,3 @@
-import { baseLocale, supportedLocales } from "@deskohub/i18n/locale-registry";
-import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type { CustomerAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import {
   AgentToolError,
@@ -152,29 +150,11 @@ export class CallableAgentTools extends Context.Service<
   ReadonlySet<string>
 >()("@deskohub-workspace/agent-tools/CallableAgentTools") {}
 
-/** The optional `locale` every tool accepts; messages default to English. */
-export const agentToolLocaleField = Schema.optionalKey(
-  Schema.Literals(supportedLocales).annotate({
-    description: `Language of messages and product names in the result. Defaults to ${baseLocale}.`,
-  })
-);
-
-export const getAgentToolLocale = (input: { readonly locale?: Locale }) =>
-  input.locale ?? baseLocale;
-
-const agentToolLocaleInputSchema = Schema.Struct({
-  locale: Schema.optionalKey(Schema.Literals(supportedLocales)),
-});
-
-/**
- * The locale raw tool arguments ask for, for messages about arguments that
- * failed validation as a whole.
- */
-export const getRequestedAgentToolLocale = (args: Schema.Json): Locale =>
-  Option.match(Schema.decodeUnknownOption(agentToolLocaleInputSchema)(args), {
-    onNone: () => baseLocale,
-    onSome: getAgentToolLocale,
-  });
+export {
+  agentToolLocaleField,
+  getAgentToolLocale,
+  getRequestedAgentToolLocale,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-locale";
 
 type AgentToolDefinition<
   Input extends Schema.Top & { readonly DecodingServices: never },

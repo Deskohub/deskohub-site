@@ -41,7 +41,7 @@ import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerin
 import { getPaymentSubmitLegalDocuments } from "../legal/payment-submit-evidence";
 import { MeetingRoomReleaseGate } from "../meeting-room/backend/meeting-room-release-gate";
 import { resolveBookingQuoteSelection } from "../reservation/backend/booking-selection";
-import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-quote";
+import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-booking-quote";
 import { OvernightStayReleaseGate } from "../reservation/backend/overnight-stay-release-gate";
 import { AvailabilityQueryInvalid } from "../reservation/backend/workspace-availability.service";
 import {

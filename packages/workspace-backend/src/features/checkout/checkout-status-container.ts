@@ -71,8 +71,8 @@ export const ContainerCheckoutStatus = Layer.unwrap(
           LatePaymentVerificationService.Default,
           ReservationRecords.Provider,
           inventory,
-          ReservationInvitees.Live.pipe(
-            Layer.provide(ReservationInviteeEmailKeys.Live)
+          ReservationInvitees.OverDatabaseAndKeys.pipe(
+            Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
           ),
           SeatingMapReleaseGate.Live.pipe(
             Layer.provide(StandaloneFeatureFlagSourcesLayer)

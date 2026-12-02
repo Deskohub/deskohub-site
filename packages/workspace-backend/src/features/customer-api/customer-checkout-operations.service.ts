@@ -299,7 +299,7 @@ export const customerCheckoutOperationsLayer = (
               CheckoutServicesUnavailable.whenUnbuilt(
                 Layer.mergeAll(
                   host.reservations,
-                  ReservationInvitees.Default
+                  ReservationInvitees.Live
                 ).pipe(Layer.provide(host.database))
               )
             )

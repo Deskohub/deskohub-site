@@ -14,7 +14,7 @@ import { CustomerAccountContactService } from "../account/backend/customer-accou
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { prepareAgentPayState } from "../reservation/backend/agent-booking";
 import type { QuoteSelection } from "../reservation/backend/booking-selection";
-import { buildEntryPackHoldAdvertisement } from "../reservation/backend/entry-pack-quote";
+import { buildEntryPackHoldAdvertisement } from "../reservation/backend/entry-pack-booking-quote";
 import {
   agentToolLocaleField,
   defineSignedInAgentTool,

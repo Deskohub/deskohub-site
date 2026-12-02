@@ -239,7 +239,7 @@ export class CustomerInvitedReservationsService extends Context.Service<
           access,
           account,
           CustomerAccountLinkRepository.Default,
-          ReservationInvitees.Default,
+          ReservationInvitees.Live,
           ReservationRecords.Provider,
           WorkspaceReservationRepository.Default.pipe(
             Layer.provide(WorkspaceDatabase.Default)

@@ -362,6 +362,9 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
       } satisfies IInvoiceEmailDeliveryRepository;
     })
   );
+
+  /** The repository over the Workspace database. */
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
 
 /** Summarizes one invoice's delivery rows, read with their claim staleness. */

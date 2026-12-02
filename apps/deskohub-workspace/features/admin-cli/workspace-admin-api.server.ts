@@ -20,6 +20,11 @@ import {
   CurrentCliSession,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import {
+  ReservationWithdrawalNotFoundError,
+  retryReservationWithdrawal,
+} from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { DateTime, Effect, Layer, Match, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
@@ -51,10 +56,6 @@ import {
   ReservationAdministrationService,
 } from "@/features/administration/reservation-administration.service";
 import {
-  ReservationWithdrawalNotFoundError,
-  retryReservationWithdrawal,
-} from "@/features/administration/reservation-withdrawal";
-import {
   AdministratorRoster,
   LegacyAdministratorBackfill,
 } from "@/features/administrators";
@@ -76,7 +77,6 @@ import {
   makeDiscountOperations,
 } from "@/features/discounts/admin/discount-operations.service";
 import { isReservationProductTarget } from "@/features/discounts/product-target";
-import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";

@@ -105,8 +105,8 @@ const runtime = (
               LatePaymentVerificationService.Default,
               ReservationRecords.Provider,
               inventory,
-              ReservationInvitees.Live.pipe(
-                Layer.provide(ReservationInviteeEmailKeys.Live)
+              ReservationInvitees.OverDatabaseAndKeys.pipe(
+                Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
               ),
               Layer.succeed(SeatingMapReleaseGate, {
                 isOpen: Effect.succeed(input.release.seatingMap),

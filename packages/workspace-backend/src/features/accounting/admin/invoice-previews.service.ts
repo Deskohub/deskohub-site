@@ -124,12 +124,11 @@ export class InvoicePreviews extends Context.Service<
   Effect.Success<typeof makeInvoicePreviews>
 >()("@deskohub-workspace/accounting/InvoicePreviews") {
   static Default = Layer.effect(this, makeInvoicePreviews);
-  static Live = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        WorkspaceDatabase.Default,
-        AccountingSnapshotKeyService.Default
-      )
-    )
+  /** Over the caller's database and the environment's keys. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(AccountingSnapshotKeyService.Default)
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
