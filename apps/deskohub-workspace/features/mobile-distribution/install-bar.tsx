@@ -175,7 +175,7 @@ export function InstallBar({
         <section
           aria-labelledby={titleId}
           className={cn(
-            "pointer-events-auto mx-auto flex max-w-md items-center gap-2 rounded-2xl bg-white py-2.5 pr-1.5 pl-3 shadow-[0_0_0_1px_#E4DFD5,0_12px_28px_-10px_rgba(0,2,79,0.45)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-4 motion-safe:duration-300",
+            "pointer-events-auto mx-auto flex max-w-md items-center gap-2 rounded-2xl bg-white py-2.5 pr-1.5 pl-3 shadow-install-bar motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-4 motion-safe:duration-300",
             // The guide covers the bar. It stays mounted, out of sight and
             // out of reach, so focus can come back to Install.
             guideOpen && "invisible"
@@ -191,7 +191,7 @@ export function InstallBar({
           />
           {/* The title wraps before the button gives way. */}
           <p
-            className="min-w-min flex-[1_1_0] font-semibold text-[15px] text-navy-blue leading-[19px]"
+            className="min-w-min flex-[1_1_0] font-semibold text-callout text-navy-blue leading-4.75"
             id={titleId}
           >
             {m.installBarTitle({}, { locale })}
@@ -207,7 +207,7 @@ export function InstallBar({
             tone="muted"
             variant="ghost"
           >
-            <X aria-hidden="true" className="size-[18px]" />
+            <X aria-hidden="true" className="size-4.5" />
           </Button>
         </section>
       </div>

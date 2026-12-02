@@ -31,14 +31,8 @@ import {
 } from "@/features/contact/schemas/contact";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
 import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
+import { PanelCard } from "@/shared/components/ui/panel-card";
 import { Textarea } from "@/shared/components/ui/textarea";
 import { cn } from "@/shared/utils";
 import {
@@ -161,18 +155,15 @@ export function ContactFormClient({
   }, [hydratedHasOutcome, nativeResult]);
 
   return (
-    <Card
-      id="contact-form"
-      className="relative overflow-hidden rounded-4xl border-white/50 bg-white/92 shadow-[0_40px_120px_-52px_rgba(0,2,79,0.55)] backdrop-blur-sm"
-    >
+    <PanelCard id="contact-form" padding="none" size="hero">
       <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-sunset-yellow/70 to-transparent" />
-      <CardHeader className="pb-6">
-        <CardTitle as="h2" className="text-3xl sm:text-[2.2rem]">
+      <div className="space-y-1.5 p-6">
+        <h2 className="text-3xl text-navy-blue leading-tight sm:text-4xl">
           {m.contactFormTitle({}, { locale })}
-        </CardTitle>
-      </CardHeader>
+        </h2>
+      </div>
 
-      <CardContent>
+      <div className="p-6 pt-0">
         {!initialValues && (
           <Suspense fallback={null}>
             <ContactQueryInitialValuesSync onChange={syncQueryInitialValues} />
@@ -189,8 +180,8 @@ export function ContactFormClient({
           reactiveValues={reactiveValues}
           state={state}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </PanelCard>
   );
 }
 
@@ -436,15 +427,15 @@ function Field({
 
   return (
     <div className="space-y-2">
-      <Label
+      <label
         htmlFor={inputId}
         className={cn(
-          "text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72",
+          "font-semibold text-navy-blue/72 text-sm uppercase leading-none tracking-[0.14em]",
           required && "after:content-['_*']"
         )}
       >
         {label}
-      </Label>
+      </label>
       {multiline ? (
         <Textarea
           {...registration}
@@ -452,7 +443,7 @@ function Field({
           rows={7}
           placeholder={placeholder}
           defaultValue={defaultValue}
-          className="min-h-40 resize-y rounded-[1.2rem]"
+          className="min-h-40"
           variant={error ? "error" : "default"}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${name}-error` : undefined}
@@ -468,7 +459,6 @@ function Field({
           autoComplete={autoComplete}
           placeholder={placeholder}
           defaultValue={defaultValue}
-          className="rounded-[1.2rem]"
           variant={error ? "error" : "default"}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${name}-error` : undefined}
@@ -500,7 +490,7 @@ function SubmitButton({
         m.contactSubmitPending({}, { locale })
       ) : (
         <>
-          <Send className="h-4 w-4" />
+          <Send className="size-4" />
           {m.contactSubmitButton({}, { locale })}
         </>
       )}

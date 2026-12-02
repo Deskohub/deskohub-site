@@ -1,16 +1,18 @@
 "use client";
 
 import Interpolate from "@doist/react-interpolate";
-import { Portal } from "@radix-ui/react-dialog";
 import { type ReactNode, type RefObject, useSyncExternalStore } from "react";
 import { type Locale, m } from "@/features/i18n";
 import Logo from "@/shared/components/logo/logo";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
+import {
+  DialogPortal,
+  DialogSheetContent,
+} from "@/shared/components/ui/dialog-sheet";
 import { cn } from "@/shared/utils";
 import {
   type InstallGuide,
@@ -54,29 +56,30 @@ export function InstallGuideDialog({
   const orientation = useScreenOrientation();
   const arrow = installGuideArrow(guide, orientation);
   const pictures = installGuidePictures(guide);
+  const sheetPlacement = arrow ?? "none";
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent
+      <DialogSheetContent
         className={cn(
-          "right-2.5 left-2.5 mx-auto flex max-h-[calc(100dvh-24px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-auto max-w-md translate-x-0 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-[20px] border-0 px-3.5 pt-3 pb-4 shadow-[0_18px_40px_-12px_rgba(0,2,79,0.6)]",
+          "right-2.5 left-2.5 mx-auto max-h-[calc(100dvh-24px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-auto max-w-md translate-x-0",
           {
             // Above the arrow pointing down at the bottom toolbar.
             "bottom-center": `top-auto bottom-[calc(52px+env(safe-area-inset-bottom))] ${clearOfArrow}`,
             "bottom-right": `top-auto bottom-[calc(52px+env(safe-area-inset-bottom))] ${clearOfArrow}`,
             // Below the arrow pointing up at the top toolbar.
-            "top-right": `top-[52px] ${clearOfArrow}`,
+            "top-right": `top-13 ${clearOfArrow}`,
             // No arrow: at the bottom on a phone held upright, else centred.
             none:
               orientation === "portrait"
                 ? "top-auto bottom-[calc(12px+env(safe-area-inset-bottom))] translate-y-0"
                 : undefined,
-          }[arrow ?? "none"],
+          }[sheetPlacement],
           // Held sideways the steps sit in two columns, so all of them fit
           // the short viewport without scrolling.
           orientation === "landscape" && "max-w-3xl"
         )}
-        locale={locale}
+        closeLabel={m.closeDialogLabel({}, { locale })}
         onCloseAutoFocus={(event) => {
           if (!returnFocusTo?.current) return;
           event.preventDefault();
@@ -93,13 +96,16 @@ export function InstallGuideDialog({
         <div className="flex min-h-8 items-center gap-2.5 pr-9">
           <Logo
             alt=""
-            className="h-[29px] w-[26px] flex-none"
+            className="h-7.25 w-6.5 flex-none"
             height={29}
             styling={{ color: "light", variant: "color" }}
             width={26}
           />
-          <DialogTitle className="flex-1 pr-0 font-semibold! text-[17px] text-navy-blue leading-6">
-            {m.installGuideTitle({}, { locale })}
+          <DialogTitle className="flex-1">
+            {/* A span, so the weight isn't overridden by the base h2 rule. */}
+            <span className="block font-semibold text-navy-blue text-title-sm leading-6">
+              {m.installGuideTitle({}, { locale })}
+            </span>
           </DialogTitle>
         </div>
         <DialogDescription className="sr-only">
@@ -123,7 +129,7 @@ export function InstallGuideDialog({
             </li>
           ))}
         </ol>
-      </DialogContent>
+      </DialogSheetContent>
       {arrow && <GuideArrow target={arrow} />}
     </Dialog>
   );
@@ -274,11 +280,11 @@ const guideSteps = (
  */
 function GuideArrow({ target }: { readonly target: InstallGuideArrow }) {
   return (
-    <Portal>
+    <DialogPortal>
       <svg
         aria-hidden
         className={cn(
-          "pointer-events-none fixed z-[60] size-11 drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)] duration-300 animate-in fade-in-0",
+          "pointer-events-none fixed z-60 size-11 stroke-install-pointer drop-shadow-pointer duration-300 animate-in fade-in-0",
           {
             "bottom-center":
               "bottom-[calc(4px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2",
@@ -289,7 +295,6 @@ function GuideArrow({ target }: { readonly target: InstallGuideArrow }) {
         )}
         fill="none"
         focusable="false"
-        stroke="#FFC86B"
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeWidth={4}
@@ -297,7 +302,7 @@ function GuideArrow({ target }: { readonly target: InstallGuideArrow }) {
       >
         <path d="M22 4v34M10 27l12 12 12-12" />
       </svg>
-    </Portal>
+    </DialogPortal>
   );
 }
 

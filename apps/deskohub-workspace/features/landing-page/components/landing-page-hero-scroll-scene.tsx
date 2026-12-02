@@ -2,6 +2,7 @@
 
 import { motion, useScroll, useTransform } from "motion/react";
 import { type ReactNode, useRef } from "react";
+import { usePrefersReducedMotion } from "@/shared/browser/use-prefers-reduced-motion";
 import { Container } from "@/shared/components/container";
 import { cn } from "@/shared/utils";
 
@@ -33,6 +34,8 @@ export function LandingPageHeroScrollScene({
   const backgroundScale = useTransform(scrollYProgress, [0, 1], [1.04, 1.2]);
   const contentY = useTransform(scrollYProgress, [0, 1], ["0vh", "34vh"]);
   const contentOpacity = useTransform(scrollYProgress, [0, 0.58], [1, 0]);
+  // Reduced motion holds both layers still at their resting state.
+  const reducedMotion = usePrefersReducedMotion();
 
   return (
     <section
@@ -42,8 +45,12 @@ export function LandingPageHeroScrollScene({
       ref={sectionRef}
     >
       <motion.div
-        className="absolute inset-x-0 -top-[24dvh] -bottom-[32dvh] -z-1 will-change-transform motion-reduce:transform-none!"
-        style={{ scale: backgroundScale, y: backgroundY }}
+        className="absolute inset-x-0 -top-[24dvh] -bottom-[32dvh] -z-1 will-change-transform"
+        style={
+          reducedMotion
+            ? { scale: 1, y: 0 }
+            : { scale: backgroundScale, y: backgroundY }
+        }
       >
         {background}
       </motion.div>
@@ -57,8 +64,12 @@ export function LandingPageHeroScrollScene({
         )}
       >
         <motion.div
-          className="relative z-1 flex flex-col items-center text-center motion-reduce:transform-none! motion-reduce:opacity-100!"
-          style={{ opacity: contentOpacity, y: contentY }}
+          className="relative z-1 flex flex-col items-center text-center"
+          style={
+            reducedMotion
+              ? { opacity: 1, y: 0 }
+              : { opacity: contentOpacity, y: contentY }
+          }
         >
           {children}
         </motion.div>
