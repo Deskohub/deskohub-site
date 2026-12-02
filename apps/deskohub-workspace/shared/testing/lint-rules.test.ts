@@ -1216,6 +1216,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects an unlabelled lucide icon pressable", "import X from \"lucide-react-native/icons/x\";\nexport const Close = () => <Pressable onPress={close}><X size={20} /></Pressable>;\n", true],
       ["permits a labelled icon pressable", "export const Close = () => <Pressable accessibilityLabel=\"Close\" onPress={close}><CloseIcon /></Pressable>;\n", false],
       ["permits a pressable with text", "export const Close = () => <Pressable onPress={close}><Text>Close</Text></Pressable>;\n", false],
+      ["permits a pressable with a spread", "export const Close = (rest: object) => <Pressable {...rest}><CloseIcon /></Pressable>;\n", false],
       ["permits text followed by an icon", "export const Next = () => <Pressable onPress={next}><Text>Next</Text><ChevronRightIcon /></Pressable>;\n", false],
       ["rejects an unlabelled icon touchable", "export const Close = () => <TouchableOpacity onPress={close}><CloseIcon /></TouchableOpacity>;\n", true],
       ["permits a test file", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", false, "apps/deskohub-mobile/src/booking/probe.test.tsx"],
