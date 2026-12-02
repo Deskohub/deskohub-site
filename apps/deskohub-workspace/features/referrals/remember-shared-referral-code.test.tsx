@@ -14,7 +14,6 @@ import {
 import { parseReferralCode } from "./client";
 import {
   browserCookieJar,
-  clearReferralCodeCookie,
   forgetSettledReferralCode,
   referralCodeCookieName,
 } from "./referral-code-cookie";
@@ -52,7 +51,8 @@ describe("RememberSharedReferralCode", () => {
   });
   afterEach(() => {
     cleanup();
-    clearReferralCodeCookie(browserCookieJar, false);
+    // biome-ignore lint/suspicious/noDocumentCookie: happy-dom ignores Max-Age=0, so only an expired date clears the cookie between tests.
+    document.cookie = `${referralCodeCookieName}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
     Reflect.deleteProperty(document, "prerendering");
     window.happyDOM.setURL(originalUrl);
   });
