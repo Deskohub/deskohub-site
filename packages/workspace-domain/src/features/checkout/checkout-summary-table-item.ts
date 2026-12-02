@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { positiveMoneyCodec } from "../../shared/money/money";
+import { nonNegativeMoneyCodec, positiveMoneyCodec } from "../../shared/money/money";
 import { workspaceTableProductIdentitySchema } from "../reservation/table-reservation-product";
 import {
   checkoutSummaryDiscountSchema,
@@ -11,7 +11,7 @@ const tableProductItemFields = {
   ...checkoutSummaryProductItemBaseSchema.fields,
   product: workspaceTableProductIdentitySchema,
   baseAmount: positiveMoneyCodec,
-  usageAmount: positiveMoneyCodec,
+  usageAmount: nonNegativeMoneyCodec,
 };
 
 export const tableCheckoutSummaryProductItemSchema = Schema.Struct({
