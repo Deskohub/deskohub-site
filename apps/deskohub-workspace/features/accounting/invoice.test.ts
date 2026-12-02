@@ -73,7 +73,7 @@ const personalInvoiceBuyer = {
 };
 
 describe("invoice", () => {
-  test("freezes both Team Table charges and the precise booked interval", async () => {
+  test.each([false, true])("preserves Team Table invoice lines and the booked interval (historical: %s)", async (historical) => {
     const reservation = Schema.decodeUnknownSync(
       tableReservationOrderSchema("CZ")
     )({
@@ -85,6 +85,22 @@ describe("invoice", () => {
       email: testEmailAddress("table-buyer"),
       phone: "+420 700 000 000",
     });
+    const currentQuote = Effect.runSync(buildTableReservationQuote(reservation));
+    const historicalTotal = currencyCZK(30_000);
+    const quote = historical
+      ? {
+          ...currentQuote,
+          items: [
+            { ...currentQuote.items[0], amount: currencyCZK(24_000) },
+            { ...currentQuote.items[1], amount: currencyCZK(6_000) },
+          ] as const,
+          payment: {
+            ...currentQuote.payment,
+            undiscountedPrice: historicalTotal,
+            expectedPrice: historicalTotal,
+          },
+        }
+      : currentQuote;
     const tableSource = makeAccountingDocumentSnapshot({
       workspaceReservationId: "table-reservation-id",
       dotyposReservationId: "dotypos-table-reservation-id",
@@ -93,7 +109,7 @@ describe("invoice", () => {
       prepared: {
         kind: "table",
         reservation,
-        quote: Effect.runSync(buildTableReservationQuote(reservation)),
+        quote,
       },
     });
     const document = makeInvoiceDocument({
@@ -107,10 +123,14 @@ describe("invoice", () => {
     });
 
     expect(document.reservation).toEqual(tableSource.reservation);
-    expect(getInvoiceStatedLines(document)).toEqual([
-      { description: "Team Table base charge · 4 seats", amount: "240.00" },
-      { description: "Team Table time charge · 45 min", amount: "60.00" },
-    ]);
+    expect(getInvoiceStatedLines(document)).toEqual(
+      historical
+        ? [
+            { description: "Team Table base charge · 4 seats", amount: "240.00" },
+            { description: "Team Table time charge · 45 min", amount: "60.00" },
+          ]
+        : [{ description: "Team Table base charge · 4 seats", amount: "400.00" }]
+    );
     await expect(
       Effect.runPromise(decodeInvoiceDocument(document))
     ).resolves.toEqual(document);

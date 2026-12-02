@@ -92,6 +92,33 @@ describe("Team Table checkout summary", () => {
     }
   );
 
+  test("keeps the short-booking price and note for historical usage", () => {
+    const view = render(
+      <TableCheckoutSummaryItem
+        item={{
+          key: "historical-short-table",
+          product: { kind: "table", seats: 4, durationMinutes: 45 },
+          amount: currencyCZK(30_000),
+          baseAmount: currencyCZK(24_000),
+          usageAmount: currencyCZK(6_000),
+        }}
+        locale={locale}
+      />
+    );
+    expect(
+      amountBeside(
+        view,
+        m.reservationTableShortBookingLine(
+          { duration: formatTeamTableDuration(45, locale) },
+          { locale }
+        )
+      )
+    ).toBe(czk(30_000));
+    expect(
+      view.getByText(m.reservationTableShortBookingNote({}, { locale }))
+    ).toBeDefined();
+  });
+
   test("keeps the first hour and additional time for a historical booking", () => {
     const view = render(
       <TableCheckoutSummaryItem

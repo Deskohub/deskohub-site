@@ -100,7 +100,7 @@ export const publicPageDefinitions: Readonly<
   "/pricing": {
     title: m.pricingMetadataTitle,
     description: m.pricingMetadataDescription,
-    contentDate: "2026-12-01",
+    contentDate: "2026-12-02",
   },
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
@@ -134,7 +134,7 @@ export const publicPageDefinitions: Readonly<
   "/reservation/cowork": {
     title: m.reservationCoworkMetadataTitle,
     description: m.reservationCoworkMetadataDescription,
-    contentDate: "2026-12-01",
+    contentDate: "2026-12-02",
   },
   "/reservation/meeting-room": {
     title: m.reservationMeetingRoomMetadataTitle,
@@ -150,7 +150,7 @@ export const publicPageDefinitions: Readonly<
   "/reservation/table": {
     title: m.reservationTableProductTitle,
     description: m.reservationTableMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-02",
     releaseGate: "team-table-page",
   },
 };
