@@ -466,7 +466,11 @@ export function TableReservationForm({
             >
               {m.reservationTableAccessCodeModalBack({}, { locale })}
             </Button>
-            <Button onClick={() => resolveAccessCodeModal(true)} type="button">
+            <Button
+              data-table-access-code-confirm=""
+              onClick={() => resolveAccessCodeModal(true)}
+              type="button"
+            >
               {m.reservationTableAccessCodeModalContinue({}, { locale })}
             </Button>
           </DialogFooter>
