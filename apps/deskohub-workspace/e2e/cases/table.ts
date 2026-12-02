@@ -120,9 +120,15 @@ export const prepareTableE2E = (
       "assign Team Table checkout slots",
       () => {
         assert(slot && urlStateSlot, "Team Table checkout slots missing");
+        const fittingTableCount = Object.entries(
+          inventory.tableCountBySeats
+        ).reduce(
+          (sum, [capacity, count]) =>
+            Number(capacity) >= seats ? sum + count : sum,
+          0
+        );
         return {
-          exclusiveForSingleTable:
-            (inventory.tableCountBySeats[seats] ?? 0) === 1,
+          exclusiveForSingleTable: fittingTableCount === 1,
           slot,
           urlStateSlot,
         };
