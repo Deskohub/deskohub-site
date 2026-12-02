@@ -7,10 +7,6 @@ import { color, space } from "../ui/tokens";
 import { AccountAvatar } from "./account-avatar";
 import type { AccountIdentity } from "./account-root-model";
 
-// Placeholder blocks on the navy band, where the warm skeleton would glare.
-const onNavyBlock = "rgba(255,255,255,0.18)";
-const onNavyLine = "rgba(255,255,255,0.14)";
-
 /**
  * Who is signed in, on the Account masthead: the photo or initials, the
  * profile's name (or that there is none yet) and the login email, which
@@ -30,10 +26,25 @@ export function AccountIdentityView({
   if (loading)
     return (
       <View aria-hidden style={styles.identity}>
-        <View style={[styles.avatarBlock, { backgroundColor: onNavyBlock }]} />
+        <View
+          style={[
+            styles.avatarBlock,
+            { backgroundColor: color.onNavySkeleton },
+          ]}
+        />
         <View style={styles.lines}>
-          <View style={[styles.nameBlock, { backgroundColor: onNavyBlock }]} />
-          <View style={[styles.emailBlock, { backgroundColor: onNavyLine }]} />
+          <View
+            style={[
+              styles.nameBlock,
+              { backgroundColor: color.onNavySkeleton },
+            ]}
+          />
+          <View
+            style={[
+              styles.emailBlock,
+              { backgroundColor: color.onNavySkeletonLine },
+            ]}
+          />
         </View>
       </View>
     );

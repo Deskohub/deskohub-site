@@ -1,8 +1,7 @@
-import { brandLogoMark } from "@deskohub/brand-tokens";
 import { Platform, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { iconHiddenProps } from "../ui/icon";
-import { color } from "../ui/tokens";
+import { color, logoMark } from "../ui/tokens";
 
 /** The shield's outline, on a 24-unit square. */
 const shieldPath =
@@ -12,7 +11,7 @@ const shieldPath =
 const shieldSize = 208;
 const markWidth = Math.round(shieldSize * 0.62);
 const markHeight = Math.round(
-  (markWidth * brandLogoMark.viewBox.height) / brandLogoMark.viewBox.width
+  (markWidth * logoMark.viewBox.height) / logoMark.viewBox.width
 );
 
 /**
@@ -38,9 +37,9 @@ export function ReauthenticationShield() {
         <Svg
           width={markWidth}
           height={markHeight}
-          viewBox={`0 0 ${brandLogoMark.viewBox.width} ${brandLogoMark.viewBox.height}`}
+          viewBox={`0 0 ${logoMark.viewBox.width} ${logoMark.viewBox.height}`}
         >
-          <Path d={brandLogoMark.path} fill={color.illustration} />
+          <Path d={logoMark.path} fill={color.illustration} />
         </Svg>
       </View>
     </View>

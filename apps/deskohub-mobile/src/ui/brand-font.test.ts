@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { brandFontFamilies, brandFonts } from "@deskohub/brand-tokens";
-import appJson from "../app.json";
-import { fontWeights } from "./ui/tokens";
+import { fontWeights } from "./tokens";
 
-const appRoot = join(import.meta.dir, "..");
+const appRoot = join(import.meta.dir, "..", "..");
+// Read from disk: src/ui may not import from above itself.
+const appJson = JSON.parse(
+  await readFile(join(appRoot, "app.json"), "utf8")
+) as { readonly expo: { readonly plugins: ReadonlyArray<unknown> } };
 const brandFontPath = "./assets/fonts/Sculpin.ttf";
 
 const fontPluginOptions = (): unknown => {

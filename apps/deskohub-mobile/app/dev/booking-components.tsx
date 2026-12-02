@@ -1,4 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
+import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { boardFrames } from "../../src/booking/ui/gallery/board-frames";
 import { bookingGallerySections } from "../../src/booking/ui/gallery/sections";
@@ -42,10 +43,7 @@ function BookingComponentsGallery() {
     );
   }
   return (
-    <SafeAreaView
-      edges={["top"]}
-      style={{ flex: 1, backgroundColor: color.paper }}
-    >
+    <SafeAreaView edges={["top"]} style={styles.screen}>
       <FocusedStatusBar style="dark" />
       <AppBar
         title={open ? open.title : "Booking components"}
@@ -96,3 +94,7 @@ const galleryBack = (sectionOpen: boolean) => {
   if (sectionOpen) return () => router.setParams({ section: undefined });
   return router.canGoBack() ? () => router.back() : undefined;
 };
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.paper },
+});

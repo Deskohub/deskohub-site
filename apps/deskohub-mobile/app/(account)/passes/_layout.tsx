@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import { useAppLocale } from "../../../src/i18n/locale-context";
-import { stackScreenOptions } from "../../../src/ui/navigation";
+import { stackScreenOptions } from "../../../src/navigation/navigation";
 import { useUpdateOfferHost } from "../../../src/updates/update-offer";
 
 export default function PassesLayout() {

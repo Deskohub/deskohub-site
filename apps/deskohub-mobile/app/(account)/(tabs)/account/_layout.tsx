@@ -19,7 +19,7 @@ import {
 import { SignOutButton } from "../../../../src/account/sign-out-button";
 import { useAppLocale } from "../../../../src/i18n/locale-context";
 import { m } from "../../../../src/i18n/messages";
-import { stackScreenOptions } from "../../../../src/ui/navigation";
+import { stackScreenOptions } from "../../../../src/navigation/navigation";
 import { SplitPane } from "../../../../src/ui/split-pane";
 import { useViewport } from "../../../../src/ui/viewport";
 

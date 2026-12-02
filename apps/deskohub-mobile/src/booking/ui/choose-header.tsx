@@ -1,8 +1,8 @@
 import { type NativeStackHeaderProps, useNavigation } from "expo-router";
 import { useLayoutEffect } from "react";
 import { StyleSheet, View } from "react-native";
+import { StackHeader } from "../../navigation/navigation";
 import { Icon, type IconComponent } from "../../ui/icon";
-import { StackHeader } from "../../ui/navigation";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
 

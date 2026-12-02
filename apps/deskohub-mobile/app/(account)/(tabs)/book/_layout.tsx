@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { useAppLocale } from "../../../../src/i18n/locale-context";
 import { m } from "../../../../src/i18n/messages";
-import { stackScreenOptions } from "../../../../src/ui/navigation";
+import { stackScreenOptions } from "../../../../src/navigation/navigation";
 
 /**
  * The Book tab: the choice of spaces under its masthead. Booking a space

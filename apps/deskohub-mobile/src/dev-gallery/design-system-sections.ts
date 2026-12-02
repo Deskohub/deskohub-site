@@ -1,16 +1,21 @@
 import type { ComponentType } from "react";
-import { UpdateOfferSection } from "../../updates/update-offer-gallery-section";
-import { ButtonsSection } from "./buttons-section";
-import { FeedbackSection } from "./feedback-section";
-import { FieldsSection } from "./fields-section";
-import { FoundationSection } from "./foundation-section";
-import { NavigationSection } from "./navigation-section";
-import { OverlaysSection } from "./overlays-section";
-import { RowsSection } from "./rows-section";
-import { SelectionSection } from "./selection-section";
-import { StatusSection } from "./status-section";
+import { ButtonsSection } from "../ui/gallery/buttons-section";
+import { FeedbackSection } from "../ui/gallery/feedback-section";
+import { FieldsSection } from "../ui/gallery/fields-section";
+import { FoundationSection } from "../ui/gallery/foundation-section";
+import { NavigationSection } from "../ui/gallery/navigation-section";
+import { OverlaysSection } from "../ui/gallery/overlays-section";
+import { RowsSection } from "../ui/gallery/rows-section";
+import { SelectionSection } from "../ui/gallery/selection-section";
+import { StatusSection } from "../ui/gallery/status-section";
+import { UpdateOfferSection } from "../updates/update-offer-gallery-section";
 
-/** The gallery's sections in board order (boards 00b–00e), by URL key. */
+/**
+ * The design-system gallery's sections, including feature-owned ones such
+ * as the update offer, which src/ui cannot import.
+ *
+ * Listed in board order (boards 00b–00e), by URL key.
+ */
 export const gallerySections = [
   {
     key: "foundation",

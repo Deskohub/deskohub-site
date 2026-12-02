@@ -1,11 +1,10 @@
-import { brandFontVariation } from "@deskohub/brand-tokens";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import { StyleSheet, View } from "react-native";
 import { Icon } from "../ui/icon";
 import { useLiveRegionAnnouncement } from "../ui/live-announcement";
 import { Text } from "../ui/text";
-import { color, space } from "../ui/tokens";
+import { color, fontVariation, space } from "../ui/tokens";
 
 /** What a sign-in step says under its field, and how. */
 export interface SignInStepNotice {
@@ -82,7 +81,7 @@ const styles = StyleSheet.create({
   // The message weight of the boards' field messages.
   text: {
     flexShrink: 1,
-    fontVariationSettings: brandFontVariation(500),
+    fontVariationSettings: fontVariation(500),
     fontWeight: "500",
   },
 });
