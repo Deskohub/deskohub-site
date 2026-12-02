@@ -5,6 +5,7 @@
 @import "../shared/styles/site-surface-theme.css";
 @import "../shared/styles/site-surface-theme-landing.css";
 @import "../shared/styles/site-surface-theme-booking.css";
+@import "../shared/styles/interface-theme.css";
 
 @theme inline {
   --animate-accordion-down: accordion-down 0.2s ease-out;

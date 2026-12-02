@@ -92,7 +92,7 @@ export function PasskeySignInOption({
           ? m.accountSignInPasskeyPending({}, { locale })
           : m.accountSignInPasskey({}, { locale })}
       </Button>
-      <div aria-live="polite" className="mt-3 min-h-5 text-sm text-red-700">
+      <div aria-live="polite" className="mt-3 min-h-5 text-sm text-danger">
         {failed && m.accountSignInPasskeyFailed({}, { locale })}
       </div>
     </div>

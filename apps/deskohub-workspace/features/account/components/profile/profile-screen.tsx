@@ -13,14 +13,13 @@ import {
   languageNameStyle,
   languageNames,
 } from "@/features/i18n/language-labels";
-import { Label } from "@/shared/components/ui/label";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { SoftSelectTrigger } from "@/shared/components/ui/soft-select-trigger";
 import { EmailVerificationStatus } from "./email-verification-status";
 
 /*
@@ -86,10 +85,10 @@ export function ProfileScreen({
       <div className="flex min-w-0 flex-col gap-5 @xl:flex-row @xl:items-start">
         {avatar}
         <div className="min-w-0">
-          <p className="break-words text-2xl font-semibold leading-tight text-[#202b3d]">
+          <p className="break-words text-2xl font-semibold leading-tight text-ink-strong">
             {displayName}
           </p>
-          <span className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#eef0ff] px-2.5 py-1 text-sm font-semibold text-[#3536c9]">
+          <span className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent-surface px-2.5 py-1 text-sm font-semibold text-accent-ink">
             <Check aria-hidden="true" className="size-4 shrink-0" />
             <span className="break-words">
               {m.accountProfileScreenVerifiedEmail({}, { locale })}
@@ -98,7 +97,7 @@ export function ProfileScreen({
         </div>
       </div>
 
-      <div className="mt-8 grid min-w-0 gap-x-6 gap-y-5 @xl:grid-cols-2 [&>div]:min-w-0 [&>div]:space-y-2 [&_label]:block [&_label]:text-[13px] [&_label]:font-bold [&_label]:uppercase [&_label]:leading-5 [&_label]:tracking-[0.04em] [&_label]:text-[#344258] [&_[data-slot=label]]:block [&_[data-slot=label]]:text-[13px] [&_[data-slot=label]]:font-bold [&_[data-slot=label]]:uppercase [&_[data-slot=label]]:leading-5 [&_[data-slot=label]]:tracking-[0.04em] [&_[data-slot=label]]:text-[#344258] [&_input]:h-11 [&_input]:min-h-11 [&_input]:w-full [&_input]:rounded-2xl [&_input]:px-3 [&_input]:py-2 [&_input]:text-base [&_[data-slot=input]]:h-11 [&_[data-slot=input]]:min-h-11 [&_[data-slot=input]]:w-full [&_[data-slot=input]]:rounded-2xl [&_[data-slot=input]]:px-3 [&_[data-slot=input]]:py-2 [&_[data-slot=input]]:text-base">
+      <div className="mt-8 grid min-w-0 gap-x-6 gap-y-5 @xl:grid-cols-2 [&>div]:min-w-0 [&>div]:space-y-2 [&_label]:block [&_label]:text-label [&_label]:font-bold [&_label]:uppercase [&_label]:leading-5 [&_label]:tracking-label [&_label]:text-ink [&_[data-slot=label]]:block [&_[data-slot=label]]:text-label [&_[data-slot=label]]:font-bold [&_[data-slot=label]]:uppercase [&_[data-slot=label]]:leading-5 [&_[data-slot=label]]:tracking-label [&_[data-slot=label]]:text-ink [&_input]:h-11 [&_input]:min-h-11 [&_input]:w-full [&_input]:rounded-2xl [&_input]:px-3 [&_input]:py-2 [&_input]:text-base [&_[data-slot=input]]:h-11 [&_[data-slot=input]]:min-h-11 [&_[data-slot=input]]:w-full [&_[data-slot=input]]:rounded-2xl [&_[data-slot=input]]:px-3 [&_[data-slot=input]]:py-2 [&_[data-slot=input]]:text-base">
         {children}
 
         <fieldset
@@ -106,12 +105,12 @@ export function ProfileScreen({
           className="m-0 min-w-0 space-y-2 border-0 p-0 @xl:col-span-2 @3xl:col-span-1"
         >
           <legend
-            className="block text-[13px] font-bold uppercase leading-5 tracking-[0.04em] text-[#344258]"
+            className="block text-label font-bold uppercase leading-5 tracking-label text-ink"
             id={`${languageId}-email-label`}
           >
             {m.accountProfileEmailLabel({}, { locale })}
           </legend>
-          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-[#cad3df] bg-[#f8fafc] px-3 py-2 text-base leading-6 text-[#202b3d]">
+          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-field-border bg-surface-muted px-3 py-2 text-base leading-6 text-ink-strong">
             <span className="min-w-0 flex-1 break-all">{email}</span>
             <EmailVerificationStatus emailVerified={true} locale={locale} />
           </div>
@@ -119,23 +118,20 @@ export function ProfileScreen({
       </div>
 
       <div className="mt-6 min-w-0">
-        <Label
-          className="block text-[13px] font-bold uppercase leading-5 tracking-[0.04em] text-[#344258]"
+        <label
+          className="block text-label font-bold uppercase leading-5 tracking-label text-ink"
           htmlFor={languageId}
         >
           {m.accountProfileScreenLanguageLabel({}, { locale })}
-        </Label>
+        </label>
         <Select
           disabled={switchingLocale !== null}
           onValueChange={handleLanguageChange}
           value={switchingLocale ?? locale}
         >
-          <SelectTrigger
-            id={languageId}
-            className="mt-2 min-h-11 w-full rounded-2xl border border-[#cad3df] bg-[#f8fafc] px-3 py-2 text-base text-[#52647c] outline-none focus-visible:ring-2 focus-visible:ring-burned-orange"
-          >
+          <SoftSelectTrigger id={languageId} className="mt-2">
             <SelectValue />
-          </SelectTrigger>
+          </SoftSelectTrigger>
           <SelectContent>
             {locales.map((optionLocale) => (
               <SelectItem key={optionLocale} value={optionLocale}>

@@ -11,6 +11,7 @@ const shapedSkeletonVariants = cva("", {
       circle: "rounded-full",
       panel: "rounded-2xl",
       field: "rounded-field",
+      control: "rounded-xl",
     },
     tone: {
       neutral: "",

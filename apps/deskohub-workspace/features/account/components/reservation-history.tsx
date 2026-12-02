@@ -31,7 +31,6 @@ import {
 import { ReservationWithdrawalLink } from "@/features/withdrawal/components/reservation-withdrawal-link";
 import { GuardedLink } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";
-import { Card, CardContent } from "@/shared/components/ui/card";
 import {
   StatusBadge,
   type StatusTone,
@@ -258,7 +257,7 @@ export function ReservationHistory({
         <ProviderUnavailableNotice locale={locale} />
       )}
       {unlimitedPasses === "unavailable" && (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted-foreground">
           {m.accountUnlimitedPassesUnavailable({}, { locale })}
         </p>
       )}
@@ -304,7 +303,7 @@ function CurrentReservationGroup({
 
       {additionalReservations.length > 0 && (
         <div className="mt-7 min-w-0">
-          <h3 className="mb-3 break-words text-sm font-semibold uppercase tracking-[0.12em] text-[#64748b]">
+          <h3 className="mb-3 break-words text-sm font-semibold uppercase tracking-[0.12em] text-subtle-foreground">
             {m.accountReservationMoreCurrent({}, { locale })}
           </h3>
           <ul className="m-0 min-w-0 list-none space-y-3 p-0">
@@ -335,17 +334,19 @@ function FeaturedReservationItem({
 
   return (
     <li className="min-w-0">
-      <Card className="min-w-0 overflow-hidden rounded-2xl border-[#e9b8a7] bg-white shadow-[0_18px_40px_-28px_rgba(0,2,79,0.35)]">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-line-attention bg-white shadow-history-card">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 p-6 @4xl:py-4">
           <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-3">
             <StatusBadge
-              className="max-w-full min-w-0 break-words whitespace-normal"
+              className="max-w-full min-w-0"
               data-account-reservation-status={reservation.status}
               tone={getReservationStatusTone(reservation.status)}
             >
-              {getStatusLabel(reservation.status, locale)}
+              <span className="min-w-0 break-words whitespace-normal">
+                {getStatusLabel(reservation.status, locale)}
+              </span>
             </StatusBadge>
-            <code className="min-w-0 max-w-full break-all font-mono text-sm text-[#64748b]">
+            <code className="min-w-0 max-w-full break-all font-mono text-sm text-subtle-foreground">
               {reservation.id}
             </code>
           </div>
@@ -356,17 +357,17 @@ function FeaturedReservationItem({
           />
         </div>
 
-        <div className="border-t border-[#dfe4ec]" />
+        <div className="border-t border-line" />
 
         <div className="grid min-w-0 gap-6 px-6 py-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(10rem,0.8fr)] @4xl:py-5">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#64748b]">
+            <p className="text-xs font-semibold uppercase tracking-[0.1em] text-subtle-foreground">
               {m.accountReservationProduct({}, { locale })}
             </p>
-            <h3 className="mt-2 break-words text-xl font-semibold leading-tight tracking-[-0.02em] text-[#00024f]">
+            <h3 className="mt-2 break-words text-xl font-semibold leading-tight tracking-[-0.02em] text-navy-blue">
               {title}
             </h3>
-            <p className="mt-3 flex min-w-0 items-center gap-2 break-words text-sm text-[#64748b]">
+            <p className="mt-3 flex min-w-0 items-center gap-2 break-words text-sm text-subtle-foreground">
               <Users aria-hidden="true" className="size-4 shrink-0" />
               <span>
                 {reservation.seats === null
@@ -378,12 +379,12 @@ function FeaturedReservationItem({
               </span>
             </p>
             {reservation.settlement === "entry-pack" && (
-              <p className="mt-2 text-sm text-[#64748b]">
+              <p className="mt-2 text-sm text-subtle-foreground">
                 {m.accountReservationPaidWithEntryPack({}, { locale })}
               </p>
             )}
             {reservation.party && (
-              <p className="mt-2 text-sm text-[#64748b]">
+              <p className="mt-2 text-sm text-subtle-foreground">
                 <ReservationPartyNote
                   locale={locale}
                   party={reservation.party}
@@ -393,11 +394,11 @@ function FeaturedReservationItem({
           </div>
 
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#64748b]">
+            <p className="text-xs font-semibold uppercase tracking-[0.1em] text-subtle-foreground">
               {m.accountReservationValidity({}, { locale })}
             </p>
             {period ? (
-              <p className="mt-3 flex min-w-0 items-start gap-2 break-words text-sm leading-6 text-[#344258] @4xl:mt-2">
+              <p className="mt-3 flex min-w-0 items-start gap-2 break-words text-sm leading-6 text-ink @4xl:mt-2">
                 <CalendarDays
                   aria-hidden="true"
                   className="mt-1 size-4 shrink-0"
@@ -405,19 +406,21 @@ function FeaturedReservationItem({
                 <span>{period}</span>
               </p>
             ) : (
-              <p className="mt-3 text-sm text-[#64748b]">
+              <p className="mt-3 text-sm text-subtle-foreground">
                 {m.accountFeatureUnavailable({}, { locale })}
               </p>
             )}
             {setupStart && (
-              <p className="mt-1 pl-6 text-sm text-[#64748b]">{setupStart}</p>
+              <p className="mt-1 pl-6 text-sm text-subtle-foreground">
+                {setupStart}
+              </p>
             )}
           </div>
 
           <ReservationOnSiteBox locale={locale} onSite={reservation.onSite} />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3 border-t border-[#dfe4ec] p-6 @3xl:flex-row @3xl:items-center @3xl:justify-between @3xl:gap-4 @4xl:py-4">
+        <div className="flex min-w-0 flex-col gap-3 border-t border-line p-6 @3xl:flex-row @3xl:items-center @3xl:justify-between @3xl:gap-4 @4xl:py-4">
           <ReservationRowWithdrawal
             className="-mt-4 w-full text-center underline @3xl:hidden"
             locale={locale}
@@ -446,7 +449,7 @@ function FeaturedReservationItem({
             }
           />
         </div>
-      </Card>
+      </div>
     </li>
   );
 }
@@ -461,7 +464,7 @@ function OnSiteRow({
   return (
     <div className="flex min-w-0 items-start justify-between gap-3">
       <dt className="min-w-0">{label}</dt>
-      <dd className="min-w-0 break-words text-right font-semibold text-[#00024f]">
+      <dd className="min-w-0 break-words text-right font-semibold text-navy-blue">
         {children}
       </dd>
     </div>
@@ -484,7 +487,7 @@ function ReservationOnSiteBox({
   if (!table && !network) return null;
 
   return (
-    <dl className="m-0 min-w-0 self-start rounded-xl bg-[#f6f8fa] p-4 text-sm leading-5 text-[#475569]">
+    <dl className="m-0 min-w-0 self-start rounded-xl bg-surface-detail p-4 text-sm leading-5 text-detail-foreground">
       {table && (
         <OnSiteRow
           label={
@@ -498,23 +501,21 @@ function ReservationOnSiteBox({
         </OnSiteRow>
       )}
       {network && (
-        <div
-          className={table ? "mt-3 border-t border-[#dfe4ec] pt-3" : undefined}
-        >
-          <dt className="font-semibold text-[#344258]">
+        <div className={table ? "mt-3 border-t border-line pt-3" : undefined}>
+          <dt className="font-semibold text-ink">
             {m.accountReservationWifi({}, { locale })}
           </dt>
           <dd className="m-0 mt-2">
             <dl className="m-0 space-y-2">
               <div className="min-w-0">
                 <dt>{m.checkoutEmailNetworkSsidLabel({}, { locale })}</dt>
-                <dd className="m-0 break-words font-semibold text-[#00024f]">
+                <dd className="m-0 break-words font-semibold text-navy-blue">
                   {network.ssid}
                 </dd>
               </div>
               <div className="min-w-0">
                 <dt>{m.checkoutEmailNetworkPasswordLabel({}, { locale })}</dt>
-                <dd className="m-0 select-all break-all font-mono font-semibold text-[#00024f]">
+                <dd className="m-0 select-all break-all font-mono font-semibold text-navy-blue">
                   {network.password}
                 </dd>
               </div>
@@ -539,14 +540,14 @@ function CompactReservationItem({
 
   return (
     <li className="min-w-0">
-      <article className="relative min-w-0 rounded-2xl border border-[#dfe4ec] bg-white p-4 shadow-[0_12px_30px_-24px_rgba(0,2,79,0.45)] @2xl:min-h-[74px]">
+      <article className="relative min-w-0 rounded-2xl border border-line bg-white p-4 shadow-reservation-card @2xl:min-h-18.5">
         <ReservationRowWithdrawal
           className="absolute top-4 right-4 @2xl:hidden"
           locale={locale}
           reservation={reservation}
         />
         <div className="flex min-w-0 flex-col gap-4 @2xl:flex-row @2xl:items-center">
-          <div className="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl border border-[#dbe4ff] bg-[#f3f6ff] px-1 text-center text-[#344258]">
+          <div className="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl border border-line-date bg-surface-date px-1 text-center text-ink">
             <span className="sr-only">
               {m.accountReservationDate({}, { locale })}:{" "}
               {dateTile
@@ -555,15 +556,15 @@ function CompactReservationItem({
             </span>
             {dateTile ? (
               <>
-                <span className="max-w-full break-words text-[10px] font-semibold uppercase leading-3 text-[#64748b]">
+                <span className="max-w-full break-words text-2xs font-semibold uppercase leading-3 text-subtle-foreground">
                   {dateTile.month}
                 </span>
-                <span className="text-lg font-bold leading-5 text-[#00024f]">
+                <span className="text-lg font-bold leading-5 text-navy-blue">
                   {dateTile.day}
                 </span>
               </>
             ) : (
-              <span className="break-words text-[10px] font-semibold uppercase leading-3 text-[#64748b]">
+              <span className="break-words text-2xs font-semibold uppercase leading-3 text-subtle-foreground">
                 {m.accountFeatureUnavailable({}, { locale })}
               </span>
             )}
@@ -574,21 +575,23 @@ function CompactReservationItem({
               {m.accountReservationProduct({}, { locale })}
             </p>
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-              <h4 className="break-words text-base font-semibold leading-5 text-[#00024f]">
+              <h4 className="break-words text-base font-semibold leading-5 text-navy-blue">
                 {getReservationProductName(reservation.product, locale)}
               </h4>
               <span className="sr-only">
                 {m.accountReservationStatus({}, { locale })}:{" "}
               </span>
               <StatusBadge
-                className="max-w-full min-w-0 break-words whitespace-normal"
+                className="max-w-full min-w-0"
                 data-account-reservation-status={reservation.status}
                 tone={getReservationStatusTone(reservation.status)}
               >
-                {getStatusLabel(reservation.status, locale)}
+                <span className="min-w-0 break-words whitespace-normal">
+                  {getStatusLabel(reservation.status, locale)}
+                </span>
               </StatusBadge>
             </div>
-            <div className="mt-2 flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm text-[#64748b]">
+            <div className="mt-2 flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm text-subtle-foreground">
               {period ? (
                 <span className="inline-flex min-w-0 items-start gap-1.5 break-words">
                   <CalendarDays
@@ -695,7 +698,7 @@ function PastReservationGroup({
       footer={footer || undefined}
       footerLayout="edge-to-edge"
       actions={
-        <span className="rounded-full bg-[#f3f5f8] px-2.5 py-1 text-xs font-semibold text-[#64748b]">
+        <span className="rounded-full bg-surface-chip px-2.5 py-1 text-xs font-semibold text-subtle-foreground">
           {reservations.length + passes.length}
         </span>
       }
@@ -737,12 +740,12 @@ function PastReservationTable({
   readonly reservations: readonly CustomerReservationSummary[];
 }) {
   return (
-    <CardContent className="min-w-0 overflow-hidden p-0">
+    <div className="min-w-0 overflow-hidden">
       <table
         aria-labelledby="account-reservations-past-title"
         className="block w-full text-left @4xl:table"
       >
-        <thead className="hidden border-b border-[#dfe4ec] text-xs font-semibold uppercase tracking-[0.1em] text-[#64748b] @4xl:table-header-group">
+        <thead className="hidden border-b border-line text-xs font-semibold uppercase tracking-[0.1em] text-subtle-foreground @4xl:table-header-group">
           <tr className="block @4xl:table-row">
             <th className="px-3 py-3" scope="col">
               {m.accountReservationDate({}, { locale })}
@@ -766,12 +769,12 @@ function PastReservationTable({
         <tbody className="block @4xl:table-row-group">
           {reservations.map((reservation) => (
             <tr
-              className="block min-w-0 border-b border-[#dfe4ec] last:border-0 @max-4xl:p-4 @4xl:table-row"
+              className="block min-w-0 border-b border-line last:border-0 @max-4xl:p-4 @4xl:table-row"
               key={reservation.id}
             >
-              <td className="block min-w-0 break-words px-0 py-1 align-top text-sm text-[#344258] @4xl:table-cell @4xl:px-3 @4xl:py-4">
+              <td className="block min-w-0 break-words px-0 py-1 align-top text-sm text-ink @4xl:table-cell @4xl:px-3 @4xl:py-4">
                 <div className="flex min-w-0 items-baseline justify-between gap-4 @4xl:block">
-                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-[#64748b] @4xl:hidden">
+                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-subtle-foreground @4xl:hidden">
                     {m.accountReservationDate({}, { locale })}
                   </span>
                   <span className="break-words">
@@ -784,20 +787,20 @@ function PastReservationTable({
                   </span>
                 </div>
               </td>
-              <td className="block min-w-0 break-words px-0 py-1 align-top text-sm font-semibold text-[#344258] @4xl:table-cell @4xl:px-3 @4xl:py-4">
+              <td className="block min-w-0 break-words px-0 py-1 align-top text-sm font-semibold text-ink @4xl:table-cell @4xl:px-3 @4xl:py-4">
                 <div className="flex min-w-0 items-baseline justify-between gap-4 @4xl:block">
-                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-[#64748b] @4xl:hidden">
+                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-subtle-foreground @4xl:hidden">
                     {m.accountReservationProduct({}, { locale })}
                   </span>
                   <span className="min-w-0 break-words">
                     {getReservationProductName(reservation.product, locale)}
                     {reservation.settlement === "entry-pack" && (
-                      <span className="mt-1 block text-xs font-normal text-[#64748b]">
+                      <span className="mt-1 block text-xs font-normal text-subtle-foreground">
                         {m.accountReservationPaidWithEntryPack({}, { locale })}
                       </span>
                     )}
                     {reservation.party && (
-                      <span className="mt-1 block text-xs font-normal text-[#64748b]">
+                      <span className="mt-1 block text-xs font-normal text-subtle-foreground">
                         <ReservationPartyNote
                           locale={locale}
                           party={reservation.party}
@@ -807,9 +810,9 @@ function PastReservationTable({
                   </span>
                 </div>
               </td>
-              <td className="block min-w-0 break-words px-0 py-1 align-top text-sm text-[#344258] @4xl:table-cell @4xl:px-3 @4xl:py-4">
+              <td className="block min-w-0 break-words px-0 py-1 align-top text-sm text-ink @4xl:table-cell @4xl:px-3 @4xl:py-4">
                 <div className="flex min-w-0 items-baseline justify-between gap-4 @4xl:block">
-                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-[#64748b] @4xl:hidden">
+                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-subtle-foreground @4xl:hidden">
                     {m.accountReservationSeatsLabel({}, { locale })}
                   </span>
                   <span className="break-words">
@@ -822,17 +825,19 @@ function PastReservationTable({
                   </span>
                 </div>
               </td>
-              <td className="block min-w-0 px-0 py-1 align-top text-sm text-[#344258] @4xl:table-cell @4xl:px-3 @4xl:py-4">
+              <td className="block min-w-0 px-0 py-1 align-top text-sm text-ink @4xl:table-cell @4xl:px-3 @4xl:py-4">
                 <div className="flex min-w-0 items-baseline justify-between gap-4 @4xl:block">
-                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-[#64748b] @4xl:hidden">
+                  <span className="block shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-subtle-foreground @4xl:hidden">
                     {m.accountReservationStatus({}, { locale })}
                   </span>
                   <StatusBadge
-                    className="max-w-full min-w-0 break-words whitespace-normal"
+                    className="max-w-full min-w-0"
                     data-account-reservation-status={reservation.status}
                     tone={getReservationStatusTone(reservation.status)}
                   >
-                    {getStatusLabel(reservation.status, locale)}
+                    <span className="min-w-0 break-words whitespace-normal">
+                      {getStatusLabel(reservation.status, locale)}
+                    </span>
                   </StatusBadge>
                 </div>
               </td>
@@ -849,7 +854,7 @@ function PastReservationTable({
           ))}
         </tbody>
       </table>
-    </CardContent>
+    </div>
   );
 }
 
@@ -863,7 +868,9 @@ function PastReservationSetupStart({
   const setupStart = formatReservationSetupStart(reservation, locale);
   return (
     setupStart && (
-      <span className="mt-1 block text-xs text-[#64748b]">{setupStart}</span>
+      <span className="mt-1 block text-xs text-subtle-foreground">
+        {setupStart}
+      </span>
     )
   );
 }
@@ -884,12 +891,12 @@ function UndatedReservationGroup({
     >
       <div className="mb-3 flex min-w-0 items-center justify-between gap-3">
         <h3
-          className="min-w-0 break-words text-sm font-semibold uppercase tracking-[0.12em] text-[#64748b]"
+          className="min-w-0 break-words text-sm font-semibold uppercase tracking-[0.12em] text-subtle-foreground"
           id="account-reservations-unavailable-title"
         >
           {m.accountReservationsOtherTitle({}, { locale })}
         </h3>
-        <span className="shrink-0 rounded-full bg-[#f3f5f8] px-2.5 py-1 text-xs font-semibold text-[#64748b]">
+        <span className="shrink-0 rounded-full bg-surface-chip px-2.5 py-1 text-xs font-semibold text-subtle-foreground">
           {reservations.length}
         </span>
       </div>
@@ -956,7 +963,7 @@ function ReservationDetailLink({
 
 function GroupEmptyNotice({ empty }: { readonly empty: string }) {
   return (
-    <p className="rounded-2xl border border-dashed border-[#dfe4ec] bg-white px-4 py-6 text-sm leading-6 text-[#64748b]">
+    <p className="rounded-2xl border border-dashed border-line bg-white px-4 py-6 text-sm leading-6 text-subtle-foreground">
       {empty}
     </p>
   );
@@ -965,11 +972,11 @@ function GroupEmptyNotice({ empty }: { readonly empty: string }) {
 function ProviderUnavailableNotice({ locale }: { readonly locale: Locale }) {
   return (
     <section className="min-w-0">
-      <div className="rounded-2xl border border-[#dfe4ec] bg-white p-6 shadow-[0_18px_40px_-28px_rgba(0,2,79,0.35)]">
-        <h2 className="break-words text-xl font-semibold leading-tight text-[#00024f]">
+      <div className="rounded-2xl border border-line bg-white p-6 shadow-history-card">
+        <h2 className="break-words text-xl font-semibold leading-tight text-navy-blue">
           {m.accountReservationsUnavailableTitle({}, { locale })}
         </h2>
-        <p className="mt-3 break-words text-sm leading-6 text-[#64748b]">
+        <p className="mt-3 break-words text-sm leading-6 text-subtle-foreground">
           {m.accountReservationsProviderUnavailable({}, { locale })}
         </p>
       </div>

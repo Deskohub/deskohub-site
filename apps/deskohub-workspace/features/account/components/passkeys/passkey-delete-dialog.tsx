@@ -76,14 +76,11 @@ export function PasskeyDeleteDialog({
           </DialogDescription>
         </DialogHeader>
         {last && (
-          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+          <p className="mt-4 rounded-xl border border-warning-border bg-warning-surface p-3 text-sm leading-6 text-warning-ink">
             {m.accountPasskeyDeleteLastBody({}, { locale })}
           </p>
         )}
-        <div
-          aria-live="assertive"
-          className="mt-4 min-h-5 text-sm text-red-700"
-        >
+        <div aria-live="assertive" className="mt-4 min-h-5 text-sm text-danger">
           {failed && m.accountPasskeyDeleteFailed({}, { locale })}
         </div>
         <DialogFooter>

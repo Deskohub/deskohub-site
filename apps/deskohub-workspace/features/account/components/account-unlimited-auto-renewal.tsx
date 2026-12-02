@@ -41,7 +41,7 @@ export function AccountUnlimitedAutoRenewalControls({
   const failed = hasErrored || result.data?.status === "unavailable";
 
   return (
-    <div className="space-y-3 border-t border-slate-200 px-5 py-4 @xl:px-6">
+    <div className="space-y-3 border-t border-line-muted px-5 py-4 @xl:px-6">
       <h5 className="font-semibold">
         {m.accountUnlimitedAutoRenewalTitle({}, { locale })}
       </h5>
@@ -63,7 +63,7 @@ export function AccountUnlimitedAutoRenewalControls({
         )}
       </div>
       <div>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted-foreground">
           {m.accountUnlimitedAutoRenewalScope({}, { locale })}
         </p>
         {pendingRenewal && !confirming && (
@@ -79,8 +79,8 @@ export function AccountUnlimitedAutoRenewalControls({
           </Button>
         )}
         {pendingRenewal && confirming && (
-          <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-sm text-slate-700">
+          <div className="mt-3 space-y-2 rounded-xl border border-line-muted bg-surface-muted p-3">
+            <p className="text-sm text-muted-foreground-strong">
               {m.accountUnlimitedAutoRenewalConfirmPrompt({}, { locale })}
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -107,7 +107,7 @@ export function AccountUnlimitedAutoRenewalControls({
             </div>
           </div>
         )}
-        <div className="text-sm text-red-700 [&:not(:empty)]:mt-2" role="alert">
+        <div className="text-sm text-danger [&:not(:empty)]:mt-2" role="alert">
           {pendingRenewal &&
             !isPending &&
             failed &&

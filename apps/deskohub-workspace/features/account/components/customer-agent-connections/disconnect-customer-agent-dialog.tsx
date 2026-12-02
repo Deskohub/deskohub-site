@@ -68,10 +68,7 @@ export function DisconnectCustomerAgentDialog({
             {m.accountAssistantDisconnectBody({}, { locale })}
           </DialogDescription>
         </DialogHeader>
-        <div
-          aria-live="assertive"
-          className="mt-4 min-h-5 text-sm text-red-700"
-        >
+        <div aria-live="assertive" className="mt-4 min-h-5 text-sm text-danger">
           {failed && m.accountAssistantDisconnectFailed({}, { locale })}
         </div>
         <DialogFooter>
