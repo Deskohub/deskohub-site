@@ -104,6 +104,7 @@ import {
   settlePassPurchase,
 } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
+import { PassPaymentTermsLive } from "./pass-payment-terms.server";
 import {
   reconcilePassPurchases,
   reconcileUnlimitedPassReleases,
@@ -518,10 +519,9 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           purchase.quote
         );
         const fingerprint = getPassPurchasePriceFingerprint(quote);
-        const renewal = readUnlimitedAutoRenewalDisclosure(
-          purchase,
-          renewalPreviewEnabled()
-        );
+        const renewal = yield* readUnlimitedAutoRenewalDisclosure(
+          purchase
+        ).pipe(Effect.provide(PassPaymentTermsLive));
         expect(renewal).toMatchObject({
           nextRenewalOn: purchase.validUntil,
           amount: price,
@@ -808,10 +808,9 @@ it.each([
           });
           const paid = (purchase: typeof source) =>
             Effect.gen(function* () {
-              const disclosure = readUnlimitedAutoRenewalDisclosure(
-                purchase,
-                renewalPreviewEnabled()
-              );
+              const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+                purchase
+              ).pipe(Effect.provide(PassPaymentTermsLive));
               if (!disclosure) throw new Error("Missing renewal disclosure");
               const attemptId = yield* recordAttempt(purchase.id, "paid", now);
               const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
@@ -939,10 +938,9 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
 
         const activateAutoRenewPass = (purchase: typeof recipientPass) =>
           Effect.gen(function* () {
-            const disclosure = readUnlimitedAutoRenewalDisclosure(
-              purchase,
-              renewalPreviewEnabled()
-            );
+            const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+              purchase
+            ).pipe(Effect.provide(PassPaymentTermsLive));
             if (!disclosure) throw new Error("Missing renewal disclosure");
             yield* createUnlimitedPassHolds(purchase);
             const attemptId = yield* recordAttempt(purchase.id, "paid", now);

@@ -223,7 +223,10 @@ export const makeCustomerApiTestServer = (
     }),
     CustomerPassLayers.withLayers({
       release: CoworkPassesReleaseGate.fromDecision(false),
-      currentAccount: Layer.mock(CurrentCustomerAccount, {}),
+      // Pass and reservation handlers read the same signed-in account.
+      currentAccount:
+        options.reservations?.currentAccount ??
+        unusedReservationServices.currentAccount,
       ...options.passes,
     })
   );
