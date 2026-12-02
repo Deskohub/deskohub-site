@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, spyOn, test } from "bun:test";
-import type { VerifiedCloudinaryWebhook } from "@deskohub/cloudinary/server";
+import type { VerifiedCloudinaryWebhook } from "@deskohub/cloudinary/webhook";
 import { Effect, Layer } from "effect";
 import { NextResponse } from "next/server";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
@@ -21,7 +21,7 @@ const verifyCloudinaryWebhookRequest = mock<VerifyCloudinaryWebhookRequest>(
 );
 const revalidateTag = mock(() => undefined);
 
-mock.module("@deskohub/cloudinary/server", () => ({
+mock.module("@deskohub/cloudinary/webhook", () => ({
   CloudinaryWebhookVerifier: { Default: Layer.empty },
   makeCloudinaryRuntimeConfigLayer: () => Layer.empty,
   verifyCloudinaryWebhookRequest,

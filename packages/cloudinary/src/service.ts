@@ -15,7 +15,6 @@ import { decodeCloudinaryAsset } from "./asset-decoding";
 import {
   type CloudinaryConfig,
   CloudinaryRuntimeConfig,
-  configureCloudinarySdk,
   validateCloudinaryRuntimeConfig,
 } from "./config";
 import {
@@ -43,6 +42,16 @@ import {
 } from "./schema";
 import { makeTaggedAssetLister } from "./tag-list";
 import { untracedFetch } from "./untraced-fetch";
+
+function configureCloudinarySdk(config: CloudinaryConfig) {
+  return Effect.sync(() => {
+    cloudinary.config({
+      cloud_name: config.cloudName,
+      api_key: config.apiKey,
+      api_secret: config.apiSecret,
+    });
+  });
+}
 
 export type { CloudinaryConfig } from "./config";
 

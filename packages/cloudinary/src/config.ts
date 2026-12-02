@@ -1,4 +1,3 @@
-import { v2 as cloudinary } from "cloudinary";
 import { Context, Effect, Layer } from "effect";
 import { CloudinaryConfigError } from "./errors";
 
@@ -31,14 +30,4 @@ export function validateCloudinaryRuntimeConfig(config: CloudinaryConfig) {
   }
 
   return Effect.succeed(config);
-}
-
-export function configureCloudinarySdk(config: CloudinaryConfig) {
-  return Effect.sync(() => {
-    cloudinary.config({
-      cloud_name: config.cloudName,
-      api_key: config.apiKey,
-      api_secret: config.apiSecret,
-    });
-  });
 }
