@@ -46,7 +46,7 @@
   --color-surface-paper: oklch(98.5% 0.001 106.423);
   --color-surface-sand: #f4f3ef;
 
-  /* Clone C: account profile, passkey, legal and referral screens. */
+  /* Account screens: neutral ink, lines, label type and raised-card shadows. */
   --color-ink-heading: #1f2d43;
   --color-ink-muted: #586c88;
   --color-ink-quiet: #52647c;
@@ -65,7 +65,7 @@
   --shadow-account-card: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
 }
 
-/* Clone C: decorative glows behind account security icons. */
+/* Account security dialogs: decorative glows behind the icon. */
 :root {
   --gradient-reauthentication-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 60%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.2), transparent 55%);
   --gradient-passkey-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 55%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.18), transparent 50%);

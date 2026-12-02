@@ -192,12 +192,12 @@ function DeleteAccountNotice({
 }) {
   return (
     <div className="rounded-xl border border-critical-subtle bg-critical-surface p-4">
-      <h3 className="text-sm font-semibold leading-5 text-critical-strong">
+      <h3 className="text-sm font-semibold leading-5 text-critical-ink">
         {deletionPending
           ? m.accountDeletionPendingTitle({}, { locale })
           : m.accountDeletionTitle({}, { locale })}
       </h3>
-      <div className="mt-2 space-y-2 text-sm leading-5 text-critical-strong">
+      <div className="mt-2 space-y-2 text-sm leading-5 text-critical-ink">
         {deletionPending && (
           <p>{m.accountDeletionPendingDescription({}, { locale })}</p>
         )}
@@ -251,7 +251,7 @@ function DeleteAccountConfirmation({
         />
         <label
           htmlFor="confirm-account-deletion"
-          className="cursor-pointer text-sm leading-6 text-navy-blue/78"
+          className="cursor-pointer text-sm font-medium leading-6 text-navy-blue/78"
         >
           {m.accountDeletionConfirmLabel({}, { locale })}
         </label>

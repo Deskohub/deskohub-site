@@ -363,7 +363,7 @@ function AccountNoticeCard({
   children,
   id,
 }: {
-  readonly children: React.ReactNode;
+  readonly children: ReactNode;
   readonly id?: string;
 }) {
   return (
