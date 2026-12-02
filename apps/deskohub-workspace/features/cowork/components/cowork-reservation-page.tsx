@@ -29,12 +29,8 @@ import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-a
 import { preloadTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-capacity-preload.server";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
+import { CardContent } from "@/shared/components/ui/card";
+import { PanelCard } from "@/shared/components/ui/panel-card";
 import { getSearchParam } from "@/shared/utils";
 import { toURLSearchParams } from "@/shared/utils/search-params";
 import {
@@ -338,12 +334,12 @@ export const coworkReservationPage = createReservationPage({
 
 export function CoworkOfferReplaced({ locale }: { readonly locale: Locale }) {
   return (
-    <Card className="relative overflow-hidden rounded-4xl border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm">
-      <CardHeader className="space-y-3 pb-6">
-        <CardTitle as="h2" className="text-3xl sm:text-[2.35rem]">
+    <PanelCard padding="none" size="hero">
+      <div className="space-y-3 p-6">
+        <h2 className="text-3xl leading-tight text-navy-blue sm:text-hero-title">
           {m.reservationValidationCoworkOfferReplaced({}, { locale })}
-        </CardTitle>
-      </CardHeader>
+        </h2>
+      </div>
       <CardContent>
         <Button asChild size="xl" caps fullWidth>
           <a href={getCoworkReservationPath(locale)}>
@@ -351,6 +347,6 @@ export function CoworkOfferReplaced({ locale }: { readonly locale: Locale }) {
           </a>
         </Button>
       </CardContent>
-    </Card>
+    </PanelCard>
   );
 }

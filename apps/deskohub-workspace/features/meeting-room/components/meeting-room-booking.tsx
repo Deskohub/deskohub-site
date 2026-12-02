@@ -16,7 +16,7 @@ export function MeetingRoomBooking({ locale }: { locale: Locale }) {
       className="border-t border-white/10"
     >
       <div className="mx-auto grid w-full max-w-8xl gap-10 px-4 py-24 sm:px-6 sm:py-32 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-16 lg:px-8 xl:px-14">
-        <div className="max-w-[44rem]">
+        <div className="max-w-176">
           <h2
             className="text-[clamp(3.125rem,5.4vw,5.75rem)] leading-[0.96] tracking-[-0.06em]"
             id="meeting-room-booking-heading"
@@ -60,7 +60,7 @@ export function MeetingRoomBooking({ locale }: { locale: Locale }) {
           size="2xl"
           shape="rounded"
           caps
-          className="group sm:min-w-[17rem]"
+          className="group sm:min-w-68"
         >
           <Link href={getMeetingRoomReservationPath(locale)}>
             {m.meetingRoomReservationCta({}, { locale })}

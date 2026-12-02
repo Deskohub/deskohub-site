@@ -10,7 +10,7 @@ export function ReservationFormLegalCard({
   indicator,
 }: ReservationFormLegalCardProps) {
   return (
-    <div className="flex items-start gap-3 rounded-[1.35rem] border border-navy-blue/10 bg-navy-blue/2.5 p-4">
+    <div className="flex items-start gap-3 rounded-tile border border-navy-blue/10 bg-navy-blue/2.5 p-4">
       <span className="mt-1 shrink-0">{indicator}</span>
       <span className="text-sm leading-6 text-navy-blue/66">{children}</span>
     </div>

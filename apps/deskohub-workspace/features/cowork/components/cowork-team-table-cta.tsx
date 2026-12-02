@@ -104,14 +104,14 @@ export function CoworkTeamTableCta({
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-2xl border border-sunset-yellow/55 bg-sunset-yellow/15 px-4 py-3 text-navy-blue"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <PhysicalTableIcon className="h-8 w-8 shrink-0 text-burned-orange sm:h-9 sm:w-9" />
+        <PhysicalTableIcon className="size-8 shrink-0 text-burned-orange sm:size-9" />
         <div className="min-w-0">
           <p className="text-sm font-semibold leading-tight text-navy-blue">
             {m.coworkTeamTableCtaHeading({}, { locale })}
           </p>
           <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium leading-tight text-navy-blue/75">
             <span>
-              <ChairIcon className="mr-1 inline-block size-3.5 align-baseline text-burned-orange sm:size-[15px]" />
+              <ChairIcon className="mr-1 inline-block size-3.5 align-baseline text-burned-orange sm:size-3.75" />
               <span aria-hidden="true">{seatList}</span>
               <span className="sr-only">
                 {m.coworkTeamTableCtaSeatsLabel(

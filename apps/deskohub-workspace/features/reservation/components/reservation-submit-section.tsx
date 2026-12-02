@@ -48,7 +48,7 @@ export function ReservationSubmitSection({
         pending={pending}
         type="submit"
       >
-        <ArrowRight className="h-4 w-4" />
+        <ArrowRight className="size-4" />
         {m.checkoutContinueButton({}, { locale })}
       </Button>
 
@@ -101,7 +101,7 @@ function ReservationSubmitStatus({
           role="alert"
         >
           <span className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-burned-orange" />
             <span>{m.reservationAdvertisedPriceError({}, { locale })}</span>
           </span>
           <Button
@@ -136,7 +136,7 @@ function ReservationError({
     >
       <AlertTriangle
         aria-hidden="true"
-        className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange"
+        className="mt-0.5 size-4 shrink-0 text-burned-orange"
       />
       <span>{children}</span>
     </p>

@@ -97,17 +97,17 @@ export function ReservationAccessPage({
       className={
         presentation === "modal"
           ? "bg-white text-navy-blue"
-          : "overflow-hidden rounded-[2.25rem] border border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm"
+          : "overflow-hidden rounded-hero border border-white/55 bg-white/94 text-navy-blue shadow-panel-lg backdrop-blur-sm"
       }
       data-reservation-access=""
     >
       <div className="p-6 sm:p-10">
         <div className="flex items-center gap-4 sm:gap-6">
-          <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:h-16 sm:w-16">
-            <KeyRound className="h-8 w-8 sm:h-9 sm:w-9" aria-hidden="true" />
+          <div className="flex size-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:size-16">
+            <KeyRound className="size-8 sm:size-9" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-balance text-[1.75rem] leading-none sm:text-5xl">
+            <h1 className="text-balance text-title leading-none sm:text-5xl">
               {title}
             </h1>
             {isGuest && (

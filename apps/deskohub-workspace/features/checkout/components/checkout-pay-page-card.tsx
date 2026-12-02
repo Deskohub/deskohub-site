@@ -3,19 +3,13 @@
 import Interpolate from "@doist/react-interpolate";
 import { CreditCard, QrCode, RotateCcw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, type Ref, useId } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useId } from "react";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  type CardProps,
-  CardTitle,
-} from "@/shared/components/ui/card";
+import { CardContent } from "@/shared/components/ui/card";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
+import { PanelCard } from "@/shared/components/ui/panel-card";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
 import { CheckoutSummaryLine } from "./checkout-summary-line";
@@ -29,35 +23,31 @@ export function CheckoutPayCard({
   lead,
   title,
   ...props
-}: Omit<CardProps, "className"> & {
+}: Omit<ComponentProps<typeof PanelCard>, "className" | "padding" | "size"> & {
   readonly lead?: string | null;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly title: string;
 }) {
   return (
-    <Card
-      {...props}
-      className="relative overflow-hidden rounded-4xl border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm"
-    >
+    <PanelCard {...props} padding="none" size="hero">
       <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-sunset-yellow/80 to-transparent" />
-      <CardHeader className="space-y-3 pb-6">
-        <CardTitle
-          as="h1"
-          className="text-3xl sm:text-[2.35rem]"
+      <div className="space-y-3 p-6">
+        <h1
+          className="text-3xl leading-tight text-navy-blue sm:text-hero-title"
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
         >
           {title}
-        </CardTitle>
+        </h1>
         {!!lead && (
-          <CardDescription className="max-w-2xl text-base leading-7 text-navy-blue/72">
+          <p className="max-w-2xl text-base leading-7 text-navy-blue/72">
             {lead}
-          </CardDescription>
+          </p>
         )}
-      </CardHeader>
+      </div>
 
       <CardContent className="space-y-6">{children}</CardContent>
-    </Card>
+    </PanelCard>
   );
 }
 
@@ -152,7 +142,7 @@ export function CheckoutPayProviderHandoff({
           mapping={{
             backToShop: showsProviderLabel ? (
               // Nexi's button: indigo, white bold capitals, 4px corners.
-              <span className="mx-0.5 inline-block whitespace-nowrap rounded-[4px] bg-[#2D32AA] px-2 align-[0.1em] text-[0.7rem] font-bold uppercase leading-5 tracking-[0.08em] text-white">
+              <span className="mx-0.5 inline-block whitespace-nowrap rounded-chip bg-nexi px-2 align-[0.1em] text-caption font-bold uppercase leading-5 tracking-[0.08em] text-white">
                 {returnToShop}
               </span>
             ) : (

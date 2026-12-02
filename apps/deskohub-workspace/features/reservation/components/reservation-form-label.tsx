@@ -1,18 +1,8 @@
 import type { ComponentProps } from "react";
-import { FormLabel } from "@/shared/components/ui/form";
-import { cn } from "@/shared/utils";
+import { FormCapsLabel } from "@/shared/components/ui/form-caps-label";
 
-export function ReservationFormLabel({
-  className,
-  ...props
-}: ComponentProps<typeof FormLabel>) {
-  return (
-    <FormLabel
-      className={cn(
-        "text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72",
-        className
-      )}
-      {...props}
-    />
-  );
+export function ReservationFormLabel(
+  props: ComponentProps<typeof FormCapsLabel>
+) {
+  return <FormCapsLabel {...props} />;
 }
