@@ -24,7 +24,7 @@ const enqueueFrontendInvalidation = Effect.fn(
       reason: "cloud-tasks-required",
     });
   }
-  yield* enqueueCacheInvalidation(tags, generation);
+  yield* enqueueCacheInvalidation({ tags }, generation);
 });
 
 /** Finish a background mutation by publishing its deduplicated invalidations. */

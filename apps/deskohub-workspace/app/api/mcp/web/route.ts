@@ -1,23 +1,14 @@
-import { browserPassTools } from "@deskohub/workspace-backend/features/agent-tools/agent-pass-tools";
-import { BrowserAgentAccount } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-call-budget";
-import { serveBrowserAgentToolMcpRequest } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-mcp-handler";
-import { getBrowserPassQuoteTool } from "@deskohub/workspace-backend/features/agent-tools/get-quote.tool";
+import { serveBrowserPassTools } from "@deskohub/workspace-backend/features/agent-tools/web-mcp";
 import { Effect } from "effect";
 import { serveBrowserPassRequest } from "@/features/agent-tools/browser-pass-request";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
-
-type BrowserPassTool =
-  | typeof getBrowserPassQuoteTool
-  | (typeof browserPassTools)[number];
-type BrowserPassToolServices = Effect.Services<
-  ReturnType<BrowserPassTool["call"]>
->;
+import { routeWebMcp } from "@/shared/rpc/web-mcp-gateway.server";
 
 /** WebMCP uses the current browser session. The remote MCP resource uses OAuth. */
-export const POST = defineWorkspaceRoute(
+const handleLocalWebMcpRequest = defineWorkspaceRoute(
   {
     operation: "agentToolsWebMcp",
     cancellation: "interrupt-on-disconnect",
@@ -25,13 +16,17 @@ export const POST = defineWorkspaceRoute(
   },
   (request: Request) =>
     serveBrowserPassRequest(request, (accountId) =>
-      serveBrowserAgentToolMcpRequest<BrowserPassToolServices>({
-        tools: [getBrowserPassQuoteTool, ...browserPassTools],
-        request,
-      }).pipe(Effect.provideService(BrowserAgentAccount, accountId))
+      serveBrowserPassTools(request, accountId)
     ).pipe(
       Effect.mapError(
         WorkspaceRouteFailure.internal("The WebMCP request failed.")
       )
     )
 );
+
+/**
+ * Serves the request here, or forwards it through the EdgeGateway to the
+ * Workspace API, as `WORKSPACE_WEB_MCP_TRANSPORT` selects.
+ */
+export const POST = (request: Request) =>
+  routeWebMcp(request, handleLocalWebMcpRequest);

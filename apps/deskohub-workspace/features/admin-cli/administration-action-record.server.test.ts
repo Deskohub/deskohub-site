@@ -28,6 +28,7 @@ import {
   LegacyAdministratorBackfill,
 } from "@/features/administrators";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
@@ -151,6 +152,7 @@ const serve = ({
           Layer.mock(InvoiceAdministrationService, invoices),
           Layer.mock(StandaloneAccessCodeAdministration, standalone),
           Layer.mock(CliAuthenticationAdmission, {}),
+          DiscountMutationSettlement.Live,
           Layer.mock(AdministrationService, {}),
           Layer.mock(ReservationAdministrationService, {}),
           Layer.mock(ReservationProductDetailsBackfill, backfill),

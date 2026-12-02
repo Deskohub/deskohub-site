@@ -67,7 +67,7 @@ const signedOut = Layer.succeed(CustomerAuthentication, {
  * response, so such a request would hold its exchange open until the client
  * gives up.
  */
-const rejectEventStreams = (request: Request) =>
+export const rejectEventStreams = (request: Request) =>
   readMcpRequest(request).pipe(
     Effect.map(({ messages }) =>
       Option.map(

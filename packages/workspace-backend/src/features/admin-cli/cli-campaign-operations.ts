@@ -4,10 +4,10 @@ import type {
   OperationInput,
 } from "@deskohub/workspace-admin-api";
 import { Effect } from "effect";
-import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
-import { OperationRequestLedger } from "@/features/email-campaigns/backend/operation-request-ledger.service";
+import { CampaignOperations } from "../email-campaigns/backend/campaign-operations.service";
+import { OperationRequestLedger } from "../email-campaigns/backend/operation-request-ledger.service";
 import { AdministrationRequestLedger } from "./administration-request-ledger.service";
-import { invokeAsCliCaller } from "./cli-administration-operations.server";
+import { invokeAsCliCaller } from "./cli-administration-operations";
 import { cliOperationRequestLedger } from "./cli-operation-request-ledger";
 
 /**

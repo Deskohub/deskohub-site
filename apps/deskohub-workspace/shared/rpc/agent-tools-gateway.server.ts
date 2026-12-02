@@ -25,7 +25,7 @@ import {
  * the Workspace API, which reads no Vercel Firewall. A refused call is
  * answered here as the MCP server answers it.
  */
-const refusedAtEdge = (request: Request) =>
+export const refusedAtEdge = (request: Request) =>
   readMcpRequest(request).pipe(
     Effect.flatMap((mcpRequest) =>
       getToolCalls(mcpRequest.messages).length === 0
