@@ -45,7 +45,7 @@ export function Calendar({
         month_grid: "w-full border-collapse",
         weekdays: "flex",
         weekday:
-          "w-9 rounded-md text-2xs font-semibold uppercase text-navy-blue/65",
+          "w-9 rounded-md text-caption font-semibold uppercase text-navy-blue/65",
         week: "mt-2 flex w-full",
         day: "size-9 p-0 text-center text-sm",
         day_button:

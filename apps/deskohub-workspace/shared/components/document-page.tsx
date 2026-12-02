@@ -26,7 +26,7 @@ export function DocumentPage({
         <Container>
           <div className="mx-auto max-w-4xl rounded-4xl border border-white/60 bg-white/92 p-8 shadow-document backdrop-blur-sm sm:p-12">
             <div className="space-y-5">
-              <div className="inline-flex rounded-full border border-navy-blue/10 bg-navy-blue/4 px-4 py-2 text-2xs uppercase tracking-[0.18em] text-burned-orange">
+              <div className="inline-flex rounded-full border border-navy-blue/10 bg-navy-blue/4 px-4 py-2 text-caption uppercase tracking-[0.18em] text-burned-orange">
                 {eyebrow}
               </div>
               <h1 className="text-balance text-4xl leading-none sm:text-5xl">

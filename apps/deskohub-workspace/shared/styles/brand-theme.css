@@ -43,6 +43,7 @@
   --radius-field-inner: 0.85rem;
   --radius-toast: 14px;
   --text-2xs: 0.7rem;
+  --text-caption: 0.72rem;
   --text-nav: 15px;
   --shadow-card: 0 18px 40px -28px
     color-mix(in srgb, var(--brand-navy-blue) 45%, transparent);

@@ -4,7 +4,7 @@
 
 | Project | Settings | Catalogs | Import |
 | --- | --- | --- | --- |
-| Workspace customer | `packages/i18n/project.inlang/settings.json` | `packages/i18n/messages/workspace/<locale>.json` | `m` from `@/features/i18n`; outside the app, `@deskohub/i18n/paraglide/messages` |
+| Workspace customer | `packages/i18n/project.inlang/settings.json` | `packages/i18n/messages/workspace/<locale>.json` | `m` from `@/features/i18n`; in `shared/**` (which may not import `features`, per `lint/design-system-one-way-imports.grit`) and outside the app, `@deskohub/i18n/paraglide/messages` |
 | Workspace administration | `packages/i18n/administration/project.inlang/settings.json` | `packages/i18n/administration/messages/<area>/<locale>.json`, one `pathPattern` per area | `m` from `@/features/administration/i18n` (app) or `@deskohub/i18n/administration/paraglide/messages` (packages) |
 | Mobile | `apps/deskohub-mobile/project.inlang/settings.json` | `apps/deskohub-mobile/messages/<locale>.json` (every registry locale) | see `deskohub-mobile` |
 | Shared reservation messages | Workspace customer and mobile settings | `packages/i18n/messages/reservations/<locale>.json` | each app's existing `m` export |
