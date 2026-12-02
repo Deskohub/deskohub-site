@@ -6,6 +6,8 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
+import { grantPass } from "@deskohub/workspace-backend/features/passes/admin/grant-pass";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -31,9 +33,7 @@ import {
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { applyPackAdjustment } from "./apply-pass-adjustment";
-import { beginUnlimitedPassChange } from "./begin-unlimited-pass-change";
 import { completePassChange } from "./complete-pass-change";
-import { grantPass } from "./grant-pass";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "pass administration on disposable PostgreSQL",

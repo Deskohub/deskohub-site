@@ -62,6 +62,7 @@ import type {
 } from "./admin-invoices";
 import type {
   AdminCustomerPassesRequest,
+  AdminPassChangeRequest,
   AdminPassListRequest,
   AdminPassRequest,
   AdminReservationPassLinksRequest,
@@ -96,11 +97,13 @@ import type {
   ContinueReservationPaymentRequest,
   NexiWebhookRequest,
   OpenPayStateRequest,
+  PaymentReturnDestinationRequest,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
   RefreshReservationStatusRequest,
   SubmitReservationRequest,
 } from "./checkout";
+import type { ContactSubmissionRequest } from "./contact";
 import type { CustomerInvoiceRequest } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -132,7 +135,14 @@ import type {
   ReservationMeetingStarts,
   ReservationTableSlots,
 } from "./reservation-availability";
-import type { ReservationInvoiceStateRequest } from "./reservation-invoice";
+import type {
+  AddReservationInviteesRequest,
+  ResendReservationInvitationRequest,
+} from "./reservation-invitees";
+import type {
+  ReservationInvoiceManageRequest,
+  ReservationInvoiceStateRequest,
+} from "./reservation-invoice";
 import type {
   ReservationAdvertisement,
   ReservationPromotionPreview,
@@ -673,6 +683,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminPasses.listReservationPassLinks", payload)
         ),
+      changeAdministrationPass: (payload: typeof AdminPassChangeRequest.Type) =>
+        withBackendFailures(client("AdminPasses.changePass", payload)),
       getAdministrationDiscountDashboard: () =>
         withBackendFailures(client("AdminDiscounts.dashboard", {})),
       getAdministrationDiscountCodesPage: () =>
@@ -826,6 +838,18 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Checkout.refreshReservationStatus", payload)
         ),
+      paymentReturnDestination: (
+        payload: typeof PaymentReturnDestinationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("Checkout.paymentReturnDestination", payload)
+        ),
+      addReservationInvitees: (
+        payload: typeof AddReservationInviteesRequest.Type
+      ) => withBackendFailures(client("ReservationInvitees.add", payload)),
+      resendReservationInvitation: (
+        payload: typeof ResendReservationInvitationRequest.Type
+      ) => withBackendFailures(client("ReservationInvitees.resend", payload)),
       reservationAccessState: (payload: { readonly orderId: string }) =>
         withBackendFailures(client("ReservationAccess.state", payload)),
       unlimitedAccessState: (payload: { readonly orderId: string }) =>
@@ -851,6 +875,11 @@ export const makeWorkspaceRpcClient = () =>
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type
       ) => withBackendFailures(client("ReservationInvoice.state", payload)),
+      manageReservationInvoice: (
+        payload: typeof ReservationInvoiceManageRequest.Type
+      ) => withBackendFailures(client("ReservationInvoice.manage", payload)),
+      submitContact: (payload: typeof ContactSubmissionRequest.Type) =>
+        withBackendFailures(client("Contact.submit", payload)),
       reservationAvailability: (
         payload: typeof ReservationAvailabilityQuery.Type
       ) =>

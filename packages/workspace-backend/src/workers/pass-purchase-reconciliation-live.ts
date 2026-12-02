@@ -12,6 +12,7 @@ import { InvoiceEmailDeliveryService } from "../features/accounting/backend/invo
 import { ReservationInvoiceService } from "../features/accounting/backend/reservation-invoice.service";
 import { InvoiceCancellationService } from "../features/accounting/invoice-cancellation.service";
 import { InvoiceEmailDeliveryRepository } from "../features/accounting/invoice-email-delivery.repository";
+import { passReservationCancellerOver } from "../features/administration/pass-reservation-cancellation";
 import { ReservationAdministrationService } from "../features/administration/reservation-administration.service";
 import { CheckoutAnalyticsLive } from "../features/checkout/backend/analytics/checkout-analytics-live";
 import { WorkspaceCheckoutNetworkDetailsService } from "../features/checkout/backend/fulfillment/network-details.service";
@@ -30,10 +31,6 @@ import { WorkspaceTableAssignmentService } from "../features/checkout/backend/re
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../features/feature-flags/backend/workspace-feature-flag.service";
 import { findOrderKind } from "../features/order/backend/order-kind";
-import {
-  PassReservationCancellationFailed,
-  PassReservationCanceller,
-} from "../features/passes/admin/pass-reservation-canceller";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "../features/passes/backend/entry-pack-order-payment-handler";
 import { passPaymentTerms } from "../features/passes/backend/pass-payment-terms";
@@ -172,21 +169,9 @@ const reservationAdministration =
     ).pipe(Layer.provideMerge(database))
   );
 
-const passReservationCanceller = Layer.effect(
-  PassReservationCanceller,
-  Effect.gen(function* () {
-    const administration = yield* ReservationAdministrationService;
-    return {
-      cancel: (input) =>
-        administration.cancel(input).pipe(
-          Effect.asVoid,
-          Effect.mapError(
-            (cause) => new PassReservationCancellationFailed({ cause })
-          )
-        ),
-    };
-  })
-).pipe(Layer.provide(reservationAdministration));
+const passReservationCanceller = passReservationCancellerOver(
+  reservationAdministration
+);
 
 const orderPaymentHandlers = Layer.effect(
   OrderPaymentHandlers,

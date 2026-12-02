@@ -4,7 +4,6 @@ export {
   beginUnlimitedPassPurchase,
   getUnlimitedPassPaymentDisclosure,
   readUnlimitedCheckoutRenewal,
-  resolvePassHolderCustomer,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase";
 
 import {

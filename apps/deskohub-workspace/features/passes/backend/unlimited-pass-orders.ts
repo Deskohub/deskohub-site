@@ -1,10 +1,7 @@
 import "server-only";
 
 export {
-  makeUnlimitedPassDayRows,
-  readUnlimitedPassDesk,
   readUnlimitedPassRenewal,
-  readUnlimitedPassSelection,
   recordReplacementUnlimitedPassHolds,
   recordUnlimitedPassOrder,
   requireUnlimitedPassWindow,

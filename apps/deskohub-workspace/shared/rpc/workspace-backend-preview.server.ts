@@ -154,8 +154,17 @@ export const webMcpBackend = resolveBackend(
 export const reservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
 );
+export const reservationInviteesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_RESERVATION_INVITEES_TRANSPORT")
+);
 export const protectedReservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT")
+);
+export const postOrderInvoiceBackend = resolveBackend(
+  resolveTransport("WORKSPACE_POST_ORDER_INVOICE_TRANSPORT")
+);
+export const contactBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CONTACT_TRANSPORT")
 );
 
 // This is the immutable deployment hostname that preview provisioning verifies.

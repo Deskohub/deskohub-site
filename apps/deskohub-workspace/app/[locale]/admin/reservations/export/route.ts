@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { AdministrationService } from "@/features/administration/administration.service";
 import { defineAdministrationListExportRoute } from "@/features/administration/list-export.server";
 import { getAdministrationReservationExportColumns } from "@/features/administration/reservation-export";
 import { reservationListQuery } from "@/features/administration/reservation-list-query";
+import { exportAdministrationReservations } from "@/features/administration/reservation-reads-transport.server";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
@@ -16,12 +16,11 @@ export const maxDuration = 300;
 const exportReservations = defineAdministrationListExportRoute({
   columns: getAdministrationReservationExportColumns,
   name: "reservations",
-  rows: Effect.fnUntraced(function* (params) {
+  rows: Effect.fnUntraced(function* (params, locale) {
     const includePassDays = yield* CoworkPassesReleaseGate.isOpen.pipe(
       Effect.provide(CoworkPassesReleaseGateForRun)
     );
-    const administration = yield* AdministrationService;
-    return yield* administration.exportReservations({
+    return yield* exportAdministrationReservations(locale, {
       ...reservationListQuery.parseExport(params),
       ...(includePassDays && { includePassDays: true }),
     });

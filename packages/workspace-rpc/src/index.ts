@@ -155,6 +155,9 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminPassChangeRefused,
+  AdminPassChangeRequest,
+  AdminPassChangeResult,
   AdminPassDetail,
   AdminPassesRpcs,
   AdminPassesUnavailable,
@@ -254,6 +257,7 @@ export {
   nexiWebhookFailures,
   OpenPayStateRequest,
   PaymentAnalytics,
+  PaymentReturnDestinationRequest,
   PayStateRejected,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
@@ -262,6 +266,10 @@ export {
   WebhookPaymentAnalytics,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
+export {
+  ContactRpcs,
+  ContactSubmissionUnavailable,
+} from "./contact";
 export { CorrelationId, correlationIdHeader } from "./correlation";
 export {
   CustomerInvoiceNotFound,
@@ -351,6 +359,16 @@ export {
   ReservationAvailabilityUnavailable,
 } from "./reservation-availability";
 export {
+  AddReservationInviteesRequest,
+  ResendReservationInvitationRequest,
+  ReservationInvitationResend,
+  ReservationInvitationUnavailable,
+  ReservationInviteeRpcs,
+  ReservationInviteesAddition,
+} from "./reservation-invitees";
+export {
+  ReservationInvoiceManageOutcome,
+  ReservationInvoiceManageRequest,
   ReservationInvoiceRpcs,
   ReservationInvoiceUnavailable,
 } from "./reservation-invoice";

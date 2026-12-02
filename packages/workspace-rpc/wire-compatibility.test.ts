@@ -75,6 +75,10 @@ import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baselin
 import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
   type: "json",
 };
+import { readContactBaseline } from "./fixtures/contact-baseline";
+import contactRecorded from "./fixtures/contact-baseline.json" with {
+  type: "json",
+};
 import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-baseline";
 import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
   type: "json",
@@ -109,6 +113,10 @@ import { readPassesReadsBaseline } from "./fixtures/passes-reads-baseline";
 import passesReadsRecorded from "./fixtures/passes-reads-baseline.json" with {
   type: "json",
 };
+import { readPaymentReturnBaseline } from "./fixtures/payment-return-baseline";
+import paymentReturnRecorded from "./fixtures/payment-return-baseline.json" with {
+  type: "json",
+};
 import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
 import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json" with {
   type: "json",
@@ -127,6 +135,14 @@ import referralsRecorded from "./fixtures/referrals-baseline.json" with {
 };
 import { readReopenPaymentPageBaseline } from "./fixtures/reopen-payment-page-baseline";
 import reopenPaymentPageRecorded from "./fixtures/reopen-payment-page-baseline.json" with {
+  type: "json",
+};
+import { readReservationInviteesBaseline } from "./fixtures/reservation-invitees-baseline";
+import reservationInviteesRecorded from "./fixtures/reservation-invitees-baseline.json" with {
+  type: "json",
+};
+import { readReservationInvoiceManageBaseline } from "./fixtures/reservation-invoice-manage-baseline";
+import reservationInvoiceManageRecorded from "./fixtures/reservation-invoice-manage-baseline.json" with {
   type: "json",
 };
 import { readReservationPaymentBaseline } from "./fixtures/reservation-payment-baseline";
@@ -164,6 +180,7 @@ import {
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPassChangeRefused,
   AdminPassesUnavailable,
   AdminPaymentsUnavailable,
   AdminReservationAccessRefused,
@@ -186,6 +203,7 @@ import {
   PayStateRejected,
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
+  ReservationInvitationUnavailable,
   ReservationPricingUnavailable,
   StandaloneAccessCodeUnavailable,
   WorkspaceCacheTag,
@@ -198,6 +216,7 @@ import { AccountDataExportUnavailable } from "./src/account-data-export";
 import { DotyposCustomerExportBudgetSpent } from "./src/analytics-warehouse";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
+import { ContactSubmissionUnavailable } from "./src/contact";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
 import { GalleryUnavailable } from "./src/gallery";
 import { LegalUnavailable } from "./src/legal";
@@ -247,6 +266,10 @@ const baseline: Readonly<Record<string, string>> = {
   ...passesReadsRecorded,
   ...passesCheckoutRecorded,
   ...withdrawalsRecorded,
+  ...reservationInviteesRecorded,
+  ...paymentReturnRecorded,
+  ...reservationInvoiceManageRecorded,
+  ...contactRecorded,
 };
 
 const requestId = "17";
@@ -1441,6 +1464,10 @@ const successValues = {
         passId: adminPassId,
       },
     ],
+  ],
+  "AdminPasses.changePass": [
+    { passId: adminPassId, status: "completed" },
+    { passId: adminPassId, status: "pending" },
   ],
   "AdminInvoices.listInvoices": [
     { items: [], total: 0, page: 1, pageSize: 25, pageCount: 1 },
@@ -3305,6 +3332,12 @@ const successValues = {
     },
   ],
   "ReservationInvoice.state": ["create", "issued", "cancelled", "unavailable"],
+  "ReservationInvoice.manage": [
+    { status: "created", delivered: true },
+    { status: "already-issued", delivered: false },
+    { status: "resent" },
+  ],
+  "Contact.submit": [undefined],
   "ReservationPricing.advertisement": [
     { quote: clearPriceQuote, complete: true },
   ],
@@ -3451,6 +3484,27 @@ const successValues = {
     { accessToken: "synthetic-management-access-token" },
   ],
   "EmailPreferences.unsubscribeOneClick": ["withdrawn", "unchanged"],
+  "ReservationInvitees.add": [
+    {
+      result: { status: "added", added: 2 },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    { result: { status: "refused", reason: "capacity" }, invalidated: [] },
+  ],
+  "ReservationInvitees.resend": [
+    {
+      result: { status: "sent", resendAvailableAt: "2026-09-10T08:05:00Z" },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: { status: "cooldown", retryAt: "2026-09-10T08:05:00Z" },
+      invalidated: [],
+    },
+  ],
+  "Checkout.paymentReturnDestination": [
+    { destination: "/reservation/status?order=synthetic-order" },
+    {},
+  ],
 };
 
 const getCallSample = (tag: string) => {
@@ -3845,6 +3899,30 @@ const getCallSample = (tag: string) => {
         request: { orderId: "reservation-1" },
         rejected: new ReservationInvoiceUnavailable(),
       };
+    case "ReservationInvoice.manage":
+      return {
+        request: {
+          operation: "create",
+          orderId: "reservation-1",
+          address: {
+            line1: "Fixture street 1",
+            city: "Fixture city",
+            postalCode: "11000",
+            country: "CZ",
+          },
+        },
+        rejected: new ReservationInvoiceUnavailable(),
+      };
+    case "Contact.submit":
+      return {
+        request: {
+          name: "Fixture Customer",
+          email: "fixture-recipient",
+          phone: "+420600000000",
+          message: "Fixture contact message",
+        },
+        rejected: new ContactSubmissionUnavailable(),
+      };
     case "ReservationAvailability.query":
     case "ReservationAvailability.meetingStartTimes":
     case "ReservationAvailability.tableSlots":
@@ -3952,6 +4030,23 @@ const getCallSample = (tag: string) => {
       return {
         request: { reservationIds: ["reservation-synthetic"] },
         rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.changePass":
+      return {
+        request: {
+          locale: "cs-CZ",
+          requestId: "00000000-0000-4000-8000-000000000004",
+          reason: "Synthetic reassignment",
+          change: {
+            _tag: "reassign",
+            email: adminEmail,
+            recipientName: "Synthetic Holder",
+            passId: adminPassId,
+            expectedHolderAccountId: "account-synthetic",
+            expectedHolderVersion: 2,
+          },
+        },
+        rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
     case "AdminEmails.listLibrary":
       return { request: undefined, rejected: new AdminEmailsUnavailable() };
@@ -4401,6 +4496,27 @@ const getCallSample = (tag: string) => {
         request: limitationsRequest,
         rejected: new ReservationAvailabilityUnavailable(),
       };
+    case "ReservationInvitees.add":
+      return {
+        request: {
+          orderId: "synthetic-order",
+          emails: [
+            ["invitee", "example.test"].join(String.fromCharCode(64)),
+            ["guest", "example.test"].join(String.fromCharCode(64)),
+          ],
+        },
+        rejected: new ReservationInvitationUnavailable(),
+      };
+    case "ReservationInvitees.resend":
+      return {
+        request: { orderId: "synthetic-order", inviteeId: "synthetic-invitee" },
+        rejected: new ReservationInvitationUnavailable(),
+      };
+    case "Checkout.paymentReturnDestination":
+      return {
+        request: { orderId: "synthetic-order", passReturnTarget: "native-app" },
+        rejected: new CheckoutStatusUnavailable(),
+      };
     default:
       return {
         request: campaignRequest,
@@ -4458,6 +4574,8 @@ const getSamples = Effect.gen(function* () {
       tag === "Checkout.submitReservation" ||
       tag === "Checkout.continueReservationPayment" ||
       isProtectedRead(tag) ||
+      tag.startsWith("ReservationInvitees.") ||
+      tag === "ReservationInvoice.manage" ||
       tag === "Checkout.reopenPaymentPage" ||
       tag === "Checkout.refreshReservationStatus" ||
       tag === "Checkout.preparePaymentRetry";
@@ -4874,6 +4992,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readPassesCheckoutBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
         reader = readPassesReadsBaseline;
+      } else if (sample.tag === "ReservationInvoice.manage") {
+        reader = readReservationInvoiceManageBaseline;
+      } else if (sample.tag.startsWith("Contact.")) {
+        reader = readContactBaseline;
       } else if (sample.tag.startsWith("Withdrawals.")) {
         reader = readWithdrawalsBaseline;
       } else if (sample.tag.startsWith("Legal.")) {
@@ -4927,6 +5049,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReopenPaymentPageBaseline;
       } else if (sample.tag === "Checkout.refreshReservationStatus") {
         reader = readCheckoutStatusBaseline;
+      } else if (sample.tag === "Checkout.paymentReturnDestination") {
+        reader = readPaymentReturnBaseline;
+      } else if (sample.tag.startsWith("ReservationInvitees.")) {
+        reader = readReservationInviteesBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }

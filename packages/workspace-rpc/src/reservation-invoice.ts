@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { InvoiceBuyerAddress } from "./admin-invoices";
 import { CallerContext } from "./caller";
 
 export const ReservationInvoiceStateRequest = Schema.Struct({
@@ -18,10 +19,36 @@ export class ReservationInvoiceUnavailable extends Schema.TaggedError<Reservatio
   {}
 ) {}
 
+/** Creates the paid reservation's invoice for this address, or resends it. */
+export const ReservationInvoiceManageRequest = Schema.Union([
+  Schema.Struct({
+    operation: Schema.Literal("create"),
+    orderId: Schema.NonEmptyString,
+    address: InvoiceBuyerAddress,
+  }),
+  Schema.Struct({
+    operation: Schema.Literal("resend"),
+    orderId: Schema.NonEmptyString,
+  }),
+]);
+
+export const ReservationInvoiceManageOutcome = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literals(["created", "already-issued"]),
+    delivered: Schema.Boolean,
+  }),
+  Schema.Struct({ status: Schema.Literal("resent") }),
+]);
+
 export class ReservationInvoiceRpcs extends RpcGroup.make(
   Rpc.make("ReservationInvoice.state", {
     payload: ReservationInvoiceStateRequest,
     success: ReservationInvoiceState,
+    error: ReservationInvoiceUnavailable,
+  }),
+  Rpc.make("ReservationInvoice.manage", {
+    payload: ReservationInvoiceManageRequest,
+    success: ReservationInvoiceManageOutcome,
     error: ReservationInvoiceUnavailable,
   })
 ).middleware(CallerContext) {}

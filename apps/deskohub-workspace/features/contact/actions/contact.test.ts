@@ -36,17 +36,10 @@ const execute = async (
   const { BotProtectionServiceMock } = await import(
     "@/shared/backend/bot-protection/bot-protection.service.mock"
   );
-  const effect = processContactSubmission({
-    locale,
-    submittedValues: values,
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        BotProtectionServiceMock({ verifyHuman: verify }),
-        Layer.succeed(ContactService, { submit })
-      )
-    )
-  );
+  const effect = processContactSubmission(
+    { locale, submittedValues: values },
+    Layer.succeed(ContactService, { submit })
+  ).pipe(Effect.provide(BotProtectionServiceMock({ verifyHuman: verify })));
   return { effect, submit, verify };
 };
 

@@ -229,6 +229,70 @@ const schemasFor = (tag: string) => {
         ),
         error: passesUnavailable,
       };
+    case "AdminPasses.changePass":
+      return {
+        request: Schema.Struct({
+          locale: Schema.String,
+          requestId: Schema.String,
+          reason: Schema.String,
+          change: Schema.Union([
+            Schema.TaggedStruct("grant", {
+              email: Schema.String,
+              recipientName: Schema.optionalKey(Schema.String),
+              selection: Schema.Union([
+                Schema.Struct({
+                  kind: Schema.Literal("entry-pack"),
+                  tier: Tier,
+                  size: Schema.Literals([5, 10]),
+                }),
+                Schema.Struct({
+                  startDate: Schema.String,
+                  tier: Schema.Literal("open-space"),
+                  coffee: Schema.Boolean,
+                }),
+                Schema.Struct({
+                  startDate: Schema.String,
+                  tier: Schema.Literal("reserved-desk"),
+                }),
+                Schema.Struct({
+                  startDate: Schema.String,
+                  tier: Schema.Literal("reserved-desk-workstation"),
+                  monitorOption: Schema.String,
+                }),
+              ]),
+            }),
+            Schema.TaggedStruct("reassign", {
+              email: Schema.String,
+              recipientName: Schema.optionalKey(Schema.String),
+              passId: Schema.String,
+              expectedHolderAccountId: Schema.String,
+              expectedHolderVersion: Schema.Number,
+            }),
+            Schema.TaggedStruct("validity", {
+              passId: Schema.String,
+              expectedValidUntil: Schema.String,
+              lastDay: Schema.String,
+              refundValue: Schema.Number,
+            }),
+            Schema.TaggedStruct("cancel", {
+              passId: Schema.String,
+              expectedValidUntil: Schema.String,
+              refundValue: Schema.Number,
+              sendCancellationEmail: Schema.Boolean,
+            }),
+          ]),
+        }),
+        success: Schema.Struct({
+          passId: Schema.String,
+          status: Schema.Literals(["completed", "failed", "pending"]),
+        }),
+        error: Schema.Union([
+          Schema.TaggedStruct("AdminPassChangeRefused", {
+            reason: Schema.String,
+          }),
+          passesUnavailable,
+        ]),
+      };
     default:
       throw new Error(`Unknown pass administration RPC: ${tag}`);
   }
