@@ -72,7 +72,7 @@
   --gradient-passkey-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 55%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.18), transparent 50%);
 }
 
-/* Clone A: account reservation history, billing and pass surfaces. */
+/* account reservation history, billing and pass surfaces. */
 @theme inline {
   --color-detail-foreground: #475569;
   --color-secondary-foreground: #51627c;
@@ -106,7 +106,6 @@
   --radius-panel: 20px;
   /* Count badges on account navigation, such as open reservations. */
   --color-count-badge: #b06147;
-  /* Secondary body text on warm help panels. */
   /* Resting shadow of a raised white card. */
   --shadow-card: 0 18px 40px -28px rgba(0, 2, 79, 0.45);
   /* Floating shadow of the sign-in and auth cards. */
