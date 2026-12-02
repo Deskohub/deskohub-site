@@ -234,6 +234,7 @@ test("forwards an MCP request to the agent tools at its public URL", async () =>
       headers: [
         ["content-type", "application/json"],
         ["mcp-protocol-version", "2026-01-26"],
+        ["signature-agent", '"https://chatgpt.com"'],
         ["cookie", "better-auth.session_token=synthetic"],
       ],
       body: new TextEncoder().encode(
@@ -252,6 +253,10 @@ test("forwards an MCP request to the agent tools at its public URL", async () =>
     `${publicOrigin}/api/mcp`,
   ]);
   expect(received[0]?.headers.get("mcp-protocol-version")).toBe("2026-01-26");
+  // The container classifies the caller's agent traffic from it.
+  expect(received[0]?.headers.get("signature-agent")).toBe(
+    '"https://chatgpt.com"'
+  );
   expect(received[0]?.headers.get("cookie")).toBeNull();
 });
 

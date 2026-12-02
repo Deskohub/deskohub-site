@@ -1,4 +1,5 @@
-import { Effect, Layer, ManagedRuntime, Option } from "effect";
+import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
+import { Effect, Layer, Option, Predicate } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -20,6 +21,8 @@ import {
   ReviewSandboxHistory,
 } from "../account/backend/customer-reservation-history.service";
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
+import { InvoicePreviews } from "../accounting/admin/invoice-previews.service";
 import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";
 import { AdministrationAgentDocuments } from "../administration-agent-tools/administration-agent-documents";
 import {
@@ -59,10 +62,43 @@ const signedOut = Layer.succeed(CustomerAuthentication, {
 });
 
 /**
+ * Refuses a request the MCP server would answer with a stream that stays
+ * open, such as `subscriptions/listen`: the EdgeGateway buffers each
+ * response, so such a request would hold its exchange open until the client
+ * gives up.
+ */
+const rejectEventStreams = (request: Request) =>
+  readMcpRequest(request).pipe(
+    Effect.map(({ messages }) =>
+      Option.map(
+        Option.fromNullishOr(
+          messages.find(
+            (message) =>
+              Predicate.hasProperty(message, "method") &&
+              message.method === "subscriptions/listen"
+          )
+        ),
+        (message) =>
+          Response.json(
+            {
+              jsonrpc: "2.0",
+              id: Predicate.hasProperty(message, "id") ? message.id : null,
+              error: {
+                code: -32601,
+                message: "Method not found: subscriptions/listen",
+              },
+            },
+            { status: 404, headers: { "cache-control": "no-store" } }
+          )
+      )
+    )
+  );
+
+/**
  * Serves the customer MCP server in the Workspace API behind the
  * EdgeGateway, once Better Auth is configured; otherwise the surface answers
- * 503. Its services and every provider they reach build on the first
- * request, so the API starts without provider configuration.
+ * 503. Its services and every provider they reach build for each request,
+ * so the API starts without provider configuration.
  *
  * The EdgeGateway's Vercel route checks the per-IP tool-call limit before it
  * forwards a `tools/call`, so the container admits every call it receives.
@@ -88,7 +124,14 @@ export const AgentToolsGatewayContainer = Layer.effect(
     );
     const administration = Layer.mergeAll(
       AdministrationAgentAccess.Default,
-      AdministrationAgentDocuments.Live,
+      // Previews read through the container's shared database pool.
+      AdministrationAgentDocuments.Default.pipe(
+        Layer.provide(
+          InvoicePreviews.Default.pipe(
+            Layer.provide(AccountingSnapshotKeyService.Default)
+          )
+        )
+      ),
       AdministrationApiClient.Default.pipe(
         Layer.provide(administrationApiUnavailable)
       )
@@ -96,10 +139,12 @@ export const AgentToolsGatewayContainer = Layer.effect(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),
       Layer.provide(AccountRoleGrants.Default)
     );
+    // Agents carry no session cookie, so prices and bookings are read for
+    // no signed-in customer, as the Vercel route reads them for an agent.
+    const booking = CustomerBookingContainerServices.pipe(
+      Layer.provide(signedOut)
+    );
     const services = Layer.mergeAll(
-      // Agents carry no session cookie, so prices and bookings are read for
-      // no signed-in customer, as the Vercel route reads them for an agent.
-      CustomerBookingContainerServices.pipe(Layer.provide(signedOut)),
       CustomerPassContainerLayers,
       CustomerPasses.Default,
       RememberedReferral.none,
@@ -122,6 +167,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
       RequestBudget.Default,
       Layer.succeed(AgentToolLegacyRequests, "reject")
     ).pipe(
+      Layer.provideMerge(booking),
       Layer.provideMerge(
         Layer.mergeAll(
           WorkspaceReservationRepository.Default,
@@ -136,11 +182,18 @@ export const AgentToolsGatewayContainer = Layer.effect(
       ),
       Layer.provideMerge(shared)
     );
-    const runtime = ManagedRuntime.make(services);
-    yield* Effect.addFinalizer(() => runtime.disposeEffect);
+    // Built for each request, as on the Vercel route: release gates decide
+    // per request, and a provider that fails to build fails only its request.
     return (request: Request) =>
-      runtime.runPromise(
-        answerAgentToolsMcp(request).pipe(
+      Effect.runPromise(
+        rejectEventStreams(request).pipe(
+          Effect.flatMap(
+            Option.match({
+              onSome: Effect.succeed,
+              onNone: () =>
+                answerAgentToolsMcp(request).pipe(Effect.provide(services)),
+            })
+          ),
           withWorkspaceRequestContext(request.headers),
           Effect.catchCause((cause) =>
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(

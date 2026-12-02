@@ -55,7 +55,9 @@ export const forwardAgentTools = Effect.fnUntraced(
   function* (request: Request, local: (request: Request) => Promise<Response>) {
     const { transport, preview } = yield* agentToolsBackend;
     if (transport === "local") {
-      return yield* Effect.promise(async () => local(request));
+      // Interruptible: a disconnect interrupts the run, and the local
+      // handler stops with the request's own signal.
+      return yield* Effect.promise((_signal) => local(request));
     }
     const refused = yield* refusedAtEdge(request);
     if (Option.isSome(refused)) return refused.value;
@@ -93,6 +95,10 @@ export const routeAgentTools = (
   request: Request,
   local: (request: Request) => Promise<Response>
 ) =>
-  runWorkspaceEffect("agentTools.transport", { boundary: "route" })(
+  runWorkspaceEffect("agentTools.transport", {
+    boundary: "route",
+    // A client that disconnects interrupts the exchange in either mode.
+    signal: request.signal,
+  })(
     forwardAgentTools(request, local)
   );

@@ -1,7 +1,7 @@
 import type { AgentToolClient } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-client";
 import type { McpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import { type Layer, Schema } from "effect";
+import { Schema } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import {
   listPassesTool,
