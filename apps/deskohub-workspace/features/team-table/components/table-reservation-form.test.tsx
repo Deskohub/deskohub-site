@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
@@ -152,9 +153,9 @@ test("offers live starts and only the ends for the selected start, and reprices 
   });
 
   renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 4 }, true, [
-    "a@example.com",
-    "b@example.com",
-    "c@example.com",
+    testEmailAddress("table-a"),
+    testEmailAddress("table-b"),
+    testEmailAddress("table-c"),
   ]);
 
   const start = screen.getByRole("combobox", { name: "Start time" });
@@ -183,7 +184,9 @@ test("offers live starts and only the ends for the selected start, and reprices 
   const emailInput = screen.getByPlaceholderText(
     m.officePeopleEmailLabel({}, { locale })
   );
-  fireEvent.change(emailInput, { target: { value: "d@example.com" } });
+  fireEvent.change(emailInput, {
+    target: { value: testEmailAddress("table-d") },
+  });
   fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   await waitFor(() => {
     expect(within(start).queryByRole("option", { name: "9:15 AM" })).toBeNull();
@@ -235,7 +238,9 @@ test("waits for at least 2 people before requesting calendar and slot availabili
   const emailInput = screen.getByPlaceholderText(
     m.officePeopleEmailLabel({}, { locale })
   );
-  fireEvent.change(emailInput, { target: { value: "anna@example.com" } });
+  fireEvent.change(emailInput, {
+    target: { value: testEmailAddress("table-anna") },
+  });
   fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   const start = screen.getByRole("combobox", { name: "Start time" });
   await within(start).findByRole("option", { name: "11:00 AM" });

@@ -806,30 +806,15 @@ export const prepareReservationForm = ({
       select.dispatchEvent(new Event("change", { bubbles: true }));
     };
 
-    const sizeSelector = `#team-table-size-${expected.seats}`;
-    let sizeInput: HTMLInputElement | undefined;
-    await waitUntil(
-      () => {
-        const candidate = document.querySelector(sizeSelector);
-        if (candidate instanceof HTMLInputElement && !candidate.disabled) {
-          sizeInput = candidate;
-          return true;
-        }
-        return false;
-      },
-      `Team Table size ${expected.seats} control not found`,
-      waitTimeoutMs
-    );
-    if (sizeInput && !sizeInput.checked) {
-      (sizeInput.closest("label") ?? sizeInput).click();
-      await waitUntil(
-        () => {
-          const current = document.querySelector(sizeSelector);
-          return current instanceof HTMLInputElement && current.checked;
-        },
-        `Team Table size ${expected.seats} was not selected`,
-        waitTimeoutMs
-      );
+    for (const invitee of expected.invitees) {
+      setField("[data-office-invitee-email]", invitee);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const addInvitee = document.querySelector("[data-office-invitee-add]");
+      if (!(addInvitee instanceof HTMLButtonElement)) {
+        throw new Error("Team Table invitee Add button not found");
+      }
+      addInvitee.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     }
 
     const dateInput = document.querySelector('input[name="date"]');
@@ -926,22 +911,10 @@ export const prepareReservationForm = ({
       );
     }
 
-    for (const invitee of expected.invitees) {
-      setField("[data-office-invitee-email]", invitee);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const addInvitee = document.querySelector("[data-office-invitee-add]");
-      if (!(addInvitee instanceof HTMLButtonElement)) {
-        throw new Error("Team Table invitee Add button not found");
-      }
-      addInvitee.click();
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-
     const expectedAttendees = 1 + expected.invitees.length;
     let priceRetryAttempted = false;
     await waitUntil(
       () => {
-        const currentSize = document.querySelector(sizeSelector);
         const currentDate = document.querySelector('input[name="date"]');
         const currentStart = document.querySelector('select[name="startTime"]');
         const currentEnd = document.querySelector('select[name="endTime"]');
@@ -961,8 +934,6 @@ export const prepareReservationForm = ({
           priceRetry.click();
         }
         return (
-          currentSize instanceof HTMLInputElement &&
-          currentSize.checked &&
           currentDate instanceof HTMLInputElement &&
           currentDate.value === expected.date &&
           currentStart instanceof HTMLSelectElement &&
