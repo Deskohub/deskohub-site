@@ -49,6 +49,7 @@ import type {
   StaffOrderListRequest,
   StaffOrderRequest,
 } from "./admin-payments";
+import type { DotyposCustomerSourceRequest } from "./analytics-warehouse";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
@@ -646,6 +647,12 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Gallery.images", payload)),
       webMcpPrepareQuote: (payload: typeof WebMcpPrepareQuoteRequest.Type) =>
         withBackendFailures(client("WebMcp.prepareQuote", payload)),
+      dotyposCustomerSource: (
+        payload: typeof DotyposCustomerSourceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AnalyticsWarehouse.dotyposCustomers", payload)
+        ),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -28,6 +28,10 @@ import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
 };
 import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
 import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with {
+  type: "json",
+};
+import { readAnalyticsWarehouseBaseline } from "./fixtures/analytics-warehouse-baseline";
+import analyticsWarehouseRecorded from "./fixtures/analytics-warehouse-baseline.json" with {
   type: "json",
 };
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
@@ -154,6 +158,7 @@ import {
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
 import { AccountDataExportUnavailable } from "./src/account-data-export";
+import { DotyposCustomerExportBudgetSpent } from "./src/analytics-warehouse";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
@@ -179,6 +184,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...avatarRecorded,
   ...galleryRecorded,
   ...webMcpRecorded,
+  ...analyticsWarehouseRecorded,
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
@@ -223,6 +229,8 @@ const errorFields = (error: { readonly _tag: string }) => {
     const { _tag, reason, linkReason } = error;
     return { _tag, reason, ...(linkReason && { linkReason }) };
   }
+  if (error instanceof DotyposCustomerExportBudgetSpent)
+    return { _tag: error._tag, retryAfterSeconds: error.retryAfterSeconds };
   if (error instanceof NexiWebhookRefused) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
     return { _tag, failure, eventId, orderId, analytics, publications };
@@ -1972,6 +1980,34 @@ const successValues = {
     { result: "published", invalidated: [] },
     { result: "already-published", invalidated: [] },
   ],
+  "AnalyticsWarehouse.dotyposCustomers": [
+    { results: [], next_cursor: null },
+    {
+      results: [
+        {
+          id: "1001",
+          firstName: "Synthetic",
+          lastName: "Customer",
+          companyName: null,
+          email: null,
+          phone: null,
+          addressLine1: null,
+          addressLine2: null,
+          city: "Prague",
+          zip: null,
+          country: "CZ",
+          birthday: null,
+          _discountGroupId: null,
+          points: "0",
+          tags: ["member"],
+          created: "2026-01-02T03:04:05.000006Z",
+          versionDate: "2026-01-03T03:04:05.000006Z",
+          deleted: false,
+        },
+      ],
+      next_cursor: "synthetic-cursor",
+    },
+  ],
   "Gallery.images": [
     [],
     [
@@ -2820,6 +2856,17 @@ const getCallSample = (tag: string) => {
           publicMessage: "Conflicting publication",
         }),
       };
+    case "AnalyticsWarehouse.dotyposCustomers":
+      return {
+        request: {
+          authorization: Redacted.make("Bearer synthetic-wire-only"),
+          since: "2026-01-01T00:00:00.000Z",
+          cursor: "synthetic-cursor",
+        },
+        rejected: new DotyposCustomerExportBudgetSpent({
+          retryAfterSeconds: 42,
+        }),
+      };
     case "Gallery.images":
       return {
         request: {
@@ -3350,6 +3397,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
+      } else if (sample.tag.startsWith("AnalyticsWarehouse.")) {
+        reader = readAnalyticsWarehouseBaseline;
       } else if (sample.tag === "Gallery.images") {
         reader = readGalleryBaseline;
       } else if (sample.tag.startsWith("WebMcp.")) {

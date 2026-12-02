@@ -11,9 +11,17 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
 `packages/`.
 
 - Route: `app/api/analytics-warehouse/dotypos-customers/route.ts`.
-- Workflow, field allowlist, cursor, and status mapping:
-  `features/analytics-warehouse/backend/dotypos-customer-source.ts`.
-- Access gate: `features/analytics-warehouse/backend/dotypos-customer-source-access.service.ts`.
+- HTTP mapping (contract error tags to status, `Retry-After`,
+  `WWW-Authenticate`): `features/analytics-warehouse/backend/dotypos-customer-source.ts`.
+- Transport switch: `features/analytics-warehouse/backend/dotypos-customer-source-transport.server.ts`.
+  `WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT` (`local`, the default, or `rpc`)
+  picks the in-process read or the Workspace API RPC
+  `AnalyticsWarehouse.dotyposCustomers`.
+- RPC contract and error tags: `packages/workspace-rpc/src/analytics-warehouse.ts`.
+- Workflow, field allowlist, cursor, and failure classification:
+  `packages/workspace-backend/src/features/analytics-warehouse/dotypos-customer-source.ts`.
+  Both transports run it.
+- Access gate: `packages/workspace-backend/src/features/analytics-warehouse/dotypos-customer-source-access.ts`.
 - Dotypos read: `DotyposService.listCustomerChanges` in
   `packages/dotypos/src/backend/service.ts`.
 - Export budget: `dotyposCustomerExportBudget` in the workflow file, spent
@@ -24,8 +32,9 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
 
 - `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` (at least 32 characters) enables the
   source. Set it only in the Production Vercel environment.
-- The source answers 404 without calling Dotypos unless `VERCEL_ENV` is
-  `production` and the token is set. Previews and development run unreviewed
+- The source answers 404 without calling Dotypos unless the deployment stage
+  (`WORKSPACE_DEPLOYMENT_STAGE`, else `VERCEL_ENV`) is `production` and the
+  token is set. An unknown stage answers 503. Previews and development run unreviewed
   branches against real Dotypos data, so a token that reaches them by mistake
   must not open the source.
 - PostHog sends `Authorization: Bearer <token>`. The route compares digests in
@@ -187,8 +196,9 @@ budget store is unavailable. PostHog retries 429 and 5xx answers.
 
 PostHog's sync for `dotypos_customers` fails repeatedly because the source
 returns 502. In Workspace logs, filter for
-`operation=analyticsWarehouseDotyposCustomers` and `statusCode=502`. The
-failure event is logged as `Dotypos customer source could not read Dotypos`.
+`operation=analyticsWarehouseDotyposCustomers` and
+`answer=DotyposCustomersUnavailable` (the contract error the edge answers 502
+for). The event is `Dotypos customer source could not read Dotypos`.
 For a Dotypos failure it carries the `dotyposFailureLogFields`:
 `dotyposCode` (`dotypos-rejected` for a rejected sort or filter or an unusable
 answer, `dotypos-unavailable` for an outage), `dotyposReason`,
@@ -336,7 +346,10 @@ In PostHog, open **Data pipelines → Sources → New source → Custom REST**:
 
 ## Verification
 
-Run the colocated tests in `features/analytics-warehouse/backend/`, the
+Run the colocated tests in `features/analytics-warehouse/backend/` and
+`packages/workspace-backend/src/features/analytics-warehouse/`,
+`apps/deskohub-workspace-api/src/analytics-warehouse-startup.test.ts`, the
+`AnalyticsWarehouse` samples in `packages/workspace-rpc/wire-compatibility.test.ts`, the
 `DotyposService customer changes` block in
 `packages/dotypos/src/backend/service.test.ts`,
 `packages/dotypos/src/timestamp.test.ts`, and
