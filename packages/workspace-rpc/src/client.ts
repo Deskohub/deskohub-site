@@ -33,6 +33,7 @@ import type {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
+import type { CampaignOperationRequest } from "./admin-campaigns";
 import type {
   AdminCustomerExportRequest,
   AdminCustomerListRequest,
@@ -46,6 +47,12 @@ import type {
   AdminDiscountMutationRequest,
   AdminVoucherRequest,
 } from "./admin-discounts";
+import type {
+  CreateReusableEmailRequest,
+  EmailDraftPreviewRequest,
+  ReusableEmailRequest,
+  WriteReusableEmailRequest,
+} from "./admin-emails";
 import type {
   AdminCustomerPassesRequest,
   AdminPassListRequest,
@@ -492,6 +499,26 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminEmails.authorizeImageUpload", undefined)
         ),
+      runCampaignOperation: (payload: typeof CampaignOperationRequest.Type) =>
+        withBackendFailures(client("AdminCampaigns.runOperation", payload)),
+      listPublishedCampaignEmails: () =>
+        withBackendFailures(
+          client("AdminCampaigns.listPublishedEmails", undefined)
+        ),
+      listAudienceDiscountGroups: () =>
+        withBackendFailures(
+          client("AdminCampaigns.listDiscountGroups", undefined)
+        ),
+      listReusableEmails: () =>
+        withBackendFailures(client("AdminEmails.listLibrary", undefined)),
+      getReusableEmail: (payload: typeof ReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.getReusableEmail", payload)),
+      createReusableEmail: (payload: typeof CreateReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.createReusableEmail", payload)),
+      writeReusableEmail: (payload: typeof WriteReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.writeReusableEmail", payload)),
+      previewEmailDraft: (payload: typeof EmailDraftPreviewRequest.Type) =>
+        withBackendFailures(client("AdminEmails.previewDraft", payload)),
       listStaffOrders: (payload: typeof StaffOrderListRequest.Type) =>
         withBackendFailures(client("AdminPayments.listOrders", payload)),
       loadStaffOrder: (payload: typeof StaffOrderRequest.Type) =>

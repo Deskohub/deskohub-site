@@ -197,6 +197,7 @@ describe("Alchemy beta.87 surface", () => {
         Object.entries(dormant).map(([id, entry]) => [id, entry.Props.member])
       )
     ).toEqual({
+      WorkspaceEmailCampaignSendEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspaceEmailCampaignSendEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
       WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
@@ -244,7 +245,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants plus one enqueuer grant per queue producer.
-      "GCP.IAM.Member": 10,
+      "GCP.IAM.Member": 11,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -377,8 +378,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 3,
-      // Ten foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 16,
+      // Eleven foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 17,
     });
     for (const id of [
       "TasksWorkerInvoker",
@@ -865,8 +866,8 @@ describe("Alchemy beta.87 surface", () => {
       WORKSPACE_SCHEDULER_INVOKER_EMAIL:
         jobTarget.httpTarget?.oidcToken?.serviceAccountEmail,
     });
-    // The API publishes paid fulfillment, so it carries the tasks invoker
-    // identity but never a Scheduler invoker identity.
+    // The API publishes paid fulfillment and campaign sends as the Cloud
+    // Tasks invoker and takes no Scheduler invoker identity.
     const api = JSON.stringify(
       apiServiceProps(sandboxConfig, record, now)?.template?.containers?.[0]
     );
@@ -975,7 +976,7 @@ describe("Alchemy beta.87 surface", () => {
     }
   });
 
-  test("gives the API Cloud Tasks publishing settings for paid fulfillment", () => {
+  test("gives the API Cloud Tasks publishing settings for paid fulfillment and campaign sends", () => {
     const envOf = (config: typeof sandboxConfig) =>
       JSON.stringify(
         apiServiceProps(config, servingRecord(), now)?.template?.containers

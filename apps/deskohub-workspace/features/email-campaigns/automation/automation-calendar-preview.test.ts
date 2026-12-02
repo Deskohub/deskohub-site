@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { CalendarPreviewInputType as CalendarPreviewInput } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { calendarExpressionPhrasingLayer } from "../admin/calendar-expression-phrasing";
 import {
   CalendarExpressionPhrasing,
   previewCalendarExpression,

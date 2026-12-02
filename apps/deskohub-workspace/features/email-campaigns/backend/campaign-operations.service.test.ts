@@ -7,13 +7,13 @@ import {
   CliMutationRequestId,
   campaignOperations,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import type { CampaignRow } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { campaignAudienceIdSchema } from "../campaign-identifiers";
 import {
   CampaignDeliveryMismatch,

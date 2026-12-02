@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  AdminCampaignsRpcHandlers,
   AdminCustomersRpcHandlers,
   AdminDiscountsRpcHandlers,
+  AdminEmailsRpcHandlers,
   AdminPassesRpcHandlers,
   AdminPaymentsRpcHandlers,
   AdminReservationsRpcHandlers,
@@ -54,5 +56,15 @@ test("payment administration starts without Dotypos configuration", async () => 
 
 test("reservation administration, writes included, starts without Dotypos, PostHog or provider configuration", async () => {
   const exit = await buildsWithoutDotypos(AdminReservationsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("email administration starts without Cloudinary or email configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminEmailsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("campaign administration starts without Dotypos or email configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminCampaignsRpcHandlers);
   expect(Exit.isSuccess(exit)).toBe(true);
 });

@@ -53,6 +53,14 @@ export {
   StandaloneAccessCodeUnavailable,
 } from "./admin-access/standalone-access-codes";
 export {
+  AdminCampaignsRpcs,
+  AdminCampaignsUnavailable,
+  AudienceDiscountGroup,
+  CampaignOperationAnswer,
+  CampaignOperationRequest,
+  PublishedCampaignEmailEntry,
+} from "./admin-campaigns";
+export {
   AdminCustomerActivity,
   AdminCustomerExportRequest,
   AdminCustomerExportUnavailable,
@@ -100,8 +108,19 @@ export {
 } from "./admin-discounts";
 export {
   AdminEmailImageUploadUnavailable,
+  AdminEmailNotFound,
+  AdminEmailPublicationInvalid,
   AdminEmailsRpcs,
+  AdminEmailsUnavailable,
+  CreateReusableEmailRequest,
+  EmailDraftPreview,
+  EmailDraftPreviewRequest,
   EmailImageUploadAuthorization,
+  ReusableEmail,
+  ReusableEmailEntry,
+  ReusableEmailLookup,
+  ReusableEmailRequest,
+  WriteReusableEmailRequest,
 } from "./admin-emails";
 export {
   AdminCustomerPasses,

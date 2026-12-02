@@ -8,9 +8,9 @@ import {
   type OperationInput,
   type OperationOutput,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
-import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";

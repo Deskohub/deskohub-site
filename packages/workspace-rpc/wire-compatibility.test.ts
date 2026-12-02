@@ -18,6 +18,10 @@ import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
   type: "json",
 };
+import { readAdminCampaignsBaseline } from "./fixtures/admin-campaigns-baseline";
+import adminCampaignsRecorded from "./fixtures/admin-campaigns-baseline.json" with {
+  type: "json",
+};
 import { readAdminCustomersBaseline } from "./fixtures/admin-customers-baseline";
 import adminCustomersRecorded from "./fixtures/admin-customers-baseline.json" with {
   type: "json",
@@ -130,12 +134,15 @@ import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
   type: "json",
 };
 import {
+  AdminCampaignsUnavailable,
   AdminCliUnavailable,
   AdminCustomerExportUnavailable,
   AdminCustomersUnavailable,
   AdminDiscountMutationRefused,
   AdminDiscountsUnavailable,
   AdminEmailImageUploadUnavailable,
+  AdminEmailNotFound,
+  AdminEmailsUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -196,6 +203,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
+  ...adminCampaignsRecorded,
   ...adminPaymentsRecorded,
   ...adminCustomersRecorded,
   ...adminReservationsRecorded,
@@ -553,6 +561,11 @@ const accessCodeResult = {
   issuedAt: "2026-09-10T09:00:00.000Z",
 } as const;
 const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
+const reusableEmailId = "019a7c1e-5b2d-7f3a-9c4e-2d8b6a1f0e37";
+const reusableEmailDraft = {
+  purpose: "marketing",
+  templateKey: "workspace",
+} as const;
 
 const statusTimes = {
   reservedFrom: "2026-06-10T08:00:00Z",
@@ -2563,6 +2576,97 @@ const successValues = {
       publicId: `email-campaigns/preview/${avatarToken}`,
     },
   ],
+  "AdminEmails.listLibrary": [
+    [
+      {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        publishedVersion: 2,
+      },
+      {
+        emailId: avatarToken,
+        title: "Synthetic draft",
+        publishedVersion: null,
+      },
+    ],
+    [],
+  ],
+  "AdminEmails.getReusableEmail": [
+    {
+      kind: "found",
+      email: {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        draft: reusableEmailDraft,
+        publishedVersion: 2,
+        publishedImageSources: [
+          "https://res.cloudinary.com/synthetic-cloud/image/upload/email-campaigns/preview/synthetic",
+        ],
+        discounts: [{ id: avatarToken, label: "Synthetic discount" }],
+        imageCloudName: "synthetic-cloud",
+      },
+    },
+    {
+      kind: "found",
+      email: {
+        emailId: reusableEmailId,
+        title: "Synthetic draft",
+        draft: {},
+        publishedVersion: null,
+        publishedImageSources: [],
+        discounts: [],
+      },
+    },
+    { kind: "missing" },
+  ],
+  "AdminEmails.createReusableEmail": [
+    { result: { emailId: reusableEmailId }, invalidated: [] },
+  ],
+  "AdminEmails.writeReusableEmail": [
+    { result: { publishedVersion: 3 }, invalidated: [] },
+    { result: { publishedVersion: null }, invalidated: [] },
+  ],
+  "AdminEmails.previewDraft": [
+    { subject: "Synthetic subject", html: "<p>Synthetic body</p>" },
+  ],
+  "AdminCampaigns.listPublishedEmails": [
+    [
+      {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        locales: ["cs-CZ", "en-US"],
+        compatibleWithOnce: true,
+        compatibleWithAutomated: false,
+        requiredTriggers: ["reservation-booked"],
+      },
+    ],
+    [],
+  ],
+  "AdminCampaigns.listDiscountGroups": [
+    [
+      { id: "12", name: "Synthetic members" },
+      { id: "13", name: null },
+    ],
+    [],
+  ],
+  "AdminCampaigns.runOperation": [
+    {
+      _tag: "Success",
+      output: {
+        campaigns: [
+          { campaignId: reusableEmailId, name: "Synthetic campaign" },
+        ],
+      },
+    },
+    {
+      _tag: "Failure",
+      error: {
+        _tag: "OperationNotFound",
+        code: "campaign-not-found",
+        message: "The campaign doesn't exist.",
+      },
+    },
+  ],
   "AdminPayments.listOrders": [
     { items: [], providerAvailable: false, truncated: false },
     { items: [staffOrder], providerAvailable: true, truncated: true },
@@ -3461,6 +3565,51 @@ const getCallSample = (tag: string) => {
         request: { reservationIds: ["reservation-synthetic"] },
         rejected: new AdminPassesUnavailable(),
       };
+    case "AdminEmails.listLibrary":
+      return { request: undefined, rejected: new AdminEmailsUnavailable() };
+    case "AdminEmails.getReusableEmail":
+      return {
+        request: { emailId: reusableEmailId, locale: "cs-CZ" },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminEmails.createReusableEmail":
+      return {
+        request: { title: "Synthetic newsletter" },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminEmails.writeReusableEmail":
+      return {
+        request: {
+          emailId: reusableEmailId,
+          draft: reusableEmailDraft,
+          publish: true,
+        },
+        rejected: new AdminEmailNotFound(),
+      };
+    case "AdminEmails.previewDraft":
+      return {
+        request: {
+          draft: reusableEmailDraft,
+          locale: "en-US",
+          values: {
+            customer: { _tag: "Resolved", value: { firstName: "Synthetic" } },
+            discount: { _tag: "Fallback", text: "Synthetic fallback" },
+          },
+          omittedFields: ["customer.lastName"],
+        },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminCampaigns.listPublishedEmails":
+    case "AdminCampaigns.listDiscountGroups":
+      return { request: undefined, rejected: new AdminCampaignsUnavailable() };
+    case "AdminCampaigns.runOperation":
+      return {
+        request: {
+          operation: "getCampaign",
+          input: { campaignId: reusableEmailId },
+        },
+        rejected: new AdminCampaignsUnavailable(),
+      };
     case "AdminCustomers.listCustomers":
       return {
         request: {
@@ -4233,6 +4382,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag.startsWith("AdminCli.")
       ) {
         reader = readAdminAccessBaseline;
+      } else if (sample.tag.startsWith("AdminCampaigns.")) {
+        reader = readAdminCampaignsBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("AdminCustomers.")) {

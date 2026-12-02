@@ -29,6 +29,7 @@ import {
   CliMutationRequestId,
   EmailDraft,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { CustomerValueUnavailable } from "@deskohub/workspace-backend/features/emails/customer-value-source";
 import { NodeCrypto } from "@effect/platform-node";
 import {
@@ -57,7 +58,6 @@ import { DiscountDefinitionRepository } from "@/features/discounts/discount-defi
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import { PromotionCodeRepository } from "@/features/discounts/promotion-code.repository";
 import { PromotionCodeProvider } from "@/features/discounts/promotion-code-provider.service";
-import { calendarExpressionPhrasingLayer } from "@/features/email-campaigns/admin/calendar-expression-phrasing";
 import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
 import { writeEmailDraft } from "@/features/emails/backend/write-email-draft";
 import { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
