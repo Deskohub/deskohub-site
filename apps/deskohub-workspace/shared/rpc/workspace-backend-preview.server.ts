@@ -118,6 +118,9 @@ export const customerApiBackend = resolveBackend(
 export const agentToolsBackend = resolveBackend(
   resolveTransport("WORKSPACE_AGENT_TOOLS_TRANSPORT")
 );
+export const webMcpBackend = resolveBackend(
+  resolveTransport("WORKSPACE_WEB_MCP_TRANSPORT")
+);
 export const avatarBackend = resolveBackend(
   resolveTransport("WORKSPACE_AVATAR_TRANSPORT")
 );

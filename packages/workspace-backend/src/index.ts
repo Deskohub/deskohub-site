@@ -9,6 +9,7 @@ export { AdminCustomersRpcHandlers } from "./features/administration/admin-custo
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
 export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
 export { AgentToolsGatewayContainer } from "./features/agent-tools/agent-tools-container";
+export { WebMcpGatewayContainer } from "./features/agent-tools/web-mcp-container";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 export { CustomerApiGatewayContainer } from "./features/customer-api/customer-api-container";
 export { AdminEmailsRpcHandlers } from "./features/email-campaigns/admin-emails-rpc-handlers";

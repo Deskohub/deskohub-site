@@ -10,6 +10,7 @@ import { RpcTest } from "effect/rpc";
 import { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
+import { WebMcpGateway } from "./features/agent-tools/web-mcp-gateway";
 import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
@@ -20,6 +21,7 @@ const surfaces: (typeof HttpExchangeRequest.Type)["surface"][] = [
   "customer-api",
   "admin-api",
   "agent-tools",
+  "web-mcp",
 ];
 
 type Handler = (request: Request) => Promise<Response>;
@@ -34,15 +36,18 @@ const gateways = ({
   },
   customerApi = null,
   agentTools = null,
+  webMcp = null,
 }: {
   readonly auth?: Context.Service.Shape<typeof ContainerAuthGateway>;
   readonly customerApi?: Handler | null;
   readonly agentTools?: Handler | null;
+  readonly webMcp?: Handler | null;
 }) =>
   Layer.succeedContext(
     Context.make(ContainerAuthGateway, auth).pipe(
       Context.add(CustomerApiGateway, customerApi),
-      Context.add(AgentToolsGateway, agentTools)
+      Context.add(AgentToolsGateway, agentTools),
+      Context.add(WebMcpGateway, webMcp)
     )
   );
 
@@ -279,6 +284,65 @@ test("answers 503 for the agent tools when the API does not serve them", async (
       surface: "agent-tools",
       method: "POST",
       pathAndQuery: "/api/mcp",
+      headers: [],
+    },
+    gateways({})
+  );
+  expect(Exit.isSuccess(exit) && exit.value.status).toBe(503);
+});
+
+test("forwards a WebMCP request with only the customer session cookie", async () => {
+  const received: Request[] = [];
+  const exit = await forward(
+    {
+      surface: "web-mcp",
+      method: "POST",
+      pathAndQuery: "/api/mcp/web",
+      headers: [
+        ["content-type", "application/json"],
+        ["origin", publicOrigin],
+        ["authorization", "Bearer synthetic"],
+        ["cookie", "better-auth.session_token=synthetic; other=dropped"],
+      ],
+      body: new TextEncoder().encode(
+        '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+      ),
+    },
+    gateways({
+      webMcp: async (request) => {
+        received.push(request);
+        return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } });
+      },
+    })
+  );
+  expect(Exit.isSuccess(exit) && exit.value.status).toBe(200);
+  expect(received.map((request) => request.url)).toEqual([
+    `${publicOrigin}/api/mcp/web`,
+  ]);
+  expect(received[0]?.headers.get("origin")).toBe(publicOrigin);
+  expect(received[0]?.headers.get("authorization")).toBeNull();
+  expect(received[0]?.headers.get("cookie")).toBe(
+    "better-auth.session_token=synthetic"
+  );
+});
+
+test.each(["/api/mcp", "/api/mcp/web/x", "/api/customer/account"])(
+  "rejects the WebMCP path %s",
+  async (pathAndQuery) => {
+    const exit = await forward(
+      { surface: "web-mcp", method: "POST", pathAndQuery, headers: [] },
+      gateways({ webMcp: async () => new Response(null, { status: 200 }) })
+    );
+    expect(failureTag(exit)).toBe("GatewaySurfaceRejected");
+  }
+);
+
+test("answers 503 for WebMCP when the API does not serve it", async () => {
+  const exit = await forward(
+    {
+      surface: "web-mcp",
+      method: "POST",
+      pathAndQuery: "/api/mcp/web",
       headers: [],
     },
     gateways({})

@@ -9,6 +9,7 @@ import { Effect, Stream } from "effect";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { forwardBetterAuth } from "./features/account/auth/forward-better-auth";
 import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
+import { WebMcpGateway } from "./features/agent-tools/web-mcp-gateway";
 import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
 import { forwardExchange } from "./shared/edge-gateway/forward-exchange";
 
@@ -34,12 +35,22 @@ const agentToolsRoutes = [
   },
 ];
 
+const webMcpRoutes = [
+  {
+    pathname: "/api/mcp/web",
+    methods: new Set<HttpExchangeMethod>(
+      httpExchangePolicies["web-mcp"].methods
+    ),
+  },
+];
+
 /** Forwards each edge exchange to the handler of the surface it names. */
 export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
     const customerApi = yield* CustomerApiGateway;
     const agentTools = yield* AgentToolsGateway;
+    const webMcp = yield* WebMcpGateway;
     const publicOrigin = auth?.publicOrigin ?? unconfiguredOrigin;
     return EdgeGatewayRpcs.of({
       "EdgeGateway.forward": (exchange) =>
@@ -70,6 +81,15 @@ export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
                 routes: agentToolsRoutes,
                 publicOrigin,
                 handler: agentTools ?? unavailable,
+                clientAddress,
+                userAgent,
+              });
+            case "web-mcp":
+              return forwardExchange(exchange, {
+                surface: "web-mcp",
+                routes: webMcpRoutes,
+                publicOrigin,
+                handler: webMcp ?? unavailable,
                 clientAddress,
                 userAgent,
               });
