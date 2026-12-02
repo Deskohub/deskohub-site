@@ -16,6 +16,7 @@ import {
   reservationProductProperty,
 } from "@/features/reservation/reservation-product-descriptor";
 import { Button } from "@/shared/components/ui/button";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -28,7 +29,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { nounInSentence } from "@/shared/utils/text-case";
@@ -37,7 +37,6 @@ import {
   ConditionText,
   type ControlProps,
   CountComparisonControl,
-  compactSelectClassName,
   countComparisonError,
   FieldError,
   SetOperatorSelect,
@@ -136,15 +135,14 @@ export function ProductFilterControl({
             )
           }
         >
-          <SelectTrigger
+          <CompactSelectTrigger
             aria-label={m.emailCampaignsAudienceProductSelectLabel(
               {},
               { locale }
             )}
-            className={compactSelectClassName}
           >
             <SelectValue />
-          </SelectTrigger>
+          </CompactSelectTrigger>
           <SelectContent>
             <SelectItem value={anyProduct}>
               {m.emailCampaignsAudienceProductAny({}, { locale })}
@@ -160,9 +158,9 @@ export function ProductFilterControl({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="sm">
-                <Plus className="h-4 w-4" aria-hidden />
+                <Plus className="size-4" aria-hidden />
                 {m.emailCampaignsAudienceProductAddCondition({}, { locale })}
-                <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                <ChevronDown className="size-3.5" aria-hidden />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -223,7 +221,7 @@ export function ProductFilterControl({
                 { locale }
               )}
             >
-              <X className="h-4 w-4" aria-hidden />
+              <X className="size-4" aria-hidden />
             </Button>
             <FieldError
               id={conditionErrorId}
@@ -329,7 +327,7 @@ function ProductPropertyControl({
                   }
                 >
                   {m.emailCampaignsAudienceProductChoose({}, { locale })}
-                  <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                  <ChevronDown className="size-3.5" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">

@@ -162,7 +162,7 @@ export function ComposerPageHeader({
       {/* Keep one toolbar row at the breakpoint where the preview also sticks.
           On a phone the wrapped toolbar would cover too much of the
           screen, so it scrolls with the page there. */}
-      <div className="z-30 -mx-4 mb-7 border-y border-navy-blue/10 bg-[#f6f6f3] px-4 py-2 sm:sticky sm:top-16 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 @container">
+      <div className="z-30 -mx-4 mb-7 border-y border-navy-blue/10 bg-paper-muted px-4 py-2 sm:sticky sm:top-16 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 @container">
         <div className="flex flex-wrap items-center justify-start gap-3 sm:justify-end @5xl:flex-nowrap">
           {saveState}
           {savedOnce && (

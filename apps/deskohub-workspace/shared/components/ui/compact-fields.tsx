@@ -1,0 +1,129 @@
+"use client";
+
+import * as SelectPrimitive from "@radix-ui/react-select";
+import { cva, type VariantProps } from "class-variance-authority";
+import { ChevronDown } from "lucide-react";
+import type * as React from "react";
+import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
+import { Input } from "@/shared/components/ui/input";
+import { cn } from "@/shared/utils";
+
+/**
+ * Class names for a dense field trigger that sits inline in a sentence of
+ * controls, such as an audience condition. `field` keeps the field border;
+ * `label` reads as an uppercase label until hovered.
+ */
+const compactFieldTriggerVariants = cva("", {
+  variants: {
+    tone: {
+      field: "min-h-9 w-auto rounded-md px-3 py-1.5 text-sm",
+      toolbar: "h-8 min-h-8 w-auto rounded-md px-2.5 py-1 text-sm",
+      label:
+        "h-7 min-h-7 w-auto gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 font-semibold text-eyebrow text-navy-blue/65 uppercase tracking-eyebrow hover:border-navy-blue/20",
+    },
+  },
+  defaultVariants: {
+    tone: "field",
+  },
+});
+
+type CompactFieldTriggerVariants = VariantProps<typeof fieldTriggerVariants> &
+  VariantProps<typeof compactFieldTriggerVariants>;
+
+function compactFieldTriggerClassName({
+  variant,
+  tone,
+}: CompactFieldTriggerVariants) {
+  return cn(
+    fieldTriggerVariants({ variant }),
+    compactFieldTriggerVariants({ tone })
+  );
+}
+
+interface CompactSelectTriggerProps
+  extends React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>,
+    CompactFieldTriggerVariants {
+  ref?: React.Ref<React.ComponentRef<typeof SelectPrimitive.Trigger>>;
+}
+
+/** A `SelectTrigger` at inline-control density. */
+function CompactSelectTrigger({
+  className,
+  children,
+  variant,
+  tone,
+  ref,
+  ...props
+}: CompactSelectTriggerProps) {
+  return (
+    <SelectPrimitive.Trigger
+      ref={ref}
+      data-slot="select-trigger"
+      className={cn(
+        compactFieldTriggerClassName({ variant, tone }),
+        "justify-between [&>span]:min-w-0 [&>span]:truncate",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      <SelectPrimitive.Icon asChild>
+        <ChevronDown className="size-4 shrink-0 text-navy-blue/60" />
+      </SelectPrimitive.Icon>
+    </SelectPrimitive.Trigger>
+  );
+}
+
+interface CompactPickerTriggerProps
+  extends React.ComponentPropsWithRef<"button">,
+    CompactFieldTriggerVariants {}
+
+/** A button that opens a searchable picker, at inline-control density. */
+function CompactPickerTrigger({
+  className,
+  variant,
+  tone,
+  type = "button",
+  ...props
+}: CompactPickerTriggerProps) {
+  return (
+    <button
+      type={type}
+      className={cn(
+        compactFieldTriggerClassName({ variant, tone }),
+        "justify-between",
+        className
+      )}
+      {...props}
+    />
+  );
+}
+
+/** Class names for an `Input` at inline-control or toolbar density. */
+const compactInputVariants = cva("rounded-md text-sm", {
+  variants: {
+    tone: {
+      field: "h-9 min-h-9 px-3 py-1.5",
+      toolbar: "h-8 min-h-8 px-2 py-1",
+    },
+  },
+  defaultVariants: {
+    tone: "field",
+  },
+});
+
+interface CompactInputProps
+  extends React.ComponentProps<typeof Input>,
+    VariantProps<typeof compactInputVariants> {}
+
+/** An `Input` at inline-control or toolbar density. */
+function CompactInput({ className, tone, ...props }: CompactInputProps) {
+  return (
+    <Input
+      className={cn(compactInputVariants({ tone }), className)}
+      {...props}
+    />
+  );
+}
+
+export { CompactInput, CompactPickerTrigger, CompactSelectTrigger };
