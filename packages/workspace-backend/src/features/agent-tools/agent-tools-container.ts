@@ -102,8 +102,9 @@ export const rejectEventStreams = (request: Request) =>
  *
  * The EdgeGateway's Vercel route checks the per-IP tool-call limit before it
  * forwards a `tools/call`, so the container admits every call it receives.
- * The gateway relays only JSON exchanges, so 2025-era requests, which the
- * MCP SDK answers with event streams, are rejected.
+ * The gateway buffers finite exchanges, including 2025-era MCP replies
+ * whose event streams close after one message. The container refuses
+ * `subscriptions/listen` streams.
  */
 export const AgentToolsGatewayContainer = Layer.effect(
   AgentToolsGateway,
