@@ -130,7 +130,7 @@ function CookieCategoryRow({
       {errored && (
         <p
           role="alert"
-          className="text-sm font-semibold leading-6 text-red-700"
+          className="text-sm font-semibold leading-6 text-burned-orange-ink"
         >
           {m.errorPageTitle({}, { locale })}
         </p>

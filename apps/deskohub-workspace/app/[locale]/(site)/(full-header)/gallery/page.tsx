@@ -37,11 +37,11 @@ function Gallery({
   readonly locale: Locale;
 }) {
   return (
-    <main className="mt-(--site-header-height) min-h-dvh overflow-x-clip bg-[#f4f1ea] text-navy-blue">
+    <main className="mt-(--site-header-height) min-h-dvh overflow-x-clip bg-page-warm text-navy-blue">
       <section className="relative isolate py-6 sm:py-8 lg:py-10">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_12%_8%,rgba(236,164,35,0.22),transparent_30%),radial-gradient(circle_at_88%_18%,rgba(221,72,10,0.16),transparent_28%),linear-gradient(180deg,#f4f1ea_0%,#ffffff_48%,#f4f1ea_100%)]"
+          className="pointer-events-none absolute inset-0 -z-10 bg-gallery-glow"
         />
         <Container className="max-w-7xl">
           <header className="mb-6 max-w-3xl pt-4 sm:mb-8 sm:pt-6">
@@ -94,9 +94,15 @@ function GalleryFallback({ locale }: { readonly locale: Locale }) {
       aria-label={m.gallerySrTitle({}, { locale })}
       className="grid gap-4 sm:grid-cols-3"
     >
-      <Skeleton className="min-h-64 rounded-[1.35rem] bg-transparent bg-linear-to-br from-white via-[#f8efe3] to-burned-orange/24 shadow-[0_24px_70px_-50px_rgba(0,2,79,0.72)] ring-1 ring-navy-blue/8" />
-      <Skeleton className="min-h-80 rounded-[1.35rem] bg-transparent bg-linear-to-br from-[#fff9ef] via-white to-navy-blue/18 shadow-[0_24px_70px_-50px_rgba(0,2,79,0.72)] ring-1 ring-navy-blue/8" />
-      <Skeleton className="min-h-56 rounded-[1.35rem] bg-transparent bg-linear-to-br from-white via-sunset-yellow/20 to-chilean-fire/28 shadow-[0_24px_70px_-50px_rgba(0,2,79,0.72)] ring-1 ring-navy-blue/8" />
+      <div className="relative overflow-hidden min-h-64 rounded-tile bg-linear-to-br from-white via-tile-peach to-burned-orange/24 shadow-panel-sm ring-1 ring-navy-blue/8">
+        <Skeleton className="absolute inset-0" />
+      </div>
+      <div className="relative overflow-hidden min-h-80 rounded-tile bg-linear-to-br from-tile-cream via-white to-navy-blue/18 shadow-panel-sm ring-1 ring-navy-blue/8">
+        <Skeleton className="absolute inset-0" />
+      </div>
+      <div className="relative overflow-hidden min-h-56 rounded-tile bg-linear-to-br from-white via-sunset-yellow/20 to-chilean-fire/28 shadow-panel-sm ring-1 ring-navy-blue/8">
+        <Skeleton className="absolute inset-0" />
+      </div>
     </section>
   );
 }
@@ -104,10 +110,10 @@ function GalleryFallback({ locale }: { readonly locale: Locale }) {
 function EmptyGallery({ locale }: { readonly locale: Locale }) {
   return (
     <div className="grid gap-4 sm:grid-cols-3">
-      <div className="min-h-64 rounded-[1.35rem] bg-linear-to-br from-white via-[#f8efe3] to-burned-orange/24 shadow-[0_24px_70px_-50px_rgba(0,2,79,0.72)] ring-1 ring-navy-blue/8" />
-      <div className="min-h-80 rounded-[1.35rem] bg-linear-to-br from-[#fff9ef] via-white to-navy-blue/18 shadow-[0_24px_70px_-50px_rgba(0,2,79,0.72)] ring-1 ring-navy-blue/8" />
-      <div className="min-h-56 rounded-[1.35rem] bg-linear-to-br from-white via-sunset-yellow/20 to-chilean-fire/28 shadow-[0_24px_70px_-50px_rgba(0,2,79,0.72)] ring-1 ring-navy-blue/8" />
-      <p className="sm:col-span-3 rounded-[1.35rem] border border-navy-blue/10 bg-white/72 px-5 py-4 text-sm text-navy-blue/70 shadow-[0_18px_60px_-46px_rgba(0,2,79,0.7)] backdrop-blur">
+      <div className="min-h-64 rounded-tile bg-linear-to-br from-white via-tile-peach to-burned-orange/24 shadow-panel-sm ring-1 ring-navy-blue/8" />
+      <div className="min-h-80 rounded-tile bg-linear-to-br from-tile-cream via-white to-navy-blue/18 shadow-panel-sm ring-1 ring-navy-blue/8" />
+      <div className="min-h-56 rounded-tile bg-linear-to-br from-white via-sunset-yellow/20 to-chilean-fire/28 shadow-panel-sm ring-1 ring-navy-blue/8" />
+      <p className="sm:col-span-3 rounded-tile border border-navy-blue/10 bg-white/72 px-5 py-4 text-sm text-navy-blue/70 shadow-panel-xs backdrop-blur">
         {m.galleryEmptyNoPhotos({}, { locale })}
       </p>
     </div>

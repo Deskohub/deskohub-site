@@ -92,8 +92,8 @@ export function LandingPageHeroSection({
             <Link href={getCoworkReservationPath(locale)}>
               <CornerAccent
                 width={40}
-                className="absolute -left-4 -top-5"
-                style={{ strokeWidth: "40px" }}
+                // The icon sets its stroke inline on the svg; its path takes this instead.
+                className="absolute -left-4 -top-5 [&_path]:stroke-40"
               />
               {m.landingHeroPrimaryCta({}, { locale })}
               <Understroke2
@@ -118,11 +118,8 @@ export function LandingPageHeroSection({
     <div className="relative min-h-(--hero-bottom-section-height)">
       <div className="absolute inset-0 top-8">
         <div
-          className="absolute left-0 top-0 h-32 w-32 bg-chilean-fire"
-          style={{
-            maskImage: `url(${cornerMaskProps.src})`,
-            maskSize: "cover",
-          }}
+          className="absolute left-0 top-0 size-32 bg-chilean-fire mask-cover"
+          style={{ maskImage: `url(${cornerMaskProps.src})` }}
         >
           <LandingPageBackgroundNoise className="bg-bottom" />
         </div>
@@ -130,11 +127,8 @@ export function LandingPageHeroSection({
           <LandingPageBackgroundNoise className="bg-bottom" />
         </div>
         <div
-          className="absolute right-0 top-0 h-32 w-32 bg-chilean-fire rotate-y-180"
-          style={{
-            maskImage: `url(${cornerMaskProps.src})`,
-            maskSize: "cover",
-          }}
+          className="absolute right-0 top-0 size-32 bg-chilean-fire rotate-y-180 mask-cover"
+          style={{ maskImage: `url(${cornerMaskProps.src})` }}
         >
           <LandingPageBackgroundNoise className="bg-bottom" />
         </div>
@@ -147,7 +141,7 @@ export function LandingPageHeroSection({
       ariaLabelledBy="landing-page-heading"
       background={<Background locale={locale} />}
       bottomSection={orangeMaskSection}
-      className="group relative isolate -mb-[calc(0.5*var(--hero-bottom-section-height))] min-h-screen overflow-hidden bg-navy-blue pt-[calc(var(--site-header-height)+6rem)] text-white has-[[data-landing-page-sale-banner]]:pt-(--site-header-height)"
+      className="group relative isolate -mb-[calc(0.5*var(--hero-bottom-section-height))] min-h-dvh overflow-hidden bg-navy-blue pt-[calc(var(--site-header-height)+6rem)] text-white has-[[data-landing-page-sale-banner]]:pt-(--site-header-height)"
       id={overviewSectionId}
       saleBanner={saleBanner}
     >
@@ -166,10 +160,10 @@ function Background({ locale }: { readonly locale: Locale }) {
         priority
         className="object-cover object-right"
       />
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_center,rgba(0,2,79,0.2)_20%,rgba(0,2,79,0.8)_50%,rgba(0,2,79,0.8)_100%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_16%_18%,rgba(255,255,255,0.08),transparent_22%),radial-gradient(circle_at_88%_20%,rgba(236,164,35,0.34),transparent_18%),radial-gradient(circle_at_64%_80%,rgba(221,72,10,0.22),transparent_22%)]" />
-      <div className="absolute right-0 top-28 h-56 w-56 translate-x-1/4 rotate-45 rounded-[2.75rem] border border-white/10 bg-burned-orange/50 shadow-[0_20px_80px_-20px_rgba(221,72,10,0.95)]" />
-      <div className="absolute right-28 top-30 h-20 w-20 rotate-45 rounded-[1.25rem] border border-white/12 bg-burned-orange/50" />
+      <div className="absolute inset-0 bg-hero-vignette" />
+      <div className="absolute inset-0 bg-hero-glow" />
+      <div className="absolute right-0 top-28 size-56 translate-x-1/4 rotate-45 rounded-5xl border border-white/10 bg-burned-orange/50 shadow-burned-orange-glow" />
+      <div className="absolute right-28 top-30 size-20 rotate-45 rounded-panel border border-white/12 bg-burned-orange/50" />
       <div className="absolute -left-18 top-[55%] h-30 w-40 -translate-y-1/2 text-sunset-yellow/60">
         <LandingPageHexagon />
       </div>

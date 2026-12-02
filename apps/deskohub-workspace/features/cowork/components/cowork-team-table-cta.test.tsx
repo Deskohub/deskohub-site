@@ -82,7 +82,7 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain('stroke-width="1.65"');
     expect(html).toContain('stroke-width="2"');
     expect(html).toContain(
-      "mr-1 inline-block size-3.5 align-baseline text-burned-orange sm:size-[15px]"
+      "mr-1 inline-block size-3.5 align-baseline text-burned-orange sm:size-3.75"
     );
     expect(html).toContain(
       "text-sm font-semibold leading-tight text-navy-blue"
@@ -90,7 +90,7 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain(
       "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium leading-tight text-navy-blue/75"
     );
-    expect(html).toContain("h-8 w-8 shrink-0 text-burned-orange sm:h-9 sm:w-9");
+    expect(html).toContain("size-8 shrink-0 text-burned-orange sm:size-9");
   });
 
   test("labels 1-seat, 3-seat, and Czech seat lists and omits the date query param", () => {

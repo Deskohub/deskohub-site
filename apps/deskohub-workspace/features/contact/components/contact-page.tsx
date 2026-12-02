@@ -18,7 +18,7 @@ type ContactPageProps = {
 
 export function ContactPage({ locale, initialValues }: ContactPageProps) {
   return (
-    <main className="min-h-screen overflow-x-clip bg-navy-blue text-white">
+    <main className="min-h-dvh overflow-x-clip bg-navy-blue text-white">
       <section className="pb-20 pt-28 sm:pb-24 sm:pt-36">
         <Container>
           <div className="grid items-start gap-12 lg:grid-cols-2 lg:gap-16">
@@ -26,10 +26,7 @@ export function ContactPage({ locale, initialValues }: ContactPageProps) {
               aria-labelledby="contact-details-title"
               className="lg:pt-6"
             >
-              <h1
-                id="contact-details-title"
-                className="text-3xl sm:text-[2.2rem]"
-              >
+              <h1 id="contact-details-title" className="text-3xl sm:text-4xl">
                 {m.contactDetailsTitle({}, { locale })}
               </h1>
               <dl className="mt-8 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-5 text-base leading-7 sm:gap-x-6">

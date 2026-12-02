@@ -41,7 +41,7 @@ export async function LandingPageOfferingSection({
   return (
     <section
       aria-labelledby="landing-offering-heading"
-      className="bg-[#f4f1ea] text-navy-blue"
+      className="bg-page-warm text-navy-blue"
     >
       <Container className="grid gap-12 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
         <div>
@@ -86,7 +86,7 @@ export async function LandingPageOfferingSection({
                     {m.coworkReservationLink({}, { locale })}
                   </Link>
                 </Button>
-                <div className="flex grow flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:has-[>a+a]:text-[0.9375rem]">
+                <div className="flex grow flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:has-[>a+a]:text-callout">
                   <Link href={`${localePath}/coworking`} className={textLink()}>
                     {m.landingOfferingCoworkPageLink({}, { locale })}
                   </Link>

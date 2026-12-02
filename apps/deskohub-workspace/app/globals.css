@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 @import "../shared/styles/brand-theme.css";
 @import "../shared/styles/glow-border.css";
+@import "../shared/styles/site-surface-theme.css";
+@import "../shared/styles/site-surface-theme-landing.css";
+@import "../shared/styles/site-surface-theme-booking.css";
 
 @theme inline {
   --animate-accordion-down: accordion-down 0.2s ease-out;

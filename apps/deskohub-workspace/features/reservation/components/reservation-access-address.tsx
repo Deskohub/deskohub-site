@@ -4,8 +4,8 @@ import { Copy, MapPin } from "lucide-react";
 import { type Locale, m } from "@/features/i18n";
 import { useClipboardCopy } from "@/shared/browser/use-clipboard-copy";
 import { Button } from "@/shared/components/ui/button";
+import { CopyTextButton } from "@/shared/components/ui/copy-text-button";
 import { Toast } from "@/shared/components/ui/toast";
-import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   workspaceFormattedAddress,
   workspaceGoogleDirectionsUrl,
@@ -23,12 +23,11 @@ export function ReservationAccessAddress({ locale }: { locale: Locale }) {
       className="mt-8 flex flex-col items-center gap-5 border-t border-navy-blue/12 pt-7 sm:mt-10"
       data-reservation-access-address=""
     >
-      <UnstyledButton
+      <CopyTextButton
         aria-label={m.reservationAccessGuestCopyAddress(
           { address: workspaceFormattedAddress },
           { locale }
         )}
-        className="text-balance text-center text-lg font-semibold text-navy-blue focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-burned-orange sm:text-xl"
         onClick={() => void clipboard.copy(workspaceFormattedAddress)}
       >
         {workspaceFormattedAddress}
@@ -40,7 +39,7 @@ export function ReservationAccessAddress({ locale }: { locale: Locale }) {
               : "ml-2 inline-block size-5 align-[-0.15em] text-navy-blue/55"
           }
         />
-      </UnstyledButton>
+      </CopyTextButton>
       <Button asChild caps shape="pill" size="lg" variant="secondary">
         <a href={workspaceGoogleDirectionsUrl} rel="noreferrer" target="_blank">
           <MapPin aria-hidden="true" className="size-5" />

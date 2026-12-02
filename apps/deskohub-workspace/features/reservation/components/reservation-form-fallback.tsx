@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { Skeleton } from "@/shared/components/ui/skeleton";
-import { cn } from "@/shared/utils";
+import { ShapedSkeleton } from "@/shared/components/ui/shaped-skeleton";
 import { ReservationFormCard } from "./reservation-form-card";
 
 type ReservationFormFallbackProps = {
@@ -39,7 +38,7 @@ export function ReservationCustomerFieldsFallback() {
         <ReservationSkeletonField />
       </div>
       <ReservationSkeletonField />
-      <ReservationSkeletonBlock className="h-34 w-full rounded-[1.1rem]" />
+      <ReservationSkeletonBlock className="h-34 w-full rounded-field" />
     </>
   );
 }
@@ -54,7 +53,7 @@ export function ReservationSkeletonField() {
   return (
     <div className="space-y-2">
       <ReservationSkeletonBlock className="h-4 w-28" />
-      <ReservationSkeletonBlock className="h-13 w-full rounded-[1.1rem]" />
+      <ReservationSkeletonBlock className="h-13 w-full rounded-field" />
     </div>
   );
 }
@@ -64,12 +63,5 @@ export function ReservationSkeletonBlock({
 }: {
   readonly className: string;
 }) {
-  return (
-    <Skeleton
-      className={cn(
-        "rounded-full bg-navy-blue/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]",
-        className
-      )}
-    />
-  );
+  return <ShapedSkeleton className={className} shape="line" tone="raised" />;
 }

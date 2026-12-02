@@ -25,7 +25,7 @@ export function CheckoutBanner({
     >
       <AlertTriangle
         aria-hidden="true"
-        className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange"
+        className="mt-0.5 size-4 shrink-0 text-burned-orange"
       />
       <span>{children}</span>
     </p>

@@ -15,8 +15,8 @@ import { formatDiscountAdjustment } from "@/features/checkout/format-discount-ad
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
-import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
+import { ShapedInput } from "@/shared/components/ui/shaped-input";
 import { CheckoutDiscountCodeRemoveButton } from "./checkout-discount-code-remove-button";
 import { CheckoutDiscountCodeSubmitButton } from "./checkout-discount-code-submit-button";
 import { DiscountRejectionAnalytics } from "./discount-rejection-analytics";
@@ -134,7 +134,7 @@ export function CheckoutDiscountCodeForm({
           {m.checkoutDiscountCodeLabel({}, { locale })}
         </Label>
         <div className="flex flex-col gap-3 sm:flex-row">
-          <Input
+          <ShapedInput
             {...form.register("submittedCode")}
             defaultValue={defaultCode ?? ""}
             id="checkout-discount-code"
@@ -142,7 +142,8 @@ export function CheckoutDiscountCodeForm({
             aria-invalid={rejection ? true : undefined}
             autoCapitalize="characters"
             autoComplete="off"
-            className="h-12 rounded-full px-5 uppercase"
+            lettercase="upper"
+            shape="pill"
             data-ph-mask
             placeholder={m.checkoutDiscountCodePlaceholder({}, { locale })}
             spellCheck={false}

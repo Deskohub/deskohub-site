@@ -77,7 +77,9 @@ export function CheckoutSteps({
         return (
           <li
             key={step.key}
-            className="min-w-0"
+            // A grid stretches a step button to the item's width, as a
+            // block-level link already is.
+            className="grid min-w-0"
             aria-current={isCurrentStep ? "step" : undefined}
           >
             <CheckoutStepTarget
@@ -115,7 +117,7 @@ function CheckoutStepContent({
     <>
       <span
         className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+          "flex size-8 shrink-0 items-center justify-center rounded-full",
           isCompleted && "bg-aquamarine-green text-aquamarine-ink",
           isCurrentStep && "bg-burned-orange text-white",
           !isCompleted &&
@@ -158,10 +160,13 @@ function CheckoutStepTarget({
 
   if ("onSelect" in link) {
     return (
-      <NavItem asChild layout="step" tone="translucent">
-        <button className="w-full" onClick={link.onSelect} type="button">
-          {children}
-        </button>
+      <NavItem
+        layout="step"
+        onClick={link.onSelect}
+        tone="translucent"
+        type="button"
+      >
+        {children}
       </NavItem>
     );
   }
@@ -188,10 +193,10 @@ export function CheckoutFlowLayout({
   steps,
 }: CheckoutFlowLayoutProps) {
   return (
-    <main className="min-h-screen overflow-x-clip bg-navy-blue text-white">
+    <main className="min-h-dvh overflow-x-clip bg-navy-blue text-white">
       <section className="relative isolate overflow-hidden pb-20 pt-[calc(var(--site-header-height)+1rem)] sm:pb-24">
         <div className="absolute left-1/2 top-16 -z-10 h-80 w-3xl -translate-x-1/2 rotate-[-9deg] rounded-full bg-burned-orange/16 blur-3xl" />
-        <div className="absolute -right-28 bottom-24 -z-10 h-72 w-72 rounded-full bg-aquamarine-green/14 blur-3xl" />
+        <div className="absolute -right-28 bottom-24 -z-10 size-72 rounded-full bg-aquamarine-green/14 blur-3xl" />
 
         <Container className="flex flex-col gap-6">
           {breadcrumbs}

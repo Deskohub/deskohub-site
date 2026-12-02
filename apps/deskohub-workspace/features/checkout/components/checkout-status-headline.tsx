@@ -5,7 +5,7 @@ import { cn } from "@/shared/utils";
 import type { CheckoutStatusCopy } from "./checkout-status-copy";
 
 const statusIconWrapperVariants = cva(
-  "flex h-16 w-16 shrink-0 items-center justify-center rounded-full ring-8",
+  "flex size-16 shrink-0 items-center justify-center rounded-full ring-8",
   {
     variants: {
       tone: {
@@ -13,7 +13,7 @@ const statusIconWrapperVariants = cva(
           "bg-aquamarine-green/14 text-aquamarine-ink ring-aquamarine-green/8",
         pending: "bg-burned-orange/12 text-burned-orange ring-burned-orange/8",
         warning: "bg-burned-orange/12 text-burned-orange ring-burned-orange/8",
-        failed: "bg-red-500/10 text-red-600 ring-red-500/8",
+        failed: "bg-failure/10 text-failure-ink ring-failure/8",
         unknown: "bg-navy-blue/8 text-navy-blue/60 ring-navy-blue/6",
       },
     },
@@ -52,7 +52,7 @@ export function CheckoutStatusHeadline({
   return (
     <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
       <div className={statusIconWrapperVariants({ tone: copy.tone })}>
-        <Icon className="h-9 w-9" aria-hidden="true" />
+        <Icon className="size-9" aria-hidden="true" />
       </div>
 
       <div className="min-w-0 flex-1">
