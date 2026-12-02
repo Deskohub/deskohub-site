@@ -254,6 +254,7 @@ export {
   nexiWebhookFailures,
   OpenPayStateRequest,
   PaymentAnalytics,
+  PaymentReturnDestinationRequest,
   PayStateRejected,
   PreparePaymentRetryRequest,
   PreparePayStateRequest,
@@ -350,6 +351,14 @@ export {
   ReservationAvailabilityRpcs,
   ReservationAvailabilityUnavailable,
 } from "./reservation-availability";
+export {
+  AddReservationInviteesRequest,
+  ResendReservationInvitationRequest,
+  ReservationInvitationResend,
+  ReservationInvitationUnavailable,
+  ReservationInviteeRpcs,
+  ReservationInviteesAddition,
+} from "./reservation-invitees";
 export {
   ReservationInvoiceRpcs,
   ReservationInvoiceUnavailable,

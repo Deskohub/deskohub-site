@@ -109,6 +109,10 @@ import { readPassesReadsBaseline } from "./fixtures/passes-reads-baseline";
 import passesReadsRecorded from "./fixtures/passes-reads-baseline.json" with {
   type: "json",
 };
+import { readPaymentReturnBaseline } from "./fixtures/payment-return-baseline";
+import paymentReturnRecorded from "./fixtures/payment-return-baseline.json" with {
+  type: "json",
+};
 import { readPreparePayStateBaseline } from "./fixtures/prepare-pay-state-baseline";
 import preparePayStateRecorded from "./fixtures/prepare-pay-state-baseline.json" with {
   type: "json",
@@ -127,6 +131,10 @@ import referralsRecorded from "./fixtures/referrals-baseline.json" with {
 };
 import { readReopenPaymentPageBaseline } from "./fixtures/reopen-payment-page-baseline";
 import reopenPaymentPageRecorded from "./fixtures/reopen-payment-page-baseline.json" with {
+  type: "json",
+};
+import { readReservationInviteesBaseline } from "./fixtures/reservation-invitees-baseline";
+import reservationInviteesRecorded from "./fixtures/reservation-invitees-baseline.json" with {
   type: "json",
 };
 import { readReservationPaymentBaseline } from "./fixtures/reservation-payment-baseline";
@@ -186,6 +194,7 @@ import {
   PayStateRejected,
   ReservationAccessUnavailable,
   ReservationAvailabilityUnavailable,
+  ReservationInvitationUnavailable,
   ReservationPricingUnavailable,
   StandaloneAccessCodeUnavailable,
   WorkspaceCacheTag,
@@ -247,6 +256,8 @@ const baseline: Readonly<Record<string, string>> = {
   ...passesReadsRecorded,
   ...passesCheckoutRecorded,
   ...withdrawalsRecorded,
+  ...reservationInviteesRecorded,
+  ...paymentReturnRecorded,
 };
 
 const requestId = "17";
@@ -3451,6 +3462,27 @@ const successValues = {
     { accessToken: "synthetic-management-access-token" },
   ],
   "EmailPreferences.unsubscribeOneClick": ["withdrawn", "unchanged"],
+  "ReservationInvitees.add": [
+    {
+      result: { status: "added", added: 2 },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    { result: { status: "refused", reason: "capacity" }, invalidated: [] },
+  ],
+  "ReservationInvitees.resend": [
+    {
+      result: { status: "sent", resendAvailableAt: "2026-09-10T08:05:00Z" },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: { status: "cooldown", retryAt: "2026-09-10T08:05:00Z" },
+      invalidated: [],
+    },
+  ],
+  "Checkout.paymentReturnDestination": [
+    { destination: "/reservation/status?order=synthetic-order" },
+    {},
+  ],
 };
 
 const getCallSample = (tag: string) => {
@@ -4401,6 +4433,27 @@ const getCallSample = (tag: string) => {
         request: limitationsRequest,
         rejected: new ReservationAvailabilityUnavailable(),
       };
+    case "ReservationInvitees.add":
+      return {
+        request: {
+          orderId: "synthetic-order",
+          emails: [
+            ["invitee", "example.test"].join(String.fromCharCode(64)),
+            ["guest", "example.test"].join(String.fromCharCode(64)),
+          ],
+        },
+        rejected: new ReservationInvitationUnavailable(),
+      };
+    case "ReservationInvitees.resend":
+      return {
+        request: { orderId: "synthetic-order", inviteeId: "synthetic-invitee" },
+        rejected: new ReservationInvitationUnavailable(),
+      };
+    case "Checkout.paymentReturnDestination":
+      return {
+        request: { orderId: "synthetic-order", passReturnTarget: "native-app" },
+        rejected: new CheckoutStatusUnavailable(),
+      };
     default:
       return {
         request: campaignRequest,
@@ -4458,6 +4511,7 @@ const getSamples = Effect.gen(function* () {
       tag === "Checkout.submitReservation" ||
       tag === "Checkout.continueReservationPayment" ||
       isProtectedRead(tag) ||
+      tag.startsWith("ReservationInvitees.") ||
       tag === "Checkout.reopenPaymentPage" ||
       tag === "Checkout.refreshReservationStatus" ||
       tag === "Checkout.preparePaymentRetry";
@@ -4927,6 +4981,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReopenPaymentPageBaseline;
       } else if (sample.tag === "Checkout.refreshReservationStatus") {
         reader = readCheckoutStatusBaseline;
+      } else if (sample.tag === "Checkout.paymentReturnDestination") {
+        reader = readPaymentReturnBaseline;
+      } else if (sample.tag.startsWith("ReservationInvitees.")) {
+        reader = readReservationInviteesBaseline;
       } else if (sample.tag.startsWith("Checkout.")) {
         reader = readCheckoutBaseline;
       }

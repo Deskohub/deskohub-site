@@ -244,6 +244,14 @@ export const RefreshReservationStatusRequest = Schema.Struct({
   release: Schema.Struct({ seatingMap: Schema.Boolean }),
 });
 
+/** A hosted payment's return, to find the app screen its checkout came from. */
+export const PaymentReturnDestinationRequest = Schema.Struct({
+  orderId: Schema.NonEmptyString,
+  passReturnTarget: Schema.optionalKey(
+    Schema.Literals(["native-app", "web-app"])
+  ),
+});
+
 /** The order's status could not be read, even without refreshing it. */
 export class CheckoutStatusUnavailable extends Schema.TaggedError<CheckoutStatusUnavailable>()(
   "CheckoutStatusUnavailable",
@@ -387,6 +395,13 @@ export class CheckoutRpcs extends RpcGroup.make(
     payload: ClearCheckoutDiscountCodeRequest,
     success: Mutation(Schema.JsonObject),
     error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.paymentReturnDestination", {
+    payload: PaymentReturnDestinationRequest,
+    success: Schema.Struct({
+      destination: Schema.optionalKey(Schema.NonEmptyString),
+    }),
+    error: CheckoutStatusUnavailable,
   }),
   Rpc.make("Checkout.refreshReservationStatus", {
     payload: RefreshReservationStatusRequest,

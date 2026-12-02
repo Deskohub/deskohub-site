@@ -24,6 +24,7 @@ import { PassesCheckoutRpcs } from "./passes-checkout";
 import { ReferralsRpcs } from "./referrals";
 import { ReservationAccessRpcs } from "./reservation-access";
 import { ReservationAvailabilityRpcs } from "./reservation-availability";
+import { ReservationInviteeRpcs } from "./reservation-invitees";
 import { ReservationInvoiceRpcs } from "./reservation-invoice";
 import { ReservationPricingRpcs } from "./reservation-pricing";
 import { WebMcpRpcs } from "./web-mcp";
@@ -57,6 +58,7 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   ReservationPricingRpcs,
   ReservationAccessRpcs,
   ReservationInvoiceRpcs,
+  ReservationInviteeRpcs,
   WebMcpRpcs,
   WithdrawalRpcs
 );

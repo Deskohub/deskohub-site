@@ -1,12 +1,22 @@
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { PaymentReturnTarget } from "@/features/checkout/payment-return-target";
 import { handleCheckoutPaymentReturn } from "./checkout-payment-return-route.server";
+
+// The route builds its in-process lookup from these Layers; each call substitutes them.
+const originalReservations = WorkspaceReservationRepository.Live;
+const originalDatabase = WorkspaceDatabase.Default;
+WorkspaceDatabase.Default = Layer.mock(WorkspaceDatabase, {});
+
+afterAll(() => {
+  WorkspaceReservationRepository.Live = originalReservations;
+  WorkspaceDatabase.Default = originalDatabase;
+});
 
 const invoke = async (
   search = "",
@@ -21,32 +31,30 @@ const invoke = async (
   } = {}
 ) => {
   const lookups: string[] = [];
-  const reservations = Layer.mock(WorkspaceReservationRepository, {
-    findPaymentReturnTarget: (orderId) =>
-      Effect.suspend(() => {
-        lookups.push(orderId);
-        return lookupFails
-          ? Effect.fail(
-              new EffectDrizzleQueryError({
-                query: "select",
-                params: [],
-                cause: new Error("synthetic outage"),
-              })
-            )
-          : Effect.succeed(stored);
-      }),
-  });
+  WorkspaceReservationRepository.Live = Layer.mock(
+    WorkspaceReservationRepository,
+    {
+      findPaymentReturnTarget: (orderId) =>
+        Effect.suspend(() => {
+          lookups.push(orderId);
+          return lookupFails
+            ? Effect.fail(
+                new EffectDrizzleQueryError({
+                  query: "select",
+                  params: [],
+                  cause: new Error("synthetic outage"),
+                })
+              )
+            : Effect.succeed(stored);
+        }),
+    }
+  );
   const response = await handleCheckoutPaymentReturn(
     new Request(
       `https://deskohub.test/en-US/checkout/pay/return/order-id${search}`
     ),
     { params: Promise.resolve(params) }
-  ).pipe(
-    Effect.provide(
-      Layer.merge(reservations, Layer.mock(WorkspaceDatabase, {}))
-    ),
-    Effect.runPromise
-  );
+  ).pipe(Effect.runPromise);
   return { response, lookups };
 };
 
