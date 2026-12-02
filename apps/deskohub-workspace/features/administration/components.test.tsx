@@ -18,8 +18,8 @@ import {
   render,
   within,
 } from "@testing-library/react";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { formatMoney } from "@/shared/money/money";
 import {
   submittedActionInput,

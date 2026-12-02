@@ -57,13 +57,15 @@ export function ProfileFormFooter({
         id="account-profile-feedback"
       >
         {result.data && result.data.status !== "referral-code-unavailable" && (
-          <p className="text-emerald-800">
+          <p className="text-success-ink">
             {isComplete
               ? m.accountCompletionSaved({}, { locale })
               : m.accountProfileSaved({}, { locale })}
           </p>
         )}
-        {failureMessage && <p className="text-red-700">{failureMessage}</p>}
+        {failureMessage && (
+          <p className="text-account-danger">{failureMessage}</p>
+        )}
       </div>
 
       <ProfileFormSubmitButton

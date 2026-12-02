@@ -36,7 +36,7 @@ export default async function WorkspaceEmailPreviewLayout({
   const locale = await getRequestLocale();
 
   return (
-    <main className="min-h-screen bg-[#f4f1ea] px-4 py-10">
+    <main className="min-h-dvh bg-page-warm px-4 py-10">
       <div className="mx-auto max-w-3xl">
         <h1 className="mb-4 font-black text-3xl text-navy-blue tracking-tight">
           {m.emailPreviewTitle({}, { locale })}

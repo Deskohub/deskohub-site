@@ -8,9 +8,9 @@ import {
   getCoworkReservationPath,
   getMeetingRoomReservationPath,
 } from "@/features/reservation/routes";
+import { LanguageLinks } from "@/features/site-chrome/locale-switcher";
 import { Container } from "@/shared/components/container";
 import { GuardedLink as Link } from "@/shared/components/guarded-link";
-import { LanguageLinks } from "@/shared/components/locale-switcher";
 import { type VatStatus, workspaceSiteConstants } from "@/shared/utils";
 
 type PublicSiteFooterProps = {

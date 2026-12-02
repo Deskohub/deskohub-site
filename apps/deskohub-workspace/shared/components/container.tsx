@@ -1,4 +1,4 @@
-import { Slot } from "@radix-ui/react-slot";
+import { Slot } from "@/shared/components/ui/slot";
 import { cn } from "@/shared/utils";
 
 type ContainerProps = React.HTMLAttributes<HTMLDivElement> & {

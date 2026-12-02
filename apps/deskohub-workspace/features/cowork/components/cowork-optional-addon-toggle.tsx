@@ -62,7 +62,7 @@ export function CoworkOptionalAddonToggle({
           htmlFor={formItemId}
         >
           <span className="flex items-center gap-3">
-            <Icon className="h-5 w-5 shrink-0 text-burned-orange" />
+            <Icon className="size-5 shrink-0 text-burned-orange" />
             <FormControl>
               <Switch
                 checked={checked}

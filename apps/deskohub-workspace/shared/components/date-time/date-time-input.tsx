@@ -1,8 +1,9 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { isLocale } from "@deskohub/i18n/paraglide/runtime";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
-import { isLocale, m } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { composeRefs } from "@/shared/utils/compose-refs";
 import {

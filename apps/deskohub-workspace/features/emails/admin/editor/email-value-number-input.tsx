@@ -1,6 +1,6 @@
 "use client";
 
-import { Input } from "@/shared/components/ui/input";
+import { CompactInput } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   EmailFieldProblems,
@@ -39,13 +39,13 @@ export function EmailValueNumberInput({
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input
+      <CompactInput
         id={id}
         type="number"
         inputMode="numeric"
         min={1}
         step={1}
-        className="h-9 min-h-9 w-32 rounded-md px-3 py-1.5 text-sm"
+        className="w-32"
         variant={invalid ? "error" : "default"}
         value={value ?? ""}
         onChange={(event) => onChange(enteredWholeNumber(event.target.value))}

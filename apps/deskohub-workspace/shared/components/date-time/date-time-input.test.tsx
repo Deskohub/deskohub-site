@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
 import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Button } from "@/shared/components/ui/button";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
@@ -118,9 +119,9 @@ describe("DateTimeInput", () => {
             value={value}
           />
           <output>{value}</output>
-          <button onClick={() => setValue("2099-07-01T18:00")} type="button">
+          <Button onClick={() => setValue("2099-07-01T18:00")} type="button">
             Restore
-          </button>
+          </Button>
         </form>
       );
     }
@@ -323,9 +324,9 @@ describe("DateTimeInput", () => {
             timeLabel={timeLabel}
             value={value}
           />
-          <button onClick={() => setValue("2099-07-01T18:00")} type="button">
+          <Button onClick={() => setValue("2099-07-01T18:00")} type="button">
             Restore
-          </button>
+          </Button>
         </form>
       );
     }

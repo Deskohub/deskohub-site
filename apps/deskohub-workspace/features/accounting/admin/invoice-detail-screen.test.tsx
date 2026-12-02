@@ -66,7 +66,7 @@ const { InvoiceSettlement } = await import(
   "@/features/accounting/invoice-settlement"
 );
 const { m } = await import("@/features/administration/i18n");
-const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
 const { InvoiceAdministrationDetailScreen } = await import(
   "./invoice-detail-screen"
 );

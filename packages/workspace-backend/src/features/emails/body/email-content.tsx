@@ -99,7 +99,7 @@ const resolvedValue = (
     return Result.fail(new EmailValueMissing({ name }));
   // A customer value must have the shape publication froze, whatever today's
   // catalogue says; the renderer still checks each use it reads.
-  const frozen = definition["customerShape"];
+  const { customerShape: frozen } = definition;
   const matchesFrozen = Match.valueTags(snapshot, {
     Fallback: () => true,
     Resolved: ({ value }) => {
@@ -411,10 +411,10 @@ const EmailValueRows = ({
   <Section className="mt-4">
     {rows.map((row) => (
       <Row key={row.key}>
-        <Column className="w-[40%] py-1 pr-4 align-top text-[14px] leading-[22px] text-[#6b6e8a]">
+        <Column className="w-[40%] py-1 pr-4 align-top text-ink-subtle text-label">
           {row.label}
         </Column>
-        <Column className="py-1 align-top text-[16px] leading-[25px] text-[#373a59]">
+        <Column className="py-1 align-top text-ink text-value">
           {row.value}
         </Column>
       </Row>
@@ -524,7 +524,7 @@ const listComponent = (
                     <>
                       {records.map((rows, index) => (
                         <Section
-                          className="mt-4 border-t border-[#e6ded2] border-solid"
+                          className="mt-4 border-t border-sand border-solid"
                           // biome-ignore lint/suspicious/noArrayIndexKey: Snapshot items are ordered and may repeat verbatim.
                           key={index}
                         >

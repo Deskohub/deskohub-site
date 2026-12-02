@@ -1,0 +1,49 @@
+/* Booking-area surface tokens (checkout, reservation, cowork, meeting room).
+   Shared site surfaces live in site-surface-theme.css. */
+
+@theme {
+  /* Corner radii of booking fields, tiles and hero frames. */
+  --radius-chip: 0.25rem;
+  --radius-card-lg: 1.75rem;
+  --radius-hero: 2.25rem;
+  --radius-arch: 16rem;
+  --radius-arch-inset: 15.625rem;
+
+  /* Type steps between Tailwind's defaults. */
+  --text-micro: 0.625rem;
+  --text-site-caption: 0.6875rem;
+  --text-title-sm: 1.375rem;
+  --text-title: 1.75rem;
+  --text-hero-title: 2.35rem;
+
+  /* Status roles. */
+  --color-sale-surface: var(--color-purple-100);
+  --color-sale-border: var(--color-purple-300);
+  --color-sale-ring: var(--color-purple-500);
+  --color-sale-ink: var(--color-purple-900);
+  --color-caution-surface: var(--color-amber-100);
+  --color-caution-border: var(--color-amber-600);
+  --color-caution-ink: var(--color-amber-950);
+  --color-failure: var(--color-red-500);
+  --color-failure-ink: var(--color-red-600);
+
+  /* Nexi's own button colour, used when the copy names its button. */
+  /* Dark pass-link surface on the coworking page. */
+  --color-pass-link: #10115a;
+  --color-pass-link-hover: #1c1e66;
+  --color-pass-link-border: #56588b;
+  --color-ember: #dd480a;
+
+  --shadow-tile-hover: 0 18px 44px -28px rgba(0, 2, 79, 0.7);
+  --inset-shadow-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+
+  --container-compact-card: 25rem;
+}
+
+/* Faint blueprint grid behind the meeting-room hero. */
+@utility bg-blueprint-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 3.25rem 3.25rem;
+}

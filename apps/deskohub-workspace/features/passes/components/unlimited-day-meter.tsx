@@ -12,7 +12,7 @@ export function UnlimitedDayMeter({
   return (
     <div
       aria-hidden="true"
-      className="flex gap-[3px]"
+      className="flex gap-0.75"
       style={
         totalDays > unlimitedPassDays
           ? { columnGap: `min(3px, ${40 / totalDays}%)` }

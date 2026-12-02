@@ -13,8 +13,8 @@ import {
   EmptyState,
 } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Badge } from "@/shared/components/ui/badge";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type { AudienceListItem } from "./audience-page-data.server";
 

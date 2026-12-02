@@ -322,7 +322,7 @@ export function AvatarControl({
             : m.accountProfileAvatarRemove({}, { locale })}
         </Button>
       )}
-      <p className="max-w-48 text-xs leading-4 text-[#52647c]">
+      <p className="max-w-48 text-xs leading-4 text-ink-quiet">
         {m.accountProfileAvatarHint({}, { locale })}
       </p>
       <AvatarStatusRegion
@@ -417,7 +417,7 @@ function AvatarStatusRegion({
   return (
     <div aria-live="polite" className="min-h-5 text-sm" role="status">
       {message && (
-        <p className={failed ? "text-red-700" : "text-emerald-800"}>
+        <p className={failed ? "text-account-danger" : "text-success-ink"}>
           {message}
         </p>
       )}

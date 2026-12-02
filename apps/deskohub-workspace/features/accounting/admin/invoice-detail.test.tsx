@@ -40,7 +40,7 @@ const { act, cleanup, fireEvent, render } = await import(
   "@testing-library/react"
 );
 const { m } = await import("@/features/administration/i18n");
-const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
 const { InvoiceDetailActions } = await import("./invoice-detail");
 
 const locale = "cs-CZ";

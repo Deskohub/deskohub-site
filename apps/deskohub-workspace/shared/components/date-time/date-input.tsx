@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { isLocale } from "@deskohub/i18n/paraglide/runtime";
 import { Option } from "effect";
 import { CalendarIcon } from "lucide-react";
 import {
@@ -11,15 +13,15 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { isLocale, m } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { FieldControlButton } from "@/shared/components/ui/field-control-button";
 import { Input } from "@/shared/components/ui/input";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/shared/components/ui/popover";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { composeRefs } from "@/shared/utils/compose-refs";
 import {
@@ -442,10 +444,7 @@ export function DateInput({
     // the text where the cell leaves room for a whole date, on its own row
     // below in a narrow cell, so the text keeps the full width.
     <div
-      className={cn(
-        "@container/date-field flex min-w-0 flex-col gap-2",
-        className
-      )}
+      className={cn("@container/field flex min-w-0 flex-col gap-2", className)}
     >
       <input
         ref={hiddenFieldRef}
@@ -470,7 +469,7 @@ export function DateInput({
           if (!nextOpen) onBlur?.();
         }}
       >
-        <div className="relative @max-[12rem]/date-field:grid @max-[12rem]/date-field:gap-2">
+        <div className="relative @max-[12rem]/field:grid @max-[12rem]/field:gap-2">
           <Input
             ref={composeRefs(fieldRef, ref)}
             id={id}
@@ -486,7 +485,7 @@ export function DateInput({
             aria-label={ariaLabelledBy ? undefined : label}
             aria-labelledby={ariaLabelledBy}
             autoComplete="off"
-            className="pe-12 @max-[12rem]/date-field:px-3"
+            endControl="overlay"
             disabled={disabled}
             onBlur={() => {
               if (typed.commitText()) onBlur?.();
@@ -510,7 +509,7 @@ export function DateInput({
             variant={ariaInvalid || typedError ? "error" : "default"}
           />
           <PopoverTrigger asChild>
-            <button
+            <FieldControlButton
               ref={triggerRef}
               aria-controls={controlsId}
               aria-label={m.dateInputCalendarButtonLabel(
@@ -521,18 +520,17 @@ export function DateInput({
               onFocus={calendarModule.preload}
               onPointerDown={calendarModule.preload}
               onPointerEnter={calendarModule.preload}
-              className="absolute inset-y-1 end-1 flex w-10 cursor-pointer items-center justify-center rounded-[0.85rem] text-burned-orange outline-none transition hover:bg-burned-orange/10 focus-visible:ring-2 focus-visible:ring-burned-orange disabled:cursor-not-allowed disabled:opacity-50 @max-[12rem]/date-field:static @max-[12rem]/date-field:h-10 @max-[12rem]/date-field:w-full @max-[12rem]/date-field:border @max-[12rem]/date-field:border-navy-blue/45 @max-[12rem]/date-field:bg-white"
-              type="button"
             >
-              <CalendarIcon aria-hidden="true" className="h-5 w-5" />
-            </button>
+              <CalendarIcon aria-hidden="true" className="size-5" />
+            </FieldControlButton>
           </PopoverTrigger>
         </div>
         <PopoverContent
           id={calendarId}
           align="end"
           aria-label={label}
-          className="w-auto p-3"
+          className="w-auto"
+          spacing="compact"
           // The calendar focuses the selected day, or today, itself.
           onOpenAutoFocus={(event) => event.preventDefault()}
           onEscapeKeyDown={() => {

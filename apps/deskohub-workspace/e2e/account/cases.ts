@@ -643,17 +643,17 @@ export const makeWorkspaceE2EAccountCases = ({
     id: WorkspaceE2EAccountCaseId,
     execute: (
       context: Parameters<WorkspaceE2EAccountCase["execute"]>[0]
-    ) => Effect.Effect<
-      void | WorkspaceE2EAccountCaseCompletion,
-      WorkspaceE2EError,
-      WorkspaceE2EAccountRequirement
-    >
+    ) =>
+      | Effect.Effect<void, WorkspaceE2EError, WorkspaceE2EAccountRequirement>
+      | Effect.Effect<
+          WorkspaceE2EAccountCaseCompletion,
+          WorkspaceE2EError,
+          WorkspaceE2EAccountRequirement
+        >
   ): WorkspaceE2EAccountCase => ({
     execute: (context) =>
-      execute(context).pipe(
-        Effect.map((completion) =>
-          completion === undefined ? { cleanup: Effect.void } : completion
-        )
+      Effect.map(execute(context), (completion) =>
+        completion === undefined ? { cleanup: Effect.void } : completion
       ),
     id,
     timeoutMs: caseTimeout,

@@ -1,4 +1,4 @@
-import { access } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const appRoot = resolve(import.meta.dir, "..");
@@ -18,8 +18,7 @@ const createBuildPlugin = (posthogHost: string): Bun.BunPlugin => ({
 
     const fileExists = async (path: string) => {
       try {
-        await access(path);
-        return true;
+        return (await stat(path)).isFile();
       } catch {
         return false;
       }

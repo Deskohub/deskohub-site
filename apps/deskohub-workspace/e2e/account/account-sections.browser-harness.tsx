@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { AccountShell } from "@/features/account/components/shell/account-shell";
 import type { AccountSection } from "@/features/account/sections";
 import { m } from "@/features/i18n";
+import { Button } from "@/shared/components/ui/button";
+import { Input } from "@/shared/components/ui/input";
 
 const locale = "en-US" as const;
 const sections = [
@@ -25,7 +27,7 @@ const SectionPanel = ({ section }: { readonly section: AccountSection }) => {
     case "profile":
       return (
         <section data-screen="profile-screen">
-          <input id="account-profile-first-name" />
+          <Input id="account-profile-first-name" />
         </section>
       );
     case "assistants":
@@ -43,9 +45,9 @@ const SectionPanel = ({ section }: { readonly section: AccountSection }) => {
       );
     case "danger":
       return (
-        <button id="delete-account-trigger" type="button">
+        <Button id="delete-account-trigger" type="button">
           Delete account
-        </button>
+        </Button>
       );
     default:
       return null;
@@ -64,7 +66,7 @@ function AccountSectionsHarness() {
         onSectionChange={setActiveSection}
         reservationCount={3}
         signOut={
-          <button type="button">{m.accountSignOut({}, { locale })}</button>
+          <Button type="button">{m.accountSignOut({}, { locale })}</Button>
         }
       >
         {sections.map((section) => (

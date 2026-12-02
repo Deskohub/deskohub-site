@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useWatch } from "react-hook-form";
 import { isLocale, type Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useEmailDraftForm } from "./email-draft-form";
 import { emailEditorProblemsId } from "./email-editor-field-ids";
 import {

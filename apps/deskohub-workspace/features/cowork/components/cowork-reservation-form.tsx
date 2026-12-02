@@ -101,8 +101,8 @@ import {
   FormItem,
   FormMessage,
 } from "@/shared/components/ui/form";
-import { Label } from "@/shared/components/ui/label";
 import { Switch } from "@/shared/components/ui/switch";
+import { UnboxedFormItem } from "@/shared/components/ui/unboxed-form-item";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
@@ -532,7 +532,7 @@ export function CoworkReservationForm({
                           aria-hidden="true"
                           alt=""
                           className={cn(
-                            "absolute top-0 right-0 h-auto w-[280%] max-w-[440px] -translate-y-[25%] object-contain object-right-top @min-[400px]/card:translate-x-0",
+                            "absolute top-0 right-0 h-auto w-[280%] max-w-110 -translate-y-[25%] object-contain object-right-top @min-compact-card/card:translate-x-0",
                             {
                               "open-space": "translate-x-[10%]",
                               "reserved-desk": "translate-x-[20%]",
@@ -613,7 +613,7 @@ export function CoworkReservationForm({
                   aria-live="polite"
                   className="flex items-start gap-2 rounded-2xl border border-dashed border-sunset-yellow/45 bg-sunset-yellow/14 px-4 py-3 text-sm leading-6 text-navy-blue/50"
                 >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-chilean-fire" />
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-chilean-fire" />
                   <span>
                     {m.reservationAvailabilityPartialNotice(
                       {
@@ -757,7 +757,7 @@ function CoworkTierDescription({
 }) {
   return (
     <div
-      className="relative z-10 col-start-1 row-start-3 mb-3 min-h-[5.625rem] max-w-full break-words pt-1 text-sm leading-5 text-navy-blue/70"
+      className="relative z-10 col-start-1 row-start-3 mb-3 min-h-22.5 max-w-full break-words pt-1 text-sm leading-5 text-navy-blue/70"
       {...(!placeholder && {
         "data-cowork-tier-showcase": tier,
         "data-reservation-type-description": tier,
@@ -826,9 +826,9 @@ function CoworkTierPerks({
             >
               <span
                 aria-hidden="true"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-blue/7 text-navy-blue"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-navy-blue/7 text-navy-blue"
               >
-                {PerkIcon && <PerkIcon className="h-4 w-4" focusable="false" />}
+                {PerkIcon && <PerkIcon className="size-4" focusable="false" />}
               </span>
               <span className="min-w-0 break-words">{text}</span>
             </li>
@@ -857,7 +857,7 @@ function CoworkCoffeeAddonField({
       control={control}
       name="coffee"
       render={({ field }) => (
-        <FormItem className="contents" data-cowork-addon-column>
+        <UnboxedFormItem data-cowork-addon-column>
           <CoworkOptionalAddonToggle
             addon="coffee"
             checked={field.value}
@@ -869,7 +869,7 @@ function CoworkCoffeeAddonField({
           >
             <FormMessage />
           </CoworkOptionalAddonToggle>
-        </FormItem>
+        </UnboxedFormItem>
       )}
     />
   );
@@ -928,7 +928,7 @@ function CoworkWorkstationAddonField({
       control={control}
       name="monitorOption"
       render={({ field }) => (
-        <FormItem className="contents" data-cowork-addon-column>
+        <UnboxedFormItem data-cowork-addon-column>
           <CoworkOptionalAddonToggle
             addon="workstation"
             checked={
@@ -971,12 +971,12 @@ function CoworkWorkstationAddonField({
               data-cowork-monitor-options
               className="rounded-3xl border border-aquamarine-green/25 bg-aquamarine-green/8 p-4 md:col-span-2"
             >
-              <Label
+              <span
                 id={monitorSetupLabelId}
-                className="block pt-1 text-sm text-navy-blue/60"
+                className="block pt-1 text-sm font-medium leading-none text-navy-blue/60"
               >
                 {m.reservationMonitorLabel({}, { locale })}
-              </Label>
+              </span>
               <FormControl>
                 <div
                   id={monitorSetupId}
@@ -992,7 +992,7 @@ function CoworkWorkstationAddonField({
                       <label
                         key={option.value}
                         className={cn(
-                          "cursor-pointer rounded-[1.1rem] border p-3 transition hover:-translate-y-0.5 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy-blue",
+                          "cursor-pointer rounded-field border p-3 transition hover:-translate-y-0.5 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy-blue",
                           isDisabled &&
                             "cursor-not-allowed opacity-45 hover:translate-y-0",
                           isSelected
@@ -1040,7 +1040,7 @@ function CoworkWorkstationAddonField({
             </div>
           )}
           <FormMessage className="md:col-span-2" />
-        </FormItem>
+        </UnboxedFormItem>
       )}
     />
   );
@@ -1071,9 +1071,9 @@ function CoworkOvernightStaySwitch({
       name="stay"
       render={({ field }) => (
         <div className="flex shrink-0 items-center gap-2">
-          <Label
+          <label
             className={cn(
-              "sr-only cursor-pointer @md:not-sr-only",
+              "sr-only cursor-pointer text-sm font-medium leading-none @md:not-sr-only",
               field.value === "overnight"
                 ? "text-burned-orange"
                 : "text-navy-blue/72"
@@ -1081,7 +1081,7 @@ function CoworkOvernightStaySwitch({
             htmlFor={switchId}
           >
             {m.coworkReservationStayOvernight({}, { locale })}
-          </Label>
+          </label>
           <Switch
             checked={field.value === "overnight"}
             icon={<Moon />}
@@ -1143,7 +1143,7 @@ function CoworkReservationDateField({
                   data-cowork-overnight-stay-times
                   className="flex items-start gap-1.5"
                 >
-                  <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange" />
+                  <Clock3 className="mt-0.5 size-4 shrink-0 text-burned-orange" />
                   {formatCoworkOvernightStay(field.value, locale)}
                 </span>
               ) : (
@@ -1190,12 +1190,12 @@ export function CoworkReservationFormFallback({
                 key={tier}
               >
                 <div className="col-start-1 col-end-3 row-start-1 mb-2 flex items-start justify-between gap-2">
-                  <p className="min-w-0 flex-1 break-words text-[1.375rem] font-semibold leading-7 lg:text-2xl lg:leading-8">
+                  <p className="min-w-0 flex-1 break-words text-title-sm font-semibold leading-7 lg:text-2xl lg:leading-8">
                     {getWorkspaceProductTierTitle(tier, locale)}
                   </p>
                   <span
                     aria-hidden="true"
-                    className="mt-1 h-6 w-6 shrink-0 rounded-full border-2 border-navy-blue/25 sm:h-7 sm:w-7"
+                    className="mt-1 size-6 shrink-0 rounded-full border-2 border-navy-blue/25 sm:size-7"
                   />
                 </div>
                 {/* Prices load with the form; the copy around them is static. */}
@@ -1264,7 +1264,7 @@ function SkeletonMonitorOptionField() {
         <div className="grid gap-3 sm:grid-cols-3">
           {monitorOptions.map((option) => (
             <div
-              className="rounded-[1.1rem] border border-navy-blue/10 bg-white/75 p-3"
+              className="rounded-field border border-navy-blue/10 bg-white/75 p-3"
               key={option.value}
             >
               <ReservationSkeletonBlock className="h-5 w-16" />

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { isLocale } from "@deskohub/i18n/paraglide/runtime";
 import { Clock } from "lucide-react";
 import {
   type FocusEvent,
@@ -10,9 +12,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { isLocale, m } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Input } from "@/shared/components/ui/input";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { composeRefs } from "@/shared/utils/compose-refs";
 import {
@@ -306,7 +307,7 @@ export function TimeInput({
           // Chromium draws its own clock button. It stays clickable as a
           // transparent hit area under the orange clock, so the field shows one
           // clock.
-          className="relative pe-12 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-y-0 [&::-webkit-calendar-picker-indicator]:end-0 [&::-webkit-calendar-picker-indicator]:m-0 [&::-webkit-calendar-picker-indicator]:h-auto [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+          endControl="native-picker"
           disabled={disabled}
           max={resolveBound(maximum)}
           min={editorMinimum ? formatCanonicalTime(editorMinimum) : undefined}
@@ -321,7 +322,7 @@ export function TimeInput({
         {/* After the field, so the positioned field doesn't paint over it. */}
         <Clock
           aria-hidden="true"
-          className="pointer-events-none absolute end-4 top-1/2 h-5 w-5 -translate-y-1/2 text-burned-orange"
+          className="pointer-events-none absolute end-4 top-1/2 size-5 -translate-y-1/2 text-burned-orange"
         />
       </div>
       <p

@@ -13,9 +13,9 @@ test("runs the auth callback RSC regression in an isolated react-server process"
       "--parallel=1",
       "--timeout",
       "30000",
-      "./features/account/components/auth-callback-rsc-fixture.ts",
+      "./app/[locale]/(site)/(minimal-header)/auth/callback/auth-callback-rsc-fixture.ts",
     ],
-    { cwd: fileURLToPath(new URL("../../..", import.meta.url)) }
+    { cwd: fileURLToPath(new URL("../../../../../..", import.meta.url)) }
   );
 
   const output = `${result.stdout}${result.stderr}`;

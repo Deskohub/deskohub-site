@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -40,10 +41,10 @@ describe("AccountSectionPanel", () => {
   test("uses the supplied heading id, actions, footer, and section attributes", () => {
     const view = render(
       <AccountSectionPanel
-        actions={<button type="button">Edit</button>}
+        actions={<UnstyledButton>Edit</UnstyledButton>}
         data-slot="ignored"
         data-testid="panel"
-        footer={<button type="submit">Save</button>}
+        footer={<UnstyledButton type="submit">Save</UnstyledButton>}
         size="compact"
         title="Delete account"
         titleId="delete-heading"

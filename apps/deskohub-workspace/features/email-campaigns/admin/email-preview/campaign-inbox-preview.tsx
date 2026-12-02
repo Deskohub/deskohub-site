@@ -4,8 +4,8 @@ import { Loader2 } from "lucide-react";
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { campaignLocaleName } from "../sending/campaign-locale-names";
 

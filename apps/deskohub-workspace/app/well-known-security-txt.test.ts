@@ -10,7 +10,7 @@ const connection = mock(() => Promise.resolve());
 mock.module("next/server", () => ({ ...nextServer, connection }));
 
 const { GET } = await import("@/app/.well-known/security.txt/route");
-const { securityTxt } = await import("./security-txt");
+const { securityTxt } = await import("@/features/public-pages/security-txt");
 
 const fields = (body: string) =>
   body

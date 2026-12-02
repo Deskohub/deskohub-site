@@ -34,7 +34,7 @@ export function PassPurchaseOffers({
         {m.passPurchaseOffersHeading({}, { locale })}
       </h2>
       {/* Spans the page edge to edge; the page clips horizontal overflow. */}
-      <hr className="relative left-1/2 mb-8 w-screen -translate-x-1/2 border-0 border-t-2 border-dotted border-[#777caf]" />
+      <hr className="relative left-1/2 mb-8 w-screen -translate-x-1/2 border-0 border-t-2 border-dotted border-pass-divider" />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22.5rem),1fr))] gap-3">
         <EntryPackOfferCard
           href={getEntryPackPurchasePath(locale, draft.tier)}

@@ -18,8 +18,8 @@ export function FounderProfileImage({
 
   return (
     <>
-      <div className="grid h-full place-items-center bg-[linear-gradient(145deg,#00024f,#1a1c71)]">
-        <ImageOff aria-hidden="true" className="h-10 w-10 text-white/45" />
+      <div className="grid h-full place-items-center bg-linear-145 from-founder-photo-from to-founder-photo-to">
+        <ImageOff aria-hidden="true" className="size-10 text-white/45" />
       </div>
       {!hasImageError && (
         <CloudinaryImage

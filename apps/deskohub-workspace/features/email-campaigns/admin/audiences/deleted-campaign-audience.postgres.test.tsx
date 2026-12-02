@@ -12,7 +12,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

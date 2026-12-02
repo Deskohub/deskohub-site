@@ -1,0 +1,69 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Port of outtrue `design-system/semantic-tokens-only`: a class outside the
+// primitives names a raw Tailwind palette step, such as `bg-red-500`.
+
+pattern class_call() {
+  JsCallExpression(callee = r"^(?:cn|cva|clsx|twMerge)$")
+}
+
+pattern class_site() {
+  or { JsxAttribute(name = r"^className$"), class_call() }
+}
+
+pattern class_text() {
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement(),
+    JsLiteralMemberName() as $key where { $key <: r"^[\"'].*" }
+  }
+}
+
+// outtrue reads classes from a `className` value, the arguments of `cn`, `cva`,
+// `clsx` and `twMerge` outside one, and a module constant either one names.
+// Strings compared in a condition (`size === "sm"`) are not classes.
+pattern in_class_site() {
+  $string where {
+    not $string <: within JsBinaryExpression(),
+    or {
+      $string <: within class_site(),
+      $string <: within JsVariableDeclarator(id = $constant, initializer = JsInitializerClause(expression = or {
+        JsStringLiteralExpression(),
+        JsTemplateExpression(),
+        JsArrayExpression(),
+        JsObjectExpression(),
+        TsAsExpression(),
+        TsSatisfiesExpression()
+      })) as $declaration where {
+        not $declaration <: within or { JsFunctionBody(), JsArrowFunctionExpression() },
+        not $string <: within JsCallExpression() as $call where { $call <: within $declaration },
+        $constant <: r"^(\w+)$"($constant_name),
+        $declaration <: within JsModule() as $module where {
+          $module <: contains class_site() as $site where {
+            $site <: contains JsIdentifierExpression(name = $reference) where {
+              $reference <: $constant_name
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+file($name, $body) where {
+  $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
+  not $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
+  $body <: r"(?s).*(?:className|cn|cva|clsx|twMerge).*",
+  $body <: r"(?s).*(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d.*",
+  $body <: contains bubble class_text() as $string where {
+    $string <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?!?-?(?:text|bg|border|border-[xytrblse]|ring|ring-offset|inset-ring|outline|fill|stroke|divide|decoration|shadow|inset-shadow|from|via|to|placeholder|caret|accent)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{1,4}(?:/[^\s\"'`]+)?!?(?:[\s\"'`]|$).*",
+    $string <: in_class_site(),
+    register_diagnostic(
+      span = $string,
+      message = "A class uses a raw palette token, which says nothing about when to use it. Use the semantic variable for this role, or add one.",
+      severity = "error"
+    )
+  }
+}

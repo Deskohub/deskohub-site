@@ -10,7 +10,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { FormProvider, useForm } from "react-hook-form";
 import { isLocale, type Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { Button } from "@/shared/components/ui/button";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { ReusableEmailForm } from "../library/email-library-forms";
 // The harness composes the editor as a host page does: through its concrete modules.
 import type { EmailDraftFormValues } from "./email-draft-form";
@@ -124,7 +125,7 @@ function EmailEditorHarness() {
   const [saved, setSaved] = useState<string>("");
   return (
     <RouteLocaleProvider locale={locale}>
-      <main className="mx-auto max-w-[1400px] p-4">
+      <main className="mx-auto max-w-350 p-4">
         <FormProvider {...form}>
           <form
             onSubmit={form.handleSubmit(
@@ -134,10 +135,10 @@ function EmailEditorHarness() {
           >
             <EmailEditor {...editorProps} />
             <div className="mt-4 flex gap-2">
-              <button type="submit">Save draft</button>
-              <button onClick={() => form.reset(initialDraft)} type="button">
+              <Button type="submit">Save draft</Button>
+              <Button onClick={() => form.reset(initialDraft)} type="button">
                 Reset draft
-              </button>
+              </Button>
             </div>
           </form>
         </FormProvider>
@@ -152,7 +153,7 @@ function EmailEditorHarness() {
 createRoot(mountPoint).render(
   mountPoint.dataset.reusable ? (
     <RouteLocaleProvider locale={locale}>
-      <main className="mx-auto max-w-[1400px] p-4">
+      <main className="mx-auto max-w-350 p-4">
         <ReusableEmailForm
           discounts={discounts}
           draft={initialDraft}

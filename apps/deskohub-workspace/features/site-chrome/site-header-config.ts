@@ -14,7 +14,7 @@ import { getCoworkReservationPath } from "@/features/reservation/routes";
 import {
   createSiteHeaderLinks,
   type DisabledSiteHeaderMenuItems,
-} from "@/shared/components/site-header-links";
+} from "@/features/site-chrome/site-header-links";
 
 export type SiteHeaderAccountEntry = {
   readonly label: string;

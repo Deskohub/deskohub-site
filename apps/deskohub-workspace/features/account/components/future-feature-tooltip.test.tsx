@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { ok } from "node:assert/strict";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { m } from "@/features/i18n";
+import { Button } from "@/shared/components/ui/button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -19,7 +20,7 @@ test.each(["en-US", "cs-CZ"] as const)(
     let activationCount = 0;
     const view = render(
       <FutureFeatureTooltip locale={locale}>
-        <button
+        <Button
           aria-label="Disabled action"
           disabled
           onClick={() => {
@@ -28,7 +29,7 @@ test.each(["en-US", "cs-CZ"] as const)(
           type="button"
         >
           <span aria-hidden="true">Icon</span>
-        </button>
+        </Button>
       </FutureFeatureTooltip>
     );
     const child = view.getByRole("button", { name: "Disabled action" });

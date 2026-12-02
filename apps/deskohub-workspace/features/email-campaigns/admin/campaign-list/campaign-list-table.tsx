@@ -11,9 +11,9 @@ import {
 import { EmptyState } from "@/features/administration/empty-state";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { Badge } from "@/shared/components/ui/badge";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { AutomationStatusBadge } from "../automation/automation-badges";
 import { CampaignPurposeBadge, CampaignStatusBadge } from "./campaign-badges";
 import type { CampaignListItem } from "./campaign-list-page-data.server";

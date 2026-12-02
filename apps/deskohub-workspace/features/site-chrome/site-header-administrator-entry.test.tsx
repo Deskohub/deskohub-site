@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { m } from "@/features/i18n";
-import type { SiteHeaderAdministratorEntry } from "@/shared/components/site-header-config";
+import type { SiteHeaderAdministratorEntry } from "@/features/site-chrome/site-header-config";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

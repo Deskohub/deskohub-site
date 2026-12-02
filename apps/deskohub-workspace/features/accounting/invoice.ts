@@ -8,7 +8,6 @@ export {
   type InvoiceDocument,
   invoiceDocumentSchema,
   isLineItemInvoiceDocument,
-  isManualInvoiceDocument,
   type ManualInvoiceDocument,
   type ReservationInvoiceDocument,
 } from "@deskohub/workspace-backend/features/accounting/invoice-document-schema";

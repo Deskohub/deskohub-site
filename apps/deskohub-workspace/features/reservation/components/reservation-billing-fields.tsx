@@ -146,7 +146,7 @@ export function ReservationBillingFields({
             {invoiceRequested && (
               <section
                 aria-labelledby="reservation-billing-details-heading"
-                className="mt-5 space-y-5 rounded-[1.4rem] border border-navy-blue/10 bg-navy-blue/2.5 p-4 sm:p-5"
+                className="mt-5 space-y-5 rounded-tile border border-navy-blue/10 bg-navy-blue/2.5 p-4 sm:p-5"
               >
                 <h3
                   className="text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72"

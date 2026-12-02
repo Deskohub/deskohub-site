@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
+import { ShapedSkeleton } from "@/shared/components/ui/shaped-skeleton";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { AccountShell, type AccountShellProps } from "./shell/account-shell";
 
@@ -58,10 +59,10 @@ export function AccountContentLoading({ locale }: { readonly locale: Locale }) {
       <span className="sr-only">{m.accountContentLoading({}, { locale })}</span>
       <div aria-busy="true">
         <div aria-hidden="true" className="space-y-4">
-          <Skeleton className="h-8 w-48 rounded-2xl" />
+          <ShapedSkeleton className="h-8 w-48" shape="panel" />
           <Skeleton className="h-4 w-full max-w-xl" />
           <Skeleton className="h-4 w-4/5 max-w-lg" />
-          <Skeleton className="h-12 w-full max-w-md rounded-2xl" />
+          <ShapedSkeleton className="h-12 w-full max-w-md" shape="panel" />
         </div>
       </div>
     </div>
