@@ -165,7 +165,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
         Layer.provide(WorkspaceServerAnalyticsLayer)
       ),
       RequestBudget.Default,
-      Layer.succeed(AgentToolLegacyRequests, "reject")
+      Layer.succeed(AgentToolLegacyRequests, "serve")
     ).pipe(
       Layer.provideMerge(booking),
       Layer.provideMerge(
