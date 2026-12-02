@@ -28,6 +28,7 @@ export async function loadGlobalRelease(
       Effect.provide(WorkspaceFeatureFlagService.Default)
     ),
     {
+      prerender: true,
       complete: { lifetime: "minutes" },
       failure: {
         failureCode: "feature_flags.global_release.load_failed",

@@ -46,7 +46,7 @@ const nextClassificationCache: WorkspaceFeatureFlagClassificationCache = {
       classify,
       // Every source refreshes on the same cadence: a failed refresh serves
       // the last complete classification or the snapshot until the next one.
-      { complete: { lifetime: "publicContent" } }
+      { prerender: true, complete: { lifetime: "publicContent" } }
     );
     return { classified: source !== "none", values };
   },
