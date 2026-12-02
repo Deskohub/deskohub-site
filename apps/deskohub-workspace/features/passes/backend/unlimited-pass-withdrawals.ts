@@ -18,15 +18,10 @@ import {
   ContractCancellationError,
   type WithdrawableContractFamily,
 } from "@/features/withdrawal/withdrawable-contract";
-import type { WithdrawalAssessment } from "@/features/withdrawal/withdrawal-assessment";
-import type { PlainDate } from "@/shared/utils/temporal";
 import { passDayMoveJournal } from "./pass-day-move-journal";
 import { decodePassWithdrawalOrderId } from "./pass-withdrawal-payment";
 
 const kind = "unlimited-pass" as const;
-
-type UnlimitedWithdrawalTerms = WithdrawalAssessment &
-  ({ readonly withdrawable: false } | { readonly accessEndsOn: PlainDate });
 
 export class UnlimitedPassWithdrawals extends Context.Service<
   UnlimitedPassWithdrawals,

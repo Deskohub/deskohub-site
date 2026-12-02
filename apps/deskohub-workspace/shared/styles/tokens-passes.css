@@ -1,0 +1,54 @@
+/* Pass products: the Entry pack ticket, the Unlimited pass card and the
+   pass pages around them. */
+@theme inline {
+  --color-pass-focus: #a3f0d6;
+  --color-pass-divider: #777caf;
+  --color-paper-muted: #fbfaf7;
+
+  --color-pass-entry-ink: #6a270e;
+  --color-pass-entry-detail: #793f25;
+  --color-pass-entry-edge: #d4a17d;
+  --color-pass-entry-seam: #ae6e4c;
+  --color-pass-entry-mark-seam: #aa643c;
+  --color-pass-entry-watermark: #ead8c6;
+  --color-pass-entry-watermark-stub: #1b100a;
+
+  --color-pass-unlimited-base: #761730;
+  --color-pass-unlimited-border: #b06c7d;
+  --color-pass-unlimited-ink: #fff6f8;
+  --color-pass-unlimited-subtle: #fae8ee;
+  --color-pass-unlimited-footer: #ffdae6;
+  --color-pass-unlimited-expiry: #eadce0;
+  --color-pass-unlimited-line: #f5c0d050;
+  --color-pass-unlimited-mark: #fff2f5;
+  --color-pass-unlimited-photo: #f3b8c8;
+  --color-pass-unlimited-photo-border: #efb5cb73;
+  --color-pass-unlimited-photo-stripe: #ffccdc20;
+  --color-pass-unlimited-photo-glow-start: #f3b8c848;
+  --color-pass-unlimited-photo-glow-end: #e5a2c024;
+  --color-pass-foil-start: #ffc2cc;
+  --color-pass-foil-mid: #d999bf;
+  --color-pass-foil-end: #f3d9c6;
+
+  --radius-panel: 2.25rem;
+  --radius-pass-ticket: 10px;
+  --radius-pass-ticket-edge: 11px;
+
+  --shadow-panel-float: 0 44px 140px -54px rgba(0, 2, 79, 0.62);
+  --shadow-pass-unlimited: 0 3px 8px #060a3a22;
+  --drop-shadow-pass-ticket: 0 3px 3px #65371b10;
+
+  --text-pass-hero: 1.75rem;
+  --text-pass-eyebrow: 0.65rem;
+  --text-pass-title: 1.84rem;
+  --text-pass-title-medium: 1.65rem;
+  --text-pass-title-compact: 1.62rem;
+  --text-pass-title-small: 1.4rem;
+  --text-pass-sizes: 1.28rem;
+  --text-pass-sizes-compact: 1.11rem;
+  --text-pass-detail: 0.92rem;
+  --text-pass-action: 0.82rem;
+  --text-pass-fine: 0.74rem;
+  --text-pass-caption: 0.73rem;
+  --text-pass-fine-compact: 0.67rem;
+}
