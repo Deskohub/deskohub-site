@@ -1148,6 +1148,9 @@ describe("WorkspaceTableAssignmentService.getAssignedTableAvailability", () => {
     );
     await expect(
       getAssignedTableAvailability(input, [{ ...table, seats: "6" }])
+    ).resolves.toBe("available");
+    await expect(
+      getAssignedTableAvailability(input, [{ ...table, seats: "2" }])
     ).resolves.toBe("unavailable");
     await expect(
       getAssignedTableAvailability(

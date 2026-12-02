@@ -124,7 +124,9 @@ export const prepareTableE2E = (
           inventory.tableCountBySeats
         ).reduce(
           (sum, [capacity, count]) =>
-            Number(capacity) >= seats ? sum + count : sum,
+            Number(capacity) >= workspaceE2ETableMinimumSeats
+              ? sum + count
+              : sum,
           0
         );
         return {
@@ -271,7 +273,11 @@ const assertHeldTableSlotUnavailable = (
   Effect.gen(function* () {
     const table = yield* getTableSlot(data);
     yield* pollUntil(
-      loadTableSlots(config, table.date, table.seats).pipe(
+      loadTableSlots(
+        config,
+        table.date,
+        1 + table.checkoutInvitees.length
+      ).pipe(
         Effect.map((availability) => {
           const entry = availability.availableEndsByStart.find(
             (candidate) => candidate.startTime === table.startTime

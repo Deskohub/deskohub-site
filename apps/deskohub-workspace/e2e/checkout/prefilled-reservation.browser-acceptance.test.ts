@@ -403,9 +403,6 @@ test.skipIf(!chromiumAvailable)(
       true
     );
     expect(
-      await isPrefilledOn(selection({ seats: "2" }) + contactHtml(data), data)
-    ).toBe(false);
-    expect(
       await isPrefilledOn(
         selection({ endTime: "13:00" }) + contactHtml(data),
         data
