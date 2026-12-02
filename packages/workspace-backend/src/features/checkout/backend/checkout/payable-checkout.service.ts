@@ -12,10 +12,12 @@ import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
 } from "../../../../db/database.service";
+import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos.config";
 import type { SealedStateTokenError } from "../../../../shared/sealed-state";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { findReservationEntryClaim } from "../../../passes/backend/reservation-entry-claim";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
+import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
   decodeOptionalWorkspaceReservation,
   findWorkspaceReservationByIdWithDatabase,
@@ -311,6 +313,22 @@ export class PayableCheckout extends Context.Service<
     Effect.map(WorkspaceDatabase, ({ db }) => payableReservationReads(db))
   );
 }
+
+export const payableCheckoutFromReservations =
+  PayableCheckout.fromReservationReads(WorkspaceReservationRepository);
+
+export const localPayableCheckout = payableCheckoutFromReservations.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      WorkspaceReservationRepository.Live,
+      PaymentAttemptRepository.Default.pipe(
+        Layer.provide(WorkspaceDatabase.Default)
+      ),
+      WorkspaceDotyposLayer,
+      SealedStateKeys.Default
+    )
+  )
+);
 
 /** Whether `deadline` is at or before the current instant. */
 const hasPassed = (deadline: Temporal.Instant) =>

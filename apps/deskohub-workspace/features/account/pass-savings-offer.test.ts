@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type CustomerReservationSummary,
-  groupCustomerReservations,
-} from "@deskohub/workspace-backend/features/account/customer-reservation-history";
+import { groupCustomerReservations } from "@deskohub/workspace-backend/features/account/customer-reservation-history";
 import { Temporal } from "@js-temporal/polyfill";
 import { orderIdSchema } from "@/features/order";
 import type { AccountEntryPack, AccountPasses } from "./account-passes.server";
@@ -10,6 +7,7 @@ import type {
   AccountUnlimitedPass,
   AccountUnlimitedPasses,
 } from "./account-unlimited-passes.server";
+import type { CustomerReservationSummary } from "./contracts";
 import { offersPassSavings } from "./pass-savings-offer";
 
 const now = Temporal.Instant.from("2026-11-22T12:00:00Z");

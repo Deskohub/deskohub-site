@@ -115,6 +115,8 @@ export const httpExchangePolicies: Readonly<
       "mcp-protocol-version",
       "mcp-session-id",
       "origin",
+      // Classifies the caller's agent traffic, as on the Vercel route.
+      "signature-agent",
       "user-agent",
     ]),
     requestHeaderPrefixes: ["mcp-param-"],

@@ -8,6 +8,7 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { CsvColumn } from "@deskohub/workspace-domain/shared/utils/csv-column";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   type PlainDate,
@@ -16,11 +17,11 @@ import {
   temporalInstantToPlainDate,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Match } from "effect";
+import type { Invoice } from "./invoice.repository";
 import {
   type InvoiceDocument,
   isLineItemInvoiceDocument,
 } from "./invoice-document-schema";
-import type { Invoice } from "./invoice-record";
 import {
   getInvoicePaymentStatus,
   getInvoiceSettlement,
@@ -189,3 +190,41 @@ export const getCustomerInvoiceStatusLabel = (
     overdue: m.accountBillingInvoiceStatusOverdue,
     cancelled: m.accountBillingInvoiceStatusCancelled,
   })[status]({}, { locale });
+
+/**
+ * The customer's invoice export, one row per invoice. Dates stay ISO calendar
+ * dates and totals exact decimals, so spreadsheets read them in any locale.
+ */
+export const getCustomerInvoiceCsvColumns = (
+  locale: Locale
+): readonly CsvColumn<CustomerInvoiceSummary>[] => [
+  {
+    header: m.accountBillingInvoiceColumnNumber({}, { locale }),
+    value: (invoice) => invoice.invoiceNumber,
+  },
+  {
+    header: m.accountBillingInvoiceColumnIssueDate({}, { locale }),
+    value: (invoice) => invoice.issuedOn,
+  },
+  {
+    header: m.accountBillingInvoiceColumnDueDate({}, { locale }),
+    value: (invoice) => invoice.dueDate,
+  },
+  {
+    header: m.accountBillingInvoiceColumnTotal({}, { locale }),
+    value: (invoice) => invoice.total.amount,
+  },
+  {
+    header: m.accountBillingInvoiceColumnCurrency({}, { locale }),
+    value: (invoice) => invoice.total.currency,
+  },
+  {
+    header: m.accountBillingInvoiceColumnStatus({}, { locale }),
+    value: (invoice) =>
+      getCustomerInvoiceStatusLabel(getCustomerInvoiceStatus(invoice), locale),
+  },
+  {
+    header: m.accountBillingInvoiceColumnCorrectiveDocument({}, { locale }),
+    value: (invoice) => invoice.cancellation?.correctiveDocumentNumber ?? null,
+  },
+];

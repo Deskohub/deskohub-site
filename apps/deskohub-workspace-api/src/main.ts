@@ -11,11 +11,13 @@ import {
   AdminPassesRpcHandlers,
   AdminPaymentsRpcHandlers,
   AdminReservationsRpcHandlers,
+  AgentToolsGatewayContainer,
   AnalyticsWarehouseRpcHandlers,
   AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
+  CustomerApiGatewayContainer,
   CustomerInvoicesRpcHandlers,
   EdgeGatewayRpcHandlers,
   GalleryRpcHandlers,
@@ -42,6 +44,7 @@ import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcServer } from "effect/rpc";
+import { BundledAgentToolViewDocuments } from "./agent-tool-view-documents";
 import {
   runWorkspaceServer,
   WorkspaceHttpServer,
@@ -98,7 +101,13 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
         WorkspaceRpcSerialization
       )
     ),
-    Layer.provide(WorkspaceBackendLive)
+    Layer.provide(
+      Layer.merge(CustomerApiGatewayContainer, AgentToolsGatewayContainer).pipe(
+        Layer.provideMerge(
+          Layer.merge(WorkspaceBackendLive, BundledAgentToolViewDocuments)
+        )
+      )
+    )
   );
 
 runWorkspaceServer(

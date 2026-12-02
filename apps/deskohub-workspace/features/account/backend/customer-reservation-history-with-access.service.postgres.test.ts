@@ -49,6 +49,7 @@ import {
   customerAccountIdSchema,
 } from "../customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
+import { ReviewSandboxHistory } from "./customer-reservation-history.service";
 import { CustomerReservationHistoryWithAccessService } from "./customer-reservation-history-with-access.service";
 import { ReservationAuthorDirectory } from "./reservation-author-directory.service";
 
@@ -185,7 +186,11 @@ const makeHistory = (input: {
         }),
         access,
         ReviewAccounts.Default.pipe(Layer.provide(testDatabaseLayer())),
-        ReviewSandbox.Default.pipe(Layer.provide(testDatabaseLayer())),
+        ReviewSandboxHistory.FromSandbox.pipe(
+          Layer.provide(
+            ReviewSandbox.Default.pipe(Layer.provide(testDatabaseLayer()))
+          )
+        ),
         ReservationAuthorDirectory.Default.pipe(
           Layer.provide(testDatabaseLayer())
         ),

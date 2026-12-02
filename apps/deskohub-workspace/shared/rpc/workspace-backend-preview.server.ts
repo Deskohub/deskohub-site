@@ -112,6 +112,12 @@ export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
 export const accountBackend = resolveBackend(
   resolveTransport("WORKSPACE_ACCOUNT_TRANSPORT")
 );
+export const customerApiBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CUSTOMER_API_TRANSPORT")
+);
+export const agentToolsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_AGENT_TOOLS_TRANSPORT")
+);
 export const avatarBackend = resolveBackend(
   resolveTransport("WORKSPACE_AVATAR_TRANSPORT")
 );

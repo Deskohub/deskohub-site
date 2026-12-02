@@ -10,7 +10,6 @@ import { BackendService } from "@/shared/backend/backend-service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 
 export {
-  getDotyposReservationAccessTiming,
   type IWorkspaceReservationService,
   type WorkspaceReservationDetails,
   WorkspaceReservationDetailsError,

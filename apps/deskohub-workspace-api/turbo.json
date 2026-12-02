@@ -3,11 +3,19 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "dependsOn": ["$TURBO_EXTENDS$", "^generate"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "^generate",
+        "deskohub-workspace#booking-widget:build"
+      ],
       "outputs": ["dist/workspace-api.mjs"]
     },
     "build:sandbox": {
-      "dependsOn": ["^build", "^generate"],
+      "dependsOn": [
+        "^build",
+        "^generate",
+        "deskohub-workspace#booking-widget:build"
+      ],
       "outputs": ["dist/sandbox.mjs"]
     }
   }

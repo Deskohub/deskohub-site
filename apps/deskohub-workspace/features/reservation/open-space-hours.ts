@@ -1,5 +1,4 @@
 export {
-  getCoworkDayHours,
   getOpenSpaceServiceDay,
   holdsOpenSpaceDay,
   isOpenSpaceDayCutoffReached,

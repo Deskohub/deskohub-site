@@ -1,7 +1,8 @@
 import type { CustomerReservationSettlement } from "@deskohub/workspace-customer-api";
-import type { WorkspaceCoworkProductTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
+import { parseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Option } from "effect";
 import type { RebookingSelection } from "../reservation/backend/booking-selection";
 import type { ReservationOnSiteDetails } from "../reservation/backend/reservation-on-site-details";
@@ -11,13 +12,6 @@ export type CustomerReservationStatus =
   | "confirmed"
   | "pending"
   | "requires-attention";
-
-export type CustomerReservationProduct =
-  | { readonly kind: "cowork"; readonly tier: WorkspaceCoworkProductTier }
-  | { readonly kind: "meeting-room" }
-  | { readonly kind: "office" }
-  | { readonly kind: "table" }
-  | { readonly kind: "other" };
 
 /**
  * The other party of a reservation in the account history: the customer the
@@ -111,10 +105,6 @@ export type CustomerReservationHistory =
         | "link-required"
         | "provider-unavailable";
     };
-
-const parseInstant = Option.liftThrowable((value: string) =>
-  Temporal.Instant.from(value)
-);
 
 /**
  * Groups a customer's reservations for the account history. Cancelled

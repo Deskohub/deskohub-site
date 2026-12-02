@@ -1,3 +1,4 @@
+import type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import type { CheckoutStatusKind } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import { Match, Option } from "effect";
 import type {
@@ -6,7 +7,6 @@ import type {
 } from "../../../db/schema/workspace-reservations";
 import {
   type CustomerReservationHistory,
-  type CustomerReservationProduct,
   type CustomerReservationStatus,
   type CustomerReservationSummary,
   groupCustomerReservations,

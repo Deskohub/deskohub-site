@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AgentToolAdmission } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-admission.service";
 import { prepareBrowserPassQuote } from "@deskohub/workspace-backend/features/agent-tools/browser-pass-preparation";
 import {
   AgentToolError,
@@ -17,7 +18,7 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
-import { AgentToolAdmission } from "./agent-tool-admission.service";
+import { AgentToolFirewallAdmission } from "./agent-tool-firewall-admission";
 import {
   browserPassDenialResponse,
   screenBrowserPassRequest,
@@ -91,7 +92,7 @@ const prepareRemotely = Effect.fnUntraced(function* (
     Effect.catchTag("AgentToolError", (error) =>
       Effect.succeed(refusalResponse(error, input))
     ),
-    Effect.provide(AgentToolAdmission.Default)
+    Effect.provide(AgentToolFirewallAdmission)
   );
   if (admissionRefusal) return admissionRefusal;
 

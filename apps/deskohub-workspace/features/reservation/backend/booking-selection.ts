@@ -3,17 +3,9 @@ import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
 export {
   type BookingSelectionInput,
-  ensureCoworkStayOpen,
-  ensureOfficeOpen,
   getRebookingSelection,
-  getRequestedCoworkTiers,
   getStoredRebookingSelection,
-  isCoworkOfferOpen,
-  type QuoteSelection,
-  type RebookingSelection,
   resolveBookingQuoteSelection,
-  resolveCoworkDates,
   resolveMeetingRoomSelection,
-  resolveOfficeRange,
   type SelectedReservation,
 } from "@deskohub/workspace-backend/features/reservation/backend/booking-selection";

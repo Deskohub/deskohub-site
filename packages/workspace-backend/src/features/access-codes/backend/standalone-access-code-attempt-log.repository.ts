@@ -740,4 +740,6 @@ export class StandaloneAccessCodeAttemptLogRepository extends Context.Service<
       });
     })
   );
+
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

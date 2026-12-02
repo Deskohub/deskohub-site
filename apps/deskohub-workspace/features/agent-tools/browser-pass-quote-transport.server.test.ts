@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import type { AgentToolAdmission as Admission } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-admission.service";
 import type { AnonymousCaller } from "@deskohub/workspace-rpc";
 import {
   WebMcpCustomerUnauthorized,
@@ -9,7 +10,6 @@ import {
   WebMcpUnavailable,
 } from "@deskohub/workspace-rpc/web-mcp";
 import { ConfigProvider, Effect, Layer, type Schema } from "effect";
-import type { AgentToolAdmission as Admission } from "./agent-tool-admission.service";
 
 const quote = {
   family: "cowork",
@@ -71,7 +71,9 @@ mock.module(
   () => ({ ...preparation, prepareBrowserPassQuote: prepareLocal })
 );
 
-const { AgentToolAdmission } = await import("./agent-tool-admission.service");
+const { AgentToolFirewallAdmission } = await import(
+  "./agent-tool-firewall-admission"
+);
 const passRequest = await import("./browser-pass-request");
 mock.module("./browser-pass-request", () => ({
   ...passRequest,
@@ -84,7 +86,7 @@ mock.module("./browser-pass-request", () => ({
       ? Effect.succeed(passRequest.withoutStoring(refusal))
       : serve(accountId).pipe(
           Effect.map(passRequest.withoutStoring),
-          Effect.provide(AgentToolAdmission.Default)
+          Effect.provide(AgentToolFirewallAdmission)
         );
   },
 }));

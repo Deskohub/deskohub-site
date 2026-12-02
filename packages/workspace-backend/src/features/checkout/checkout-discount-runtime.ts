@@ -43,16 +43,22 @@ export const checkoutAccountAuthentication = Layer.effect(
   })
 );
 
-export const checkoutReferralService = ReferralService.withLabels(
-  checkoutDiscountLabels
-).pipe(
-  Layer.provide(
-    CustomerAccountSections.Default.pipe(
-      Layer.provide(CustomerAccountLinkRepository.Default)
-    )
-  ),
-  Layer.provide(CustomerAccountLinkRepository.Default),
-  Layer.provide(checkoutAccountAuthentication)
+/** The checkout's referral service, for the customer `authentication` reads. */
+const referralServiceFor = <E, R>(
+  authentication: Layer.Layer<CustomerAuthentication, E, R>
+) =>
+  ReferralService.withLabels(checkoutDiscountLabels).pipe(
+    Layer.provide(
+      CustomerAccountSections.Default.pipe(
+        Layer.provide(CustomerAccountLinkRepository.Default)
+      )
+    ),
+    Layer.provide(CustomerAccountLinkRepository.Default),
+    Layer.provide(authentication)
+  );
+
+export const checkoutReferralService = referralServiceFor(
+  checkoutAccountAuthentication
 );
 
 const discountProviders = Layer.mergeAll(
@@ -96,8 +102,13 @@ export const checkoutDiscountService = (release: DiscountReleaseGates) =>
     )
   );
 
-export const checkoutDiscountRuntime = (
-  release: DiscountReleaseGates & { readonly referrals: boolean }
+/**
+ * The checkout's pricing and referrals behind `release`, for the customer
+ * `authentication` reads, such as a customer API request's session.
+ */
+export const checkoutDiscountRuntimeFor = <E, R>(
+  release: DiscountReleaseGates & { readonly referrals: boolean },
+  authentication: Layer.Layer<CustomerAuthentication, E, R>
 ) =>
   CheckoutReferralService.Default.pipe(
     Layer.provideMerge(
@@ -106,7 +117,7 @@ export const checkoutDiscountRuntime = (
       )
     ),
     Layer.provideMerge(
-      checkoutReferralService.pipe(
+      referralServiceFor(authentication).pipe(
         Layer.provide(
           Layer.succeed(ReferralRelease, Effect.succeed(release.referrals))
         ),
@@ -115,3 +126,8 @@ export const checkoutDiscountRuntime = (
     ),
     Layer.merge(discountCodeCheckoutContext)
   );
+
+/** The checkout's pricing and referrals behind `release`, for the RPC caller. */
+export const checkoutDiscountRuntime = (
+  release: DiscountReleaseGates & { readonly referrals: boolean }
+) => checkoutDiscountRuntimeFor(release, checkoutAccountAuthentication);

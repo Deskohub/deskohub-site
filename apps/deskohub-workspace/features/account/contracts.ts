@@ -8,13 +8,12 @@ import type { CorrectiveDocumentNumber } from "@/features/accounting/corrective-
 import type { CustomerInvoiceSummary } from "@/features/accounting/customer-invoice";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 
-/*
- * The profile schemas are the customer API's, so the account forms and the
- * mobile app validate a profile identically. A phone typed without a country
- * calling code reads in the default region of the visitor's locale. The forms
- * submit the phone number they read in the page's locale, so an action whose
- * locale has since moved to a saved preference still saves that number.
- */
+export type {
+  CustomerReservationHistory,
+  CustomerReservationParty,
+  CustomerReservationStatus,
+  CustomerReservationSummary,
+} from "@deskohub/workspace-backend/features/account/customer-reservation-history";
 export type {
   CustomerProfile,
   CustomerProfileCompletionInput,
@@ -23,7 +22,15 @@ export type {
   CustomerProfileSave,
   ProfileCompletionReferralOutcome,
 } from "@deskohub/workspace-customer-api";
+export type { CustomerAvatarPresentation } from "@deskohub/workspace-domain/features/account/account-presentation";
 
+/*
+ * The profile schemas are the customer API's, so the account forms and the
+ * mobile app validate a profile identically. A phone typed without a country
+ * calling code reads in the default region of the visitor's locale. The forms
+ * submit the phone number they read in the page's locale, so an action whose
+ * locale has since moved to a saved preference still saves that number.
+ */
 const customerProfileContracts = (locale: Locale) =>
   customerProfileSchemas(defaultPhoneRegion(locale));
 
@@ -46,14 +53,6 @@ export const completeCustomerProfileStandardSchema = (locale: Locale) =>
   Schema.toStandardSchemaV1(completeCustomerProfileSchema(locale), {
     parseOptions: customerInputParseOptions,
   });
-
-export type {
-  CustomerReservationHistory,
-  CustomerReservationParty,
-  CustomerReservationProduct,
-  CustomerReservationStatus,
-  CustomerReservationSummary,
-} from "@deskohub/workspace-backend/features/account/customer-reservation-history";
 
 /**
  * One issued invoice as the account shows it: its facts, the same facts
@@ -90,25 +89,3 @@ export type CustomerInvoiceHistory =
   | { readonly kind: "empty" }
   | { readonly kind: "unavailable" }
   | { readonly kind: "failed" };
-
-export type CustomerAvatarPresentation =
-  | { readonly kind: "hidden" }
-  | {
-      readonly kind: "available";
-      readonly avatar: {
-        readonly url: string;
-        readonly version?: number;
-      } | null;
-      /**
-       * The browser uploads the image straight to the media provider with
-       * signed parameters instead of sending it through the Server Action.
-       */
-      readonly directUpload?: true;
-    };
-
-/**
- * Whether the account page offers deletion: `pending` once it is requested
- * and retryable, `withheld` for a review account or while that can't be
- * ruled out.
- */
-export type AccountDeletion = "offered" | "pending" | "withheld";

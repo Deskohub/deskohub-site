@@ -4,7 +4,7 @@ import { loadGlobalRelease } from "@/features/feature-flags/backend/global-relea
 import { getWorkspaceAlternates, type Locale } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
-import { offersUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal";
+import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
 import { PublishedPublicPagesService } from "@/features/public-pages/backend";
 import {
   decidePublicPageMarkdownReleases,

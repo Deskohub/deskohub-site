@@ -1,4 +1,5 @@
 import { collectSpanMetadata } from "@deskohub/workspace-backend/shared/backend/observability/span-metadata";
+import { workspaceActionDeadline } from "@deskohub/workspace-backend/shared/backend/workspace-action-deadline";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   Cause,
@@ -124,8 +125,7 @@ export interface WorkspaceActionContext<S extends StandardSchemaV1> {
   readonly locale: Locale;
 }
 
-/** The deadline of an action that sets none of its own. */
-export const workspaceActionDeadline = Duration.seconds(45);
+export { workspaceActionDeadline };
 
 /** An action outlived its deadline. */
 class WorkspaceActionTimeout extends Data.TaggedError(

@@ -1,12 +1,12 @@
-import { Layer } from "effect";
-import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
-import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
-import { AdministrationAgentAccess } from "./administration-agent-access";
-import { AdministrationAgentDocuments } from "./administration-agent-documents";
+import { AdministrationAgentAccess } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-access";
+import { AdministrationAgentDocuments } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
 import {
   AdministrationApiClient,
   AdministrationApiTransport,
-} from "./administration-api-client";
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
+import { Layer } from "effect";
+import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
+import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
 import { handleAssistantAdministrationRequest } from "./administration-assistant-api.server";
 
 /**
@@ -16,8 +16,9 @@ import { handleAssistantAdministrationRequest } from "./administration-assistant
  * if the tool call is cancelled after dispatch.
  */
 export const AdministrationAgentToolsLive = Layer.mergeAll(
-  AdministrationAgentAccess.Live,
-  AdministratorAgentAuthorization.Live,
+  AdministrationAgentAccess.Default.pipe(
+    Layer.provideMerge(AdministratorAgentAuthorization.Live)
+  ),
   AdministrationAgentDocuments.Live,
   AdministrationApiClient.Default.pipe(
     Layer.provide(

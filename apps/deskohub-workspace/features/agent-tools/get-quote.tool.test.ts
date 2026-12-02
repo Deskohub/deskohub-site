@@ -19,7 +19,9 @@ const {
   workspaceDateFromToday,
   workspaceInstantToday,
 } = await import("./agent-tools.test-utils");
-const { getQuoteTool } = await import("./get-quote.tool");
+const { getQuoteTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/get-quote.tool"
+);
 const { buildAdvertisedPrice } = await import(
   "@/features/checkout/backend/checkout/advertised-price.server"
 );

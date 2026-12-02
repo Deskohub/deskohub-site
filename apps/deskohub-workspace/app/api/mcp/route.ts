@@ -1,79 +1,40 @@
+import { answerAgentToolsMcp } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-mcp";
 import { RequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAgentAuthorization } from "@/features/account/backend/auth/customer-agent-authorization.service";
-import { AdministrationAgentAccess } from "@/features/administration-agent-tools/administration-agent-access";
 import { AdministrationAgentToolsLive } from "@/features/administration-agent-tools/administration-agent-tools-live";
-import { AgentToolAdmission } from "@/features/agent-tools/agent-tool-admission.service";
-import { identifyAgentToolClient } from "@/features/agent-tools/agent-tool-client";
-import { answerAgentToolMcpRequest } from "@/features/agent-tools/agent-tool-mcp-handler";
-import { readMcpRequest } from "@/features/agent-tools/agent-tool-mcp-messages";
-import {
-  customerAgentCatalog,
-  needsAgentPassCatalog,
-} from "@/features/agent-tools/customer-agent-catalog";
+import { AgentToolFirewallAdmission } from "@/features/agent-tools/agent-tool-firewall-admission";
+import { BundledAgentToolViewDocuments } from "@/features/agent-tools/agent-tool-view-documents";
 import { CustomerAgentToolsLive } from "@/features/agent-tools/customer-agent-tools";
-import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { AgentTrafficAfterResponse } from "@/shared/backend/agent-traffic/agent-traffic-events";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
+import { routeAgentTools } from "@/shared/rpc/agent-tools-gateway.server";
 
 /**
- * The customer MCP server: stateless Streamable HTTP. POST carries every
- * request; GET and DELETE, which only sessions use, are answered with 405.
- * Browsers may call it only from the host serving the request. Every client
- * sees every tool, with the instructions for them, as `customerAgentCatalog`
- * lists them: ChatGPT's `start_reservation` only links the prefilled
- * reservation page. Signed-in
- * tools need a bearer access token from the Workspace OAuth server; a call
- * without a usable one is answered with an OAuth challenge. Each tool call
- * is counted by the caller's agent category.
- *
- * An administrator's agent also sees the administration tools, after the
- * customer tools, when its token carries the administration scope and its
- * account holds the administrator grant at that moment. When the grant
- * can't be checked the request is answered with 503, never with the tools.
+ * The customer MCP server (`answerAgentToolsMcp`): stateless Streamable
+ * HTTP. POST carries every request; GET and DELETE, which only sessions use,
+ * are answered with 405. Browsers may call it only from the host serving the
+ * request. Each tool call is counted by the caller's agent category.
  */
-const handleMcpRequest = defineWorkspaceRoute(
+const handleLocalMcpRequest = defineWorkspaceRoute(
   {
     operation: "agentToolsMcp",
     cancellation: "interrupt-on-disconnect",
     caller: "client",
   },
   (request: Request) =>
-    readMcpRequest(request).pipe(
-      Effect.flatMap((mcpRequest) => {
-        const client = identifyAgentToolClient(mcpRequest);
-        return (
-          needsAgentPassCatalog(mcpRequest)
-            ? CoworkPassesReleaseGate.isOpen
-            : Effect.succeed(false)
-        ).pipe(
-          Effect.flatMap((passes) =>
-            answerAgentToolMcpRequest({
-              ...customerAgentCatalog.forClient(client, passes),
-              // Appended after the customer tools, never adapted per client.
-              callerTools: AdministrationAgentAccess.forCaller,
-              client,
-              request: mcpRequest,
-            })
-          )
-        );
-      }),
-      Effect.catchTag("AdministrationAgentAccessUnavailable", () =>
-        Effect.succeed(
-          new Response(null, {
-            status: 503,
-            headers: { "cache-control": "no-store", "retry-after": "5" },
-          })
-        )
-      ),
+    answerAgentToolsMcp(request).pipe(
       Effect.provide(
         Layer.mergeAll(
           CustomerAgentToolsLive,
           AdministrationAgentToolsLive,
-          AgentToolAdmission.Default,
+          AgentToolFirewallAdmission,
+          AgentTrafficAfterResponse,
+          BundledAgentToolViewDocuments,
           CustomerAgentAuthorization.Default,
           RequestBudget.Live,
           WorkspaceDatabase.Default
@@ -82,6 +43,14 @@ const handleMcpRequest = defineWorkspaceRoute(
       Effect.mapError(WorkspaceRouteFailure.internal("The MCP request failed."))
     )
 );
+
+/**
+ * Serves the request here, or forwards it through the EdgeGateway to the
+ * Workspace API, as `WORKSPACE_AGENT_TOOLS_TRANSPORT` selects. A forwarded
+ * tool call passes the Vercel Firewall's per-IP limit first.
+ */
+const handleMcpRequest = (request: Request) =>
+  routeAgentTools(request, handleLocalMcpRequest);
 
 export {
   handleMcpRequest as DELETE,

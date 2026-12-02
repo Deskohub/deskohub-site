@@ -10,7 +10,9 @@ const {
   makeAgentToolTestServices,
   workspaceDateFromToday,
 } = await import("./agent-tools.test-utils");
-const { listOfferingsTool } = await import("./list-offerings.tool");
+const { listOfferingsTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/list-offerings.tool"
+);
 
 const listOfferings = (
   args: Schema.Json,

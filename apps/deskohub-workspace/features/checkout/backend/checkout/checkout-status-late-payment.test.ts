@@ -128,7 +128,7 @@ const makeHarness = (options: {
   const startRecoveryIfSettled = mock(() =>
     Effect.succeed("recovery_started" as const)
   );
-  const layer = CheckoutStatusService.Default.pipe(
+  const layer = CheckoutStatusService.Configured.pipe(
     Layer.provide(testReservationPaymentWindow()),
     Layer.provide(NoReservationInvitees),
     Layer.provide(observePaymentPagesAs("unknown").layer),

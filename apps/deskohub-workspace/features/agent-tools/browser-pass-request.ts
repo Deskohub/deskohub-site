@@ -10,8 +10,10 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAccountServices } from "@/features/account/backend/customer-account-services";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
+import { AgentTrafficAfterResponse } from "@/shared/backend/agent-traffic/agent-traffic-events";
 import { publicUrl } from "@/shared/deployment/public-origin";
-import { AgentToolAdmission } from "./agent-tool-admission.service";
+import { AgentToolFirewallAdmission } from "./agent-tool-firewall-admission";
+import { BundledAgentToolViewDocuments } from "./agent-tool-view-documents";
 import { CustomerAgentToolsLive } from "./customer-agent-tools";
 
 const browserPassServices = Layer.mergeAll(
@@ -19,7 +21,9 @@ const browserPassServices = Layer.mergeAll(
   CustomerAccountServices.pipe(
     Layer.provideMerge(CustomerAuthentication.Default)
   ),
-  AgentToolAdmission.Default,
+  AgentToolFirewallAdmission,
+  AgentTrafficAfterResponse,
+  BundledAgentToolViewDocuments,
   RequestBudget.Live
 ).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
 

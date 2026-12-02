@@ -25,12 +25,19 @@ const agentTrafficEvents = await import(
 );
 
 const scheduledEvents: AgentTrafficEvent[] = [];
+const recordScheduledEvent = (event: AgentTrafficEvent) =>
+  Effect.sync(() => {
+    scheduledEvents.push(event);
+  });
+const { AgentTrafficEvents } = await import(
+  "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events"
+);
 mock.module("@/shared/backend/agent-traffic/agent-traffic-events", () => ({
   ...agentTrafficEvents,
-  scheduleAgentTrafficEvent: (event: AgentTrafficEvent) =>
-    Effect.sync(() => {
-      scheduledEvents.push(event);
-    }),
+  scheduleAgentTrafficEvent: recordScheduledEvent,
+  AgentTrafficAfterResponse: Layer.succeed(AgentTrafficEvents, {
+    record: recordScheduledEvent,
+  }),
 }));
 
 let rateLimit: { rateLimited: boolean; error?: "not-found" | "blocked" } = {
@@ -231,9 +238,9 @@ const { CoworkPassesReleaseGate } = await import(
 const { CustomerPasses } = await import(
   "@/features/passes/backend/customer-passes.service"
 );
-mock.module("@/features/passes/backend/customer-pass-purchase-layers", () => ({
-  customerPassPurchaseLayers: { agentStart: Layer.empty },
-}));
+const { CustomerPassLayers } = await import(
+  "@deskohub/workspace-backend/features/customer-api/customer-pass-layers"
+);
 const { orderIdSchema } = await import("@/features/order");
 const { buildCoworkReservationQuote } = await import(
   "@/features/checkout/reservation-quote-cowork"
@@ -249,7 +256,7 @@ const { HeldPassNotFound } = await import(
 );
 const { getUnlimitedAccessPath } = await import("@/features/passes/routes");
 const entryPackBooking = await import(
-  "@/features/reservation/backend/entry-pack-booking"
+  "@deskohub/workspace-backend/features/reservation/backend/entry-pack-booking-quote"
 );
 const readPassAccount = CurrentCustomerAccount.pipe(
   Effect.flatMap((account) => account.requireActive)
@@ -337,19 +344,22 @@ const fakeEntryPackAdvertisement = ({
     };
   });
 
-mock.module("@/features/reservation/backend/entry-pack-booking", () => ({
-  ...entryPackBooking,
-  buildEntryPackBookingQuote: fakeEntryPackAdvertisement,
-  buildEntryPackHoldAdvertisement: fakeEntryPackAdvertisement,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/reservation/backend/entry-pack-booking-quote",
+  () => ({
+    ...entryPackBooking,
+    buildEntryPackBookingQuote: fakeEntryPackAdvertisement,
+    buildEntryPackHoldAdvertisement: fakeEntryPackAdvertisement,
+  })
+);
 
 const preparePayStateModule = await import(
-  "@/features/reservation/backend/reservation-booking.service"
+  "@deskohub/workspace-backend/features/reservation/backend/reservation-booking.service"
 );
 /** Every booking the route started, so a test can assert it booked nothing. */
 const bookingCalls: unknown[] = [];
 mock.module(
-  "@/features/reservation/backend/reservation-booking.service",
+  "@deskohub/workspace-backend/features/reservation/backend/reservation-booking.service",
   () => ({
     ...preparePayStateModule,
     prepareWorkspacePayState: (
@@ -373,10 +383,10 @@ mock.module(
 );
 
 const { agentToolLocaleField, defineSignedInAgentTool } = await import(
-  "@/features/agent-tools/agent-tool"
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool"
 );
 const { CurrentCustomerAgentGrant } = await import(
-  "@/features/agent-tools/customer-agent-caller"
+  "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller"
 );
 
 /** A signed-in tool that answers with the grant it runs for. */
@@ -406,19 +416,22 @@ const whoamiTool = defineSignedInAgentTool({
 // Every client is served the catalog's customer tools and `whoami` after
 // them, reading the test services.
 const catalogModule = await import(
-  "@/features/agent-tools/customer-agent-catalog"
+  "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog"
 );
 const { customerAgentCatalog } = catalogModule;
-mock.module("@/features/agent-tools/customer-agent-catalog", () => ({
-  ...catalogModule,
-  customerAgentCatalog: {
-    ...customerAgentCatalog,
-    forClient: (client: AgentToolClient, passes: boolean) => {
-      const served = customerAgentCatalog.forClient(client, passes);
-      return { ...served, tools: [...served.tools, whoamiTool] };
+mock.module(
+  "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog",
+  () => ({
+    ...catalogModule,
+    customerAgentCatalog: {
+      ...customerAgentCatalog,
+      forClient: (client: AgentToolClient, passes: boolean) => {
+        const served = customerAgentCatalog.forClient(client, passes);
+        return { ...served, tools: [...served.tools, whoamiTool] };
+      },
     },
-  },
-}));
+  })
+);
 // Signed-in tools read the grant the route verified, never the account
 // services its token backs.
 mock.module("@/features/agent-tools/customer-agent-tools", () => ({
@@ -431,6 +444,16 @@ mock.module("@/features/agent-tools/customer-agent-tools", () => ({
       })
     ),
     testPassLayer,
+    // The test passes start purchases without any provider.
+    Layer.mock(CustomerPassLayers, {
+      purchases: {
+        begin: Layer.empty,
+        availability: Layer.empty,
+        payment: Layer.empty,
+        reprice: Layer.empty,
+        status: Layer.empty,
+      },
+    }),
     inMemoryCustomerAgentCallServices((grant) => ({
       currentAccount: {
         requireActive: decodeCustomerAccountSession({

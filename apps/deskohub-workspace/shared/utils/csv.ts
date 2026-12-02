@@ -1,13 +1,11 @@
+import type {
+  CsvCell,
+  CsvColumn,
+} from "@deskohub/workspace-domain/shared/utils/csv-column";
 import { Predicate } from "effect";
 import { createDownloadResponse } from "./download-response";
 
-export type CsvCell = string | number | null | undefined;
-
-/** One CSV column: its header and how a row fills its cell. */
-export type CsvColumn<Row> = {
-  readonly header: string;
-  readonly value: (row: Row) => CsvCell;
-};
+export type { CsvCell, CsvColumn };
 
 // Spreadsheets run a cell that starts with one of these as a formula.
 const formulaPrefix = /^[=+\-@\t\r\n]/;

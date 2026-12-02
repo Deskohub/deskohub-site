@@ -75,10 +75,20 @@ const { CustomerProfileService } = await import(
   "@/features/account/backend/customer-profile.service"
 );
 const { agentToolLocaleField, defineSignedInAgentTool } = await import(
-  "./agent-tool"
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool"
 );
-const { AgentToolAdmission } = await import("./agent-tool-admission.service");
-const { answerAgentToolMcpRequest } = await import("./agent-tool-mcp-handler");
+const { AgentToolAdmission } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-admission.service"
+);
+const { answerAgentToolMcpRequest } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-mcp-handler"
+);
+const { AgentToolViewDocuments } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-view"
+);
+const { AgentTrafficEvents } = await import(
+  "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events"
+);
 const { readMcpRequest } = await import("./agent-tool-mcp-messages");
 const { CustomerAgentToolsLive } = await import("./customer-agent-tools");
 
@@ -258,6 +268,8 @@ const answer = (request: Request) =>
         Layer.succeed(AgentToolAdmission, {
           isCallAllowed: () => Effect.succeed(true),
         }),
+        Layer.succeed(AgentTrafficEvents, { record: () => Effect.void }),
+        Layer.succeed(AgentToolViewDocuments, new Map()),
         tokenAuthority,
         makeMemoryRequestBudget().layer,
         WorkspaceDatabase.Default

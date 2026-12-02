@@ -25,6 +25,11 @@ import {
   CustomerAuthentication,
   decodeCustomerAccountSession,
 } from "../customer-authentication.service";
+import {
+  buildCustomerAgentChallenge,
+  type CustomerAgentChallenge,
+  type CustomerAgentChallengeReason,
+} from "./customer-agent-challenge";
 
 /**
  * What a verified agent access token lets the agent do: act for one customer
@@ -90,6 +95,15 @@ export interface CustomerAgentAuthority {
     accountId: CustomerAccountId
   ) => Promise<BetterAuthUser | null>;
 }
+
+/**
+ * The Better Auth reads a host hands to agent authorization, where its own
+ * Better Auth instance is built at startup, as in the API container.
+ */
+export class CustomerAgentTokenAuthority extends Context.Service<
+  CustomerAgentTokenAuthority,
+  CustomerAgentAuthority
+>()("@deskohub-workspace/account/CustomerAgentTokenAuthority") {}
 
 /**
  * Whether Better Auth refused the request itself, such as an unknown token or
@@ -203,6 +217,10 @@ interface ICustomerAgentAuthorization {
   readonly currentUser: (
     accessToken: string
   ) => Effect.Effect<CustomerAccountSession, CustomerAccountAccessError>;
+  /** The OAuth challenge that tells an agent how to get a usable token. */
+  readonly challenge: (
+    reason: CustomerAgentChallengeReason
+  ) => Effect.Effect<CustomerAgentChallenge>;
 }
 
 /**
@@ -224,6 +242,10 @@ export class CustomerAgentAuthorization extends Context.Service<
         authorize(accessToken).pipe(
           Effect.map(({ session }) => session),
           Effect.mapError(toAccessError)
+        ),
+      challenge: (reason) =>
+        buildCustomerAgentChallenge(reason, authority.resource).pipe(
+          Effect.withSpan("customerAgentChallenge")
         ),
     });
   };
