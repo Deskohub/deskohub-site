@@ -35,13 +35,8 @@
   "accountReferralsHowCompound": "Với mỗi người được mời đã đến với chúng tôi trong {duration} qua, bạn được giảm thêm {discount}. Các mức giảm giá được cộng dồn!",
   "accountReferralsHowBenchmark": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "Nghĩa là chỉ cần {count} lượt giới thiệu, bạn đã được giảm hơn {benchmark}!"
       }
@@ -583,9 +578,7 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": [
-        "dayCountPlural"
-      ],
+      "selectors": ["dayCountPlural"],
       "match": {
         "dayCountPlural=other": "Văn phòng riêng - {dayCount} ngày"
       }
@@ -601,13 +594,8 @@
   "reservationOfficeSeatCountLabel": "Bạn cần bao nhiêu chỗ trong văn phòng?",
   "reservationOfficeSeatCountOption": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "{count} chỗ"
       }
@@ -702,13 +690,8 @@
   "reservationTableShortBookingLine": "Bàn nhóm · {duration}",
   "reservationTableDurationHours": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "{count} giờ"
       }
@@ -815,9 +798,7 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": [
-        "dayCountPlural"
-      ],
+      "selectors": ["dayCountPlural"],
       "match": {
         "dayCountPlural=other": "{dayCount} ngày"
       }
@@ -1109,13 +1090,8 @@
   "reservationValidationOfficeMaximumEnd": "Ngày cuối của đặt chỗ không được muộn hơn một tháng kể từ hôm nay.",
   "reservationValidationOfficeMaximumDuration": [
     {
-      "declarations": [
-        "input hours",
-        "local hoursPlural = hours: plural"
-      ],
-      "selectors": [
-        "hoursPlural"
-      ],
+      "declarations": ["input hours", "local hoursPlural = hours: plural"],
+      "selectors": ["hoursPlural"],
       "match": {
         "hoursPlural=other": "Đặt văn phòng không được vượt quá {hours} giờ."
       }
@@ -1128,13 +1104,8 @@
   "reservationSecurityInvalidOrigin": "Không thể xác minh yêu cầu đặt chỗ. Hãy tải lại trang và thử lại.",
   "contactValidationNameMinimum": [
     {
-      "declarations": [
-        "input min",
-        "local minPlural = min: plural"
-      ],
-      "selectors": [
-        "minPlural"
-      ],
+      "declarations": ["input min", "local minPlural = min: plural"],
+      "selectors": ["minPlural"],
       "match": {
         "minPlural=other": "Tên phải có ít nhất {min} ký tự."
       }
@@ -1142,13 +1113,8 @@
   ],
   "contactValidationNameMaximum": [
     {
-      "declarations": [
-        "input max",
-        "local maxPlural = max: plural"
-      ],
-      "selectors": [
-        "maxPlural"
-      ],
+      "declarations": ["input max", "local maxPlural = max: plural"],
+      "selectors": ["maxPlural"],
       "match": {
         "maxPlural=other": "Tên chỉ được có tối đa {max} ký tự."
       }
@@ -1158,13 +1124,8 @@
   "contactValidationEmailInvalid": "Hãy nhập địa chỉ email hợp lệ.",
   "contactValidationEmailMaximum": [
     {
-      "declarations": [
-        "input max",
-        "local maxPlural = max: plural"
-      ],
-      "selectors": [
-        "maxPlural"
-      ],
+      "declarations": ["input max", "local maxPlural = max: plural"],
+      "selectors": ["maxPlural"],
       "match": {
         "maxPlural=other": "Email chỉ được có tối đa {max} ký tự."
       }
@@ -1176,13 +1137,8 @@
   "contactValidationPhoneInvalid": "Hãy nhập số điện thoại hợp lệ. Số theo định dạng quốc tế bắt đầu bằng + luôn được chấp nhận.",
   "contactValidationPhoneMaximum": [
     {
-      "declarations": [
-        "input max",
-        "local maxPlural = max: plural"
-      ],
-      "selectors": [
-        "maxPlural"
-      ],
+      "declarations": ["input max", "local maxPlural = max: plural"],
+      "selectors": ["maxPlural"],
       "match": {
         "maxPlural=other": "Số điện thoại chỉ được có tối đa {max} ký tự."
       }
@@ -1191,13 +1147,8 @@
   "contactValidationPhoneRequired": "Số điện thoại là bắt buộc.",
   "contactValidationMessageMinimum": [
     {
-      "declarations": [
-        "input min",
-        "local minPlural = min: plural"
-      ],
-      "selectors": [
-        "minPlural"
-      ],
+      "declarations": ["input min", "local minPlural = min: plural"],
+      "selectors": ["minPlural"],
       "match": {
         "minPlural=other": "Tin nhắn phải có ít nhất {min} ký tự."
       }
@@ -1205,13 +1156,8 @@
   ],
   "contactValidationMessageMaximum": [
     {
-      "declarations": [
-        "input max",
-        "local maxPlural = max: plural"
-      ],
-      "selectors": [
-        "maxPlural"
-      ],
+      "declarations": ["input max", "local maxPlural = max: plural"],
+      "selectors": ["maxPlural"],
       "match": {
         "maxPlural=other": "Tin nhắn chỉ được có tối đa {max} ký tự."
       }
@@ -1404,13 +1350,8 @@
   "accountReservationOtherProduct": "Đặt chỗ tại Workspace",
   "accountReservationSeats": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "{count} chỗ"
       }
@@ -1643,13 +1584,8 @@
   "bookingWidgetTableSizeRequired": "Hãy chọn kích cỡ bàn được cung cấp.",
   "bookingWidgetDayCountRange": [
     {
-      "declarations": [
-        "input max",
-        "local maxPlural = max: plural"
-      ],
-      "selectors": [
-        "maxPlural"
-      ],
+      "declarations": ["input max", "local maxPlural = max: plural"],
+      "selectors": ["maxPlural"],
       "match": {
         "maxPlural=other": "Hãy chọn từ 1 đến {max} ngày."
       }
@@ -1657,13 +1593,8 @@
   ],
   "bookingWidgetSeatCountRange": [
     {
-      "declarations": [
-        "input max",
-        "local maxPlural = max: plural"
-      ],
-      "selectors": [
-        "maxPlural"
-      ],
+      "declarations": ["input max", "local maxPlural = max: plural"],
+      "selectors": ["maxPlural"],
       "match": {
         "maxPlural=other": "Hãy chọn từ 1 đến {max} chỗ."
       }
@@ -1766,13 +1697,8 @@
   "emailContentOfferValidUntil": "Có hiệu lực đến {date}",
   "emailContentOfferUses": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "{count} lượt dùng"
       }
@@ -1781,13 +1707,8 @@
   "emailPassOfferEntryPackBenefit": "Trả ít hơn cho mỗi lần đến",
   "emailPassOfferUnlimitedBenefit": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "Vào cửa không giới hạn trong {count} ngày"
       }
@@ -1855,9 +1776,7 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": [
-        "maximumPlural"
-      ],
+      "selectors": ["maximumPlural"],
       "match": {
         "maximumPlural=other": "Cả {maximum} chỗ đều đã có người. Hãy xóa bớt một người để thêm người khác."
       }
@@ -1871,9 +1790,7 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": [
-        "maximumPlural"
-      ],
+      "selectors": ["maximumPlural"],
       "match": {
         "maximumPlural=other": "Văn phòng này có {maximum} chỗ. Hãy xóa bớt một người để tiếp tục."
       }
@@ -1882,13 +1799,8 @@
   "officePeoplePriceLabel": "Giá",
   "officePeoplePriceSeatLine": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "{count} người × {seatPrice}"
       }
@@ -2038,13 +1950,8 @@
   "accountUnlimitedAutoRenewalUnavailable": "Không thể tải trạng thái tự động gia hạn. Để dừng tự động gia hạn, hãy gửi email đến <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
-      "declarations": [
-        "input count",
-        "local countPlural = count: plural"
-      ],
-      "selectors": [
-        "countPlural"
-      ],
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
       "match": {
         "countPlural=other": "Còn {count} ngày, tính cả hôm nay"
       }
