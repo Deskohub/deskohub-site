@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -48,6 +48,10 @@ import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with
 };
 import { readAdminReservationsBaseline } from "./fixtures/admin-reservations-baseline";
 import adminReservationsRecorded from "./fixtures/admin-reservations-baseline.json" with {
+  type: "json",
+};
+import { readAnalyticsWarehouseBaseline } from "./fixtures/analytics-warehouse-baseline";
+import analyticsWarehouseRecorded from "./fixtures/analytics-warehouse-baseline.json" with {
   type: "json",
 };
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
@@ -132,6 +136,10 @@ import reservationPaymentRecorded from "./fixtures/reservation-payment-baseline.
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
   type: "json",
 };
+import { readWebMcpBaseline } from "./fixtures/web-mcp-baseline";
+import webMcpRecorded from "./fixtures/web-mcp-baseline.json" with {
+  type: "json",
+};
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import { readWithdrawalsBaseline } from "./fixtures/withdrawals-baseline";
 import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
@@ -188,6 +196,7 @@ import {
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
 import { AccountDataExportUnavailable } from "./src/account-data-export";
+import { DotyposCustomerExportBudgetSpent } from "./src/analytics-warehouse";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
@@ -201,6 +210,7 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { WebMcpCustomerUnauthorized } from "./src/web-mcp";
 import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
@@ -211,6 +221,8 @@ const baseline: Readonly<Record<string, string>> = {
   ...accountDeletionRecorded,
   ...avatarRecorded,
   ...galleryRecorded,
+  ...webMcpRecorded,
+  ...analyticsWarehouseRecorded,
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
@@ -260,6 +272,8 @@ const errorFields = (error: { readonly _tag: string }) => {
     const { _tag, reason, linkReason } = error;
     return { _tag, reason, ...(linkReason && { linkReason }) };
   }
+  if (error instanceof DotyposCustomerExportBudgetSpent)
+    return { _tag: error._tag, retryAfterSeconds: error.retryAfterSeconds };
   if (error instanceof NexiWebhookRefused) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
     return { _tag, failure, eventId, orderId, analytics, publications };
@@ -3153,6 +3167,34 @@ const successValues = {
     { result: "published", invalidated: [] },
     { result: "already-published", invalidated: [] },
   ],
+  "AnalyticsWarehouse.dotyposCustomers": [
+    { results: [], next_cursor: null },
+    {
+      results: [
+        {
+          id: "1001",
+          firstName: "Synthetic",
+          lastName: "Customer",
+          companyName: null,
+          email: null,
+          phone: null,
+          addressLine1: null,
+          addressLine2: null,
+          city: "Prague",
+          zip: null,
+          country: "CZ",
+          birthday: null,
+          _discountGroupId: null,
+          points: "0",
+          tags: ["member"],
+          created: "2026-01-02T03:04:05.000006Z",
+          versionDate: "2026-01-03T03:04:05.000006Z",
+          deleted: false,
+        },
+      ],
+      next_cursor: "synthetic-cursor",
+    },
+  ],
   "Gallery.images": [
     [],
     [
@@ -3169,6 +3211,30 @@ const successValues = {
         context: { custom: { "caption-cs-CZ": "Galerie" } },
       },
     ],
+  ],
+  "WebMcp.prepareQuote": [
+    {
+      _tag: "Quoted",
+      quote: {
+        family: "cowork",
+        total: { amount: 0, currency: "CZK" },
+        regular_price: { amount: 290, currency: "CZK" },
+        discount: { amount: 0, currency: "CZK" },
+        quoted_at: "2026-06-10T08:00:00Z",
+        note: "Synthetic quote note",
+        reservation_url:
+          "https://workspace.example.test/reservation?pass=synthetic",
+        advertised_price_token: "synthetic.iv.ciphertext.tag",
+      },
+    },
+    {
+      _tag: "Refused",
+      error: {
+        code: "invalid_input",
+        field: "date",
+        message: "Synthetic refusal",
+      },
+    },
   ],
   "Checkout.reissuePayState": [
     {
@@ -4290,6 +4356,17 @@ const getCallSample = (tag: string) => {
           publicMessage: "Conflicting publication",
         }),
       };
+    case "AnalyticsWarehouse.dotyposCustomers":
+      return {
+        request: {
+          authorization: Redacted.make("Bearer synthetic-wire-only"),
+          since: "2026-01-01T00:00:00.000Z",
+          cursor: "synthetic-cursor",
+        },
+        rejected: new DotyposCustomerExportBudgetSpent({
+          retryAfterSeconds: 42,
+        }),
+      };
     case "Gallery.images":
       return {
         request: {
@@ -4301,6 +4378,14 @@ const getCallSample = (tag: string) => {
           },
         },
         rejected: new GalleryUnavailable(),
+      };
+    case "WebMcp.prepareQuote":
+      return {
+        request: {
+          input: { family: "cowork", date: "2026-06-11", pass_id: "pass" },
+          release: { coworkPasses: true, overnight: false },
+        },
+        rejected: new WebMcpCustomerUnauthorized(),
       };
     case "ReservationAvailability.tables":
       return {
@@ -4822,8 +4907,12 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
+      } else if (sample.tag.startsWith("AnalyticsWarehouse.")) {
+        reader = readAnalyticsWarehouseBaseline;
       } else if (sample.tag === "Gallery.images") {
         reader = readGalleryBaseline;
+      } else if (sample.tag.startsWith("WebMcp.")) {
+        reader = readWebMcpBaseline;
       } else if (sample.tag === "Checkout.preparePayState") {
         reader = readPreparePayStateBaseline;
       } else if (

@@ -86,6 +86,7 @@ import type {
   AdminReservationRequest,
   AdminReservationRestorationRequest,
 } from "./admin-reservations";
+import type { DotyposCustomerSourceRequest } from "./analytics-warehouse";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
@@ -137,6 +138,7 @@ import type {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
+import type { WebMcpPrepareQuoteRequest } from "./web-mcp";
 import type {
   WithdrawalQuoteRequest,
   WithdrawalRecordRequest,
@@ -879,6 +881,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Mobile.publish", payload)),
       galleryImages: (payload: typeof GalleryImagesRequest.Type) =>
         withBackendFailures(client("Gallery.images", payload)),
+      webMcpPrepareQuote: (payload: typeof WebMcpPrepareQuoteRequest.Type) =>
+        withBackendFailures(client("WebMcp.prepareQuote", payload)),
+      dotyposCustomerSource: (
+        payload: typeof DotyposCustomerSourceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AnalyticsWarehouse.dotyposCustomers", payload)
+        ),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)

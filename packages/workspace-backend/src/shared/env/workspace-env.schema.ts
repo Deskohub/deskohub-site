@@ -194,6 +194,13 @@ const betterAuthSecretsProductionEnvironmentCheck = Schema.makeFilter<{
       ];
 });
 
+/** The PostHog customer source's token, which every host validates alike. */
+export const analyticsWarehouseEnvSchema = Schema.Struct({
+  ANALYTICS_WAREHOUSE_SOURCE_TOKEN: toEnvSchema(
+    Schema.optional(Schema.String.check(Schema.isMinLength(32)))
+  ),
+});
+
 /** The Dotypos connection variables, which every Dotypos host validates alike. */
 export const dotyposEnvSchema = Schema.Struct({
   DOTYPOS_API_TIMEOUT: toEnvSchema(
@@ -308,9 +315,7 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
       Schema.optional(Schema.String.check(Schema.isMinLength(32)))
     ),
     CRON_SECRET: toEnvSchema(Schema.optional(Schema.NonEmptyString)),
-    ANALYTICS_WAREHOUSE_SOURCE_TOKEN: toEnvSchema(
-      Schema.optional(Schema.String.check(Schema.isMinLength(32)))
-    ),
+    ...analyticsWarehouseEnvSchema.fields,
     // Bearer token the release pipeline presents to publish mobile app updates.
     MOBILE_UPDATES_PUBLISH_TOKEN: toEnvSchema(
       Schema.optional(MobileUpdatePublishToken)
