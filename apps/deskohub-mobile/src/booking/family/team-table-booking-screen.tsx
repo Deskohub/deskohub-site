@@ -65,6 +65,7 @@ import { selectionBar } from "./selection-bar";
 import {
   teamTableCapacities,
   teamTableCapacityLabel,
+  teamTableFollowingHourPrice,
   teamTableRateLines,
 } from "./team-table-offerings";
 import { TeamTableTimeField } from "./team-table-time-field";
@@ -372,9 +373,11 @@ function TeamTableSelectionStep({
                 );
               }}
             />
-            <Text variant="hint" style={styles.billingNote}>
-              {m.booking_team_table_billing_note({}, { locale })}
-            </Text>
+            {offering && teamTableFollowingHourPrice(offering).value > 0 && (
+              <Text variant="hint" style={styles.billingNote}>
+                {m.booking_team_table_billing_note({}, { locale })}
+              </Text>
+            )}
             {offering === undefined ? (
               <Notice
                 tone="warning"
