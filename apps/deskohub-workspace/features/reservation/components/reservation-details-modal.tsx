@@ -5,11 +5,11 @@ import type { ReactNode } from "react";
 import { type Locale, m } from "@/features/i18n";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
+import { WideDialogContent } from "@/shared/components/ui/wide-dialog-content";
 
 export function ReservationDetailsModal({
   children,
@@ -27,9 +27,9 @@ export function ReservationDetailsModal({
       }}
       open
     >
-      <DialogContent
+      <WideDialogContent
         aria-describedby="reservation-details-modal-description"
-        locale={locale}
+        closeLabel={m.closeDialogLabel({}, { locale })}
         // Open on the close button, not on the first action in the summary
         // (its withdrawal link).
         onOpenAutoFocus={(event) => {
@@ -43,7 +43,6 @@ export function ReservationDetailsModal({
           event.preventDefault();
           close.focus();
         }}
-        className="max-h-[calc(100dvh-2rem)] max-w-5xl overflow-y-auto p-0 [&>button]:bg-white [&>button]:text-navy-blue [&>button]:shadow-md [&>button]:hover:bg-white/90 [&>button]:hover:text-navy-blue [&>button]:focus-visible:outline-none [&>button]:focus-visible:ring-2 [&>button]:focus-visible:ring-offset-2 [&>button]:focus-visible:ring-offset-navy-blue [&>button]:focus-visible:ring-sunset-yellow"
       >
         <DialogHeader className="sr-only">
           <DialogTitle>
@@ -54,7 +53,7 @@ export function ReservationDetailsModal({
           </DialogDescription>
         </DialogHeader>
         {children}
-      </DialogContent>
+      </WideDialogContent>
     </Dialog>
   );
 }

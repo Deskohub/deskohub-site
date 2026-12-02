@@ -1,3 +1,4 @@
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import "@/shared/polyfills/temporal";
 
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -298,9 +299,9 @@ mock.module(
 
 mock.module("@/features/withdrawal/components/withdrawal-link", () => ({
   WithdrawalLink: ({ contract }: { contract: { kind: string } }) => (
-    <button data-withdrawal-kind={contract.kind} type="button">
+    <UnstyledButton data-withdrawal-kind={contract.kind} type="button">
       Withdraw from contract
-    </button>
+    </UnstyledButton>
   ),
 }));
 

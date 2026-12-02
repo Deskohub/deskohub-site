@@ -515,7 +515,7 @@ function CheckoutStatusFrame({
       className={
         presentation === "modal"
           ? "bg-white p-6 text-navy-blue sm:p-10"
-          : "rounded-[2.25rem] border border-white/55 bg-white/94 p-6 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm sm:p-10"
+          : "rounded-hero border border-white/55 bg-white/94 p-6 text-navy-blue shadow-panel-lg backdrop-blur-sm sm:p-10"
       }
     >
       {children}
@@ -564,7 +564,7 @@ function CheckoutStatusReservationDetails({
 
   return (
     <>
-      <div className="mt-10 rounded-[1.6rem] border border-navy-blue/10 bg-linear-to-br from-white to-aquamarine-green/8 p-5 sm:p-6">
+      <div className="mt-10 rounded-card-lg border border-navy-blue/10 bg-linear-to-br from-white to-aquamarine-green/8 p-5 sm:p-6">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <h2 className="min-w-0 text-xl text-navy-blue">
             {m.checkoutStatusSummaryTitle({}, { locale })}
@@ -630,7 +630,7 @@ function CheckoutStatusReservationDetails({
       </div>
 
       {status.tableMap && (
-        <div className="mt-8 rounded-[1.6rem] border border-navy-blue/10 bg-white/88 p-5 sm:p-6">
+        <div className="mt-8 rounded-card-lg border border-navy-blue/10 bg-white/88 p-5 sm:p-6">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-xl text-navy-blue">
@@ -648,7 +648,7 @@ function CheckoutStatusReservationDetails({
             )}
           </div>
 
-          <div className="mt-5 overflow-hidden rounded-[1.2rem] border border-navy-blue/8 bg-linear-to-br from-aquamarine-green/8 to-white p-3 [&>svg]:h-[min(58vh,28rem)] [&>svg]:min-h-72 [&>svg]:w-full [&_text]:font-bold">
+          <div className="mt-5 overflow-hidden rounded-field border border-navy-blue/8 bg-linear-to-br from-aquamarine-green/8 to-white p-3 [&>svg]:h-[min(58vh,--spacing(112))] [&>svg]:min-h-72 [&>svg]:w-full [&_text]:font-bold">
             <WorkspaceTableMapView
               ariaLabel={m.checkoutStatusTableMapTitle({}, { locale })}
               tableMap={status.tableMap}

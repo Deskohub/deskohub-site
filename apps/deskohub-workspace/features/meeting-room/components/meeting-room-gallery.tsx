@@ -6,7 +6,7 @@ import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
 import type { VenuePhoto } from "@/features/gallery/types/venue-photo";
 import { type Locale, m } from "@/features/i18n";
-import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
+import { ImageTileButton } from "@/shared/components/ui/image-tile-button";
 
 type MeetingRoomGalleryProps = {
   images: readonly VenuePhoto[];
@@ -30,8 +30,8 @@ export function MeetingRoomGallery({
       id="meeting-room-gallery"
     >
       <div className="mx-auto w-full max-w-8xl px-4 py-24 sm:px-6 sm:py-32 lg:px-8 xl:px-14">
-        <div className="mb-14 max-w-[53.75rem] sm:mb-18">
-          <p className="mb-7 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.13em] text-burned-orange-ink">
+        <div className="mb-14 max-w-215 sm:mb-18">
+          <p className="mb-7 font-mono text-caption font-semibold uppercase tracking-[0.13em] text-burned-orange-ink">
             {m.meetingRoomGalleryEyebrow({}, { locale })}
           </p>
           <h2
@@ -50,7 +50,7 @@ export function MeetingRoomGallery({
 
               return (
                 <figure className="m-0 min-w-0" key={image.id}>
-                  <UnstyledButton
+                  <ImageTileButton
                     aria-label={
                       imageName
                         ? m.meetingRoomGalleryOpenImage(
@@ -62,7 +62,7 @@ export function MeetingRoomGallery({
                             { locale }
                           )
                     }
-                    className="group relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-[1.375rem] bg-navy-blue/8 p-0 text-left focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-burned-orange"
+                    className="aspect-4/3 w-full"
                     onClick={() => setLightboxIndex(index)}
                   >
                     <CloudinaryImage
@@ -74,9 +74,9 @@ export function MeetingRoomGallery({
                       source={image.publicId}
                       variant="gallery"
                     />
-                  </UnstyledButton>
+                  </ImageTileButton>
                   {(caption || detail) && (
-                    <figcaption className="flex items-center justify-between gap-5 px-1 pb-2 pt-4 font-mono text-[0.625rem] uppercase tracking-[0.08em]">
+                    <figcaption className="flex items-center justify-between gap-5 px-1 pb-2 pt-4 font-mono text-micro uppercase tracking-[0.08em]">
                       {caption && (
                         <span className="text-burned-orange-ink">
                           {String(index + 1).padStart(2, "0")} / {caption}
@@ -94,7 +94,7 @@ export function MeetingRoomGallery({
             })}
           </div>
         ) : (
-          <div className="grid min-h-64 place-items-center rounded-[1.375rem] border border-dashed border-navy-blue/24 bg-white/28 px-6 text-center text-sm text-navy-blue/62">
+          <div className="grid min-h-64 place-items-center rounded-tile border border-dashed border-navy-blue/24 bg-white/28 px-6 text-center text-sm text-navy-blue/62">
             {m.meetingRoomPhotosComingSoon({}, { locale })}
           </div>
         )}
