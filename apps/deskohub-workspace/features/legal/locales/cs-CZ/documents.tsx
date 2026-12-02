@@ -88,7 +88,7 @@ const termsAndConditionsSections = (
       "5.3 Cena soukromé kanceláře se počítá za každý vybraný den jako denní cena za kancelář plus denní cena za každé potvrzené místo. Cena zasedací místnosti odpovídá vybranému jednohodinovému, čtyřhodinovému nebo celodennímu produktu.",
       "5.4 Slevy se uplatní pouze tehdy, jsou-li uvedeny v souhrnu objednávky. Změní-li se před zahájením platby cena nebo použitelná sleva, Poskytovatel zobrazí nový souhrn a vyžádá nové potvrzení Klienta.",
       "5.5 Cena prostoru pro individuálně sjednanou akci je stanovena v nabídce podle charakteru akce.",
-      "5.6 Cena Týmového stolu závisí na velikosti stolu a uvádí se jako cena za první hodinu a sazba za každou další hodinu. Cena za první hodinu se skládá z pevné složky za Rezervaci a časové složky za čtyři čtvrthodiny. Každá další čtvrthodina stojí čtvrtinu sazby za další hodinu. U Rezervace kratší než jedna hodina se účtuje pevná složka za Rezervaci a její čtvrthodiny, a cena je proto nižší než cena za první hodinu. Káva není v ceně.",
+      "5.6 Cena Týmového stolu se účtuje jednou za rezervaci podle počtu míst u stolu. Za dobu rezervace se nic nepřiplácí. Cena nezahrnuje kávu.",
     ],
   },
   {
@@ -244,7 +244,7 @@ const termsAndConditionsSections = (
       "15.2 Odchylné individuální ujednání má přednost před těmito VOP. Neplatnost nebo neúčinnost jednoho ustanovení nemá vliv na ostatní ustanovení.",
       includesUnlimitedAutoRenewal
         ? "15.3 Toto znění se použije na smlouvy uzavřené ode dne jeho účinnosti. Ustanovení článku 16 o automatickém obnovování platí, pokud je obnovování nabízeno a Klient k němu udělí samostatný souhlas."
-        : "15.3 Tyto VOP nabývají účinnosti dne 1. 12. 2026.",
+        : "15.3 Tyto VOP nabývají účinnosti dne 2. 12. 2026.",
     ],
   },
   ...(includesUnlimitedAutoRenewal ? [unlimitedAutoRenewalSection] : []),
@@ -794,7 +794,7 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "2. prosince 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

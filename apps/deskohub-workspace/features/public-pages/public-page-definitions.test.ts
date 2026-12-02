@@ -92,12 +92,14 @@ describe("public page content dates", () => {
   });
 
   test.each(teamTableLegalPages)(
-    "date %s in every locale by the Team Table revision",
+    "date %s in every locale by its latest Team Table revision",
     (pathname) => {
       for (const locale of locales) {
         expect(
           getPublicPageContentDate(publicPageDefinitions[pathname], locale)
-        ).toBe("2026-12-01");
+        ).toBe(
+          pathname === "/terms-and-conditions" ? "2026-12-02" : "2026-12-01"
+        );
       }
     }
   );

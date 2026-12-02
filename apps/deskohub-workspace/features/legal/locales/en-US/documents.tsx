@@ -89,7 +89,7 @@ const termsAndConditionsSections = (
       "5.3 The private-office price is calculated for each selected day as the daily office price plus the daily price for each confirmed seat. The meeting-room price corresponds to the selected one-hour, four-hour, or whole-day product.",
       "5.4 A discount applies only if shown in the order summary. If the price or an applicable discount changes before payment starts, the Provider will show a new summary and obtain the Client's renewed confirmation.",
       "5.5 The price of an individually arranged event space is stated in the offer according to the nature of the event.",
-      "5.6 The Team Table price depends on the table size and is stated as a price for the first hour and a rate for every following hour. The first-hour price consists of a fixed booking component and a time charge for four 15-minute increments. Each further 15 minutes costs a quarter of the following-hour rate. A Booking shorter than one hour is charged the fixed booking component and its 15-minute increments, so it costs less than the first-hour price. The price excludes coffee.",
+      "5.6 The Team Table price is charged once per booking based on the number of seats at the table. There is no hourly charge. The price excludes coffee.",
     ],
   },
   {
@@ -246,7 +246,7 @@ const termsAndConditionsSections = (
       "15.2 An individual agreement takes precedence over these GTC. If one provision is invalid or ineffective, the remaining provisions are unaffected.",
       includesUnlimitedAutoRenewal
         ? "15.3 This version applies to contracts concluded once it takes effect. The automatic renewal terms in section 16 apply when automatic renewal is offered and the Client separately authorizes it."
-        : "15.3 These GTC become effective on December 1, 2026.",
+        : "15.3 These GTC become effective on December 2, 2026.",
     ],
   },
   ...(includesUnlimitedAutoRenewal ? [unlimitedAutoRenewalSection] : []),
@@ -789,7 +789,7 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "2 December 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

@@ -17,7 +17,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "en-US",
     documentKey: "terms-and-conditions",
-    version: "a92b11c406d051d68cb2dc5e0105a2e455bc77c014df80d65ea453a58fab8450",
+    version: "67c5d2be034d9b9f47799c8437ec7d1f9cf482b031b73fc7b6fb68d04502b415",
   },
   {
     locale: "en-US",
@@ -42,7 +42,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "cs-CZ",
     documentKey: "terms-and-conditions",
-    version: "d70c35eefba833fcc387e33e2462cda75a685129144297b7abb6ae4de8079877",
+    version: "6e8cee170e6b8a2dda94ecba03f1673e16faba541d8b5130e5948f39bf638458",
   },
   {
     locale: "cs-CZ",
@@ -67,7 +67,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "de-DE",
     documentKey: "terms-and-conditions",
-    version: "4ebecd89bc9f0ee1d15713e4473a0237955775a276d249c956be1398522e21de",
+    version: "6e031ee4e7375606f06ffc14aa1c7cb74cfdd6a4289420e532a802af8eec9566",
   },
   {
     locale: "de-DE",
@@ -92,7 +92,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "uk-UA",
     documentKey: "terms-and-conditions",
-    version: "36b61532cbea8ee0a6eed14577a0e02454cc415f9e800c987bd4124e150f7046",
+    version: "0496c9742c18d2bcb7817bef3efb0e82811b7bd8b161193f0a8d88a46ea792d9",
   },
   {
     locale: "uk-UA",
@@ -117,7 +117,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "sk-SK",
     documentKey: "terms-and-conditions",
-    version: "ebd279e1f6947726ee0391b76e3c3fd6bfd321c1c45aef463f94a7bee46115dd",
+    version: "a617bb5a8f847342ff57c8d1b2ab28e125600faf9be98541e461623a51c20112",
   },
   {
     locale: "sk-SK",
@@ -142,7 +142,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "vi-VN",
     documentKey: "terms-and-conditions",
-    version: "0079055244a85e4e879610577e2acda37e438edc5803196a7be8588ae89cc246",
+    version: "a439a51acda7f540626ec60adbee4e16451952c56ab448fdc07753e97d61e835",
   },
   {
     locale: "vi-VN",
@@ -167,7 +167,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "hi-IN",
     documentKey: "terms-and-conditions",
-    version: "2f1bbdceee2ab339eaabd0eae446408eb55a3338f8acd364a9b6fca80f100dac",
+    version: "80d33524a5280aca831e8aa7d9e8d637682734c2656bc0439f1cc9c955a75cf1",
   },
   {
     locale: "hi-IN",
