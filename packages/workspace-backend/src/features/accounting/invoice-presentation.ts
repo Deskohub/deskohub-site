@@ -432,7 +432,9 @@ const getItemLines = (
   document: ReservationInvoiceDocument,
   copy: InvoiceCopy
 ): readonly InvoicePresentationLine[] =>
-  document.quote.items.map((item) => getItemLine(document, copy, item));
+  document.quote.items
+    .filter((item) => item.type !== "table-usage" || item.amount.value !== 0)
+    .map((item) => getItemLine(document, copy, item));
 
 const getItemLine = (
   document: ReservationInvoiceDocument,

@@ -38,7 +38,7 @@ export const agentOfferingSchema = Schema.Struct({
   following_hour_price: Schema.optionalKey(
     agentToolMoneySchema.annotate({
       description:
-        "Team Table only: regular price added for every hour after the first, billed in 15-minute steps.",
+        "Team Table only: additional hourly charge. Zero when the price is fixed per booking.",
     })
   ),
   seat_price: Schema.optionalKey(agentToolMoneySchema),
