@@ -103,6 +103,7 @@ import type {
   RefreshReservationStatusRequest,
   SubmitReservationRequest,
 } from "./checkout";
+import type { ContactSubmissionRequest } from "./contact";
 import type { CustomerInvoiceRequest } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -138,7 +139,10 @@ import type {
   AddReservationInviteesRequest,
   ResendReservationInvitationRequest,
 } from "./reservation-invitees";
-import type { ReservationInvoiceStateRequest } from "./reservation-invoice";
+import type {
+  ReservationInvoiceManageRequest,
+  ReservationInvoiceStateRequest,
+} from "./reservation-invoice";
 import type {
   ReservationAdvertisement,
   ReservationPromotionPreview,
@@ -871,6 +875,11 @@ export const makeWorkspaceRpcClient = () =>
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type
       ) => withBackendFailures(client("ReservationInvoice.state", payload)),
+      manageReservationInvoice: (
+        payload: typeof ReservationInvoiceManageRequest.Type
+      ) => withBackendFailures(client("ReservationInvoice.manage", payload)),
+      submitContact: (payload: typeof ContactSubmissionRequest.Type) =>
+        withBackendFailures(client("Contact.submit", payload)),
       reservationAvailability: (
         payload: typeof ReservationAvailabilityQuery.Type
       ) =>

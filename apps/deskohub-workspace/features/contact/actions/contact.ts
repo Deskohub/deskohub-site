@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Effect, Schema, SchemaIssue } from "effect";
+import { Effect, Layer, Schema, SchemaIssue } from "effect";
 import { ContactService } from "@/features/contact/backend/contact.service";
 import {
   type ContactFormValues,
@@ -10,7 +10,13 @@ import {
 } from "@/features/contact/schemas/contact";
 import { type Locale, m } from "@/features/i18n";
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
+import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { contactBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 
 export type { ContactFormValues } from "@/features/contact/schemas/contact";
 
@@ -63,8 +69,37 @@ const getContactFieldErrors = (issue: Schema.SchemaError["issue"]) => {
   return fieldErrors;
 };
 
+const LocalContactDelivery = ContactService.Default.pipe(
+  Layer.provide(WorkspaceEmailLayer)
+);
+
+/**
+ * Delivers a validated submission locally over `localDelivery` or through
+ * the Workspace backend.
+ */
+const deliverContactSubmission = Effect.fnUntraced(function* (
+  submission: Schema.Schema.Type<ReturnType<typeof createContactSchema>>,
+  locale: Locale,
+  localDelivery: typeof LocalContactDelivery
+) {
+  const { transport, preview } = yield* contactBackend;
+  if (transport === "local") {
+    const service = yield* Effect.provide(ContactService, localDelivery);
+    yield* service.submit(submission, locale);
+    return;
+  }
+  yield* withWorkspaceRpcClient(
+    RequestCaller.public(locale),
+    preview,
+    (client) => client.submitContact(submission)
+  );
+});
+
 export const processContactSubmission = Effect.fn("submitContactForm")(
-  function* ({ locale, submittedValues }: SubmitContactFormInput) {
+  function* (
+    { locale, submittedValues }: SubmitContactFormInput,
+    localDelivery: typeof LocalContactDelivery = LocalContactDelivery
+  ) {
     const botProtection = yield* BotProtectionService;
     // Contact: a verified customer agent may write on the customer's behalf;
     // unverified bots stay rejected.
@@ -106,8 +141,7 @@ export const processContactSubmission = Effect.fn("submitContactForm")(
 
     yield* Effect.logInfo("Workspace contact form validation passed");
 
-    const service = yield* ContactService;
-    yield* service.submit(validation.value, locale);
+    yield* deliverContactSubmission(validation.value, locale, localDelivery);
     yield* Effect.logInfo("Workspace contact form submit completed");
 
     return {

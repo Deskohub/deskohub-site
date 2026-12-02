@@ -266,6 +266,10 @@ export {
   WebhookPaymentAnalytics,
 } from "./checkout";
 export { layerWorkspaceRpcProtocol, makeWorkspaceRpcClient } from "./client";
+export {
+  ContactRpcs,
+  ContactSubmissionUnavailable,
+} from "./contact";
 export { CorrelationId, correlationIdHeader } from "./correlation";
 export {
   CustomerInvoiceNotFound,
@@ -363,6 +367,8 @@ export {
   ReservationInviteesAddition,
 } from "./reservation-invitees";
 export {
+  ReservationInvoiceManageOutcome,
+  ReservationInvoiceManageRequest,
   ReservationInvoiceRpcs,
   ReservationInvoiceUnavailable,
 } from "./reservation-invoice";

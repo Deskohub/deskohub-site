@@ -1,20 +1,11 @@
 "use server";
 
-import {
-  Effect,
-  Layer,
-  Predicate,
-  Schema,
-  SchemaGetter,
-  SchemaParser,
-} from "effect";
+import { Predicate, Schema, SchemaGetter, SchemaParser } from "effect";
 import {
   type ContactFormValues,
   processContactSubmission,
 } from "@/features/contact/actions/contact";
-import { ContactService } from "@/features/contact/backend/contact.service";
 import { locales } from "@/features/i18n";
-import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { defineWorkspaceStateAction } from "@/shared/backend/workspace-action";
 
 const getSubmittedString = (
@@ -71,10 +62,6 @@ const contactFormDataStandardSchema = Schema.toStandardSchemaV1(
   contactFormDataSchema
 );
 
-const ContactActionLive = ContactService.Default.pipe(
-  Layer.provide(WorkspaceEmailLayer)
-);
-
 const submitContactAction = defineWorkspaceStateAction(
   {
     operation: "contact.submit",
@@ -84,7 +71,7 @@ const submitContactAction = defineWorkspaceStateAction(
     processContactSubmission({
       locale: input.locale,
       submittedValues: input.submittedValues,
-    }).pipe(Effect.provide(ContactActionLive))
+    })
 );
 
 // Next must register an async function declared by this "use server" module.

@@ -25,14 +25,10 @@ const runRequest = (
   verifyHuman: () => Effect.Effect<void, BotDetectedError>
 ) => {
   const resendPostOrderInvoice = mock(() => Effect.void);
-  const effect = processPostOrderInvoiceRequest(request).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        BotProtectionServiceMock({ verifyHuman }),
-        Layer.mock(ReservationInvoiceService)({ resendPostOrderInvoice })
-      )
-    )
-  );
+  const effect = processPostOrderInvoiceRequest(
+    request,
+    Layer.mock(ReservationInvoiceService)({ resendPostOrderInvoice })
+  ).pipe(Effect.provide(BotProtectionServiceMock({ verifyHuman })));
   return { effect, resendPostOrderInvoice };
 };
 
