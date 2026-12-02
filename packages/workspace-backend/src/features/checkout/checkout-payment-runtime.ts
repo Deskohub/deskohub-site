@@ -12,6 +12,7 @@ import {
 } from "../../shared/backend/queue/queue-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { makeWorkerPassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
 import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
@@ -387,7 +388,19 @@ export const paymentSettlementRuntime = (input: {
     Effect.gen(function* () {
       const { providers } = yield* getProviderRuntime(input.provider);
       const publisher = collectQueuePublications(input.publications);
-      return orderHandlers(publisher).pipe(
+      const dotyposConfigured = yield* Config.option(
+        Config.String("DOTYPOS_API_URL")
+      );
+      const dotypos =
+        input.provider === "mock" && Option.isNone(dotyposConfigured)
+          ? Layer.empty
+          : ContainerDotypos;
+      return orderHandlers(
+        publisher,
+        input.provider === "mock"
+          ? makeWorkerPassPurchaseOrderPaymentHandler
+          : undefined
+      ).pipe(
         Layer.provide(queueServices(publisher)),
         Layer.provideMerge(PaymentLifecycleRepository.Default),
         Layer.provide(
@@ -404,7 +417,7 @@ export const paymentSettlementRuntime = (input: {
           )
         ),
         Layer.provideMerge(providers),
-        Layer.provide(ContainerDotypos)
+        Layer.provide(dotypos)
       );
     })
   );

@@ -21,14 +21,7 @@ const unavailable = (cause: unknown) =>
     cause,
   });
 
-/**
- * Processes a Nexi notification on the Workspace backend when checkout runs
- * there. The queue messages
- * and analytics it recorded are published here, refused or not, and its
- * cache tags are revalidated. `None` means the backend has no handler for the
- * order's kind and wrote nothing, or that checkout runs locally, so the
- * caller processes it locally.
- */
+/** Publishes the backend's queue and analytics effects for RPC checkout. */
 export const processMockPaymentWebhookOnBackend = Effect.fnUntraced(
   function* (notification: Schema.Json) {
     const { transport, preview } = yield* checkoutBackend;
@@ -58,12 +51,6 @@ export const processMockPaymentWebhookOnBackend = Effect.fnUntraced(
       return Option.some(outcome.mutation.result.result);
     }
     const { failure, eventId, orderId } = outcome.refused;
-    if (failure === "unsupported_order_kind") {
-      yield* Effect.logInfo(
-        "mock payment webhook order kind is processed locally until it moves"
-      );
-      return Option.none();
-    }
     return yield* new MockPaymentWebhookError({
       errorCode: `mock_webhook_${failure}`,
       failure,

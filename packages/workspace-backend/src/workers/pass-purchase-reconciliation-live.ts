@@ -1,17 +1,12 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
-import { CustomerAccountSections } from "../features/account/backend/customer-account-sections";
-import { CustomerAuthentication } from "../features/account/backend/customer-authentication.service";
 import { CustomerEmailLocaleService } from "../features/account/backend/customer-email-locale.service";
 import { AccountingDocumentSnapshots } from "../features/accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../features/accounting/accounting-snapshot-key.service";
 import { AccountingStorage } from "../features/accounting/accounting-storage";
-import { invoiceCancellationNoticesLayer } from "../features/accounting/backend/invoice-cancellation-notice-delivery";
-import { InvoiceEmailDeliveryService } from "../features/accounting/backend/invoice-email-delivery.service";
 import { ReservationInvoiceService } from "../features/accounting/backend/reservation-invoice.service";
 import { InvoiceCancellationService } from "../features/accounting/invoice-cancellation.service";
-import { InvoiceEmailDeliveryRepository } from "../features/accounting/invoice-email-delivery.repository";
 import { passReservationCancellerOver } from "../features/administration/pass-reservation-cancellation";
 import { ReservationAdministrationService } from "../features/administration/reservation-administration.service";
 import { CheckoutAnalyticsLive } from "../features/checkout/backend/analytics/checkout-analytics-live";
@@ -31,10 +26,6 @@ import { WorkspaceTableAssignmentService } from "../features/checkout/backend/re
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../features/feature-flags/backend/workspace-feature-flag.service";
 import { findOrderKind } from "../features/order/backend/order-kind";
-import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
-import { makeEntryPackOrderPaymentHandler } from "../features/passes/backend/entry-pack-order-payment-handler";
-import { passPaymentTerms } from "../features/passes/backend/pass-payment-terms";
-import { makePassPurchaseFulfillment } from "../features/passes/backend/pass-purchase-fulfillment";
 import { PassDayMoves } from "../features/passes/backend/unlimited-pass-day-moves";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../features/reservation/backend/workspace-reservation.repository";
@@ -47,10 +38,17 @@ import { OpenSpaceTableMoves } from "../features/team-table/backend/open-space-t
 import { TeamTableHoldClaims } from "../features/team-table/backend/team-table-hold-claims";
 import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceDotyposLayer } from "../shared/backend/config/dotypos.config";
-import { WorkspaceEmailLayer } from "../shared/backend/config/email.config";
 import { WorkspaceIgloohomeLayer } from "../shared/backend/config/igloohome.config";
 import { ConfiguredCloudTasksPublisher } from "../shared/backend/queue/configured-cloud-tasks-publisher";
 import { SealedStateKeys } from "../shared/sealed-state-keys.service";
+import {
+  cancellationNotices,
+  email,
+  invoiceDelivery,
+  invoiceDeliveryLedger,
+  makeWorkerPassPurchaseOrderPaymentHandler,
+  sections,
+} from "./pass-purchase-order-payment-handler";
 import { WorkerPaymentProviders } from "./payment-provider";
 import { WorkerReservationFulfillmentLive } from "./reservation-fulfillment-live";
 
@@ -59,31 +57,8 @@ const lock = WorkspaceDatabaseAdvisoryLock.Default;
 const reservations = WorkspaceReservationRepository.Default.pipe(
   Layer.provide(database)
 );
-const email = WorkspaceEmailLayer.pipe(
-  Layer.provideMerge(WorkspaceServerAnalyticsLayer)
-);
 const flags = WorkspaceFeatureFlagService.Default.pipe(
   Layer.provide(StandaloneFeatureFlagSourcesLayer)
-);
-const sections = CustomerAccountSections.ForProvidedAuthentication.pipe(
-  Layer.provide(CustomerAuthentication.NoSession)
-);
-
-const invoiceEmailDependencies = Layer.merge(AccountingStorage.Live, email);
-const invoiceDeliveryLedger = InvoiceEmailDeliveryRepository.Default.pipe(
-  Layer.provide(database)
-);
-const cancellationNotices = invoiceCancellationNoticesLayer.pipe(
-  Layer.provide(invoiceEmailDependencies)
-);
-const invoiceDelivery = InvoiceEmailDeliveryService.Default.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      invoiceEmailDependencies,
-      invoiceDeliveryLedger,
-      cancellationNotices
-    )
-  )
 );
 const reservationInvoices = ReservationInvoiceService.Default.pipe(
   Layer.provide(
@@ -178,18 +153,7 @@ const orderPaymentHandlers = Layer.effect(
   Effect.gen(function* () {
     const db = yield* WorkspaceDatabase;
     const reservation = yield* reservationOrderPaymentHandler;
-    const passPurchase = yield* Effect.flatMap(
-      makePassPurchaseFulfillment,
-      makeEntryPackOrderPaymentHandler
-    ).pipe(
-      Effect.provide(
-        passPaymentTerms(
-          CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
-            Layer.provide(StandaloneFeatureFlagSourcesLayer)
-          )
-        )
-      )
-    );
+    const passPurchase = yield* makeWorkerPassPurchaseOrderPaymentHandler;
     return OrderPaymentHandlers.make(
       { reservation, "pass-purchase": passPurchase },
       (orderId) =>

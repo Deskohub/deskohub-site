@@ -398,6 +398,8 @@ const deploy = async (pilot: Pilot) => {
       invokerEmail: string | undefined;
     };
     capabilitySigningVersion?: string;
+    resendWebhookSecretVersion?: string;
+    posthogEmailWebhookSigningSecretVersion?: string;
     emailApiKeyVersion?: string;
   } = {};
   if (frontendOrigin || bypassVersion || invokerEmail) {
@@ -413,6 +415,14 @@ const deploy = async (pilot: Pilot) => {
   if (process.env.PREVIEW_EMAIL_API_KEY_VERSION) {
     optionalSettings.emailApiKeyVersion =
       process.env.PREVIEW_EMAIL_API_KEY_VERSION;
+  }
+  if (process.env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION) {
+    optionalSettings.resendWebhookSecretVersion =
+      process.env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION;
+  }
+  if (process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION) {
+    optionalSettings.posthogEmailWebhookSigningSecretVersion =
+      process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION;
   }
   const candidate = parse(
     PreviewCandidate,

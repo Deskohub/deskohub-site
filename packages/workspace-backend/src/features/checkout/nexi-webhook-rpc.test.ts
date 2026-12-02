@@ -135,6 +135,7 @@ const { OrderPaymentHandlers } = await import(
 
 const syntheticConfig = ConfigProvider.layer(
   ConfigProvider.fromUnknown({
+    WORKSPACE_DEPLOYMENT_STAGE: "preview",
     DOTYPOS_API_URL: "https://dotypos.example.test",
     DOTYPOS_BRANCH_ID: "1",
     DOTYPOS_CLIENT_ID: "synthetic-client",
@@ -147,7 +148,6 @@ const syntheticConfig = ConfigProvider.layer(
 
 // The pool connects lazily; these tests never reach the database.
 const database = Layer.mergeAll(
-  syntheticConfig,
   Layer.effect(
     WorkspaceDatabase,
     Effect.map(databaseClient, WorkspaceDatabase.make)
@@ -172,7 +172,7 @@ const processNotification = (
 ) =>
   Effect.runPromiseExit(
     processNexiWebhookRpc({ notification: { ...payload } }).pipe(
-      Effect.provide(database)
+      Effect.provide(Layer.merge(database, syntheticConfig))
     )
   );
 
@@ -231,44 +231,57 @@ test("refuses a notification that does not decode without writing", async () => 
   expect(webhookWrites).toEqual([]);
 });
 
-test("collects paid fulfillment from the settlement runtime's reservation handler", async () => {
-  const publications: QueuePublication[] = [];
-  const analytics: ICheckoutAnalytics = {
-    paymentStarted: () => Effect.void,
-    paymentCompleted: () => Effect.void,
-    paymentAbandoned: () => Effect.void,
-    paymentFailed: () => Effect.void,
-    reservationStarted: () => Effect.void,
-    reservationAbandoned: () => Effect.void,
-    reservationCompleted: () => Effect.void,
-    reservationFulfilled: () => Effect.void,
-    availabilityResult: () => Effect.void,
-    prePaymentOutcome: () => Effect.void,
-  };
-  const kinds = await Effect.runPromise(
-    Effect.gen(function* () {
-      const handlers = yield* OrderPaymentHandlers;
-      yield* handlers.byKind.reservation?.fulfill(orderId) ?? Effect.void;
-      return Object.keys(handlers.byKind);
-    }).pipe(
-      Effect.provide(
-        paymentSettlementRuntime({
-          provider: "nexi",
-          analytics,
-          publications,
-        }).pipe(Layer.provideMerge(database))
+test.each(["nexi", "mock"] as const)(
+  "collects reservation fulfillment for %s and registers mock pass settlement",
+  async (provider) => {
+    const publications: QueuePublication[] = [];
+    const analytics: ICheckoutAnalytics = {
+      paymentStarted: () => Effect.void,
+      paymentCompleted: () => Effect.void,
+      paymentAbandoned: () => Effect.void,
+      paymentFailed: () => Effect.void,
+      reservationStarted: () => Effect.void,
+      reservationAbandoned: () => Effect.void,
+      reservationCompleted: () => Effect.void,
+      reservationFulfilled: () => Effect.void,
+      availabilityResult: () => Effect.void,
+      prePaymentOutcome: () => Effect.void,
+    };
+    const config =
+      provider === "mock"
+        ? ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              WORKSPACE_DEPLOYMENT_STAGE: "preview",
+            })
+          )
+        : syntheticConfig;
+    const kinds = await Effect.runPromise(
+      Effect.gen(function* () {
+        const handlers = yield* OrderPaymentHandlers;
+        yield* handlers.byKind.reservation?.fulfill(orderId) ?? Effect.void;
+        return Object.keys(handlers.byKind);
+      }).pipe(
+        Effect.provide(
+          paymentSettlementRuntime({
+            provider,
+            analytics,
+            publications,
+          }).pipe(Layer.provideMerge(Layer.merge(database, config)))
+        )
       )
-    )
-  );
+    );
 
-  expect(kinds).toEqual(["reservation"]);
-  expect(publications).toEqual([
-    {
-      topic: "workspace-paid-fulfillment",
-      message: { orderId },
-      options: expect.objectContaining({
-        idempotencyKey: `paid-fulfillment:${orderId}`,
-      }),
-    },
-  ]);
-});
+    expect(kinds).toEqual(
+      provider === "mock" ? ["reservation", "pass-purchase"] : ["reservation"]
+    );
+    expect(publications).toEqual([
+      {
+        topic: "workspace-paid-fulfillment",
+        message: { orderId },
+        options: expect.objectContaining({
+          idempotencyKey: `paid-fulfillment:${orderId}`,
+        }),
+      },
+    ]);
+  }
+);

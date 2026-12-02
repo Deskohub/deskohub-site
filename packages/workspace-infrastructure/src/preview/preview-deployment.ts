@@ -15,6 +15,7 @@ import {
   previewServiceOrigin,
   previewTargetGeneration,
   previewTrafficTag,
+  previewWebhookSecrets,
   previewWorkerTag,
 } from "./preview-services";
 
@@ -124,9 +125,8 @@ const matchesPreviewAuth = (
   service: PreviewServiceReadback,
   target: Candidate
 ) => {
-  const email = service.template?.containers[0]?.env?.find(
-    (item) => item.name === "EMAIL_API_KEY"
-  );
+  const environment = service.template?.containers[0]?.env;
+  const email = environment?.find((item) => item.name === "EMAIL_API_KEY");
   const reference = email?.valueSource?.secretKeyRef;
   return (
     environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
@@ -134,7 +134,14 @@ const matchesPreviewAuth = (
     (target.emailApiKeyVersion
       ? reference?.secret === previewEmailSecret &&
         reference.version === target.emailApiKeyVersion
-      : email === undefined)
+      : email === undefined) &&
+    previewWebhookSecrets(target).every(([name, secret, version]) => {
+      const entry = environment?.find((item) => item.name === name);
+      const binding = entry?.valueSource?.secretKeyRef;
+      return version
+        ? binding?.secret === secret && binding.version === version
+        : entry === undefined;
+    })
   );
 };
 

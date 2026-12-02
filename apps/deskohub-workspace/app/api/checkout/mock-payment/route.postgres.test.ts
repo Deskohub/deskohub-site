@@ -7,12 +7,17 @@ import {
   beforeEach,
   describe,
   expect,
+  mock,
   test,
 } from "bun:test";
 import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  authorizeMockPaymentRpc,
+  decideMockPaymentRpc,
+} from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { ConfigProvider, Effect } from "effect";
 
 import type { WorkspaceDatabase } from "@/db/database.service";
 import { mockPaymentSessions } from "@/db/schema/mock-payment-sessions";
@@ -35,6 +40,47 @@ import { GET, POST } from "./route";
 const database = await createWorkspacePostgresSuiteDatabase(
   "mock_payment_provider"
 );
+
+const preview = await import("@/shared/rpc/workspace-backend-preview.server");
+const localCheckoutBackend = preview.checkoutBackend;
+const rpc = await import("@/shared/rpc/workspace-rpc-client.server");
+let useRpc = false;
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...preview,
+  checkoutBackend: Effect.suspend(() =>
+    useRpc
+      ? Effect.succeed({ transport: "rpc" as const, preview: undefined })
+      : localCheckoutBackend
+  ),
+}));
+type MockPaymentClient = Pick<
+  Effect.Success<
+    ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
+  >,
+  "authorizeMockPayment" | "decideMockPayment"
+>;
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpc,
+  withWorkspaceRpcClient: (
+    _caller: Parameters<typeof rpc.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpc.withWorkspaceRpcClient>[1],
+    run: (client: MockPaymentClient) => unknown
+  ) => {
+    if (!database || !useRpc) throw new Error("Unexpected RPC call.");
+    const backend = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
+      effect.pipe(
+        Effect.provide(database.layer),
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromUnknown({ WORKSPACE_DEPLOYMENT_STAGE: "preview" })
+        )
+      );
+    return run({
+      authorizeMockPayment: (input) => backend(authorizeMockPaymentRpc(input)),
+      decideMockPayment: (input) => backend(decideMockPaymentRpc(input)),
+    });
+  },
+}));
 
 const input: PaymentSessionInput = {
   amount: { value: 30_000, exponent: 2, currency: "CZK" },
@@ -125,6 +171,21 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       submit,
     };
   };
+
+  test("authorizes a hosted page and persists its decision through the RPC handlers", async () => {
+    setDeploymentConfig({ WORKSPACE_PAYMENT_PROVIDER: "mock" });
+    useRpc = true;
+    try {
+      const { session, request, read } = await createSession();
+      expect((await GET(new Request(session.hostedPage))).status).toBe(200);
+      const response = await POST(request("approved"));
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(input.resultUrl);
+      expect(await read()).toMatchObject([{ outcome: "approved" }]);
+    } finally {
+      useRpc = false;
+    }
+  });
 
   test("only authorizes a synthetic E2E checkout inside protected preview", async () => {
     const { adapter, session, request, capability, verify } =

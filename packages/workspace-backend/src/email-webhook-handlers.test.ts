@@ -25,6 +25,8 @@ test("email webhook RPCs verify raw bodies before accessing delivery providers",
       const client = yield* RpcTest.makeClient(EmailWebhookRpcs);
       const request = { id, timestamp, signature, body };
       const ignored = yield* client["EmailWebhooks.receiveResend"](request);
+      const acceptedPostHog =
+        yield* client["EmailWebhooks.receivePostHog"](request);
       const resend = yield* Effect.flip(
         client["EmailWebhooks.receiveResend"]({ ...request, body: body.trim() })
       );
@@ -37,7 +39,7 @@ test("email webhook RPCs verify raw bodies before accessing delivery providers",
       const unreadable = yield* Effect.flip(
         client["EmailWebhooks.receivePostHog"]({ ...request, body: null })
       );
-      return { ignored, resend, posthog, unreadable };
+      return { ignored, acceptedPostHog, resend, posthog, unreadable };
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -68,6 +70,7 @@ test("email webhook RPCs verify raw bodies before accessing delivery providers",
     status: "ignored",
     reason: "unhandled_email_kind",
   });
+  expect(results.acceptedPostHog).toEqual({ status: "not-configured" });
   expect(results.resend).toMatchObject({
     status: 400,
     code: "resend_webhook_verification_failed",

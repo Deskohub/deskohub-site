@@ -2,11 +2,39 @@ import "@/shared/testing/workspace-test-env";
 import "@/shared/testing/deployment-config.test-utils";
 
 import { expect, mock, test } from "bun:test";
+import { MockPaymentWebhookRefused } from "@deskohub/workspace-rpc";
+import { Effect } from "effect";
 import {
   resetDeploymentConfig,
   setDeploymentConfig,
 } from "@/shared/testing/deployment-config.test-utils";
-import { POST } from "./route";
+
+const preview = await import("@/shared/rpc/workspace-backend-preview.server");
+const rpc = await import("@/shared/rpc/workspace-rpc-client.server");
+const processMockPaymentWebhook = mock(() =>
+  Effect.fail(
+    new MockPaymentWebhookRefused({
+      failure: "unsupported_order_kind",
+      analytics: [],
+      publications: [],
+    })
+  )
+);
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...preview,
+  checkoutBackend: Effect.succeed({ transport: "rpc", preview: undefined }),
+}));
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpc,
+  withWorkspaceRpcClient: (
+    _caller: Parameters<typeof rpc.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpc.withWorkspaceRpcClient>[1],
+    run: (client: {
+      processMockPaymentWebhook: typeof processMockPaymentWebhook;
+    }) => unknown
+  ) => run({ processMockPaymentWebhook }),
+}));
+const { POST } = await import("./route");
 
 test.each([
   { VERCEL_ENV: "development", WORKSPACE_PAYMENT_PROVIDER: "nexi" },
@@ -43,3 +71,26 @@ test.each([
     }
   }
 );
+
+test("returns a retryable refusal without falling back from RPC settlement", async () => {
+  setDeploymentConfig({
+    VERCEL_ENV: "preview",
+    WORKSPACE_PAYMENT_PROVIDER: "mock",
+    VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-test-protection",
+  });
+  try {
+    const response = await POST(
+      new Request("https://workspace.example.test/api/webhooks/mock-payment", {
+        method: "POST",
+        body: JSON.stringify({ eventId: "synthetic-mock-event" }),
+      })
+    );
+    expect(processMockPaymentWebhook).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      code: "mock_webhook_unsupported_order_kind",
+    });
+  } finally {
+    resetDeploymentConfig();
+  }
+});

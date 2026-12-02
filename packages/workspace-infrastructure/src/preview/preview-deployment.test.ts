@@ -82,6 +82,57 @@ const readback = (
 const snapshot = (target: PreviewTarget) =>
   new Map(previewRoles.map((role) => [role, readback(role, target)]));
 
+test("pins email webhook secrets to the API preview revision", () => {
+  const target = {
+    ...a,
+    resendWebhookSecretVersion: "13",
+    posthogEmailWebhookSigningSecretVersion: "14",
+  };
+  const names = [
+    "RESEND_WEBHOOK_SECRET",
+    "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+  ];
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      names.includes(name)
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? [
+            {
+              name: "RESEND_WEBHOOK_SECRET",
+              valueSource: {
+                secretKeyRef: {
+                  secret: "workspace-backend-preview-resend-webhook-secret",
+                  version: "13",
+                },
+              },
+            },
+            {
+              name: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+              valueSource: {
+                secretKeyRef: {
+                  secret:
+                    "workspace-backend-preview-posthog-email-webhook-signing-secret",
+                  version: "14",
+                },
+              },
+            },
+          ]
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(previewRevision("api", target)).not.toBe(previewRevision("api", a));
+  expect(() =>
+    versionFromAppliedCandidate(snapshot(target), {
+      ...target,
+      resendWebhookSecretVersion: "15",
+    })
+  ).toThrow("different backend candidate");
+});
+
 test("updates the branch tag from A to B without moving untagged traffic", () => {
   expect(previewTrafficTag("api", a)).toBe(previewTrafficTag("api", b));
   expect(previewWorkerTag(a)).not.toBe(previewWorkerTag(b));

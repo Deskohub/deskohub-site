@@ -70,6 +70,8 @@ export const PreviewCandidate = Schema.Struct({
     Schema.makeFilter((origin) => !origin.includes("-git-"))
   ),
   emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
+  posthogEmailWebhookSigningSecretVersion: Schema.optionalKey(PreviewNumber),
+  resendWebhookSecretVersion: Schema.optionalKey(PreviewNumber),
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
   cacheInvalidation: Schema.optionalKey(
     Schema.Struct({
@@ -110,6 +112,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
         : []),
+      ...previewWebhookEnvironment(target),
     ])
   ).slice(0, 32);
 
@@ -129,6 +132,30 @@ const secretEnvironment = (name: string, secret: string, version: string) => ({
   name,
   valueSource: { secretKeyRef: { secret, version } },
 });
+
+export const previewWebhookSecrets = (
+  target: Pick<
+    PreviewTarget,
+    "resendWebhookSecretVersion" | "posthogEmailWebhookSigningSecretVersion"
+  >
+) =>
+  [
+    [
+      "RESEND_WEBHOOK_SECRET",
+      "workspace-backend-preview-resend-webhook-secret",
+      target.resendWebhookSecretVersion,
+    ],
+    [
+      "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+      "workspace-backend-preview-posthog-email-webhook-signing-secret",
+      target.posthogEmailWebhookSigningSecretVersion,
+    ],
+  ] as const;
+
+const previewWebhookEnvironment = (target: PreviewTarget) =>
+  previewWebhookSecrets(target).flatMap(([name, secret, version]) =>
+    version ? [secretEnvironment(name, secret, version)] : []
+  );
 
 const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
@@ -195,6 +222,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   ...(role === "api"
     ? [
         { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...previewWebhookEnvironment(target),
         ...(target.emailApiKeyVersion
           ? [
               secretEnvironment(

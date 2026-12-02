@@ -152,6 +152,32 @@ test("binds each provisioned worker secret at its pinned version", async () => {
   ]);
 });
 
+test("binds versioned email webhook secrets only to the API", async () => {
+  const config = await Effect.runPromise(
+    productionStackConfig({
+      ...inputs,
+      optionalSecretVersions: {
+        RESEND_WEBHOOK_SECRET: "13",
+        POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET: "14",
+      },
+    })
+  );
+  expect(JSON.parse(config).secrets.slice(0, 2)).toEqual([
+    {
+      consumers: ["api"],
+      environmentVariable: "RESEND_WEBHOOK_SECRET",
+      secretId: "workspace-resend-webhook-secret",
+      version: "13",
+    },
+    {
+      consumers: ["api"],
+      environmentVariable: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+      secretId: "workspace-posthog-email-webhook-signing-secret",
+      version: "14",
+    },
+  ]);
+});
+
 test("binds the active accounting snapshot key under its ID-named variable", async () => {
   const config = JSON.parse(
     await Effect.runPromise(
