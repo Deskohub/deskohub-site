@@ -1,6 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { Clock, Effect } from "effect";
-import { WorkspaceClockLive } from "./workspace-clock";
+import {
+  WorkspaceClockLive,
+  WorkspacePrerenderClockLive,
+} from "./workspace-clock";
 
 /** Runs `effect` while any read of `Date.now()` throws, as a prerender does. */
 const withoutDateNow = async <A>(effect: Effect.Effect<A>) => {
@@ -22,6 +25,15 @@ describe("WorkspaceClockLive", () => {
     );
 
     expect(await withoutDateNow(traced)).toBe("done");
+  });
+
+  test("reads epoch milliseconds without Date.now()", async () => {
+    const before = Date.now();
+    const millis = await withoutDateNow(
+      Clock.currentTimeMillis.pipe(Effect.provide(WorkspacePrerenderClockLive))
+    );
+
+    expect(millis >= before - 5 && millis <= Date.now() + 1).toBe(true);
   });
 
   test("stamps epoch nanoseconds", async () => {

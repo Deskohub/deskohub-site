@@ -28,6 +28,7 @@ interface SnapshotShare {
 /** How each outcome of a `"use cache"` load is shared. */
 export interface SharedSnapshotPolicy<A, F> {
   readonly boundary?: WorkspaceEffectBoundary;
+  readonly prerender?: true;
   /** A value the load produced in full. */
   readonly complete: SnapshotShare;
   /** A value `when` finds missing parts, shared instead of `complete`. */
@@ -57,7 +58,13 @@ export interface SharedSnapshotPolicy<A, F> {
 export function readSharedSnapshot<A, E, F = never>(
   operation: string,
   load: Effect.Effect<A, E>,
-  { boundary, complete, incomplete, failure }: SharedSnapshotPolicy<A, F>
+  {
+    boundary,
+    complete,
+    incomplete,
+    failure,
+    prerender,
+  }: SharedSnapshotPolicy<A, F>
 ): Promise<A | F> {
   const shared = load.pipe(
     Effect.map(
@@ -71,6 +78,7 @@ export function readSharedSnapshot<A, E, F = never>(
     ? shared.pipe(
         runWorkspaceEffectOrElse(operation, {
           boundary,
+          prerender,
           failureCode: failure.failureCode,
           orElse: (): SharedRead<A | F> => ({
             value: failure.fallback(),
@@ -78,7 +86,7 @@ export function readSharedSnapshot<A, E, F = never>(
           }),
         })
       )
-    : shared.pipe(runWorkspaceEffect(operation, { boundary }));
+    : shared.pipe(runWorkspaceEffect(operation, { boundary, prerender }));
 
   // Recovery stays with the runner; this only keeps any rejection, including
   // one from applying the outcome's lifetime, out of the shared cache.
