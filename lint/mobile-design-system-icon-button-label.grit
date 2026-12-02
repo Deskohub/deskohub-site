@@ -5,7 +5,8 @@ language js(typescript, jsx)
 // `<Touchable*>` holds only an icon (an element named `*Icon`, `Icon*`, or one
 // imported from lucide-react-native) and has no `accessibilityLabel`,
 // `aria-label` or `aria-labelledby`. Partial: Grit can't walk a JSX element's
-// children, so this reads the element text and checks a single self-closing
+// children, so this reads the element text, and an element holding another closing
+// tag or visible text passes and checks a single self-closing
 // icon child. `IconButton` in src/ui requires a label.
 file($name, $body) where {
   $name <: r".*apps/deskohub-mobile/.*\.tsx$",
@@ -15,6 +16,8 @@ file($name, $body) where {
     opening_element = JsxOpeningElement(name = r"^(?:Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback)$", attributes = $attributes) as $opening
   ) as $element where {
     $element <: r"(?s)^<\w+\b.*?>\s*<([\w$.]+)\b[^<]*?/>\s*</\w+>$"($icon),
+    not $element <: r"(?s).*</.*</.*",
+    not $element <: contains JsxText() as $text where { $text <: r"(?s).*\S.*" },
     not $attributes <: some JsxSpreadAttribute(),
     not $attributes <: some JsxAttribute(name = r"^(?:accessibilityLabel|accessibilityLabelledBy|aria-label|aria-labelledby)$"),
     or {

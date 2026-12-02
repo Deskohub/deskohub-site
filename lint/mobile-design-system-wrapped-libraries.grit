@@ -9,9 +9,9 @@ file($name, $body) where {
   not $name <: r".*\.test\.tsx?$",
   $body <: r"(?s).*(?:lottie-react-native|@deskohub/brand-motion).*",
   $body <: contains bubble or {
-    JsImport() as $import where {
+    or { JsImport() as $import, JsExport() as $import } where {
       $import <: contains JsModuleSource() as $source,
-      not $import <: r"(?s)^import\s+type\b.*"
+      not $import <: r"(?s)^(?:import|export)\s+type\b.*"
     },
     JsImportCallExpression(arguments = JsCallArguments(args = [JsStringLiteralExpression() as $source]))
   } where {

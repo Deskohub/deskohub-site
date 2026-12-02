@@ -1072,6 +1072,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
     cases: [
       ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["rejects a prefixed look boolean", "interface ButtonProps { isLarge: boolean }\n", true],
+      ["permits a look boolean outside src/ui", "interface ButtonProps { primary: boolean }\n", false, "apps/deskohub-mobile/src/booking/probe.tsx"],
       ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
     ],
   },
@@ -1193,6 +1195,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects a fixed inline number", "export const Box = () => <View style={{ padding: 12 }} />;\n", true],
       ["permits a runtime inline value", "export const Box = ({ width }: { width: number }) => <View style={{ width }} />;\n", false],
       ["permits a StyleSheet reference", "export const Box = () => <View style={styles.box} />;\n", false],
+      ["leaves an inline colour to no-raw-colors", "export const Box = () => <View style={{ backgroundColor: \"#ffffff\" }} />;\n", false],
     ],
   },
   {
@@ -1213,6 +1216,9 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects an unlabelled lucide icon pressable", "import X from \"lucide-react-native/icons/x\";\nexport const Close = () => <Pressable onPress={close}><X size={20} /></Pressable>;\n", true],
       ["permits a labelled icon pressable", "export const Close = () => <Pressable accessibilityLabel=\"Close\" onPress={close}><CloseIcon /></Pressable>;\n", false],
       ["permits a pressable with text", "export const Close = () => <Pressable onPress={close}><Text>Close</Text></Pressable>;\n", false],
+      ["permits text followed by an icon", "export const Next = () => <Pressable onPress={next}><Text>Next</Text><ChevronRightIcon /></Pressable>;\n", false],
+      ["rejects an unlabelled icon touchable", "export const Close = () => <TouchableOpacity onPress={close}><CloseIcon /></TouchableOpacity>;\n", true],
+      ["permits a test file", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", false, "apps/deskohub-mobile/src/booking/probe.test.tsx"],
     ],
   },
   {
@@ -1221,6 +1227,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     cases: [
       ["rejects React Native's Modal", "import { Modal, View } from \"react-native\";\nexport { Modal, View };\n", true],
       ["rejects React Native's ActivityIndicator", "import { ActivityIndicator } from \"react-native\";\nexport { ActivityIndicator };\n", true],
+      ["rejects React Native's Switch", "import { Switch } from \"react-native\";\nexport { Switch };\n", true],
+      ["rejects a re-export of React Native's Modal", "export { Modal } from \"react-native\";\n", true],
       ["permits React Native's View", "import { View } from \"react-native\";\nexport { View };\n", false],
       ["permits a type-only import", "import type { ModalProps } from \"react-native\";\nexport type { ModalProps };\n", false],
       ["permits Modal inside src/ui", "import { Modal } from \"react-native\";\nexport { Modal };\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
@@ -1231,15 +1239,19 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     module: "apps/deskohub-mobile/src/booking/probe.tsx",
     cases: [
       ["rejects lottie outside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", true],
+      ["rejects a dynamic lottie import", "export const load = () => import(\"lottie-react-native\");\n", true],
+      ["rejects a lottie re-export", "export { default } from \"lottie-react-native\";\n", true],
+      ["permits a type-only lottie import", "import type { LottieViewProps } from \"lottie-react-native\";\nexport type Probe = LottieViewProps;\n", false],
       ["rejects brand motion outside src/ui", "import { die } from \"@deskohub/brand-motion/loading-die\";\nexport const probe = die;\n", true],
       ["permits lottie inside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
     ],
   },
   {
-    name: "mobile-design-system-semantic-tokens-only", diagnostic: "This imports the raw brand palette",
+    name: "mobile-design-system-semantic-tokens-only", diagnostic: "This imports the raw brand tokens",
     module: "apps/deskohub-mobile/src/booking/probe.tsx",
     cases: [
       ["rejects the brand palette outside src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", true],
+      ["rejects a brand-token re-export", "export { brandColors } from \"@deskohub/brand-tokens\";\n", true],
       ["permits the brand palette in src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
       ["permits a type-only import", "import type { BrandColor } from \"@deskohub/brand-tokens\";\nexport type Probe = BrandColor;\n", false],
     ],

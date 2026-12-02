@@ -8,6 +8,7 @@ language js(typescript, jsx)
 file($name, $body) where {
   $name <: r".*apps/deskohub-mobile/src/ui/.*\.tsx?$",
   not $name <: r".*\.test\.tsx?$",
+  $body <: r"(?s).*Props.*",
   $body <: contains bubble TsPropertySignatureTypeMember(name = $prop, type_annotation = $type) as $member where {
     or {
       and {

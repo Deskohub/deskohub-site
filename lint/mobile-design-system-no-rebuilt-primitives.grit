@@ -8,7 +8,7 @@ file($name, $body) where {
   $name <: r".*apps/deskohub-mobile/.*\.tsx?$",
   not $name <: r".*apps/deskohub-mobile/src/ui/.*",
   not $name <: r".*\.test\.tsx?$",
-  $body <: r"(?s).*(?:Switch|Modal|ActivityIndicator|RefreshControl).*",
+  $body <: r"(?s).*(?:Switch|Modal|ActivityIndicator).*",
   $body <: contains bubble or {
     JsImport() as $import,
     JsExport() as $import

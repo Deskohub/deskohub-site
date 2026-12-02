@@ -7,6 +7,7 @@ language js(typescript, jsx)
 // climb out of `src/ui`. `i18n`, `platform` and `testing` sit below `src/ui` and
 // pass.
 file($name, $body) where {
+  $body <: r"(?s).*\.\./.*",
   maybe and {
     $name <: r".*apps/deskohub-mobile/src/ui/[^/]+\.tsx?$",
     $body <: contains bubble or {

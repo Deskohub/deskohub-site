@@ -4,7 +4,8 @@ language js(typescript, jsx)
 // Mobile port of `design-system-no-inline-style`: an inline `style={{ ... }}`
 // object sets a property to a fixed string or number. Fixed values belong in
 // `StyleSheet.create` with `src/ui/tokens.ts`; inline style is for values
-// computed at runtime. Colours belong to `mobile-design-system-no-raw-colors`.
+// computed at runtime. Only a bare `style={{...}}` object is read: style arrays
+// and `*Style` props such as `contentContainerStyle` are not checked. Colours belong to `mobile-design-system-no-raw-colors`.
 file($name, $body) where {
   $name <: r".*apps/deskohub-mobile/.*\.tsx$",
   not $name <: r".*\.test\.tsx$",
