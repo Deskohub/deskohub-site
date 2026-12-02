@@ -1,14 +1,14 @@
 import "server-only";
 
-import { Context, Duration, Effect, Match } from "effect";
-import type { CustomerAgentGrant } from "@/features/account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
 import {
   RequestBudget,
   type RequestBudgetPolicy,
-} from "@/shared/backend/request-budget/request-budget.service";
-import { budgetKeyDigest } from "@/shared/backend/request-budget/request-budget-key";
-import { AgentToolError } from "./agent-tool-error";
+} from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
+import { budgetKeyDigest } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget-key";
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { Context, Duration, Effect, Match } from "effect";
+import type { CustomerAgentGrant } from "@/features/account/backend/auth/customer-agent-authorization.service";
+import type { CustomerAccountId } from "@/features/account/customer-account";
 
 /**
  * A tighter per-account budget a signed-in tool spends on top of the

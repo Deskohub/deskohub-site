@@ -1,13 +1,13 @@
 import "server-only";
 
+import {
+  getPublicCatalogOfferings,
+  type PublicPriceListOffering,
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect, Layer, Option } from "effect";
 import { cacheTag } from "next/cache";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
-import {
-  getPublicCatalogOfferings,
-  type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
 import { calendarDiscountSourceTag } from "@/features/discounts/calendar-discount-source.server";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend";
 import type { Locale } from "@/features/i18n";

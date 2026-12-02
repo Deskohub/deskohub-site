@@ -1,13 +1,13 @@
 "use client";
 
+import type {
+  MeetingRoomReservationData,
+  MeetingRoomReservationInput,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useId } from "react";
 import type { Control } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
-import type {
-  MeetingRoomReservationData,
-  MeetingRoomReservationInput,
-} from "@/features/reservation/meeting-room-reservation";
 import {
   findMeetingRoomStartTime,
   type MeetingRoomStartTimes,

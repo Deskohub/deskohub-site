@@ -1,5 +1,5 @@
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import Link from "next/link";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
 import {

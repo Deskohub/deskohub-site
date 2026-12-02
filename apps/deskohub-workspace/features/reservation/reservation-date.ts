@@ -8,8 +8,6 @@ export {
   formatReservationDisplayTimeRange,
   formatReservationInputDate,
   getCurrentWorkspaceDate,
-  getTouchedWorkspaceDateBounds,
   getWorkspaceDate,
   isOpenOnCurrentWorkspaceDate,
-  isTodayOrFutureWorkspaceDate,
 } from "@deskohub/workspace-domain/features/reservation/reservation-date";

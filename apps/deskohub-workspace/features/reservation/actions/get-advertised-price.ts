@@ -1,7 +1,7 @@
 "use server";
 
+import { advertisedPriceRequestsSchema } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { Effect, Layer, Schema } from "effect";
-import { advertisedPriceRequestsSchema } from "@/features/checkout/advertised-price";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { loadAdvertisedPrices } from "@/features/reservation/backend/advertised-prices.server";

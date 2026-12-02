@@ -1,4 +1,5 @@
 import "@/shared/testing/workspace-test-env";
+import "@/shared/testing/deployment-config.test-utils";
 
 import {
   afterAll,
@@ -12,9 +13,9 @@ import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
+
 import type { WorkspaceDatabase } from "@/db/database.service";
 import { mockPaymentSessions } from "@/db/schema/mock-payment-sessions";
-import { env } from "@/env";
 import {
   readMockHostedPaymentPage,
   submitMockHostedPaymentDecision,
@@ -24,16 +25,16 @@ import {
   makeMockPaymentProvider,
 } from "@/features/checkout/backend/payment/mock-payment-provider";
 import type { PaymentSessionInput } from "@/features/checkout/backend/payment/payment-provider";
+import {
+  resetDeploymentConfig,
+  setDeploymentConfig,
+} from "@/shared/testing/deployment-config.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { GET, POST } from "./route";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "mock_payment_provider"
 );
-const initialStage = {
-  VERCEL_ENV: env.VERCEL_ENV,
-  VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-};
 
 const input: PaymentSessionInput = {
   amount: { value: 30_000, exponent: 2, currency: "CZK" },
@@ -53,12 +54,12 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
   if (!database) return;
 
   beforeEach(() => {
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_ENV: "preview",
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-test-protection",
     });
   });
-  afterEach(() => Object.assign(env, initialStage));
+  afterEach(resetDeploymentConfig);
   afterAll(() => database.close());
 
   const run = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
@@ -135,7 +136,7 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       )
     ).rejects.toThrow("Test payments require a synthetic account in preview.");
 
-    Object.assign(env, { VERCEL_AUTOMATION_BYPASS_SECRET: undefined });
+    setDeploymentConfig({ VERCEL_AUTOMATION_BYPASS_SECRET: undefined });
     expect((await GET(new Request(session.hostedPage))).status).toBe(404);
     expect((await POST(request("approved"))).status).toBe(404);
     expect(await run(authorizeMockPaymentSession(capability))).toBe(false);
@@ -143,14 +144,14 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       "Test payments require a synthetic account in preview."
     );
 
-    Object.assign(env, {
+    setDeploymentConfig({
       VERCEL_ENV: "production",
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-test-protection",
     });
     expect((await GET(new Request(session.hostedPage))).status).toBe(404);
     expect((await POST(request("approved"))).status).toBe(404);
 
-    Object.assign(env, { VERCEL_ENV: "preview" });
+    setDeploymentConfig({ VERCEL_ENV: "preview" });
     expect(await verify()).toMatchObject({
       status: "pending",
       providerStatus: "pending",

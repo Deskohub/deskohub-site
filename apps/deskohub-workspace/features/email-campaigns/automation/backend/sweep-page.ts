@@ -1,4 +1,1 @@
-export {
-  makeSweepPageHandler,
-  plannedSweepPage,
-} from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/sweep-page";
+export { makeSweepPageHandler } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/sweep-page";

@@ -1,6 +1,11 @@
 import "server-only";
 
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+import {
+  type CoworkEntryPacks,
+  getCoworkBookingPasses,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { Effect, Option } from "effect";
 import {
   WorkspaceDatabase,
@@ -19,11 +24,6 @@ import { listHeldUnlimitedPasses } from "@/features/passes/backend/held-unlimite
 import { listUnlimitedPassCoverageWindows } from "@/features/passes/backend/unlimited-pass-window";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
-import {
-  type CoworkEntryPacks,
-  getCoworkBookingPasses,
-  noCoworkBookingPasses,
-} from "../cowork-entry-packs";
 
 /** The customer's passes as the Cowork form uses them. */
 export type CoworkCustomerPasses = {

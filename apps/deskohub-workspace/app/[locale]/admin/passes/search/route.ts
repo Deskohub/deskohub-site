@@ -1,8 +1,8 @@
 import { Effect, Option, Schema } from "effect";
 import { requireAdministratorAuthorization } from "@/features/administrators/server/administrator-authorization.server";
+import { isLocale } from "@/features/i18n";
 import { adminPassListInput } from "@/features/passes/admin/pass-list-contract";
-import { adminPassReadsLayer } from "@/features/passes/admin/pass-page-data.server";
-import { listAdminPasses } from "@/features/passes/admin/pass-reads";
+import { listAdministrationPasses } from "@/features/passes/admin/pass-reads-transport.server";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
@@ -30,7 +30,12 @@ export const POST = defineWorkspaceRoute(
     cancellation: "interrupt-on-disconnect",
     caller: "client",
   },
-  Effect.fnUntraced(function* (request: Request) {
+  Effect.fnUntraced(function* (
+    request: Request,
+    { params }: { readonly params: Promise<{ readonly locale: string }> }
+  ) {
+    const { locale } = yield* Effect.promise(() => params);
+    if (!isLocale(locale)) return yield* notFound();
     yield* requireAdministratorAuthorization.pipe(Effect.mapError(notFound));
     const open = yield* CoworkPassesReleaseGate.isOpen.pipe(
       Effect.provide(CoworkPassesReleaseGateForRun)
@@ -43,8 +48,7 @@ export const POST = defineWorkspaceRoute(
     const input = Schema.decodeUnknownOption(adminPassListInput)(body);
     if (Option.isNone(input)) return yield* invalidSearch();
 
-    const result = yield* listAdminPasses(input.value).pipe(
-      Effect.provide(adminPassReadsLayer),
+    const result = yield* listAdministrationPasses(locale, input.value).pipe(
       Effect.mapError(
         () =>
           new WorkspaceRouteFailure({

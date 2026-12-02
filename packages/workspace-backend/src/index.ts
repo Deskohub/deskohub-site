@@ -9,10 +9,12 @@ export { AdminCustomersRpcHandlers } from "./features/administration/admin-custo
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
 export { AdminAccessRpcHandlers } from "./features/administrators/admin-access-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
+export { AdminDiscountsRpcHandlers } from "./features/discounts/admin/admin-discounts-rpc-handlers";
 export { AdminEmailsRpcHandlers } from "./features/email-campaigns/admin-emails-rpc-handlers";
 export { GalleryRpcHandlers } from "./features/gallery/gallery-rpc-handlers";
 export { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";
 export { MobileRpcHandlers } from "./features/mobile/mobile-rpc-handlers";
+export { AdminPassesRpcHandlers } from "./features/passes/admin/admin-passes-rpc-handlers";
 export { PassesCheckoutRpcHandlers } from "./features/passes/passes-checkout-rpc-handlers";
 export { PassesRpcHandlers } from "./features/passes/passes-rpc-handlers";
 export { ReferralRpcHandlers } from "./features/referrals/referral-rpc-handlers";

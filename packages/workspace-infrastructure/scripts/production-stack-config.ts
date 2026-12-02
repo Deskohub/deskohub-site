@@ -34,7 +34,7 @@ class FioReceivingAccountsReferenceMissing extends Data.TaggedError(
  * Until then the binding is absent and the readers fall back or fail at
  * use; a supplied version that is not a positive integer fails the build.
  */
-const optionalSecrets = [
+export const optionalSecrets = [
   {
     environmentVariable: "FIO_RECEIVING_ACCOUNTS",
     secretId: "workspace-fio-receiving-accounts",
@@ -120,7 +120,7 @@ type BackendPlainInputs = Partial<
   >
 >;
 
-const backendPlainVariables = [
+export const backendPlainVariables = [
   "DOTYPOS_API_TIMEOUT",
   "DOTYPOS_API_URL",
   "DOTYPOS_BRANCH_ID",

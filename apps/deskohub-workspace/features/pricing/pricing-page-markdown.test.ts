@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { type Locale, locales, m } from "@/features/i18n";
 import { unlimitedPassOffers } from "@/features/passes/pass-offer";
@@ -112,7 +112,6 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
     ]);
     for (const line of [
       m.pricingOpeningHoursSpace({}, { locale }),
-      m.pricingOpeningHoursOpenSpace({ until: "17:00" }, { locale }),
       m.pricingOpeningHoursCodeAccess({}, { locale }),
       `${address.street}, ${address.cityDistrict}, ${address.postalCode} ${address.city}`,
       ...[29_000, 41_000, 35_000, 98_000, 182_000, 53_000, 31_500].map(

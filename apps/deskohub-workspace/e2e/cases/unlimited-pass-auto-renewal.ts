@@ -1,8 +1,8 @@
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { expect, type Page } from "@playwright/test";
 import { Effect } from "effect";
 import { getAccountSectionPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
-import { getLegalDocumentPath } from "@/features/legal/legal-document-path";
 import {
   getUnlimitedPassPrice,
   unlimitedPassDays,
@@ -136,6 +136,11 @@ export const makeUnlimitedPassAutoRenewalCase = ({
   const period = formatPlainDateRange({ start, end: lastDay, locale });
   const startsOn = m.unlimitedAccessStarts(
     { date: formatPlainDate({ date: start, locale }) },
+    localized
+  );
+  const endsOn = formatPlainDate({ date: lastDay, locale });
+  const stoppedText = m.accountUnlimitedAutoRenewalStoppedUntil(
+    { date: endsOn },
     localized
   );
   const renewalPlan = m.accountUnlimitedAutoRenewalPlan(
@@ -549,7 +554,15 @@ export const makeUnlimitedPassAutoRenewalCase = ({
                   } else {
                     await expect(
                       card.getByText(
-                        m.accountUnlimitedAutoRenewalStopped({}, czech),
+                        m.accountUnlimitedAutoRenewalStoppedUntil(
+                          {
+                            date: formatPlainDate({
+                              date: lastDay,
+                              locale: czech.locale,
+                            }),
+                          },
+                          czech
+                        ),
                         {
                           exact: true,
                         }
@@ -640,10 +653,7 @@ export const makeUnlimitedPassAutoRenewalCase = ({
                 .filter({ visible: true })
                 .click({ timeout: timeouts.browserAction });
               await expect(
-                page.getByText(
-                  m.accountUnlimitedAutoRenewalStopped({}, localized),
-                  { exact: true }
-                )
+                page.getByText(stoppedText, { exact: true })
               ).toBeVisible({ timeout: timeouts.uiTransition });
               await review?.captureWorkspace(page, "account-stop-confirmed", [
                 ...buyerText,
@@ -659,10 +669,7 @@ export const makeUnlimitedPassAutoRenewalCase = ({
             async (page) => {
               const card = renewalCard(page);
               await expect(
-                card.getByText(
-                  m.accountUnlimitedAutoRenewalStopped({}, localized),
-                  { exact: true }
-                )
+                card.getByText(stoppedText, { exact: true })
               ).toBeVisible({ timeout: timeouts.uiTransition });
               await expect(
                 card.getByText(period, { exact: true })

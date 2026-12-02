@@ -1,3 +1,9 @@
+import type { RequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
+import {
+  AgentToolError,
+  type AgentToolErrorCode,
+  toAgentToolErrorResult,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import {
   type CallToolResult,
   createMcpHandler,
@@ -22,7 +28,6 @@ import {
 import { env } from "@/env";
 import { scheduleAgentTrafficEvent } from "@/shared/backend/agent-traffic/agent-traffic-events";
 import { getWorkspaceRuntimeCallbackOrigin } from "@/shared/backend/config/workspace-url.config";
-import type { RequestBudget } from "@/shared/backend/request-budget/request-budget.service";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
 import {
   containerPublicOrigin,
@@ -46,11 +51,6 @@ import {
   spendSignedInCallBudgets,
 } from "./agent-tool-call-budget";
 import type { AgentToolClient } from "./agent-tool-client";
-import {
-  AgentToolError,
-  type AgentToolErrorCode,
-  toAgentToolErrorResult,
-} from "./agent-tool-error";
 import {
   AgentToolRequestRefused,
   authorizeAgentToolRequest,

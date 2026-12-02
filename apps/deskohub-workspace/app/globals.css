@@ -14,6 +14,7 @@
   --animate-skeleton-glimmer: skeleton-glimmer 1.5s ease-out infinite;
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
   --container-8xl: 100rem;
+  --container-9xl: 120rem;
 
   @keyframes accordion-down {
     from {

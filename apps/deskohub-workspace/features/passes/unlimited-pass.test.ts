@@ -57,9 +57,9 @@ describe("Unlimited pass terms", () => {
     expect(getUnlimitedPassEndDate(date("2027-10-16"))).toBe("2027-11-15");
   });
 
-  test("keeps the renewal's fixed start eligible until Prague midnight", () => {
+  test("keeps the renewal's fixed start eligible until Prague midnight and excludes withdrawn or cancelled passes", () => {
     const pass = {
-      status: "withdrawn",
+      status: "active",
       validUntil: date("2027-03-28"),
     } as const;
     expect(
@@ -72,6 +72,18 @@ describe("Unlimited pass terms", () => {
       isUnlimitedPassRenewalEligible(
         pass,
         Temporal.Instant.from("2027-03-28T22:00:00Z")
+      )
+    ).toBe(false);
+    expect(
+      isUnlimitedPassRenewalEligible(
+        { ...pass, status: "withdrawn" },
+        Temporal.Instant.from("2027-03-28T10:00:00Z")
+      )
+    ).toBe(false);
+    expect(
+      isUnlimitedPassRenewalEligible(
+        { ...pass, status: "cancelled" },
+        Temporal.Instant.from("2027-03-28T10:00:00Z")
       )
     ).toBe(false);
     expect(

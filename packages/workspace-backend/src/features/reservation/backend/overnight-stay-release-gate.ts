@@ -2,7 +2,7 @@ import type { CoworkStay } from "@deskohub/workspace-domain/features/reservation
 import { Data, Effect } from "effect";
 import { ReleaseGate } from "../../feature-flags/backend/release-gate";
 import type { ReleaseGateRunPolicy } from "../../feature-flags/backend/release-gate-run";
-/** `overnight_stays`: overnight Reserved Desk stays on every booking surface. */
+/** `overnight_stays`: overnight Open Space and Reserved Desk stays on every booking surface. */
 export class OvernightStayReleaseGate extends ReleaseGate<OvernightStayReleaseGate>()(
   "@deskohub-workspace/reservation/OvernightStayReleaseGate",
   "overnight_stays"

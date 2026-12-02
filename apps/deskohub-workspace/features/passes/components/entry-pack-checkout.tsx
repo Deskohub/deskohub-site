@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  defaultReservationBillingSelection,
+  type ReservationBillingSelection,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { useRef, useState } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
@@ -9,10 +13,6 @@ import {
 } from "@/features/checkout/components/checkout-flow-layout";
 import { type Locale, m } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import {
-  defaultReservationBillingSelection,
-  type ReservationBillingSelection,
-} from "@/features/reservation/reservation-billing";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import {
   getEntryPackDetailsPath,

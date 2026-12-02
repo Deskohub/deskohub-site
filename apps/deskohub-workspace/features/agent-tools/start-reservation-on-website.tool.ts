@@ -1,3 +1,4 @@
+import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { Effect, Schema } from "effect";
 import { m } from "@/features/i18n";
 import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
@@ -8,7 +9,6 @@ import {
   defineAgentTool,
   getAgentToolLocale,
 } from "./agent-tool";
-import { AgentToolError } from "./agent-tool-error";
 import {
   completeSelectionFields,
   resolveQuoteSelection,

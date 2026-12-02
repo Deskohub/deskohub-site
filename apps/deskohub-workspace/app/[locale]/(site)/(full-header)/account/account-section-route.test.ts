@@ -110,10 +110,15 @@ mock.module("@/features/i18n", () => ({
   ...i18n,
   m: {
     accountMetadataDescription: () => "synthetic-description",
-    accountSectionBilling: () => "synthetic-billing",
     accountSectionMetadataTitle: ({ section }: { readonly section: string }) =>
       `${section} | synthetic-title`,
   },
+}));
+
+const messages = await import("@deskohub/i18n/paraglide/messages");
+mock.module("@deskohub/i18n/paraglide/messages", () => ({
+  ...messages,
+  accountSectionBilling: () => "synthetic-billing",
 }));
 
 const { AccountSectionPathCheck, AccountSections, getAccountSectionMetadata } =

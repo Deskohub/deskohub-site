@@ -14,12 +14,12 @@ const workspaceDateArgument = (description: string) =>
 export const quarterHourTimePattern = /^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/;
 
 /**
- * The Reserved Desk stay an availability, quote, or booking tool takes. The
+ * The cowork stay an availability, quote, or booking tool takes. The
  * selection is rejected on `stay` while overnight stays are not offered.
  */
 export const coworkStayArgument = coworkStaySchema.annotate({
   description:
-    "Cowork Reserved Desk only: day (default; the date's Prague calendar day) or overnight (from noon on the date, the arrival date, to noon the next date, Prague time; same price). Rejected while overnight stays are not offered.",
+    "Cowork Open Space and Reserved Desk only: day (default; the date's Prague calendar day) or overnight (from noon on the date, the arrival date, to noon the next date, Prague time; same price). Rejected while overnight stays are not offered.",
 });
 
 /** Selection fields shared by the availability and quote tools. */

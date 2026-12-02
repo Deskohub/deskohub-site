@@ -18,11 +18,14 @@ const day = {
 };
 
 describe("formatCoworkReservationDisplayDate", () => {
-  test("shows an overnight Reserved Desk stay as its start and end date-times", () => {
-    for (const locale of ["en-US", "cs-CZ"] as const) {
+  test("shows an overnight cowork stay as its start and end date-times", () => {
+    for (const [tier, locale] of [
+      ["reserved-desk", "en-US"],
+      ["open-space", "cs-CZ"],
+    ] as const) {
       expect(
         formatCoworkReservationDisplayDate(
-          { tier: "reserved-desk", interval: overnight },
+          { tier, interval: overnight },
           locale
         )
       ).toBe(
@@ -44,7 +47,7 @@ describe("formatCoworkReservationDisplayDate", () => {
     ).toBe(formatReservationDisplayDate(day.startsAt, "en-US"));
     expect(
       formatCoworkReservationDisplayDate(
-        { tier: "open-space", interval: overnight },
+        { tier: "basic", interval: overnight },
         "en-US"
       )
     ).toBe(formatReservationDisplayDate(overnight.startsAt, "en-US"));

@@ -1,5 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import * as qrCode from "@deskohub/qr-code";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Clock, Effect, Layer } from "effect";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -8,7 +9,6 @@ import { readAuthorPaymentStatus } from "@/features/checkout/backend/checkout/pu
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
 import { QrPaymentRepository } from "@/features/checkout/backend/repositories/qr-payment.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";

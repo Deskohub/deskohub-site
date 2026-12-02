@@ -8,7 +8,7 @@ import {
   getCoworkReservationDetails,
   getCoworkReservationInterval,
   getCoworkReservationIntervalInput,
-} from "./cowork-reservation";
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { getStoredCoworkReservationDetails } from "./cowork-reservation-product";
 import { coworkStaySchema, getBookedCoworkStay } from "./cowork-stay";
 import {
@@ -148,7 +148,7 @@ describe("booked cowork stay", () => {
     ).toBe("day");
   });
 
-  test("derives a day stay for tiers other than Reserved Desk", () => {
+  test("derives a day stay for tiers without an overnight stay", () => {
     const noonToNoon = getCoworkReservationInterval(
       "reserved-desk",
       "2099-06-10",
@@ -156,7 +156,7 @@ describe("booked cowork stay", () => {
     );
     expect(
       getBookedCoworkStay({ tier: "open-space", interval: noonToNoon })
-    ).toBe("day");
+    ).toBe("overnight");
     expect(getBookedCoworkStay({ tier: "profi", interval: noonToNoon })).toBe(
       "day"
     );
@@ -208,12 +208,14 @@ describe("cowork order stay", () => {
     }
   });
 
-  test("rejects an overnight stay for Open Space", () => {
-    expect(
-      Result.isFailure(
-        decodeOrder(order({ entryTier: "open-space", stay: "overnight" }))
-      )
-    ).toBe(true);
+  test("carries an overnight Open Space stay into checkout details", () => {
+    const decoded = Result.getOrThrow(
+      decodeOrder(order({ entryTier: "open-space", stay: "overnight" }))
+    );
+    expect(getCoworkReservationDetails(decoded)).toMatchObject({
+      entryTier: "open-space",
+      stay: "overnight",
+    });
   });
 
   test("carries the stay into checkout details but never into stored details", () => {

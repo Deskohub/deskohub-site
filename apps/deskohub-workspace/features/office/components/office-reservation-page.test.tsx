@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect } from "effect";
 import {
   type AdvertisedPriceRequest,
   isOfficeAdvertisedPrice,
   type OfficeAdvertisedPriceRequest,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import {
+  type NormalizedOfficeReservationOrder,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { Effect } from "effect";
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
 import { getWorkspaceOfficeAccessPrice } from "@/features/checkout/product-catalog";
 import { getPublicOfferingsStructuredData } from "@/features/checkout/public-offerings-structured-data";
@@ -14,11 +19,6 @@ import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quo
 import { m } from "@/features/i18n";
 import { advertiseOffice } from "@/features/reservation/advertised-price.test-utils";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import { getOfficeSeatAdvertisedPriceRequests } from "@/features/reservation/office-advertised-price";
-import {
-  type NormalizedOfficeReservationOrder,
-  normalizedOfficeReservationOrderSchema,
-} from "@/features/reservation/office-reservation";
 import { officeReservationKind } from "@/features/reservation/reservation-kind";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { currencyCZK } from "@/shared/money/currencies";

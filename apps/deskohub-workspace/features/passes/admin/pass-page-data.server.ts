@@ -1,34 +1,23 @@
 import "server-only";
 
-import {
-  type DotyposCustomerId,
-  DotyposService,
-  type DotyposTableId,
-} from "@deskohub/dotypos";
+import type { DotyposCustomerId } from "@deskohub/dotypos";
 import { Effect, Layer, Option, Schema } from "effect";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import {
   AdministrationRecordNotFound,
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
+import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { isAdminPassViewsOpen } from "./pass-admin-access.server";
 import {
-  listAdminPasses,
-  readAdminCustomerPasses,
-  readAdminPass,
-  readReservationPassLinks,
-} from "./pass-reads";
-
-export const adminPassReadsLayer = Layer.mergeAll(
-  WorkspaceDatabase.Default,
-  AdministrationCustomerDirectory.Live
-);
+  listAdministrationPasses,
+  readAdministrationCustomerPasses,
+  readAdministrationPass,
+  readAdministrationReservationPassLinks,
+} from "./pass-reads-transport.server";
 
 const requireAdminPassViews = async () => {
   if (!(await isAdminPassViewsOpen())) notFound();
@@ -36,10 +25,11 @@ const requireAdminPassViews = async () => {
 
 export const loadAdminPasses = async () => {
   await requireAdminPassViews();
+  const locale = await getRequestLocale();
   return runAdministrationPage(
     "administration.passes",
-    listAdminPasses({}),
-    adminPassReadsLayer
+    listAdministrationPasses(locale, {}),
+    Layer.empty
   );
 };
 
@@ -49,26 +39,22 @@ export const loadAdminPass = cache(async (id: string) => {
     Schema.decodeOption(orderIdSchema)(id),
     notFound
   );
+  const locale = await getRequestLocale();
   return runAdministrationPage(
     "administration.pass",
     Effect.gen(function* () {
-      const detail = yield* readAdminPass(passId);
-      if (!detail) return yield* new AdministrationRecordNotFound();
-
-      const deskLabels = new Map<DotyposTableId, string>();
-      if (detail.days.length > 0) {
-        const dotypos = yield* DotyposService;
-        const tables = yield* dotypos
-          .getTables()
-          .pipe(Effect.orElseSucceed(() => []));
-        for (const table of tables) {
-          const label = table.name?.trim();
-          if (label) deskLabels.set(table.id, label);
-        }
-      }
-      return { ...detail, deskLabels };
+      const found = yield* readAdministrationPass(locale, passId);
+      if (Option.isNone(found))
+        return yield* new AdministrationRecordNotFound();
+      const detail = found.value;
+      return {
+        ...detail,
+        deskLabels: new Map(
+          detail.deskLabels.map(({ tableId, label }) => [tableId, label])
+        ),
+      };
     }),
-    Layer.merge(adminPassReadsLayer, WorkspaceDotyposLayer)
+    Layer.empty
   );
 });
 
@@ -76,8 +62,8 @@ export const loadAdminCustomerPasses = async (customerId: DotyposCustomerId) =>
   (await isAdminPassViewsOpen())
     ? runAdministrationPage(
         "administration.customer-passes",
-        readAdminCustomerPasses(customerId),
-        adminPassReadsLayer
+        readAdministrationCustomerPasses(await getRequestLocale(), customerId),
+        Layer.empty
       )
     : null;
 
@@ -87,7 +73,7 @@ export const loadReservationPassLinks = async (
   ids.length > 0 && (await isAdminPassViewsOpen())
     ? runAdministrationPage(
         "administration.reservation-pass-links",
-        readReservationPassLinks(ids),
-        WorkspaceDatabase.Default
+        readAdministrationReservationPassLinks(await getRequestLocale(), ids),
+        Layer.empty
       )
     : undefined;

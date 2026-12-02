@@ -9,7 +9,6 @@ import {
   ReservationTypeInput,
   ReservationTypeOption,
 } from "@/features/reservation/components/reservation-type-input";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { type PassProduct, type PassTier, passTiers } from "../pass-offer";
 import { getPassTierName } from "../pass-offer.i18n";
 
@@ -36,7 +35,6 @@ export function PassTierInput({
 }) {
   const labelId = useId();
   const unlimited = kind === "unlimited";
-  const { openSpaceUsableUntil: until } = workspaceSiteConstants.openingHours;
   return (
     <fieldset>
       <legend
@@ -59,7 +57,7 @@ export function PassTierInput({
           const description = unlimited
             ? {
                 "open-space": m.unlimitedPassDiscoveryOpenSpaceDescription(
-                  { until },
+                  {},
                   { locale }
                 ),
                 "reserved-desk":
@@ -74,10 +72,7 @@ export function PassTierInput({
                   ),
               }[option]
             : {
-                "open-space": m.reservationOpenSpaceBulletDesk(
-                  { until },
-                  { locale }
-                ),
+                "open-space": m.reservationOpenSpaceBulletDesk({}, { locale }),
                 "reserved-desk": m.reservationReservedDeskBulletDesk(
                   {},
                   { locale }

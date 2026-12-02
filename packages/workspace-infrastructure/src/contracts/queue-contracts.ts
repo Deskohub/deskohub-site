@@ -105,7 +105,8 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-late-payment-recovery",
-    producers: ["tasks-worker"],
+    // The reservation-holds sweep on the scheduler worker publishes it too.
+    producers: ["tasks-worker", "scheduler-worker"],
     queueId: "workspace-late-payment-recovery",
     handlerPath: "/api/queues/workspace/late-payment-recovery",
     transportLifetime: bounded(Duration.days(7)),
@@ -115,7 +116,8 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-paid-fulfillment",
-    producers: ["tasks-worker"],
+    // The reservation-holds sweep on the scheduler worker publishes it too.
+    producers: ["tasks-worker", "scheduler-worker"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),

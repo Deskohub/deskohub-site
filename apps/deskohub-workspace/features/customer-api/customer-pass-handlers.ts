@@ -100,7 +100,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
       layers.release,
       currentAccount
     );
-    const passReads = Layer.mergeAll(shared, layers.database);
+    const passReads = Layer.mergeAll(shared, layers.database, authentication);
     const beginPurchase = Layer.mergeAll(shared, layers.purchases.begin).pipe(
       Layer.provide(authentication)
     );
@@ -178,9 +178,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
         ).pipe(
           Effect.map((status) => ({ status })),
           providePerRequest(
-            Layer.mergeAll(passReads, layers.giftInvitation).pipe(
-              Layer.provide(authentication)
-            )
+            layers.giftInvitation.pipe(Layer.provideMerge(passReads))
           ),
           answerPassFailure("customerApi.resendPassInvitation")
         )

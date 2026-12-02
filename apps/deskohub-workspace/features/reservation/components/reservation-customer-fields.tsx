@@ -1,5 +1,13 @@
 "use client";
 
+import { checkoutContactQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import {
+  getAccountContactValues,
+  type ReservationCheckoutCustomerForm,
+  type ReservationContactValues,
+  type ReservationCustomerMode,
+  type ReservationExistingCustomerForm,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import Interpolate from "@doist/react-interpolate";
 import { AlertTriangle, Info, RotateCw } from "lucide-react";
 import Link from "next/link";
@@ -19,14 +27,6 @@ import {
 } from "react-hook-form";
 import { getAccountSignInPath } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
-import { checkoutContactQueryParam } from "@/features/reservation/reservation-checkout-contact";
-import {
-  getAccountContactValues,
-  type ReservationCheckoutCustomerForm,
-  type ReservationContactValues,
-  type ReservationCustomerMode,
-  type ReservationExistingCustomerForm,
-} from "@/features/reservation/reservation-existing-customer";
 import { Button } from "@/shared/components/ui/button";
 import {
   FormControl,

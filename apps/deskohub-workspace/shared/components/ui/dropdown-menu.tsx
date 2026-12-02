@@ -8,16 +8,55 @@ import { cn } from "@/shared/utils";
 const DropdownMenu = DropdownMenuPrimitive.Root;
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
+type DropdownMenuTone = "default" | "header";
+
+const dropdownMenuContentTones = {
+  default: "rounded-md border-navy-blue/15 bg-white p-1 text-navy-blue",
+  header:
+    "rounded-md border-white/12 bg-navy-blue/98 p-1.5 text-white backdrop-blur-md",
+} satisfies Record<DropdownMenuTone, string>;
+
+const dropdownMenuItemTones = {
+  default: "rounded px-2 py-1.5 data-[highlighted]:bg-navy-blue/8",
+  header:
+    "cursor-pointer rounded-md px-3 py-2 text-white/85 focus:bg-white/10 focus:text-sunset-yellow aria-[current=page]:bg-white/8 aria-[current=page]:text-sunset-yellow",
+} satisfies Record<DropdownMenuTone, string>;
+
+/** The site header's text trigger for a navigation group menu. */
+function DropdownMenuHeaderTrigger({
+  active = false,
+  className,
+  type = "button",
+  ...props
+}: React.ComponentProps<"button"> & { readonly active?: boolean }) {
+  return (
+    <button
+      className={cn(
+        "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-sm uppercase tracking-[0.08em] transition-colors hover:text-sunset-yellow focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sunset-yellow xl:max-2xl:text-xs xl:max-2xl:normal-case xl:max-2xl:tracking-normal",
+        active ? "text-sunset-yellow" : "text-white/76",
+        className
+      )}
+      type={type}
+      {...props}
+    />
+  );
+}
+
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  tone = "default",
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
+  /** `header` matches the dark site header. */
+  readonly tone?: DropdownMenuTone;
+}) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         className={cn(
-          "z-50 min-w-40 overflow-hidden rounded-md border border-navy-blue/15 bg-white p-1 text-navy-blue shadow-md",
+          "z-50 min-w-40 overflow-hidden border shadow-md",
+          dropdownMenuContentTones[tone],
           className
         )}
         sideOffset={sideOffset}
@@ -29,12 +68,16 @@ function DropdownMenuContent({
 
 function DropdownMenuItem({
   className,
+  tone = "default",
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Item>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
+  readonly tone?: DropdownMenuTone;
+}) {
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-sm outline-none transition aria-[current=true]:font-semibold [&[href]]:cursor-pointer data-[disabled]:pointer-events-none data-[highlighted]:bg-navy-blue/8 data-[disabled]:opacity-50",
+        "relative flex cursor-default select-none items-center gap-2 text-sm outline-none transition aria-[current=true]:font-semibold [&[href]]:cursor-pointer data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        dropdownMenuItemTones[tone],
         className
       )}
       {...props}
@@ -96,6 +139,7 @@ export {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuHeaderTrigger,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,

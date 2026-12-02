@@ -49,7 +49,10 @@ import {
   type BookingSelection,
   isEntryPassBooking,
 } from "../selection/booking-selection";
-import type { CoworkOvernightStay } from "../selection/cowork-selection";
+import type {
+  CoworkDayHours,
+  CoworkOvernightStay,
+} from "../selection/cowork-selection";
 import { type PragueDate, pragueMidnight } from "../selection/prague-date";
 import { BookingBar, type BookingBarAction } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
@@ -86,6 +89,7 @@ type Locale = { readonly locale: AppLocale };
 export function ReviewStep({
   review,
   selection,
+  dayHours,
   overnightStay,
   quotedTotal,
   bookerName,
@@ -97,7 +101,9 @@ export function ReviewStep({
 }: Locale & {
   readonly review: ReviewState;
   readonly selection: BookingSelection;
-  /** An overnight Reserved Desk's times from the catalog. */
+  /** Structured cowork day hours from the catalog. */
+  readonly dayHours?: CoworkDayHours | undefined;
+  /** An overnight cowork stay's times from the catalog. */
   readonly overnightStay?: CoworkOvernightStay | undefined;
   /** The total the selection screen quoted. */
   readonly quotedTotal: ReviewView["price"]["breakdown"]["total"];
@@ -182,6 +188,7 @@ export function ReviewStep({
               <BookingCard
                 selection={selection}
                 earlySetup={view.earlySetup}
+                dayHours={dayHours}
                 overnightStay={overnightStay}
                 party={view.party}
                 invoice={view.invoice}
@@ -305,6 +312,7 @@ const startDay = (selection: BookingSelection) => {
 function BookingCard({
   selection,
   earlySetup,
+  dayHours,
   overnightStay,
   party,
   invoice,
@@ -313,13 +321,20 @@ function BookingCard({
   readonly selection: BookingSelection;
   /** The meeting room opens early for setup, as the customer chose. */
   readonly earlySetup: boolean;
-  /** An overnight Reserved Desk's times from the catalog. */
+  /** Structured cowork day hours from the catalog. */
+  readonly dayHours: CoworkDayHours | undefined;
+  /** An overnight cowork stay's times from the catalog. */
   readonly overnightStay: CoworkOvernightStay | undefined;
   /** For whom and who is invoiced. */
   readonly party: ReviewParty;
   readonly invoice: ReviewInvoice;
 }) {
-  const summary = bookingSummaryParts(selection, locale, overnightStay);
+  const summary = bookingSummaryParts(
+    selection,
+    locale,
+    overnightStay,
+    dayHours
+  );
   return (
     <Card padding="none">
       <View style={styles.bookingCard}>

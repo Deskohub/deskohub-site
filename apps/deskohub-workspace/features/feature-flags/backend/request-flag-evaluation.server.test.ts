@@ -10,6 +10,7 @@ import {
   type PostHogFeatureFlagKey,
   postHogFeatureFlags,
 } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   Clock,
   type Context,
@@ -20,7 +21,6 @@ import {
   References,
 } from "effect";
 import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,

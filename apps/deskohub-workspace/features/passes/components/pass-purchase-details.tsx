@@ -1,4 +1,5 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Gift } from "lucide-react";
 import Link from "next/link";
 import {
@@ -12,7 +13,6 @@ import { useForm } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingFields } from "@/features/reservation/components/reservation-billing-fields";
 import { ReservationFormCard } from "@/features/reservation/components/reservation-form-card";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {

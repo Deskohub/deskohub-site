@@ -63,8 +63,11 @@ export const cancelOpenUnlimitedAutoRenewalsForAccount = (
     .pipe(Effect.asVoid);
 };
 
+export type UnlimitedAutoRenewalStopReason = "customer" | "replaced";
+
 export type UnlimitedAutoRenewal = {
   readonly status: "pending" | "cancelled";
+  readonly reason?: UnlimitedAutoRenewalStopReason;
   readonly nextRenewalOn: PlainDate;
   readonly amount: Money;
 };
@@ -82,6 +85,9 @@ export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
   return db
     .select({
       orderId: passPurchases.id,
+      locale: passPurchases.locale,
+      validUntil: passPurchases.validUntil,
+      accessEndsOn: passPurchases.accessEndsOn,
       paymentAttemptId: authorizations.paymentAttemptId,
       nextRenewalOn: authorizations.nextRenewalOn,
       amountValue: authorizations.amountValue,
@@ -122,21 +128,27 @@ export const listUnlimitedAutoRenewals = Effect.fn("listUnlimitedAutoRenewals")(
     const query = yield* ownedUnlimitedAutoRenewals(accountId);
     const rows = yield* query;
     return new Map<OrderId, UnlimitedAutoRenewal>(
-      rows.map((row) => [
-        row.orderId,
-        {
-          status:
-            row.cancelledAt || row.prepaidSuccessorOrderId
-              ? "cancelled"
-              : "pending",
-          nextRenewalOn: row.nextRenewalOn,
-          amount: {
-            value: row.amountValue,
-            exponent: row.amountExponent,
-            currency: row.currency,
+      rows.map((row) => {
+        let reason: UnlimitedAutoRenewalStopReason | undefined;
+        if (row.prepaidSuccessorOrderId) {
+          reason = "replaced";
+        } else if (row.cancelledAt) {
+          reason = "customer";
+        }
+        return [
+          row.orderId,
+          {
+            status: reason ? "cancelled" : "pending",
+            ...(reason && { reason }),
+            nextRenewalOn: row.nextRenewalOn,
+            amount: {
+              value: row.amountValue,
+              exponent: row.amountExponent,
+              currency: row.currency,
+            },
           },
-        },
-      ])
+        ];
+      })
     );
   }
 );

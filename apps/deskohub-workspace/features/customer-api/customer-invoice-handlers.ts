@@ -1,6 +1,10 @@
 import "server-only";
 
 import {
+  answerFileDownload,
+  type CustomerFileDownload,
+} from "@deskohub/workspace-backend/features/customer-api/customer-file-download";
+import {
   type CustomerInvoice,
   CustomerInvoiceNotFound,
   WorkspaceCustomerApi,
@@ -18,10 +22,6 @@ import {
 import { defaultLocale } from "@/features/i18n";
 import { CustomerAccountLayers } from "./customer-account-layers";
 import { answerCustomerApiFailure } from "./customer-api-failure";
-import {
-  answerFileDownload,
-  type CustomerFileDownload,
-} from "./customer-file-download";
 
 /**
  * The invoices group's handlers, over the account's `CustomerInvoiceService`

@@ -1,8 +1,8 @@
+import type { WorkspaceCampaignEmailProps } from "@deskohub/workspace-backend/emails/workspace-campaign";
 import { createElement } from "react";
 import { CampaignBodyContent } from "@/features/email-campaigns/body/campaign-body-content";
 import { workspaceSiteConstants } from "@/shared/utils";
 import { WorkspaceCampaignFooter } from "../_components/workspace-campaign-footer";
-import type { WorkspaceCampaignEmailProps } from "../workspace-campaign";
 
 const text = (value: string) => ({ type: "text", text: value });
 

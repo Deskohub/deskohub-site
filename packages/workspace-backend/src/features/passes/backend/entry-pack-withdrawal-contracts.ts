@@ -6,7 +6,6 @@ import type {
   EntryPackSize,
   PassTier,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
-import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type {
   WithdrawalAssessment,
@@ -96,18 +95,10 @@ type BookingInterval = WithdrawalBookingInterval["interval"];
 
 const bookingInterval = (
   entry: ConsumedEntry,
-  tier: PassTier,
   observations: readonly WithdrawalBookingInterval[]
 ): BookingInterval | undefined => {
   if (entry.startsAt && entry.endsAt) {
     return { startsAt: entry.startsAt, endsAt: entry.endsAt };
-  }
-  if (tier === "open-space") {
-    const { startsAt, endsAt } = getCoworkReservationInterval(tier, entry.date);
-    return {
-      startsAt: Temporal.Instant.from(startsAt),
-      endsAt: Temporal.Instant.from(endsAt),
-    };
   }
   return observations.find(
     (observed) =>
@@ -148,7 +139,7 @@ const assessEntryPackWithdrawal = ({
   if (earlyPerformanceConsent) {
     for (const entry of consumedEntries) {
       if (entry.date > today) continue;
-      const interval = bookingInterval(entry, pack.tier, bookingIntervals);
+      const interval = bookingInterval(entry, bookingIntervals);
       if (!interval) return { withdrawable: false, reason: "not_withdrawable" };
       // A pre-start cancellation can leave the original claim consumed.
       if (
@@ -325,15 +316,13 @@ export class EntryPackWithdrawalContracts extends Context.Service<
             );
             const bookingIntervals: WithdrawalBookingInterval[] = [];
             if (
-              pack.tier !== "open-space" &&
               earlyPerformanceConsent &&
               pack.buyerConfirmationDeliveredAt &&
               snapshot.billing.purpose !== "business" &&
               (pack.status === "active" || pack.status === "depleted")
             ) {
               for (const entry of consumed) {
-                if (bookingInterval(entry, pack.tier, bookingIntervals))
-                  continue;
+                if (bookingInterval(entry, bookingIntervals)) continue;
                 const details = yield* reservationDetails.get(
                   entry.reservationId
                 );

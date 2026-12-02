@@ -16,6 +16,8 @@ import {
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   ambiguousPassDayHoldCode,
   formatPassDayMarker,
@@ -55,8 +57,6 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { rejectCustomerEventInserts } from "@/shared/backend/customer-events/customer-event-outbox.test-utils";
 import { CustomerEventReconciler } from "@/shared/backend/customer-events/customer-event-reconciler";
@@ -2129,7 +2129,7 @@ it("replays expired service dates after losing the Continue response", async () 
 });
 
 it.each([
-  { tier: "open-space", closesAt: "2030-01-15T16:00:00Z" },
+  { tier: "open-space", closesAt: "2030-01-15T23:00:00Z" },
   { tier: "reserved-desk", closesAt: "2030-01-15T23:00:00Z" },
 ] as const)(
   "Continue voids live $tier holds at the first Prague cutoff",
@@ -2224,7 +2224,7 @@ it.each(["before", "during"] as const)(
   "Continue voids a draft when the first service day closes %s hold creation",
   async (timing) => {
     const start = Temporal.PlainDate.from("2030-01-15");
-    const cutoff = Temporal.Instant.from("2030-01-15T16:00:00Z");
+    const cutoff = Temporal.Instant.from("2030-01-15T23:00:00Z");
     const beforeCutoff = cutoff.subtract({ minutes: 2 });
     const accountId = newAccountId();
     const provider = makeInMemoryDotypos({});

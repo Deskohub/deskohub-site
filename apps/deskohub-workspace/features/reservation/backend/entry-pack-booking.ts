@@ -1,5 +1,5 @@
 import { resolveEntryPackBooking } from "@deskohub/workspace-backend/features/reservation/backend/entry-pack-booking";
-
+import { getCoworkAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -13,7 +13,6 @@ import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
-import { getCoworkAdvertisedPriceReservation } from "@/features/reservation/cowork-reservation";
 import type { SelectedReservation } from "./booking-selection";
 
 export const requireCoworkPassesRelease = CoworkPassesReleaseGate.isOpen.pipe(

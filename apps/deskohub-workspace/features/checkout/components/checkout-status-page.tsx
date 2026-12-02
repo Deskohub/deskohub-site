@@ -1,3 +1,5 @@
+import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
 import { Undo2 } from "lucide-react";
 import Link from "next/link";
@@ -19,7 +21,6 @@ import {
   type ResendOfficeInvitation,
 } from "@/features/office/components/office-status-people";
 import { ReservationAccessButton } from "@/features/reservation/components/reservation-access-button";
-import { getOfficeReservationSelection } from "@/features/reservation/office-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { formatReservationDisplayDate } from "@/features/reservation/reservation-date";
 import {
@@ -27,7 +28,6 @@ import {
   getReservationStartPath,
   reservationAccessPath,
 } from "@/features/reservation/routes";
-import { getSelectionPath } from "@/features/reservation/selection-path";
 import { getTableCheckoutStatusSummary } from "@/features/team-table/components/table-checkout-status-summary";
 import { ReservationWithdrawalLink } from "@/features/withdrawal/components/reservation-withdrawal-link";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";

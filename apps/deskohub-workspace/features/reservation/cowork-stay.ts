@@ -1,8 +1,9 @@
 export {
   type CoworkStay,
+  canCoworkTierHaveOvernightStay,
   coworkStaySchema,
   getBookedCoworkStay,
   getOvernightStayTimes,
   isOvernightCoworkStay,
-  overnightCoworkStayTier,
+  overnightCoworkStayTiers,
 } from "@deskohub/workspace-domain/features/reservation/cowork-stay";

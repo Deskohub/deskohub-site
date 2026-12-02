@@ -8,6 +8,7 @@ import {
   DotyposService,
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import {
   coworkAccountingDocumentSnapshotSchema,
@@ -21,7 +22,6 @@ import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
 } from "@/features/reservation/backend/workspace-availability.service";
-import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposCreatedReservationFixture,
   dotyposHoldFixture,

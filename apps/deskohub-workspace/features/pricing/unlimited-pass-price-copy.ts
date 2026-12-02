@@ -9,7 +9,6 @@ import {
   type Money,
   moneyMajorAmount,
 } from "@/shared/money/money";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 export function getUnlimitedPassPriceCopy(
   tier: PassTier,
@@ -33,7 +32,7 @@ export function getUnlimitedPassPriceCopy(
     ),
     description: {
       "open-space": m.unlimitedPassDiscoveryOpenSpaceDescription(
-        { until: workspaceSiteConstants.openingHours.openSpaceUsableUntil },
+        {},
         { locale }
       ),
       "reserved-desk": m.unlimitedPassDiscoveryReservedDeskDescription(

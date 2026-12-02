@@ -1,3 +1,4 @@
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type IWorkspaceReservationService,
   WorkspaceReservationService as Reservations,
@@ -5,7 +6,6 @@ import {
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { BackendService } from "@/shared/backend/backend-service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 

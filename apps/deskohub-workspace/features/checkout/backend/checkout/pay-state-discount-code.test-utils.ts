@@ -1,4 +1,5 @@
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import type { NormalizedCoworkReservationOrder } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect } from "effect";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
@@ -6,7 +7,6 @@ import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
 import { calculateDiscounts } from "@/features/discounts/calculator";
 import type { DiscountId } from "@/features/discounts/contracts";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import type { NormalizedCoworkReservationOrder } from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { getStoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
 import type { PayableReservation } from "./payable-checkout.service";

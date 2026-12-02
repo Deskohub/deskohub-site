@@ -1,9 +1,9 @@
-import { Match } from "effect";
-import { getWorkspaceMeetingRoomDurationTitle } from "@/features/checkout/product-catalog.i18n";
 import type {
   PublicOfferingAdvertisedPrice,
   PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Match } from "effect";
+import { getWorkspaceMeetingRoomDurationTitle } from "@/features/checkout/product-catalog.i18n";
 import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import { getShareableReservationStartPath } from "@/features/reservation/routes";
@@ -12,9 +12,7 @@ import {
   moneyMajorAmount,
   moneyWithValue,
 } from "@/shared/money/money";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
-  getEveryDayOpeningHours,
   getStructuredDataDocument,
   workspaceBusinessId,
 } from "@/shared/utils/structured-data";
@@ -139,11 +137,6 @@ const getOfferingService = (
               ...getPrice(addOn.price),
               priceSpecification: getUnitPriceSpecification(addOn.price, day),
             })),
-        }),
-        ...(cowork.tier === "open-space" && {
-          hoursAvailable: getEveryDayOpeningHours(
-            workspaceSiteConstants.openingHours.openSpaceUsableUntil
-          ),
         }),
       }),
       "meeting-room": (meetingRoom) => {
