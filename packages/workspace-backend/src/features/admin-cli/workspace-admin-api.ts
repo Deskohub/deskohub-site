@@ -1137,10 +1137,11 @@ const noStore = HttpRouter.middleware(
  * the Workspace memo map must not share them. The domain services, and the action log
  * that records every state-changing operation, come from the caller.
  */
-export const makeWorkspaceAdminApiLayer = <R, R2>({
+export const makeWorkspaceAdminApiLayer = <R, R2, E3 = never, R3 = never>({
   authentication,
   sessionAuthentication,
   clientCompatibility,
+  requestContext = Layer.empty,
 }: {
   readonly authentication: Layer.Layer<AdministrationAuthentication, never, R>;
   readonly sessionAuthentication: Layer.Layer<
@@ -1149,6 +1150,8 @@ export const makeWorkspaceAdminApiLayer = <R, R2>({
     R2
   >;
   readonly clientCompatibility: Layer.Layer<CliClientCompatibility>;
+  /** Provides each routed request's own context, where the host needs it. */
+  readonly requestContext?: Layer.Layer<never, E3, R3>;
 }) =>
   Layer.mergeAll(
     HttpApiBuilder.layer(WorkspaceAdminApi).pipe(
@@ -1170,6 +1173,7 @@ export const makeWorkspaceAdminApiLayer = <R, R2>({
         )
       )
     ),
+    Layer.fresh(requestContext),
     Layer.fresh(noStore)
   ).pipe(
     // Overrides the router `HttpRouter.toWebHandler` provides, which the
