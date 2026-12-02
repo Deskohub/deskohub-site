@@ -1,22 +1,29 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { PaymentReturnTarget } from "@/features/checkout/payment-return-target";
-import { handleCheckoutPaymentReturn } from "./checkout-payment-return-route.server";
+import type { OrderKind } from "@/features/order";
 
-// The route builds its in-process lookup from these Layers; each call substitutes them.
-const originalReservations = WorkspaceReservationRepository.Live;
-const originalDatabase = WorkspaceDatabase.Default;
-WorkspaceDatabase.Default = Layer.mock(WorkspaceDatabase, {});
+const findOrderKind = mock(() =>
+  Effect.succeed<OrderKind | undefined>(undefined)
+);
+const orderKindModule = await import(
+  "@deskohub/workspace-backend/features/order/backend/order-kind"
+);
+mock.module(
+  "@deskohub/workspace-backend/features/order/backend/order-kind",
+  () => ({ ...orderKindModule, findOrderKind })
+);
 
-afterAll(() => {
-  WorkspaceReservationRepository.Live = originalReservations;
-  WorkspaceDatabase.Default = originalDatabase;
-});
+const { handleCheckoutPaymentReturn } = await import(
+  "./checkout-payment-return-route.server"
+);
+
+const passOrderId = crypto.randomUUID();
 
 const invoke = async (
   search = "",
@@ -24,37 +31,42 @@ const invoke = async (
     params = { locale: "en-US", orderId: "order-id" },
     stored = undefined,
     lookupFails = false,
+    orderKind = undefined,
   }: {
     readonly params?: { readonly locale: string; readonly orderId: string };
     readonly stored?: PaymentReturnTarget;
     readonly lookupFails?: boolean;
+    readonly orderKind?: OrderKind;
   } = {}
 ) => {
   const lookups: string[] = [];
-  WorkspaceReservationRepository.Live = Layer.mock(
-    WorkspaceReservationRepository,
-    {
-      findPaymentReturnTarget: (orderId) =>
-        Effect.suspend(() => {
-          lookups.push(orderId);
-          return lookupFails
-            ? Effect.fail(
-                new EffectDrizzleQueryError({
-                  query: "select",
-                  params: [],
-                  cause: new Error("synthetic outage"),
-                })
-              )
-            : Effect.succeed(stored);
-        }),
-    }
-  );
+  const reservations = Layer.mock(WorkspaceReservationRepository, {
+    findPaymentReturnTarget: (orderId) =>
+      Effect.suspend(() => {
+        lookups.push(orderId);
+        return lookupFails
+          ? Effect.fail(
+              new EffectDrizzleQueryError({
+                query: "select",
+                params: [],
+                cause: new Error("synthetic outage"),
+              })
+            )
+          : Effect.succeed(stored);
+      }),
+  });
+  findOrderKind.mockImplementation(() => Effect.succeed(orderKind));
   const response = await handleCheckoutPaymentReturn(
     new Request(
       `https://deskohub.test/en-US/checkout/pay/return/order-id${search}`
     ),
     { params: Promise.resolve(params) }
-  ).pipe(Effect.runPromise);
+  ).pipe(
+    Effect.provide(
+      Layer.merge(reservations, Layer.mock(WorkspaceDatabase, {}))
+    ),
+    Effect.runPromise
+  );
   return { response, lookups };
 };
 
@@ -118,6 +130,47 @@ describe("checkout pay return route", () => {
       }
     }
   );
+
+  test.each([
+    [
+      "native-app",
+      () => `deskohub://passes/purchases/${passOrderId}?after=payment`,
+    ],
+    [
+      "web-app",
+      () =>
+        expect.stringMatching(
+          new RegExp(
+            `^https?://[^/?]+/app/passes/purchases/${passOrderId}\\?after=payment$`
+          )
+        ),
+    ],
+  ] as const)(
+    "returns a pass purchase to the %s screen its return names",
+    async (target, location) => {
+      const { response, lookups } = await invoke(
+        `?outcome=success&passReturnTarget=${target}`,
+        {
+          params: { locale: "en-US", orderId: passOrderId },
+          orderKind: "pass-purchase",
+        }
+      );
+
+      expectReturnHeaders(response);
+      expect(response.headers.get("location")).toEqual(location());
+      expect(lookups).toEqual([]);
+    }
+  );
+
+  test("ignores a pass target on an order that is not a pass purchase", async () => {
+    const { response } = await invoke("?passReturnTarget=native-app", {
+      params: { locale: "en-US", orderId: passOrderId },
+    });
+
+    expect(response.headers.get("location")).toBe(
+      `https://deskohub.test/en-US/reservation/status/${passOrderId}`
+    );
+  });
 
   test("never lets the query choose an app destination", async () => {
     const { response } = await invoke(

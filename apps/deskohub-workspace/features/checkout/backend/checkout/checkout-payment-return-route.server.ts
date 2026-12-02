@@ -86,14 +86,7 @@ const findAppDestination = Effect.fn("checkout.paymentReturn.appDestination")(
     const lookup = { orderId, ...(passReturnTarget && { passReturnTarget }) };
     const { transport, preview } = yield* checkoutBackend;
     if (transport === "local") {
-      return yield* findPaymentReturnAppDestination(lookup).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            WorkspaceReservationRepository.Live,
-            WorkspaceDatabase.Default
-          )
-        )
-      );
+      return yield* findPaymentReturnAppDestination(lookup);
     }
     const { destination } = yield* withWorkspaceRpcClient(
       RequestCaller.public(locale),
@@ -135,7 +128,8 @@ const redirectCheckoutPaymentReturn = Effect.fn(
 
 /**
  * Sends a hosted payment's return on to the app the checkout came from, or to
- * the site's status page. The outcome is only a hint: the status page and the
+ * the site's status page. The in-process lookup reads the ambient database
+ * and reservation repository, so callers choose which ones it uses. The outcome is only a hint: the status page and the
  * app's status request reconcile the payment.
  */
 export const handleCheckoutPaymentReturn = (
@@ -159,5 +153,13 @@ export const checkoutPaymentReturnGet = defineWorkspaceRoute(
     cancellation: "continue-after-disconnect",
     caller: "client",
   },
-  handleCheckoutPaymentReturn
+  (request, context: LocalizedCheckoutPaymentRouteContext) =>
+    handleCheckoutPaymentReturn(request, context).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          WorkspaceReservationRepository.Live,
+          WorkspaceDatabase.Default
+        )
+      )
+    )
 );

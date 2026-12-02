@@ -1,8 +1,10 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { CheckoutStatusUnavailable } from "@deskohub/workspace-rpc";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
 
 const previewModule = await import(
   "@/shared/rpc/workspace-backend-preview.server"
@@ -45,7 +47,16 @@ const invoke = (search: string) =>
       `https://deskohub.test/en-US/checkout/pay/return/order-id${search}`
     ),
     { params: Promise.resolve({ locale: "en-US", orderId: "order-id" }) }
-  ).pipe(Effect.runPromise);
+  ).pipe(
+    // The rpc transport never reads the in-process lookup's services.
+    Effect.provide(
+      Layer.merge(
+        Layer.mock(WorkspaceReservationRepository, {}),
+        Layer.mock(WorkspaceDatabase, {})
+      )
+    ),
+    Effect.runPromise
+  );
 
 beforeEach(() => {
   remoteCalls.length = 0;
