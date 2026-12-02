@@ -1,3 +1,12 @@
+import { Schema } from "effect";
+import { Rpc, RpcGroup } from "effect/rpc";
+import {
+  AdminCustomerView,
+  AdminPaymentAttempt,
+  AdminReservationProduct,
+  AdminReservationSummary,
+} from "./admin-customers";
+import { StaffOrder } from "./admin-payments";
 import {
   AdministrationDiscountApplication,
   AdministrationDotyposCustomerId,
@@ -21,15 +30,6 @@ import {
   AdministrationWithdrawalRetryResult,
   AdministrationWorkspaceReservationId,
 } from "./admin-reservation-contract";
-import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
-import {
-  AdminCustomerView,
-  AdminPaymentAttempt,
-  AdminReservationProduct,
-  AdminReservationSummary,
-} from "./admin-customers";
-import { StaffOrder } from "./admin-payments";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 

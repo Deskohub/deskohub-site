@@ -1,4 +1,1 @@
-export {
-  isPublishedEmailCompatibleWithDelivery,
-  listCampaignEmailPublications,
-} from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-published-email";
+export { listCampaignEmailPublications } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-published-email";
