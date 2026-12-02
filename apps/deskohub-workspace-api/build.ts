@@ -1,16 +1,27 @@
 import { argv } from "node:process";
 
+const outputs = {
+  main: "workspace-api.mjs",
+  sandbox: "sandbox.mjs",
+  "container-smoke": "container-smoke.mjs",
+} as const;
+
 const target = argv[2];
-if (target !== "main" && target !== "sandbox") {
-  throw new Error("Select the main or sandbox Workspace API entrypoint.");
+if (target === undefined || !Object.hasOwn(outputs, target)) {
+  throw new Error(
+    "Select the main, sandbox or container-smoke Workspace API entrypoint."
+  );
 }
 
 await Bun.build({
   entrypoints: [`./src/${target}.ts`],
   outdir: "./dist",
-  naming: { entry: target === "main" ? "workspace-api.mjs" : "sandbox.mjs" },
+  naming: { entry: outputs[target as keyof typeof outputs] },
   target: "node",
   format: "esm",
+  // sharp loads its platform's native addon at runtime, so the image
+  // installs it beside the bundle instead.
+  external: ["sharp"],
   plugins: [
     {
       name: "standalone-workspace-api",

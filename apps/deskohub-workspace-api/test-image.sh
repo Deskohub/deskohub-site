@@ -3,19 +3,26 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 image="workspace-api-proof-smoke:$$-${RANDOM}"
+smoke_image="workspace-api-container-smoke:$$-${RANDOM}"
 container=""
 
 cleanup() {
   if [[ -n "$container" ]]; then
     docker rm --force --volumes "$container" >/dev/null
   fi
-  docker image rm "$image" >/dev/null 2>&1 || true
+  docker image rm "$image" "$smoke_image" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 docker buildx build --load --tag "$image" --target sandbox \
   --build-arg PROBE_BUILD_VERSION=ci-smoke \
   --file "$repo_root/apps/deskohub-workspace-api/Dockerfile" "$repo_root"
+
+# The production image normalizes an avatar with sharp and renders an
+# accounting PDF in its font, offline and within the same resource limits.
+docker buildx build --load --tag "$smoke_image" --target container-smoke \
+  --file "$repo_root/apps/deskohub-workspace-api/Dockerfile" "$repo_root"
+docker run --rm --network none --memory 512m --cpus 1 "$smoke_image"
 
 create_container() {
   # Exercise startup with a single CPU and 512 MiB of memory.

@@ -29,6 +29,15 @@ COPY --from=prune /pruned/full/ ./
 COPY --from=prune /repo/tsconfig.json ./tsconfig.json
 COPY --from=prune /repo/scripts/generate-effect-openapi-client.ts ./scripts/
 
+# sharp and the platform packages Bun installed for it, with the native
+# addon, dereferenced from Bun's isolated store into a plain node_modules.
+FROM dependencies AS runtime-modules
+RUN set -eu; \
+    store="$(echo node_modules/.bun/sharp@*/node_modules)"; \
+    mkdir -p /runtime/node_modules; \
+    cp -RL "$store/sharp" "$store/@img" "$store/detect-libc" "$store/semver" \
+      /runtime/node_modules/
+
 FROM dependencies AS sandbox-build
 RUN bun turbo run build:sandbox --filter=deskohub-workspace-api
 RUN mkdir /migrations \
@@ -42,6 +51,9 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=sandbox-build /repo/apps/deskohub-workspace-api/dist/sandbox.mjs ./
 COPY --from=sandbox-build /migrations/ ./migrations/
+COPY --from=runtime-modules /runtime/node_modules/ ./node_modules/
+# Accounting PDFs read their font from the working directory.
+COPY apps/deskohub-workspace/assets/fonts/Sculpin/ ./assets/fonts/Sculpin/
 COPY apps/deskohub-workspace-api/start-sandbox.sh ./
 ARG PROBE_BUILD_VERSION=dev
 ENV NODE_ENV=production PORT=8080 WORKSPACE_RUNTIME_HOST=container PROBE_BUILD_VERSION=${PROBE_BUILD_VERSION}
@@ -53,10 +65,26 @@ CMD []
 FROM dependencies AS production-build
 RUN bun turbo run build --filter=deskohub-workspace-api
 
-FROM node AS production
+FROM production-build AS container-smoke-build
+RUN cd apps/deskohub-workspace-api && bun build.ts container-smoke
+
+# What the production image runs on, without its entrypoint.
+FROM node AS production-runtime
 WORKDIR /app
-COPY --from=production-build /repo/apps/deskohub-workspace-api/dist/workspace-api.mjs ./
+COPY --from=runtime-modules /runtime/node_modules/ ./node_modules/
+# Accounting PDFs read their font from the working directory.
+COPY apps/deskohub-workspace/assets/fonts/Sculpin/ ./assets/fonts/Sculpin/
 ENV NODE_ENV=production PORT=8080 WORKSPACE_RUNTIME_HOST=container
 USER node
+
+# test-image.sh only: proves sharp and the PDF fonts load on the production
+# runtime.
+FROM production-runtime AS container-smoke
+COPY --from=container-smoke-build /repo/apps/deskohub-workspace-api/dist/container-smoke.mjs ./
+CMD ["node", "container-smoke.mjs"]
+
+# The deploy builds without --target, so production must stay the last stage.
+FROM production-runtime AS production
+COPY --from=production-build /repo/apps/deskohub-workspace-api/dist/workspace-api.mjs ./
 EXPOSE 8080
 CMD ["node", "workspace-api.mjs"]
