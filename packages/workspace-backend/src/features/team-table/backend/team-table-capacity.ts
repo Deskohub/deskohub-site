@@ -1,4 +1,4 @@
-import type { DotyposTable } from "@deskohub/dotypos";
+import { DotyposService, type DotyposTable } from "@deskohub/dotypos";
 import {
   decodeTableCandidates,
   getWorkspaceTableCandidates,
@@ -23,3 +23,10 @@ export const getTeamTableSeatCapacities = (tables: readonly DotyposTable[]) =>
         new Set(candidates.map(({ seatCapacity }) => seatCapacity))
       ).sort((left, right) => left - right)
   );
+
+export const loadTeamTableSeatCapacities = Effect.fn(
+  "team-table.loadSeatCapacities"
+)(function* () {
+  const dotypos = yield* DotyposService;
+  return yield* getTeamTableSeatCapacities(yield* dotypos.getTables());
+});

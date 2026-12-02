@@ -763,4 +763,14 @@ export class ReservationInvitees extends Context.Service<
       });
     })
   );
+
+  /** The invitees over the Workspace database and configured keys. */
+  static Default = this.Live.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        WorkspaceDatabase.Default,
+        ReservationInviteeEmailKeys.Default
+      )
+    )
+  );
 }

@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getReservationStatusTool } from "@deskohub/workspace-backend/features/agent-tools/get-reservation-status.tool";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
@@ -24,7 +25,6 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { NoReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.test-utils";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { inMemoryCustomerAgentCallServices } from "./agent-tools.test-utils";
-import { getReservationStatusTool } from "./get-reservation-status.tool";
 
 const accountId = customerAccountIdSchema.make("account-1");
 const linkedCustomerId = dotyposCustomerIdSchema.make("60111");

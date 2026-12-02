@@ -1,9 +1,7 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { publishedLegalDocumentVersions } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
   AnalyticsConsentLedger,
   type AnalyticsConsentUnavailable,
@@ -66,12 +64,8 @@ export class ReservationAnalyticsPerson extends Context.Service<
   static Live = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        WorkspaceReservationRepository.Default.pipe(
-          Layer.provide(WorkspaceDatabase.Default)
-        ),
-        AnalyticsConsentLedger.liveForPrivacyDocument(
-          (locale) => publishedLegalDocumentVersions[locale]["privacy-policy"]
-        )
+        WorkspaceReservationRepository.Live,
+        AnalyticsConsentLedger.Live
       )
     )
   );

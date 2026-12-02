@@ -1,5 +1,4 @@
 export {
-  isEndedUnpaidPaymentState,
   type OrderId,
   type OrderKind,
   orderIdSchema,

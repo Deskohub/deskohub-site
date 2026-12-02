@@ -1,0 +1,85 @@
+import {
+  Caller,
+  EdgeGatewayRpcs,
+  GatewaySurfaceRejected,
+  type HttpExchangeMethod,
+  httpExchangePolicies,
+} from "@deskohub/workspace-rpc";
+import { Effect, Stream } from "effect";
+import { ContainerAuthGateway } from "./features/account/auth/container-auth";
+import { forwardBetterAuth } from "./features/account/auth/forward-better-auth";
+import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
+import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
+import { forwardExchange } from "./shared/edge-gateway/forward-exchange";
+
+const unconfiguredOrigin = "https://unconfigured.invalid";
+
+const unavailable = async () => new Response(null, { status: 503 });
+
+const customerApiRoutes = [
+  {
+    pathPrefix: "/api/customer/",
+    methods: new Set<HttpExchangeMethod>(
+      httpExchangePolicies["customer-api"].methods
+    ),
+  },
+];
+
+const agentToolsRoutes = [
+  {
+    pathname: "/api/mcp",
+    methods: new Set<HttpExchangeMethod>(
+      httpExchangePolicies["agent-tools"].methods
+    ),
+  },
+];
+
+/** Forwards each edge exchange to the handler of the surface it names. */
+export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
+  Effect.gen(function* () {
+    const auth = yield* ContainerAuthGateway;
+    const customerApi = yield* CustomerApiGateway;
+    const agentTools = yield* AgentToolsGateway;
+    const publicOrigin = auth?.publicOrigin ?? unconfiguredOrigin;
+    return EdgeGatewayRpcs.of({
+      "EdgeGateway.forward": (exchange) =>
+        Effect.flatMap(Caller, ({ clientAddress, userAgent }) => {
+          switch (exchange.surface) {
+            case "better-auth":
+              return forwardBetterAuth(exchange, {
+                publicOrigin,
+                handler: auth?.handler ?? unavailable,
+                clientAddress,
+                userAgent,
+              });
+            case "customer-api":
+              return forwardExchange(exchange, {
+                surface: "customer-api",
+                routes: customerApiRoutes,
+                publicOrigin,
+                handler:
+                  auth === null || customerApi === null
+                    ? unavailable
+                    : customerApi,
+                clientAddress,
+                userAgent,
+              });
+            case "agent-tools":
+              return forwardExchange(exchange, {
+                surface: "agent-tools",
+                routes: agentToolsRoutes,
+                publicOrigin,
+                handler: agentTools ?? unavailable,
+                clientAddress,
+                userAgent,
+              });
+            default:
+              return Effect.fail(new GatewaySurfaceRejected());
+          }
+        }),
+      // No surface streams yet; each one opts in as its route moves here.
+      "EdgeGateway.forwardStream": () =>
+        Stream.fail(new GatewaySurfaceRejected()),
+    });
+  })
+);

@@ -109,4 +109,7 @@ export class ReservationInviteeEmailKeys extends Context.Service<
       });
     })
   );
+
+  /** The keys derived from the configured sealed-state keys. */
+  static Default = this.Live.pipe(Layer.provide(SealedStateKeys.Default));
 }

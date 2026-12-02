@@ -5,10 +5,7 @@ import {
   type WorkspaceRouteOptions,
 } from "./workspace-route";
 
-export {
-  continueMutationsAfterDisconnect,
-  privateNoStoreResponses,
-} from "@deskohub/workspace-backend/shared/http-api-requests";
+export { continueMutationsAfterDisconnect } from "@deskohub/workspace-backend/shared/http-api-requests";
 
 /**
  * A Next route that hands its request to an Effect HTTP API's web handler.

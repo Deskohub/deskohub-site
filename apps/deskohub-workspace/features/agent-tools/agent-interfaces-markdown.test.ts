@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { locales } from "@/features/i18n";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import { markdownLinkUrls } from "@/shared/markdown/markdown.test-utils";
@@ -10,7 +11,6 @@ import {
   agentInterfacesSubheadings,
   type DescribedAgentTool,
 } from "./agent-interfaces-markdown";
-import { customerAgentCatalog } from "./customer-agent-catalog";
 import { prepareReservationToolName } from "./webmcp/prepare-reservation-site-tool-description";
 
 const render = (interfaces: Partial<AgentInterfaces> = {}) =>

@@ -1,5 +1,6 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import type { CustomerProfileSave } from "@deskohub/workspace-customer-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
@@ -72,6 +73,7 @@ import {
 } from "../../discounts/commitment";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
+import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
   findOwnedEntryPackOrder,
@@ -1068,4 +1070,15 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
     yield* handler.scheduleFulfillment({ orderId: input.orderId });
   }
   return result;
+});
+
+/** The documents and consent an entry-pack payment shows in `locale`. */
+export const getEntryPackPaymentDisclosure = (
+  locale: Locale,
+  earlyStartRequired = true
+) => ({
+  documents: getPaymentSubmitLegalDocuments(locale),
+  ...(earlyStartRequired && {
+    earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+  }),
 });

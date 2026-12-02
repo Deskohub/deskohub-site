@@ -1,9 +1,9 @@
+import { browserPassTools } from "@deskohub/workspace-backend/features/agent-tools/agent-pass-tools";
+import { BrowserAgentAccount } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-call-budget";
+import { serveBrowserAgentToolMcpRequest } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-mcp-handler";
+import { getBrowserPassQuoteTool } from "@deskohub/workspace-backend/features/agent-tools/get-quote.tool";
 import { Effect } from "effect";
-import { browserPassTools } from "@/features/agent-tools/agent-pass-tools";
-import { BrowserAgentAccount } from "@/features/agent-tools/agent-tool-call-budget";
-import { serveBrowserAgentToolMcpRequest } from "@/features/agent-tools/agent-tool-mcp-handler";
 import { serveBrowserPassRequest } from "@/features/agent-tools/browser-pass-request";
-import { getBrowserPassQuoteTool } from "@/features/agent-tools/get-quote.tool";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,

@@ -8,10 +8,7 @@ import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-ma
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 
-export {
-  type ListedReservation,
-  ReservationWithdrawalAvailability,
-} from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
+export { ReservationWithdrawalAvailability } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
 
 /** The backend's reservation withdrawals with Vercel's Dotypos and release gate. */
 export class ReservationWithdrawals extends Withdrawals {

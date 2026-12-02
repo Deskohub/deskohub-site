@@ -48,14 +48,12 @@ describe("customer pass reads", () => {
     const answers = await answerInEachReleaseCohort({
       serve: (flags) =>
         makeCustomerApiTestServer({
-          reservations: {
+          passes: {
             currentAccount: currentAccountResolving((session) => ({
               kind: "profile-missing",
               session,
               reviewMarker: "absent",
             })),
-          },
-          passes: {
             release: releaseGateForRunOverFlags(CoworkPassesReleaseGate, flags),
           },
         }),

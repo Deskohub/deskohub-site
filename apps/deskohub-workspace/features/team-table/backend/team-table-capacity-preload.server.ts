@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { pagePreloadDeadline } from "@/features/reservation/backend/page-preload";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
-import { loadTeamTableSeatCapacities } from "./team-table-capacity.server";
+import { loadTeamTableSeatCapacities } from "./team-table-capacity";
 
 /**
  * Loads Team Table seat capacities for a reservation page, resolving to

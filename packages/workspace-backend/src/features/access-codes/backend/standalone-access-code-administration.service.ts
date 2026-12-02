@@ -35,6 +35,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import { WorkspaceIgloohomeLayer } from "../../../shared/backend/config/igloohome.config";
 import {
   type StandaloneAccessCodeAttempt,
   StandaloneAccessCodeAttemptLogRepository,
@@ -454,5 +455,10 @@ export class StandaloneAccessCodeAdministration extends Context.Service<
         ),
       });
     })
+  );
+
+  static Live = this.Default.pipe(
+    Layer.provide(StandaloneAccessCodeAttemptLogRepository.Live),
+    Layer.provide(WorkspaceIgloohomeLayer)
   );
 }

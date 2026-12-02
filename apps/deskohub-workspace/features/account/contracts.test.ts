@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type CustomerReservationSummary,
-  groupCustomerReservations,
-} from "@deskohub/workspace-backend/features/account/customer-reservation-history";
+import { groupCustomerReservations } from "@deskohub/workspace-backend/features/account/customer-reservation-history";
 import { Temporal } from "@js-temporal/polyfill";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { type Locale, locales } from "@/features/i18n";
 import {
+  type CustomerReservationSummary,
   completeCustomerProfileStandardSchema,
   updateCustomerProfileStandardSchema,
 } from "./contracts";

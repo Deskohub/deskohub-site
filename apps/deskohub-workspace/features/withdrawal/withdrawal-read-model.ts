@@ -2,7 +2,6 @@ export {
   type ContractWithdrawalEntry,
   toWithdrawalQuoteData,
   toWithdrawalReceiptData,
-  type WithdrawalAvailability,
   type WithdrawalQuote,
   type WithdrawalQuoteData,
   type WithdrawalReceipt,

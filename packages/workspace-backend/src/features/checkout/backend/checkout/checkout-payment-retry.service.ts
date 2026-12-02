@@ -157,7 +157,7 @@ const unavailable = (message: string) => (cause: unknown) =>
 const sameEmail = (left: string, right: string) =>
   left.trim().toLowerCase() === right.trim().toLowerCase();
 
-type AuthorizePaymentRetry = (
+export type AuthorizePaymentRetry = (
   input: PaymentRetryInput
 ) => Effect.Effect<boolean, ReservationAuthorizationUnavailableError>;
 

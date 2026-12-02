@@ -2,32 +2,21 @@ import "server-only";
 
 export {
   beginUnlimitedPassPurchase,
+  getUnlimitedPassPaymentDisclosure,
   readUnlimitedCheckoutRenewal,
   resolvePassHolderCustomer,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase";
 
-import { loadUnlimitedCheckoutContinuation as loadContinuation } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase";
-import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
+import {
+  getUnlimitedPassPaymentDisclosure,
+  loadUnlimitedCheckoutContinuation as loadContinuation,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
-import { type Locale, m } from "@/features/i18n";
-import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
 import type { OrderId } from "@/features/order";
 import { PassPaymentTermsLive } from "./pass-payment-terms.server";
-
-export const getUnlimitedPassPaymentDisclosure = (
-  locale: Locale,
-  earlyStartRequired: boolean,
-  renewal?: UnlimitedAutoRenewalDisclosure
-) => ({
-  documents: getPaymentSubmitLegalDocuments(locale),
-  ...(earlyStartRequired && {
-    earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
-  }),
-  ...(renewal && { renewal }),
-});
 
 /** Where an Unlimited checkout continues, with the disclosure a payment shows. */
 export const loadUnlimitedCheckoutContinuation = (

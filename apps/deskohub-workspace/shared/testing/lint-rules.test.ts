@@ -404,6 +404,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects a dynamic import", 'export const load = () => import("@/features/administration-agent-tools");\n', true],
       ["permits the MCP route", 'import { AdministrationAgentAccess } from "@/features/administration-agent-tools";\nexport const access = AdministrationAgentAccess;\n', false, "apps/deskohub-workspace/app/api/mcp/route.ts"],
       ["permits the module's own files", 'import { makeAdministrationAgentTools } from "./administration-agent-tools";\nexport const tools = makeAdministrationAgentTools;\n', false, "apps/deskohub-workspace/features/administration-agent-tools/administration-agent-access.ts"],
+      ["rejects the backend customer catalog importing them", 'import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";\nexport const access = AdministrationAgentAccess;\n', true, "packages/workspace-backend/src/features/agent-tools/customer-agent-catalog.ts"],
+      ["permits the backend MCP entry", 'import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";\nexport const access = AdministrationAgentAccess;\n', false, "packages/workspace-backend/src/features/agent-tools/agent-tools-mcp.ts"],
     ],
   },
   {

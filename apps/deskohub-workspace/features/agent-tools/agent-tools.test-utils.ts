@@ -6,6 +6,10 @@ import {
   DotyposTableIdSchema,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import {
+  CurrentCustomerAgentGrant,
+  CustomerAgentCallServices,
+} from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -50,10 +54,6 @@ import { moneyWithValue } from "@/shared/money/money";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import {
-  CurrentCustomerAgentGrant,
-  CustomerAgentCallServices,
-} from "./customer-agent-caller";
 
 const decodeTable = Schema.decodeSync(DotyposTableSchema);
 

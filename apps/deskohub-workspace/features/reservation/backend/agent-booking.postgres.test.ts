@@ -11,6 +11,8 @@ import {
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { startReservationTool } from "@deskohub/workspace-backend/features/agent-tools/start-reservation.tool";
+import { prepareAgentPayState } from "@deskohub/workspace-backend/features/reservation/backend/agent-booking";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
@@ -29,7 +31,6 @@ import { makeCustomerAccountSections } from "@/features/account/backend/customer
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { inMemoryCustomerAgentCallServices } from "@/features/agent-tools/agent-tools.test-utils";
-import { startReservationTool } from "@/features/agent-tools/start-reservation.tool";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import {
   buildAdvertisedPriceState,
@@ -69,7 +70,6 @@ import {
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import { prepareAgentPayState } from "./agent-booking";
 import { deriveAgentCheckoutIdentifiers } from "./booking-agent";
 import type { SelectedReservation } from "./booking-selection";
 import { ReservationBooking } from "./reservation-booking.service";

@@ -39,3 +39,11 @@ export const recordAgentTrafficEvent = defineWorkspaceTask(
   "agent-traffic.capture",
   recordAfterResponse
 );
+
+/**
+ * Agent traffic recorded after the response, so capturing never delays it:
+ * the events a backend surface, such as the MCP server, records.
+ */
+export const AgentTrafficAfterResponse = Layer.succeed(AgentTrafficEvents, {
+  record: (event) => Effect.ignore(scheduleAgentTrafficEvent(event)),
+});

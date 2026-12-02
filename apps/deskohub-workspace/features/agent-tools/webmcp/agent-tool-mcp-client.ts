@@ -1,8 +1,8 @@
-import { Data, Effect, Exit, Schema } from "effect";
 import {
   agentToolAccessMetaKey,
   registersAsSiteTool,
-} from "../agent-tool-metadata";
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-metadata";
+import { Data, Effect, Exit, Schema } from "effect";
 
 const agentToolEndpoint = "/api/mcp";
 const browserPassToolEndpoint = "/api/mcp/web";

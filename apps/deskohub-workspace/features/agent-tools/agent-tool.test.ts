@@ -36,11 +36,13 @@ const {
   defineAgentTool,
   defineSignedInAgentTool,
   getRequestedAgentToolLocale,
-} = await import("./agent-tool");
+} = await import("@deskohub/workspace-backend/features/agent-tools/agent-tool");
 const { inMemoryCustomerAgentCallServices } = await import(
   "./agent-tools.test-utils"
 );
-const { CurrentCustomerAgentGrant } = await import("./customer-agent-caller");
+const { CurrentCustomerAgentGrant } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller"
+);
 
 describe("defineAgentTool", () => {
   const tool = defineAgentTool({

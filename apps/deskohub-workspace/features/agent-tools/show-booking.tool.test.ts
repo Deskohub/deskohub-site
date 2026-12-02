@@ -6,9 +6,15 @@ import { showBookingResultSchema } from "./show-booking.schema";
 const { agentToolResultOf, makeAgentToolTestServices } = await import(
   "./agent-tools.test-utils"
 );
-const { CallableAgentTools } = await import("./agent-tool");
-const { listOfferingsTool } = await import("./list-offerings.tool");
-const { makeShowBookingTool } = await import("./show-booking.tool");
+const { CallableAgentTools } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool"
+);
+const { listOfferingsTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/list-offerings.tool"
+);
+const { makeShowBookingTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/show-booking.tool"
+);
 
 const showBooking = (
   args: Schema.Json,

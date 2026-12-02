@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listMyReservationsTool } from "@deskohub/workspace-backend/features/agent-tools/list-my-reservations.tool";
 import { Effect, Layer, Option } from "effect";
 import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
@@ -16,7 +17,6 @@ import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { inMemoryCustomerAgentCallServices } from "./agent-tools.test-utils";
-import { listMyReservationsTool } from "./list-my-reservations.tool";
 
 const accountId = customerAccountIdSchema.make("account-1");
 let linked: { readonly dotyposCustomerId: string } | null;

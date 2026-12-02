@@ -3,8 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { showBookingResultSchema } from "./show-booking.schema";
 
-const { customerAgentCatalog } = await import("./customer-agent-catalog");
-const { CallableAgentTools } = await import("./agent-tool");
+const { customerAgentCatalog } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog"
+);
+const { CallableAgentTools } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool"
+);
 const {
   agentToolResultOf,
   makeAgentToolTestServices,

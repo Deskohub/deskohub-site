@@ -1,18 +1,8 @@
-import {
-  type ICheckoutStatusService as IReservationCheckoutStatus,
-  ReservationCheckoutStatus,
-} from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
+import * as Backend from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-status.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { getBookedSelection } from "@deskohub/workspace-backend/features/reservation/booked-selection";
-import type { CheckoutStatusSnapshot } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
-import { Context, Effect, Layer, Option } from "effect";
+import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import type {
-  BookedSelectionSource,
-  CheckoutStatusViewModel,
-} from "@/features/checkout/checkout-status-view-model";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
-import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
@@ -26,105 +16,21 @@ import { PaymentAttemptRepository } from "../repositories/payment-attempt.reposi
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { livePaymentPageProviderStatus } from "./payment-page-provider-status";
 
-export type {
-  CheckoutCoworkStatusSummary,
-  CheckoutMeetingRoomStatusSummary,
-  CheckoutOfficeStatusSummary,
-  CheckoutStatusReturnOutcome,
-} from "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service";
+export {
+  type CheckoutCoworkStatusSummary,
+  type CheckoutMeetingRoomStatusSummary,
+  type CheckoutOfficeStatusSummary,
+  type CheckoutStatusReturnOutcome,
+  type CheckoutStatusViewModel,
+  type ICheckoutStatusService,
+  withReviewSandboxStatus,
+} from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-status.service";
 
-export type { CheckoutStatusViewModel } from "@/features/checkout/checkout-status-view-model";
-
-type CheckoutStatusLookup = Parameters<
-  IReservationCheckoutStatus["getStatus"]
->[0];
-
-type CheckoutStatusError = Effect.Error<
-  ReturnType<IReservationCheckoutStatus["getStatus"]>
->;
-
-export interface ICheckoutStatusService {
-  readonly getStatus: (
-    input: CheckoutStatusLookup
-  ) => Effect.Effect<CheckoutStatusViewModel, CheckoutStatusError>;
-  readonly refreshStatus: (
-    input: CheckoutStatusLookup
-  ) => Effect.Effect<CheckoutStatusViewModel, CheckoutStatusError>;
-}
-
-const toBookedSelectionInput = (source: BookedSelectionSource) => ({
-  details: source.details,
-  booked: { seats: Option.fromNullishOr(source.seats) },
-  timing: {
-    reservedFrom: source.reservedFrom,
-    reservedUntil: source.reservedUntil,
-  },
-});
-
-/** Adds the reservation-page links a status's booked selections open. */
-const withBookedSelections = (
-  status: CheckoutStatusSnapshot
-): CheckoutStatusViewModel => {
-  if (status.status === "not_found") return status;
-  const { retrySelectionSource, bookedSelectionSource, ...view } = status;
-  const retrySelection =
-    retrySelectionSource &&
-    getBookedSelection(toBookedSelectionInput(retrySelectionSource));
-  const bookedSelection =
-    bookedSelectionSource &&
-    getStoredRebookingSelection(toBookedSelectionInput(bookedSelectionSource));
-  return {
-    ...view,
-    ...(retrySelection && { retrySelection }),
-    ...(bookedSelection && { bookedSelection }),
-  };
-};
-
-/**
- * The status of a review account's sandbox order, which has no reservation
- * row, when the backend found none for `input`.
- */
-export const withReviewSandboxStatus = (
-  reviewSandbox: ReviewSandbox["Service"],
-  input: CheckoutStatusLookup,
-  status: CheckoutStatusSnapshot
-) =>
-  status.status === "not_found"
-    ? reviewSandbox
-        .status(input)
-        .pipe(
-          Effect.map(Option.getOrElse((): CheckoutStatusViewModel => status))
-        )
-    : Effect.succeed(withBookedSelections(status));
-
-export class CheckoutStatusService extends Context.Service<
-  CheckoutStatusService,
-  ICheckoutStatusService
->()("@deskohub-workspace/checkout/CheckoutStatusService") {
-  static Default = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const statuses = yield* ReservationCheckoutStatus;
-      const reviewSandbox = yield* ReviewSandbox;
-      const read =
-        (load: IReservationCheckoutStatus["getStatus"]) =>
-        (input: CheckoutStatusLookup) =>
-          load(input).pipe(
-            Effect.flatMap((status) =>
-              withReviewSandboxStatus(reviewSandbox, input, status)
-            )
-          );
-      return {
-        getStatus: read(statuses.getStatus),
-        refreshStatus: read(statuses.refreshStatus),
-      } satisfies ICheckoutStatusService;
-    })
-  ).pipe(
-    Layer.provide(
-      ReservationCheckoutStatus.withVerificationTimeout(
-        paymentVerificationRequestTimeout
-      )
-    )
+/** The backend status service with the Next app's Live wiring. */
+export class CheckoutStatusService extends Backend.CheckoutStatusService {
+  /** Reservation statuses with the app's provider verification timeout. */
+  static Configured = this.withVerificationTimeout(
+    paymentVerificationRequestTimeout
   );
 
   /**
@@ -132,7 +38,7 @@ export class CheckoutStatusService extends Context.Service<
    * live for the status page, shared snapshots for customers' AI agents.
    */
   static withRecords = <E>(records: Layer.Layer<ReservationRecords, E>) =>
-    this.Default.pipe(
+    this.Configured.pipe(
       Layer.provide(records),
       Layer.provide(ProviderPaymentFinalizationService.Live),
       Layer.provide(livePaymentPageProviderStatus),

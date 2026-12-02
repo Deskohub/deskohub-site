@@ -22,9 +22,11 @@ mock.module(
 
 const { agentToolResultOf, makeAgentToolTestServices, workspaceDateFromToday } =
   await import("./agent-tools.test-utils");
-const { getQuoteTool } = await import("./get-quote.tool");
+const { getQuoteTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/get-quote.tool"
+);
 const { startReservationOnWebsiteTool } = await import(
-  "./start-reservation-on-website.tool"
+  "@deskohub/workspace-backend/features/agent-tools/start-reservation-on-website.tool"
 );
 
 const run = <A>(

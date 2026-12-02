@@ -135,7 +135,7 @@ const loadStatusPageOnTestClock = (options: {
     return { elapsedSeconds, status: yield* Fiber.join(page) };
   }).pipe(
     Effect.provide(
-      CheckoutStatusService.Default.pipe(
+      CheckoutStatusService.Configured.pipe(
         Layer.provide(testReservationPaymentWindow()),
         Layer.provide(NoReservationInvitees),
         Layer.provide(observePaymentPagesAs("unknown").layer),
