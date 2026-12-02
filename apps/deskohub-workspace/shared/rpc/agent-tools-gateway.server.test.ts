@@ -25,13 +25,13 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   withWorkspaceRpcClient: <A, E>(
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
     _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
-    use: (client: {
+    run: (client: {
       readonly forward: (
         exchange: typeof HttpExchangeRequest.Type
       ) => typeof reply;
     }) => Effect.Effect<A, E>
   ) =>
-    use({
+    run({
       forward: (exchange) =>
         Effect.suspend(() => {
           forwarded.push(exchange);
