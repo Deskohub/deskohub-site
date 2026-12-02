@@ -3,6 +3,7 @@ import {
   AccountDataExportRpcHandlers,
   AccountRpcHandlers,
   AdminAccessRpcHandlers,
+  AdminApiGatewayContainer,
   AdminCampaignsRpcHandlers,
   AdminCustomersRpcHandlers,
   AdminDiscountsRpcHandlers,
@@ -102,7 +103,11 @@ const apiRoutes = (path: WorkspaceRpcPath) =>
       )
     ),
     Layer.provide(
-      Layer.merge(CustomerApiGatewayContainer, AgentToolsGatewayContainer).pipe(
+      Layer.mergeAll(
+        CustomerApiGatewayContainer,
+        AgentToolsGatewayContainer,
+        AdminApiGatewayContainer
+      ).pipe(
         Layer.provideMerge(
           Layer.merge(WorkspaceBackendLive, BundledAgentToolViewDocuments)
         )

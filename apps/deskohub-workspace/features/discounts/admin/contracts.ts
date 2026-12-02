@@ -7,6 +7,5 @@ export {
   type DiscountAdminMutation,
   type DiscountAdminMutationRequest,
   type DiscountCodeConfigurationAdminRequest,
-  discountAdminMutationSchema,
   discountAdminMutationStandardSchema,
 } from "@deskohub/workspace-domain/features/discounts/admin/contracts";

@@ -1,4 +1,1 @@
-export {
-  getMeetingRoomEarlySetupField,
-  getMeetingRoomSetupStart,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";
+export { getMeetingRoomSetupStart } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";

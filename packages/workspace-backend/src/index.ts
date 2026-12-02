@@ -6,6 +6,7 @@ export { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";
 export { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoices-rpc-handlers";
 export { AdminInvoicesRpcHandlers } from "./features/accounting/admin/admin-invoices-rpc-handlers";
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
+export { AdminApiGatewayContainer } from "./features/admin-cli/admin-api-container";
 export { AdminCustomersRpcHandlers } from "./features/administration/admin-customers-rpc-handlers";
 export { AdminPaymentsRpcHandlers } from "./features/administration/admin-payments-rpc-handlers";
 export { AdminReservationsRpcHandlers } from "./features/administration/admin-reservations-rpc-handlers";

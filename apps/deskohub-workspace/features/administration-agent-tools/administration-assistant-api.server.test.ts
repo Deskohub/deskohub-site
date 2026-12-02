@@ -71,6 +71,7 @@ import type { AdministratorAccountActor } from "@/features/administrators/accoun
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "@/features/administrators/backend/administrator-assistant-connections.service";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
@@ -368,6 +369,7 @@ const makeInstanceServices = ({
       finish: () => Effect.void,
     }),
     Layer.mock(CliAuthenticationAdmission, {}),
+    DiscountMutationSettlement.Live,
     Layer.mock(AdministrationService, {
       loadReservation: (id) =>
         Effect.sync(() => {

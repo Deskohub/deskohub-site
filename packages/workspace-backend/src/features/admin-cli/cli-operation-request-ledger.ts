@@ -10,15 +10,15 @@ import {
   OperationUnavailable,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Schema } from "effect";
-import type { CliStoredMutation } from "@/db/schema";
+import type { CliStoredMutation } from "../../db/schema";
 import {
   type DatabaseQueryError,
   isDatabaseQueryError,
-} from "@/db/sql-constraint";
-import type { OperationLedgerRequest } from "@/features/administration/operation-port";
-import type { OperationRequestLedger } from "@/features/email-campaigns/backend/operation-request-ledger.service";
+} from "../../db/sql-constraint";
+import type { OperationLedgerRequest } from "../administration/operation-port";
+import type { OperationRequestLedger } from "../email-campaigns/backend/operation-request-ledger.service";
 import type { AdministrationRequestLedger } from "./administration-request-ledger.service";
-import { toOperationLedgerFailure } from "./cli-administration-operations.server";
+import { toOperationLedgerFailure } from "./cli-administration-operations";
 
 type CampaignLedgerOperation = LedgerOperationName<CampaignOperations>;
 

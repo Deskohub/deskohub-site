@@ -1,17 +1,16 @@
 import { EmailRecipientDomainService } from "@deskohub/email/backend/recipient-domain.service";
 import { isEarlyPerformanceRequestRequired } from "@deskohub/workspace-domain/features/legal/early-performance";
-import { Context, Duration, Effect, Layer, Option } from "effect";
+import { Duration, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
-  ContainerCalendarResources,
-  ContainerCheckoutGoogleCalendar,
-  ContainerGoogleCalendar,
-} from "../../shared/container-calendar";
+  ContainerAvailabilityInventory,
+  containerCalendarLimitations,
+} from "../../shared/container-availability-inventory";
+import { ContainerCheckoutGoogleCalendar } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { SharedSnapshotLoadFailure } from "../../shared/snapshot-load-failure";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -60,10 +59,8 @@ import {
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
 import { AvailabilityClaims } from "../reservation/backend/availability-claims";
-import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { BookingDeviceConsent } from "../reservation/backend/booking-device-consent";
 import { BookingMarketingConsent } from "../reservation/backend/booking-marketing-consent";
-import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { OvernightStayReleaseGateForRun } from "../reservation/backend/overnight-stay-release-gate-run";
 import { ReservationBooking } from "../reservation/backend/reservation-booking.service";
 import { ReservationHolds } from "../reservation/backend/reservation-holds.service";
@@ -108,56 +105,6 @@ const releases = {
   ),
 };
 
-const limitations = (calendar: typeof ContainerGoogleCalendar) =>
-  GoogleCalendarWorkspaceLimitationsService.Default.pipe(
-    Layer.provide(Layer.merge(ContainerCalendarResources, calendar))
-  );
-
-const providerInventory = AdvisoryAvailabilityInventory.Provider.pipe(
-  Layer.provide(
-    Layer.merge(ContainerDotypos, limitations(ContainerGoogleCalendar))
-  )
-);
-
-/** Reads the provider inventory, built from configuration on each read. */
-const readInventory = <A, E>(
-  operation: string,
-  read: (
-    inventory: AdvisoryAvailabilityInventory["Service"]
-  ) => Effect.Effect<A, E>
-) =>
-  Effect.scoped(
-    Layer.build(providerInventory).pipe(
-      Effect.mapError(
-        (cause) =>
-          new SharedSnapshotLoadFailure({
-            service: "availability-inventory",
-            operation,
-            cause,
-          })
-      ),
-      Effect.flatMap((built) =>
-        read(Context.get(built, AdvisoryAvailabilityInventory))
-      )
-    )
-  );
-
-/**
- * The advisory snapshots, read straight from Dotypos and Google Calendar.
- * A provider that isn't configured fails only the read, as unavailable.
- */
-const inventory = Layer.succeed(AdvisoryAvailabilityInventory, {
-  tables: readInventory("getTables", (inventory) => inventory.tables),
-  listActiveReservationsOverlapping: (interval) =>
-    readInventory("listActiveReservationsOverlapping", (inventory) =>
-      inventory.listActiveReservationsOverlapping(interval)
-    ),
-  listLimitations: (query) =>
-    readInventory("listLimitations", (inventory) =>
-      inventory.listLimitations(query)
-    ),
-});
-
 /** Availability gates read from the gates in scope; an absent gate is closed. */
 const availabilityGates = Layer.effect(
   AvailabilityGates,
@@ -188,11 +135,11 @@ const payableCheckout = PayableCheckout.Default.pipe(
 const availabilityService = WorkspaceAvailabilityLive.pipe(
   Layer.provide(
     Layer.mergeAll(
-      inventory,
+      ContainerAvailabilityInventory,
       AvailabilityClaims.Default,
       TeamTableInventory.Default,
       availabilityGates,
-      limitations(ContainerCheckoutGoogleCalendar)
+      containerCalendarLimitations(ContainerCheckoutGoogleCalendar)
     )
   ),
   Layer.provideMerge(ContainerDotypos)
@@ -394,7 +341,7 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
     return Layer.mergeAll(
       Layer.succeed(CustomerBookingCatalogLayers, {
         pricing: withBackend(anonymousPricing),
-        inventory,
+        inventory: ContainerAvailabilityInventory,
         availability: withBackend(
           Layer.mergeAll(availabilityService, payableCheckout).pipe(
             Layer.provide(
@@ -420,7 +367,7 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
       Layer.succeed(CustomerBookingCheckoutLayers, {
         operations: withBackend(operations),
         checkout: withBackend(requestCheckout),
-        inventory,
+        inventory: ContainerAvailabilityInventory,
         passes: releases.coworkPasses,
         releases: {
           office: releases.office,
@@ -449,7 +396,7 @@ export const CustomerBookingContainerServices = Layer.unwrap(
       availabilityService,
       reservationBooking,
       anonymousPricing,
-      inventory
+      ContainerAvailabilityInventory
     ).pipe(
       Layer.provideMerge(
         Layer.mergeAll(

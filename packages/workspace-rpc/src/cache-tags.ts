@@ -51,10 +51,18 @@ const WorkspaceCachePathBatch = Schema.NonEmptyArray(WorkspaceCachePath).check(
   Schema.isUnique()
 );
 
+/** Tags to expire and paths to revalidate; a request carries at least one. */
 export const CacheInvalidationRequest = Schema.Struct({
-  tags: WorkspaceCacheTagBatch,
+  tags: Schema.optionalKey(WorkspaceCacheTagBatch),
   paths: Schema.optionalKey(WorkspaceCachePathBatch),
-});
+}).check(
+  Schema.makeFilter(
+    (request) =>
+      request.tags !== undefined ||
+      request.paths !== undefined ||
+      "Cache invalidation request needs tags or paths"
+  )
+);
 
 export const workspaceCacheTag = Schema.decodeUnknownSync(WorkspaceCacheTag);
 

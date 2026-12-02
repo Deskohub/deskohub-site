@@ -1,5 +1,6 @@
 import "server-only";
 
+import { discountMutationChangesCalendarSource } from "@deskohub/workspace-backend/features/discounts/admin/discount-mutation-staleness";
 import { Data, Effect } from "effect";
 import { revalidateTag } from "next/cache";
 import { after } from "next/server";
@@ -65,38 +66,3 @@ const primeCurrentCalendarDiscountSources = Effect.fn(
     { concurrency: "unbounded", discard: true }
   );
 });
-
-export const discountMutationChangesCalendarSource = (
-  input: CalendarDiscountSourceMutation
-): boolean => {
-  switch (input.kind) {
-    case "create-discount":
-    case "update-discount":
-    case "delete-discount":
-      return true;
-    case "create-code":
-    case "create-customer-code":
-      return input.discount.kind === "new";
-    default:
-      return false;
-  }
-};
-
-type CalendarDiscountSourceMutation =
-  | {
-      readonly kind: "create-discount" | "delete-discount" | "update-discount";
-    }
-  | {
-      readonly kind: "create-code" | "create-customer-code";
-      readonly discount: { readonly kind: "existing" | "new" };
-    }
-  | {
-      readonly kind: Exclude<
-        DiscountAdminMutation["kind"],
-        | "create-code"
-        | "create-customer-code"
-        | "create-discount"
-        | "delete-discount"
-        | "update-discount"
-      >;
-    };

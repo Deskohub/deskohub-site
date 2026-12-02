@@ -53,7 +53,7 @@ export const POST = defineWorkspaceRoute(
       return yield* invalidBody();
     }
 
-    for (const tag of decoded.value.tags) {
+    for (const tag of decoded.value.tags ?? []) {
       revalidateTag(tag, { expire: 0 });
     }
     for (const path of decoded.value.paths ?? []) {

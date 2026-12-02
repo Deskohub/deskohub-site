@@ -8,6 +8,7 @@ import {
 import { Effect, Stream } from "effect";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { forwardBetterAuth } from "./features/account/auth/forward-better-auth";
+import { AdminApiGateway } from "./features/admin-cli/admin-api-gateway";
 import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
 import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
 import { forwardExchange } from "./shared/edge-gateway/forward-exchange";
@@ -34,12 +35,22 @@ const agentToolsRoutes = [
   },
 ];
 
+const adminApiRoutes = [
+  {
+    pathPrefix: "/api/v1/cli/",
+    methods: new Set<HttpExchangeMethod>(
+      httpExchangePolicies["admin-api"].methods
+    ),
+  },
+];
+
 /** Forwards each edge exchange to the handler of the surface it names. */
 export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
     const customerApi = yield* CustomerApiGateway;
     const agentTools = yield* AgentToolsGateway;
+    const adminApi = yield* AdminApiGateway;
     const publicOrigin = auth?.publicOrigin ?? unconfiguredOrigin;
     return EdgeGatewayRpcs.of({
       "EdgeGateway.forward": (exchange) =>
@@ -70,6 +81,16 @@ export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
                 routes: agentToolsRoutes,
                 publicOrigin,
                 handler: agentTools ?? unavailable,
+                clientAddress,
+                userAgent,
+              });
+            case "admin-api":
+              return forwardExchange(exchange, {
+                surface: "admin-api",
+                routes: adminApiRoutes,
+                publicOrigin,
+                handler:
+                  auth === null || adminApi === null ? unavailable : adminApi,
                 clientAddress,
                 userAgent,
               });

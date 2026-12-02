@@ -43,9 +43,10 @@ test("reservation replay tags cover reservations and their records", () => {
 test("publishes a deduplicated batch keyed by its generation", async () => {
   const { published, layer } = recordingPublisher();
   await Effect.runPromise(
-    enqueueCacheInvalidation([reservations, reservations], "gen-1").pipe(
-      Effect.provide(layer)
-    )
+    enqueueCacheInvalidation(
+      { tags: [reservations, reservations] },
+      "gen-1"
+    ).pipe(Effect.provide(layer))
   );
   expect(published).toEqual([
     {
@@ -56,10 +57,25 @@ test("publishes a deduplicated batch keyed by its generation", async () => {
   ]);
 });
 
+test("publishes a paths-only batch without tags", async () => {
+  const { published, layer } = recordingPublisher();
+  await Effect.runPromise(
+    enqueueCacheInvalidation(
+      { tags: [], paths: ["/en-US/admin", "/en-US/admin"] },
+      "gen-1"
+    ).pipe(Effect.provide(layer))
+  );
+  expect(published.map((publication) => publication.message)).toEqual([
+    { paths: ["/en-US/admin"] },
+  ]);
+});
+
 test("publishes nothing for an empty batch", async () => {
   const { published, layer } = recordingPublisher();
   await Effect.runPromise(
-    enqueueCacheInvalidation([], "gen-1").pipe(Effect.provide(layer))
+    enqueueCacheInvalidation({ tags: [], paths: [] }, "gen-1").pipe(
+      Effect.provide(layer)
+    )
   );
   expect(published).toEqual([]);
 });
