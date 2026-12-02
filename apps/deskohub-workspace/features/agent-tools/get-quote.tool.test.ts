@@ -95,17 +95,17 @@ describe("get_quote", () => {
 
     expect(result).toMatchObject({
       family: "table",
-      total: { amount: 360, currency: "CZK" },
+      total: { amount: 400, currency: "CZK" },
       lines: [
         {
           type: "table-base",
           seats: 4,
-          amount: { amount: 240, currency: "CZK" },
+          amount: { amount: 400, currency: "CZK" },
         },
         {
           type: "table-usage",
           duration_minutes: 90,
-          amount: { amount: 120, currency: "CZK" },
+          amount: { amount: 0, currency: "CZK" },
         },
       ],
     });

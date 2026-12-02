@@ -218,18 +218,18 @@ describe("Team Table booking", () => {
         offerings: [
           {
             product: { kind: "table", seats: 4, durationMinutes: 60 },
-            price: { value: 32_000, currency: "CZK", exponent: 2 },
+            price: { value: 40_000, currency: "CZK", exponent: 2 },
             followingHourPrice: {
-              value: 8_000,
+              value: 0,
               currency: "CZK",
               exponent: 2,
             },
           },
           {
             product: { kind: "table", seats: 6, durationMinutes: 60 },
-            price: { value: 48_000, currency: "CZK", exponent: 2 },
+            price: { value: 60_000, currency: "CZK", exponent: 2 },
             followingHourPrice: {
-              value: 12_000,
+              value: 0,
               currency: "CZK",
               exponent: 2,
             },
