@@ -3,7 +3,6 @@
 import { Data, Effect, Schema } from "effect";
 import { Download } from "lucide-react";
 import { type MouseEvent, Suspense, use, useState } from "react";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   getAttachmentFileName,
   saveBlobAsFile,
@@ -11,6 +10,7 @@ import {
 import { runWorkspaceBrowserEffect } from "@/shared/browser/workspace-browser-effect";
 import { reportWorkspaceBrowserFailure } from "@/shared/browser/workspace-browser-logs";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type AdministrationHref,
   localizeAdministrationHref,

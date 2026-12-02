@@ -3,8 +3,8 @@
 import { Record } from "effect";
 import { Plus, Trash2 } from "lucide-react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   EmailBlockTextSetting,
   emailRowRemovalFocus,

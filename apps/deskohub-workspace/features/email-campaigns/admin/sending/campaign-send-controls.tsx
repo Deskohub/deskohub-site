@@ -5,8 +5,8 @@ import { AdministrationLink as Link } from "@/features/administration/admin-link
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import { CampaignConfirmSendDialog } from "./campaign-confirm-send-dialog";
 import { CampaignTestSendDialog } from "./campaign-test-send-dialog";

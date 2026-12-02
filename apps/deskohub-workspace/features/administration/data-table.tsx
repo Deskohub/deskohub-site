@@ -16,7 +16,6 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import { type ReactNode, useState } from "react";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   Table,
   TableBody,
@@ -28,6 +27,7 @@ import {
   TableHeadVariant,
   TableRowVariant,
 } from "@/shared/components/ui/table-variants";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { AdministrationHref } from "./administration-href";
 import { m } from "./i18n";
 import { AdministrationSortHead } from "./sort-head";

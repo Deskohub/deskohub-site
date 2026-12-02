@@ -4,9 +4,9 @@ import { automationOneOffCampaignGapMaxDays } from "@deskohub/workspace-admin-ap
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { CompactInput } from "@/shared/components/ui/compact-fields";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   FieldError,
   type FieldErrorLookup,

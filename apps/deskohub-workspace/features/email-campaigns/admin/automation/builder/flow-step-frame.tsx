@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, type Ref, useRef } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -22,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type { InsertableStepKind } from "./automation-flow-editing";
 

@@ -326,9 +326,7 @@ describe("promotion customer picker", () => {
   });
 
   test("keeps the search results and offers removal once the refreshed audience includes the added customer", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { PromotionCustomerPicker } = await import("./promotion-customers");
     const picker = (audienceCustomerIds: readonly DotyposCustomerId[]) => (
       <RouteLocaleProvider locale={locale}>

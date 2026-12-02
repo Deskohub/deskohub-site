@@ -5,7 +5,6 @@ import { useRef } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   EmailBlockCard,
   emailBlockActionId,

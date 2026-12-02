@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import {
   Dialog,
@@ -11,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { discountDialogContentClassName } from "./creation-dialogs";
 import { CustomerDiscountCodeCreationForm } from "./customer-code-creation";
 import type { AdminDiscount } from "./discount-administration.service";

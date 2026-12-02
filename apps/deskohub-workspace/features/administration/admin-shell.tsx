@@ -26,7 +26,6 @@ import {
   useId,
 } from "react";
 import { type Locale, locales } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { SkipLink } from "@/shared/components/skip-link";
 import { Button } from "@/shared/components/ui/button";
 import { NavItem } from "@/shared/components/ui/nav-item";
@@ -39,6 +38,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/shared/components/ui/sheet";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { AdministrationLink as Link } from "./admin-link";
 import {

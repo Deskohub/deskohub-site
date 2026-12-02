@@ -2,7 +2,6 @@
 
 import type { EmailCustomerField } from "@deskohub/workspace-admin-api";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
 import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
@@ -13,6 +12,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type {
   EmailDraftValueDefinition,
   EmailDraftValueSource,

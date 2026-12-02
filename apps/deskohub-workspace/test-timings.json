@@ -599,7 +599,7 @@
     "features/ai-assistants/components/agent-booking-picker.test.tsx": 2434,
     "features/ai-assistants/components/agent-booking-when-enabled.test.tsx": 7,
     "features/ai-assistants/components/ai-assistants-page.test.tsx": 236,
-    "features/ai-assistants/openai-apps-challenge.test.ts": 50,
+    "app/openai-apps-challenge-route.test.ts": 50,
     "features/analytics-warehouse/backend/dotypos-customer-source-access.service.test.ts": 29,
     "features/analytics-warehouse/backend/dotypos-customer-source.test.ts": 256,
     "features/checkout/actions/apply-discount-code.bot-protection.test.ts": 1480,

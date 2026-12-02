@@ -10,10 +10,10 @@ import {
 } from "lucide-react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
 import { Switch } from "@/shared/components/ui/switch";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   EmailBlockNumberSetting,
   useEmailBlock,

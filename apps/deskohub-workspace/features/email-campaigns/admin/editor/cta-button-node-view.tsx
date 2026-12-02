@@ -5,8 +5,8 @@ import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { CtaButtonDialog } from "./cta-button-dialog";
 

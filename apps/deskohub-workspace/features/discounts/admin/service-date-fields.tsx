@@ -2,7 +2,6 @@
 
 import { useFormContext } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
 import {
   FormField,
@@ -10,6 +9,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 
 type ServiceDateFormValues = {
   readonly serviceDateFrom: string;

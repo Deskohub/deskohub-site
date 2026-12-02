@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import {
   Dialog,
@@ -11,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CreateVoucherForm } from "./admin-tables";
 import { discountDialogContentClassName } from "./creation-dialogs";
 import type { AdminCustomerProfile } from "./discount-administration.service";

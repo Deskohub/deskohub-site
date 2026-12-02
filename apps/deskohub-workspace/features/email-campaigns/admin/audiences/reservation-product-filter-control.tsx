@@ -9,7 +9,6 @@ import { Match, Schema } from "effect";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type ReservationProductProperty,
   reservationProductFamilies,
@@ -31,6 +30,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { nounInSentence } from "@/shared/utils/text-case";
 import {
   ConditionLine,

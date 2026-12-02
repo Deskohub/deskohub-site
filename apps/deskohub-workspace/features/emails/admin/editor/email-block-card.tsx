@@ -5,7 +5,6 @@ import type { ComponentType } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
@@ -16,6 +15,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { EmailBlockButtonSettings } from "./email-block-button";
 import { useEmailBlock } from "./email-block-controls";
 import { EmailBlockImageSettings } from "./email-block-image";

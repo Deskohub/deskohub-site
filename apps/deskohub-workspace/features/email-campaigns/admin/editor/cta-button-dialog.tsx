@@ -5,7 +5,6 @@ import { Match, Option, Schema } from "effect";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
@@ -24,6 +23,7 @@ import {
   FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { campaignButtonLabelIssue } from "../../body/campaign-body-rules";
 import { normalizeCampaignLinkHref } from "./campaign-link-href";
 

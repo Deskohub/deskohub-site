@@ -7,7 +7,6 @@ import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { ConfirmationCodeInput } from "@/shared/components/ui/code-input";
 import {
@@ -28,6 +27,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import { useCampaignOperation } from "../use-campaign-operation";
 import { campaignSendingFailureCopy } from "./campaign-sending-failure";

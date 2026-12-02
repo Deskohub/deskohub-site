@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { m } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
-import { PageNavigationBoundary } from "@/shared/components/page-navigation-boundary";
 import { PublicSiteFooter } from "@/features/site-chrome/public-site-footer";
 import { SiteHeader } from "@/features/site-chrome/site-header";
 import { getSiteHeaderConfig } from "@/features/site-chrome/site-header-config";
+import { PageNavigationBoundary } from "@/shared/components/page-navigation-boundary";
 import { SkipLink } from "@/shared/components/skip-link";
 
 type FullHeaderLayoutProps = {

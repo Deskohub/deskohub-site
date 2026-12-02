@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReservationInvoiceStanding } from "@/features/accounting/backend/reservation-invoice-standing";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
@@ -18,6 +17,7 @@ import {
   DialogTrigger,
 } from "@/shared/components/ui/dialog";
 import { Form } from "@/shared/components/ui/form";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { cancelAdministrationReservation } from "./actions";
 import { m } from "./i18n";

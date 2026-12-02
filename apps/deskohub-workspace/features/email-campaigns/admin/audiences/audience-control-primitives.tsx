@@ -8,7 +8,6 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   CompactInput,
@@ -20,6 +19,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 
 /** Error message for a field path relative to the control, if any. */
 export type FieldErrorLookup = (field: string) => string | undefined;

@@ -5,7 +5,6 @@ import { useId, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import {
@@ -13,6 +12,7 @@ import {
   CompactPickerTrigger,
 } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type EmailDraftValueDefinition,
   type EmailDraftValueSource,

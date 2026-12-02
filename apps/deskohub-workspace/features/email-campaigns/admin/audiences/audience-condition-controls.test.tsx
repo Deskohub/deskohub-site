@@ -8,8 +8,8 @@ import {
 import { Result, Schema } from "effect";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

@@ -8,7 +8,6 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Label } from "@/shared/components/ui/label";
 import {
   Select,
@@ -17,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { EmailDraftValueSource } from "./email-draft-form";
 import {
   EmailFieldProblems,

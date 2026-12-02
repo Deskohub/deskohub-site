@@ -362,9 +362,7 @@ describe("discount administration pages", () => {
   });
 
   test("renders the code list in the operator's locale", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { CodesAdministrationCollection } = await import("./components");
     const view = render(
       <RouteLocaleProvider locale="cs-CZ">
@@ -658,9 +656,7 @@ describe("discount administration pages", () => {
   });
 
   test("formats code counts and cowork tier targets in the operator's locale", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { CodesAdministrationCollection } = await import("./components");
     const [discount] = dashboard.discounts;
     const [code] = dashboard.codes;
@@ -699,9 +695,7 @@ describe("discount administration pages", () => {
   });
 
   test("renders claim releases in the operator's locale", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { ClaimHistoryTable } = await import("./customer-admin-tables");
     const paidReservation = loadFixtureReservations({
       customerId: "customer-alex",
@@ -1095,9 +1089,7 @@ describe("discount administration pages", () => {
   });
 
   test("formats customer counts in the operator's locale", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { CustomerDetailWithDiscounts } = await import(
       "./customer-detail.test-utils"
     );
@@ -1207,9 +1199,7 @@ describe("discount administration pages", () => {
   });
 
   test("names an unnamed customer and the profile sections in Czech", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { CustomerDetailWithDiscounts } = await import(
       "./customer-detail.test-utils"
     );
@@ -2078,9 +2068,7 @@ describe("discount administration pages", () => {
 
   test("shows the server's failure as sent on a cs-CZ route", async () => {
     const captured = captureWorkspaceActions();
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { CreateDiscountForm } = await import("./admin-tables");
     const view = render(
       <RouteLocaleProvider locale="cs-CZ">

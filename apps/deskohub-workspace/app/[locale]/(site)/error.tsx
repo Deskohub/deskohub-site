@@ -1,8 +1,8 @@
 "use client";
 
 import { m } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 
 export default function ErrorPage({ retry }: { readonly retry: () => void }) {
   const locale = useRouteLocale();

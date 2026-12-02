@@ -1087,6 +1087,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     cases: [
       ["rejects a fixed style value", "export const Box = () => <div style={{ width: 12 }} />;\n", true],
       ["permits a custom property", "export const Box = () => <div style={{ \"--offset\": \"4px\" }} />;\n", false],
+      ["permits overriding the liquid-glass root style", "export const Card = () => <Glass style={{ display: \"block\" }} />;\n", false],
+      ["still rejects other components named like Glass", "export const Card = () => <GlassPanel style={{ display: \"block\" }} />;\n", true],
     ],
   },
   {

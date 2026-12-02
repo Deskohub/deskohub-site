@@ -10,7 +10,6 @@ import { ChevronDown, ListPlus, Plus, X } from "lucide-react";
 import { Fragment, useId } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import {
@@ -30,6 +29,7 @@ import {
   SelectLabel,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { viewAudienceCondition } from "../../audience-filter";
 import {

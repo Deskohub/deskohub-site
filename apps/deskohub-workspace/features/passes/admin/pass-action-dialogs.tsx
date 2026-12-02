@@ -7,7 +7,6 @@ import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { workspaceProductMonitorOptions } from "@/features/checkout/product-catalog";
 import { m as customerMessages } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { DateInput } from "@/shared/components/date-time/date-input";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
@@ -23,6 +22,7 @@ import {
 } from "@/shared/components/ui/dialog";
 import { Input } from "@/shared/components/ui/input";
 import { Textarea } from "@/shared/components/ui/textarea";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney } from "@/shared/money/money";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";

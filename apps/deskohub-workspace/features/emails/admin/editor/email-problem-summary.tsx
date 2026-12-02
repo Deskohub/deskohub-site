@@ -1,8 +1,8 @@
 "use client";
 
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { LinkRowButton } from "@/shared/components/ui/compact-field-controls";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useEmailEditor } from "./email-editor-context";
 
 /**

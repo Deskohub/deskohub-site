@@ -7,8 +7,8 @@ import {
   test,
 } from "bun:test";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

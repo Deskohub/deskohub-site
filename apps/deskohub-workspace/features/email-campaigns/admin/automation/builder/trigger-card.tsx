@@ -19,7 +19,6 @@ import {
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
@@ -29,6 +28,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import {
   FieldError,

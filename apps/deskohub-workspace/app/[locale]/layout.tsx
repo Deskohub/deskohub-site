@@ -8,13 +8,13 @@ import {
   getLocaleFontStyle,
   languageNameFontStyle,
 } from "@/features/i18n/locale-fonts";
-import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   getPublicPageTitle,
   publicSiteShareImage,
 } from "@/features/public-pages/page-metadata";
 import { siteIcons } from "@/features/public-pages/site-icons";
 import { getSharedWorkspaceSummary } from "@/features/public-pages/workspace-summary";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { TemporalLoader } from "@/shared/polyfills/temporal-loader";
 import { cn, workspaceSiteOrigin } from "@/shared/utils";
 import "../globals.css";

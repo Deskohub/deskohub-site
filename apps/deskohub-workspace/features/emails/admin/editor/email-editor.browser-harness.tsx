@@ -10,8 +10,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { FormProvider, useForm } from "react-hook-form";
 import { isLocale, type Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { ReusableEmailForm } from "../library/email-library-forms";
 // The harness composes the editor as a host page does: through its concrete modules.
 import type { EmailDraftFormValues } from "./email-draft-form";

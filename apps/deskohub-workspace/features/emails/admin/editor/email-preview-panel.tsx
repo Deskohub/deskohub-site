@@ -5,8 +5,8 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CompactCheckbox } from "@/shared/components/ui/compact-field-controls";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type EmailDraftFormValues,
   useEmailDraftForm,

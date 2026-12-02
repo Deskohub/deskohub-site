@@ -44,9 +44,7 @@ describe("claim history table", () => {
   });
 
   test("sorts claims by completion, open claims first", async () => {
-    const { RouteLocaleProvider } = await import(
-      "@/shared/i18n/route-locale"
-    );
+    const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
     const { ClaimHistoryTable } = await import("./customer-admin-tables");
     const claims = [
       adminCodeClaim({

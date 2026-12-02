@@ -3,12 +3,12 @@
 import { ComboboxGroup, ComboboxGroupLabel } from "@ui-sdk/react/combobox";
 import type { ReactElement } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import {
   SearchablePicker,
   SearchablePickerItem,
 } from "@/shared/components/ui/searchable-picker";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { emailValueKindLabel } from "./email-value-kind-label";
 import {
   type EmailCustomerFieldOption,

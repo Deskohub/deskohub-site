@@ -6,7 +6,6 @@ import { useId } from "react";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { m as customerMessages, type Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { EntryPackSize } from "@/features/passes/pass-offer";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -27,6 +26,7 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignBodyAttributeValue } from "../../body/campaign-body-document";
 import { campaignPassOfferIssues } from "../../body/campaign-body-rules";
 import {

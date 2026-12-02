@@ -22,7 +22,10 @@ function ConfirmationCodeInput({
   ...props
 }: React.ComponentProps<typeof Input>) {
   return (
-    <CodeInput className={cn("font-mono tracking-code", className)} {...props} />
+    <CodeInput
+      className={cn("font-mono tracking-code", className)}
+      {...props}
+    />
   );
 }
 
