@@ -157,8 +157,6 @@ const reviewSandboxHistory = ReviewSandboxHistory.FromSandbox.pipe(
 const noticeWorker = ReservationInviteeNoticeWorker.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
-      WorkspaceReservationRepository.Default,
-      ReservationInvitees.Default,
       ReservationInvitations.Default.pipe(Layer.provide(email)),
       ReservationInviteeNoticeTransport.Live.pipe(
         Layer.provide(WorkspaceServerAnalyticsLayer)
@@ -166,6 +164,9 @@ const noticeWorker = ReservationInviteeNoticeWorker.Default.pipe(
       SealedStateKeys.Default,
       reservationService,
       WithdrawalRepository.Default
+    ).pipe(
+      Layer.provideMerge(ReservationInvitees.Default),
+      Layer.provideMerge(WorkspaceReservationRepository.Default)
     )
   )
 );
