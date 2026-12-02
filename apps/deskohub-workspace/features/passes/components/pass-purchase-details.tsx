@@ -107,7 +107,6 @@ export function PassPurchaseDetails({
             <Button
               disabled={pending}
               onClick={() => onChangeSelection()}
-              size="xs"
               type="button"
               variant="link"
             >

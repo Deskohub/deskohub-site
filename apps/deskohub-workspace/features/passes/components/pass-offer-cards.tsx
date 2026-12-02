@@ -107,11 +107,12 @@ function PassOfferAction({ children }: { readonly children: ReactNode }) {
 }
 
 // The global h3 rule sets the subheading font outside any layer, so the
-// title sets its font on a span inside the heading.
+// title sets its font on a span inside the heading. The heading keeps the
+// line-height class so the Hindi line-height rule in globals.css still matches.
 const offerTitleClassName =
-  "block font-heading text-pass-title leading-[1.05] font-[690] tracking-[-0.05em] text-balance wrap-break-word";
+  "block font-heading text-(length:--text-pass-title) font-[690] tracking-[-0.05em] text-balance wrap-break-word";
 const offerDetailClassName =
-  "mt-1.75 text-pass-detail leading-[1.36] text-balance";
+  "mt-1.75 text-(length:--text-pass-detail) leading-[1.36] text-balance";
 
 /**
  * An Entry pack as a perforated admission ticket whose outline follows both
@@ -161,7 +162,7 @@ export function EntryPackOfferCard({ href, locale, tier }: PassOfferCardProps) {
         </span>
         <div className="grid content-between gap-3.5 px-4 py-3.5 @max-[320px]:ps-3.75 @max-[320px]:pe-2.5">
           <header>
-            <h3>
+            <h3 className="leading-[1.05]">
               <span
                 className={cn(
                   offerTitleClassName,
@@ -260,7 +261,7 @@ export function UnlimitedPassOfferCard({
             />
           </div>
           <header>
-            <h3>
+            <h3 className="leading-[1.05]">
               <span
                 className={cn(
                   offerTitleClassName,
