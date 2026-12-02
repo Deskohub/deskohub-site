@@ -6,6 +6,7 @@ import {
   AdministrationRecordNotFound,
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
+import { isLocale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import type { SearchParamsRecord } from "@/shared/utils/search-params";
 import type { InvoiceAdministrationDetail } from "./invoice-administration.service";
@@ -63,31 +64,42 @@ export const loadInvoiceAdministrationDetail = async (invoiceId: string) => {
   );
 };
 
-export const loadInvoiceAdministrationPdf = async (invoiceId: string) => {
-  const locale = await getRequestLocale();
-  return runAdministrationPage(
+/**
+ * The locale a Route Handler reads from its `[locale]` segment: Next does
+ * not serve root params to Route Handlers.
+ */
+const routeLocale = (locale: string) =>
+  isLocale(locale) ? Effect.succeed(locale) : invoiceNotFound();
+
+export const loadInvoiceAdministrationPdf = (
+  locale: string,
+  invoiceId: string
+) =>
+  runAdministrationPage(
     "invoice-administration.pdf",
-    getAdministrationInvoicePdf(locale, invoiceId).pipe(
+    routeLocale(locale).pipe(
+      Effect.flatMap((routed) =>
+        getAdministrationInvoicePdf(routed, invoiceId)
+      ),
       Effect.catchTag("InvoiceAdministrationNotFoundError", invoiceNotFound)
     ),
     Layer.empty
   );
-};
 
 /**
  * A preview an administrator's AI agent kept, for that administrator only
  * and until it expires; anything else answers the administration 404.
  */
-export const loadInvoicePreviewPdf = async (previewId: string) => {
-  const locale = await getRequestLocale();
-  return runAdministrationPage(
+export const loadInvoicePreviewPdf = (locale: string, previewId: string) =>
+  runAdministrationPage(
     "invoice-administration.preview-pdf",
     Effect.gen(function* () {
+      const routed = yield* routeLocale(locale);
       const id = yield* Schema.decodeUnknownEffect(invoicePreviewIdSchema)(
         previewId
       ).pipe(Effect.mapError(() => new AdministrationRecordNotFound()));
       const administrator = yield* CurrentAdministrator;
-      const preview = yield* openAdministrationInvoicePreview(locale, {
+      const preview = yield* openAdministrationInvoicePreview(routed, {
         previewId: id,
         administratorAccountId: administrator.accountId,
       });
@@ -98,20 +110,21 @@ export const loadInvoicePreviewPdf = async (previewId: string) => {
     }),
     Layer.empty
   );
-};
 
-export const loadInvoiceAdministrationCorrectiveDocumentPdf = async (
+export const loadInvoiceAdministrationCorrectiveDocumentPdf = (
+  locale: string,
   invoiceId: string
-) => {
-  const locale = await getRequestLocale();
-  return runAdministrationPage(
+) =>
+  runAdministrationPage(
     "invoice-administration.corrective-document-pdf",
-    getAdministrationInvoiceCorrectiveDocumentPdf(locale, invoiceId).pipe(
+    routeLocale(locale).pipe(
+      Effect.flatMap((routed) =>
+        getAdministrationInvoiceCorrectiveDocumentPdf(routed, invoiceId)
+      ),
       Effect.catchTag("InvoiceAdministrationNotFoundError", invoiceNotFound)
     ),
     Layer.empty
   );
-};
 
 /** An invoice the detail page links to, by its number. */
 export type InvoiceAdministrationChainLink = Pick<

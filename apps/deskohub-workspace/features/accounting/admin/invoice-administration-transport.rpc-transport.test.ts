@@ -371,7 +371,7 @@ describe("invoice administration over the Workspace backend", () => {
     const bytes = Uint8Array.of(37, 80, 68, 70);
     remoteResult = Effect.succeed({ fileName: "2026000001.pdf", bytes });
 
-    expect(await loadInvoiceAdministrationPdf(invoiceId)).toEqual({
+    expect(await loadInvoiceAdministrationPdf("en-US", invoiceId)).toEqual({
       fileName: "2026000001.pdf",
       bytes,
     });

@@ -5,6 +5,7 @@ import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   meetingRoomAdvertisedPriceReservationSchema,
@@ -398,6 +399,7 @@ describe.skipIf(!database)(
             AdministrationService.Default.pipe(
               // Reached only when a restore would reissue an invoice.
               Layer.provide(Layer.mock(ReservationInvoiceService, {})),
+              Layer.provide(Layer.mock(RestoredInvoicePlans, {})),
               Layer.provide(WorkspaceReservationRepository.Default),
               Layer.provide(
                 Layer.mergeAll(

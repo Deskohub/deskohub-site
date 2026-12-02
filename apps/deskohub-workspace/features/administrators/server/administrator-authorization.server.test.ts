@@ -291,9 +291,12 @@ describe("administration entry points without the administrator grant", () => {
       () => accounting.loadInvoiceAdministrationList(searchParams),
       () => accounting.loadInvoiceCreationPage(),
       () => accounting.loadInvoiceAdministrationDetail("invoice-id"),
-      () => accounting.loadInvoiceAdministrationPdf("invoice-id"),
+      () => accounting.loadInvoiceAdministrationPdf("en-US", "invoice-id"),
       () =>
-        accounting.loadInvoiceAdministrationCorrectiveDocumentPdf("invoice-id"),
+        accounting.loadInvoiceAdministrationCorrectiveDocumentPdf(
+          "en-US",
+          "invoice-id"
+        ),
       () =>
         accounting.loadInvoiceAdministrationChainLinks({
           replacesInvoiceId: null,
