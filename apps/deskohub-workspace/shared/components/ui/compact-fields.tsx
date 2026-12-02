@@ -95,6 +95,7 @@ function CompactPickerTrigger({
   className,
   variant,
   tone,
+  radius,
   type = "button",
   ...props
 }: CompactPickerTriggerProps) {
@@ -102,7 +103,7 @@ function CompactPickerTrigger({
     <button
       type={type}
       className={cn(
-        compactFieldTriggerClassName({ variant, tone }),
+        compactFieldTriggerClassName({ variant, tone, radius }),
         "justify-between",
         className
       )}
