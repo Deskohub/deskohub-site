@@ -83,12 +83,11 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-email-automation-unit",
-    producers: [],
+    // The planner fills slots and the unit handler hands slots off.
+    producers: ["scheduler-worker", "tasks-worker"],
     queueId: "workspace-email-automation-unit",
     handlerPath: "/api/queues/workspace/email-automation-unit",
-    transportLifetime: { kind: "provider-default" },
-    activationGate:
-      "Read the effective Vercel retention for this topic and approve a business expiry before any producer publishes to the Cloud Tasks queue.",
+    transportLifetime: bounded(Duration.days(7)),
     maxScheduleDelay: Duration.zero,
     dispatchDeadline: Duration.seconds(300),
     deliveryKey: "work unit ID + enqueue generation",
