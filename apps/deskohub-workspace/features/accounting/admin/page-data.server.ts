@@ -6,7 +6,7 @@ import {
   AdministrationRecordNotFound,
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
-import { isLocale } from "@/features/i18n";
+import { isLocale, type Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import type { SearchParamsRecord } from "@/shared/utils/search-params";
 import type { InvoiceAdministrationDetail } from "./invoice-administration.service";
@@ -68,7 +68,9 @@ export const loadInvoiceAdministrationDetail = async (invoiceId: string) => {
  * The locale a Route Handler reads from its `[locale]` segment: Next does
  * not serve root params to Route Handlers.
  */
-const routeLocale = (locale: string) =>
+const routeLocale = (
+  locale: string
+): Effect.Effect<Locale, AdministrationRecordNotFound> =>
   isLocale(locale) ? Effect.succeed(locale) : invoiceNotFound();
 
 export const loadInvoiceAdministrationPdf = (
