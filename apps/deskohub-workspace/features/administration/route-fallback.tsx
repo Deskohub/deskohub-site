@@ -16,7 +16,7 @@ export function AdministrationRouteFallback({
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto w-full max-w-[92rem] px-4 py-7 sm:px-6 lg:px-8 lg:py-9"
+      className="mx-auto w-full max-w-368 px-4 py-7 sm:px-6 lg:px-8 lg:py-9"
     >
       {eyebrow && (
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-burned-orange-ink">

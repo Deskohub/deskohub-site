@@ -16,4 +16,14 @@ function CodeInput({
   );
 }
 
-export { CodeInput };
+/** A `CodeInput` for a confirmation code typed character by character, set apart from prose. */
+function ConfirmationCodeInput({
+  className,
+  ...props
+}: React.ComponentProps<typeof Input>) {
+  return (
+    <CodeInput className={cn("font-mono tracking-code", className)} {...props} />
+  );
+}
+
+export { CodeInput, ConfirmationCodeInput };

@@ -12,7 +12,7 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
-import { Label } from "@/shared/components/ui/label";
+import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
 import { Switch } from "@/shared/components/ui/switch";
 import {
   EmailBlockNumberSetting,
@@ -129,9 +129,9 @@ function NestedOrderedSwitch({
           id={fieldId}
           onCheckedChange={onChange}
         />
-        <Label className="text-navy-blue text-xs" htmlFor={fieldId}>
+        <CompactLabel htmlFor={fieldId}>
           {m.emailsEditorBlockListNestedOrdered({ number }, { locale })}
-        </Label>
+        </CompactLabel>
       </div>
       <EmailFieldProblems fieldId={fieldId} />
     </div>
@@ -202,7 +202,7 @@ function TextListLevel({
                       type="button"
                       variant="ghost"
                     >
-                      <Icon aria-hidden className="h-4 w-4" />
+                      <Icon aria-hidden className="size-4" />
                     </Button>
                   );
                 })}
@@ -233,7 +233,7 @@ function TextListLevel({
                   type="button"
                   variant="ghost"
                 >
-                  <Plus aria-hidden className="h-4 w-4" />
+                  <Plus aria-hidden className="size-4" />
                   {m.emailsEditorBlockListNestedItemAdd({ number }, { locale })}
                 </Button>
               </div>
@@ -390,9 +390,9 @@ function TextListNumbering({
               )
             }
           />
-          <Label className="text-navy-blue text-xs" htmlFor={orderedFieldId}>
+          <CompactLabel htmlFor={orderedFieldId}>
             {m.emailsEditorBlockListOrdered({}, { locale })}
-          </Label>
+          </CompactLabel>
         </div>
         <EmailFieldProblems fieldId={orderedFieldId} />
       </div>
@@ -470,7 +470,7 @@ export function EmailBlockTextListSettings({
           type="button"
           variant="secondary"
         >
-          <Plus aria-hidden className="h-4 w-4" />
+          <Plus aria-hidden className="size-4" />
           {m.emailsEditorBlockListItemAdd({}, { locale })}
         </Button>
       </fieldset>

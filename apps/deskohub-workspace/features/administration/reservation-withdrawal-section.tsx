@@ -81,7 +81,7 @@ export function ReservationWithdrawalSection({
       aria-labelledby="withdrawal-heading"
       className={cn(
         "rounded-xl border bg-white p-5 sm:p-6",
-        failing.length > 0 ? "border-red-200" : "border-navy-blue/10"
+        failing.length > 0 ? "border-danger-muted" : "border-navy-blue/10"
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -238,7 +238,7 @@ function WithdrawalStepRow({
         <p
           className={cn(
             "mt-0.5",
-            failed ? "text-red-800" : "text-navy-blue/65"
+            failed ? "text-danger-strong" : "text-navy-blue/65"
           )}
         >
           {stepProgressText(step, locale)}

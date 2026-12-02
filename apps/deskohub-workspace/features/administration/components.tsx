@@ -182,7 +182,7 @@ function ReservationTimelineEntry({
   return (
     <li className="relative grid grid-cols-[1.25rem_minmax(0,1fr)] gap-4 pb-7 last:pb-0">
       {index < lastIndex && (
-        <span className="absolute left-[0.59rem] top-5 h-[calc(100%-0.25rem)] w-px bg-navy-blue/12" />
+        <span className="absolute left-timeline-rail top-5 h-[calc(100%-0.25rem)] w-px bg-navy-blue/12" />
       )}
       <span
         className={cn(

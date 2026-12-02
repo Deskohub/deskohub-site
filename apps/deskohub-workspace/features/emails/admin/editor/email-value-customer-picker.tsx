@@ -4,7 +4,7 @@ import { ComboboxGroup, ComboboxGroupLabel } from "@ui-sdk/react/combobox";
 import type { ReactElement } from "react";
 import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import { Badge } from "@/shared/components/ui/badge";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import {
   SearchablePicker,
   SearchablePickerItem,
@@ -78,15 +78,12 @@ export function EmailValueCustomerPicker({
           </ComboboxGroupLabel>
           {fieldsByKind[kind].map(({ label }) => (
             <SearchablePickerItem key={label} label={label} value={label}>
-              <code className="min-w-0 flex-1 truncate font-mono text-[13px]">
+              <code className="min-w-0 flex-1 truncate font-mono text-code">
                 {label}
               </code>
-              <Badge
-                className="shrink-0 px-1.5 py-0 text-[11px]"
-                variant="subtle"
-              >
+              <CompactBadge className="shrink-0" variant="subtle">
                 {emailValueKindLabel(kind, locale)}
-              </Badge>
+              </CompactBadge>
             </SearchablePickerItem>
           ))}
         </ComboboxGroup>

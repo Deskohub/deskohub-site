@@ -10,6 +10,7 @@ import { m as customerMessages } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { DateInput } from "@/shared/components/date-time/date-input";
 import { Button } from "@/shared/components/ui/button";
+import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -135,75 +136,75 @@ function PassActionDialog({
             {title}
           </Button>
         </DialogTrigger>
-        <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
-          locale={locale}
-        >
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          {blocked ? (
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="secondary">
-                  {m.passActionsClose({}, { locale })}
-                </Button>
-              </DialogClose>
-            </DialogFooter>
-          ) : (
-            <>
-              {beforeForm}
-              <form
-                aria-busy={isExecuting}
-                className="grid gap-4"
-                onSubmit={submit}
-              >
-                {/* Chromium can drop a date field's size container inside a fieldset. */}
-                <div className="grid min-w-0 gap-4" inert={isExecuting}>
-                  {children}
-                  <label className={field} htmlFor={reasonId}>
-                    {m.passActionsReason({}, { locale })}
-                    <Textarea
-                      id={reasonId}
-                      name="reason"
-                      required
-                      maxLength={500}
-                      rows={2}
-                    />
-                  </label>
-                </div>
-                <div role="alert">
-                  {error && (
-                    <AdministrationAlert status="error">
-                      {error}
-                    </AdministrationAlert>
-                  )}
-                </div>
-                <DialogFooter>
-                  <DialogClose asChild>
+        <DialogContent className="sm:max-w-lg" locale={locale}>
+          {/* The content keeps its padding while it scrolls on short screens. */}
+          <div className="-m-6 max-h-[90dvh] overflow-y-auto p-6">
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+              <DialogDescription>{description}</DialogDescription>
+            </DialogHeader>
+            {blocked ? (
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button type="button" variant="secondary">
+                    {m.passActionsClose({}, { locale })}
+                  </Button>
+                </DialogClose>
+              </DialogFooter>
+            ) : (
+              <>
+                {beforeForm}
+                <form
+                  aria-busy={isExecuting}
+                  className="grid gap-4"
+                  onSubmit={submit}
+                >
+                  {/* Chromium can drop a date field's size container inside a fieldset. */}
+                  <div className="grid min-w-0 gap-4" inert={isExecuting}>
+                    {children}
+                    <label className={field} htmlFor={reasonId}>
+                      {m.passActionsReason({}, { locale })}
+                      <Textarea
+                        id={reasonId}
+                        name="reason"
+                        required
+                        maxLength={500}
+                        rows={2}
+                      />
+                    </label>
+                  </div>
+                  <div role="alert">
+                    {error && (
+                      <AdministrationAlert status="error">
+                        {error}
+                      </AdministrationAlert>
+                    )}
+                  </div>
+                  <DialogFooter>
+                    <DialogClose asChild>
+                      <Button
+                        disabled={isExecuting}
+                        type="button"
+                        variant="secondary"
+                      >
+                        {destructive
+                          ? m.passActionsKeep({}, { locale })
+                          : m.passActionsClose({}, { locale })}
+                      </Button>
+                    </DialogClose>
                     <Button
                       disabled={isExecuting}
-                      type="button"
-                      variant="secondary"
+                      type="submit"
+                      variant="primary"
+                      tone={destructive ? "danger" : undefined}
                     >
-                      {destructive
-                        ? m.passActionsKeep({}, { locale })
-                        : m.passActionsClose({}, { locale })}
+                      {submitLabel}
                     </Button>
-                  </DialogClose>
-                  <Button
-                    disabled={isExecuting}
-                    type="submit"
-                    variant="primary"
-                    tone={destructive ? "danger" : undefined}
-                  >
-                    {submitLabel}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </>
-          )}
+                  </DialogFooter>
+                </form>
+              </>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
       {feedback && (
@@ -325,6 +326,7 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
 }
 
 function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
+  const notifyId = useId();
   const locale = useRouteLocale();
   const [edited, setEdited] = useState<string>();
   return (
@@ -381,8 +383,8 @@ function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
         </>
       )}
       {pass.product === "entry-pack" && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="notify" defaultChecked />
+        <label className="flex items-center gap-2 text-sm" htmlFor={notifyId}>
+          <Checkbox id={notifyId} name="notify" defaultChecked />
           {m.passActionsNotify({}, { locale })}
         </label>
       )}
@@ -481,6 +483,7 @@ export function GrantPassDialog({
   readonly initialName?: string;
 }) {
   const locale = useRouteLocale();
+  const coffeeId = useId();
   const [recipient, setRecipient] = useState({
     email: initialEmail,
     name: initialName,
@@ -619,8 +622,11 @@ export function GrantPassDialog({
             required
           />
           {tier === "open-space" && (
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="coffee" />
+            <label
+              className="flex items-center gap-2 text-sm"
+              htmlFor={coffeeId}
+            >
+              <Checkbox id={coffeeId} name="coffee" />
               {m.passActionsCoffee({}, { locale })}
             </label>
           )}

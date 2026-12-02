@@ -47,7 +47,7 @@ export function DeleteCampaignDraftControl({
       }}
       trigger={
         <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="h-4 w-4" aria-hidden />
+          <Trash2 className="size-4" aria-hidden />
           {m.emailCampaignsDraftDelete({}, { locale })}
         </Button>
       }

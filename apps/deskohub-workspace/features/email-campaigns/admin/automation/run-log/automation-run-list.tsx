@@ -309,32 +309,40 @@ function RunTable({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.run.runId}>
-              <TableCell className="whitespace-nowrap">
-                <AdministrationLink
-                  className="font-medium underline underline-offset-4"
-                  href={row.href}
-                >
-                  {row.started}
-                </AdministrationLink>
+              <TableCell>
+                <span className="whitespace-nowrap">
+                  <AdministrationLink
+                    className="font-medium underline underline-offset-4"
+                    href={row.href}
+                  >
+                    {row.started}
+                  </AdministrationLink>
+                </span>
               </TableCell>
               <TableCell>
                 <AutomationRunCustomer locale={locale} run={row.run} />
               </TableCell>
-              <TableCell className="whitespace-nowrap">
-                <div>{row.trigger}</div>
-                <div className="text-navy-blue/65 text-xs">
-                  {row.triggeredAt}
-                </div>
+              <TableCell>
+                <span className="whitespace-nowrap">
+                  <div>{row.trigger}</div>
+                  <div className="text-navy-blue/65 text-xs">
+                    {row.triggeredAt}
+                  </div>
+                </span>
               </TableCell>
               <TableCell>{row.step}</TableCell>
               <TableCell>
                 <AutomationRunStatus locale={locale} run={row.run} />
               </TableCell>
-              <TableCell className="whitespace-nowrap text-navy-blue/70">
-                {row.ended ?? "—"}
+              <TableCell>
+                <span className="whitespace-nowrap text-navy-blue/70">
+                  {row.ended ?? "—"}
+                </span>
               </TableCell>
-              <TableCell className="whitespace-nowrap text-navy-blue/70">
-                {row.version}
+              <TableCell>
+                <span className="whitespace-nowrap text-navy-blue/70">
+                  {row.version}
+                </span>
               </TableCell>
             </TableRow>
           ))}

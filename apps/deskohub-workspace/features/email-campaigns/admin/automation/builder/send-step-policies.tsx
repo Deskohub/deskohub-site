@@ -6,10 +6,8 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Checkbox } from "@/shared/components/ui/checkbox";
-import { Input } from "@/shared/components/ui/input";
-import { cn } from "@/shared/utils";
+import { CompactInput } from "@/shared/components/ui/compact-fields";
 import {
-  compactInputClassName,
   FieldError,
   type FieldErrorLookup,
   fieldErrorAttributes,
@@ -81,7 +79,7 @@ export function SendPolicySummary({ step }: { readonly step: SendStep }) {
     <section aria-labelledby={titleId} className="space-y-1.5">
       <h4
         id={titleId}
-        className="font-semibold text-[0.7rem] text-navy-blue/55 uppercase tracking-[0.12em]"
+        className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow"
       >
         {m.emailAutomationFlowSendPoliciesTitle({}, { locale })}
       </h4>
@@ -159,7 +157,7 @@ export function SendPolicyControls({
               <label htmlFor={ids.gapDays} className="text-sm">
                 {m.emailAutomationFlowSendGapDaysLabel({}, { locale })}
               </label>
-              <Input
+              <CompactInput
                 id={ids.gapDays}
                 type="number"
                 inputMode="numeric"
@@ -180,7 +178,7 @@ export function SendPolicyControls({
                   gapDaysError !== undefined
                 )}
                 variant={gapDaysError ? "error" : "default"}
-                className={cn(compactInputClassName, "w-24")}
+                className="w-24"
               />
             </div>
             <FieldError

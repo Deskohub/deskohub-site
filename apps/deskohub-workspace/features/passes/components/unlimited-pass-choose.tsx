@@ -192,9 +192,9 @@ export function UnlimitedPassChoose({
             </h2>
             <Calendar
               aria-labelledby={calendarId}
-              className="relative w-full rounded-3xl border border-navy-blue/10 bg-white p-3 sm:p-4"
+              className="relative w-full"
               classNames={{
-                root: "max-w-full text-navy-blue",
+                root: "max-w-full rounded-3xl border border-navy-blue/10 bg-white p-3 text-navy-blue sm:p-4",
                 months: "flex justify-center gap-3",
                 month: "min-w-0 flex-1 space-y-4",
                 month_grid:

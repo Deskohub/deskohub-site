@@ -15,27 +15,26 @@ import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
+  CompactInput,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
-import { Input } from "@/shared/components/ui/input";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import {
   ToggleGroup,
   type ToggleGroupOption,
 } from "@/shared/components/ui/toggle-group";
-import { cn } from "@/shared/utils";
 import {
-  compactInputClassName,
-  compactSelectClassName,
   fieldErrorAttributes,
   ValueChips,
 } from "../../audiences/audience-control-primitives";
@@ -202,7 +201,7 @@ function TypedValues({
         />
       )}
       <span className="inline-flex items-center gap-1">
-        <Input
+        <CompactInput
           type="number"
           inputMode="numeric"
           min={min}
@@ -222,7 +221,7 @@ function TypedValues({
             ? {}
             : fieldErrorAttributes(errorId, true))}
           variant={errorId === undefined ? "default" : "error"}
-          className={cn(compactInputClassName, "w-40")}
+          className="w-40"
         />
         <Button
           type="button"
@@ -232,7 +231,7 @@ function TypedValues({
           disabled={!valid}
           onClick={add}
         >
-          <Plus className="h-4 w-4" aria-hidden />
+          <Plus className="size-4" aria-hidden />
           {addLabel}
         </Button>
       </span>
@@ -377,15 +376,14 @@ function WeekdayOccurrencesPicker({
                 }
               }}
             >
-              <SelectTrigger
+              <CompactSelectTrigger
                 aria-label={m.emailAutomationFlowCalendarOccurrenceLabel(
                   {},
                   { locale }
                 )}
-                className={compactSelectClassName}
               >
                 <SelectValue />
-              </SelectTrigger>
+              </CompactSelectTrigger>
               <SelectContent>
                 {occurrences.map((occurrence) => (
                   <SelectItem key={occurrence} value={String(occurrence)}>
@@ -404,15 +402,14 @@ function WeekdayOccurrencesPicker({
                 if (weekday) replaceAt(index, { ...entry, weekday });
               }}
             >
-              <SelectTrigger
+              <CompactSelectTrigger
                 aria-label={m.emailAutomationFlowCalendarOccurrenceWeekdayLabel(
                   {},
                   { locale }
                 )}
-                className={compactSelectClassName}
               >
                 <SelectValue />
-              </SelectTrigger>
+              </CompactSelectTrigger>
               <SelectContent>
                 {calendarWeekdays.map((weekday) => (
                   <SelectItem key={weekday} value={weekday}>
@@ -436,7 +433,7 @@ function WeekdayOccurrencesPicker({
                 { locale }
               )}
             >
-              <X className="h-4 w-4" aria-hidden />
+              <X className="size-4" aria-hidden />
             </Button>
           </li>
         ))}
@@ -449,7 +446,7 @@ function WeekdayOccurrencesPicker({
           size="sm"
           onClick={() => onChange([...value, unused])}
         >
-          <Plus className="h-4 w-4" aria-hidden />
+          <Plus className="size-4" aria-hidden />
           {m.emailAutomationFlowCalendarOccurrenceAdd({}, { locale })}
         </Button>
       )}
@@ -642,16 +639,16 @@ export function CalendarExpressionEditor({
                   }
                 }}
               >
-                <SelectTrigger
+                <CompactSelectTrigger
                   id={`${rowId}-${part}`}
                   aria-label={m.emailAutomationFlowCalendarPartLabel(
                     {},
                     { locale }
                   )}
-                  className={cn(compactSelectClassName, "w-full bg-white")}
+                  className="w-full"
                 >
                   <SelectValue />
-                </SelectTrigger>
+                </CompactSelectTrigger>
                 <SelectContent>
                   {[part, ...unused].map((option) => (
                     <SelectItem key={option} value={option}>
@@ -681,7 +678,7 @@ export function CalendarExpressionEditor({
                   { locale }
                 )}
               >
-                <X className="h-4 w-4" aria-hidden />
+                <X className="size-4" aria-hidden />
               </Button>
             </div>
             <div className="min-w-0 flex-1 space-y-2">
@@ -721,7 +718,7 @@ export function CalendarExpressionEditor({
                 { locale }
               )}
             >
-              <X className="h-4 w-4" aria-hidden />
+              <X className="size-4" aria-hidden />
             </Button>
           </li>
         ))}
@@ -730,9 +727,9 @@ export function CalendarExpressionEditor({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="secondary" size="sm">
-              <Plus className="h-4 w-4" aria-hidden />
+              <Plus className="size-4" aria-hidden />
               {m.emailAutomationFlowCalendarAddPart({}, { locale })}
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              <ChevronDown className="size-3.5" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">

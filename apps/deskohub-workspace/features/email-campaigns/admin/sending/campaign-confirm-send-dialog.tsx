@@ -9,6 +9,7 @@ import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { ConfirmationCodeInput } from "@/shared/components/ui/code-input";
 import {
   Dialog,
   DialogClose,
@@ -27,7 +28,6 @@ import {
   FormLabel,
   FormMessage,
 } from "@/shared/components/ui/form";
-import { Input } from "@/shared/components/ui/input";
 import type { CampaignId } from "../../campaign-identifiers";
 import { useCampaignOperation } from "../use-campaign-operation";
 import { campaignSendingFailureCopy } from "./campaign-sending-failure";
@@ -125,11 +125,10 @@ export function CampaignConfirmSendDialog({
                     {m.emailCampaignsSendConfirmCodeLabel({}, { locale })}
                   </FormLabel>
                   <FormControl>
-                    <Input
+                    <ConfirmationCodeInput
                       {...field}
                       autoCapitalize="characters"
                       autoComplete="one-time-code"
-                      className="font-mono uppercase tracking-[0.2em]"
                       disabled={unsavedChanges || isExecuting}
                       maxLength={12}
                       onInput={onChange}

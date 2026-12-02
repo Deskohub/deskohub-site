@@ -21,17 +21,16 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { cn } from "@/shared/utils";
 import {
-  compactSelectClassName,
   FieldError,
   type FieldErrorLookup,
   fieldErrorAttributes,
@@ -245,7 +244,7 @@ function TriggerFamilyPicker({
               className="sr-only"
             />
             <Icon
-              className="mt-0.5 h-5 w-5 shrink-0 text-burned-orange"
+              className="mt-0.5 size-5 shrink-0 text-burned-orange"
               aria-hidden
             />
             <span>
@@ -360,7 +359,7 @@ function EventTriggerFields({
                   className="mt-1"
                 />
                 <Icon
-                  className="mt-0.5 h-5 w-5 shrink-0 text-navy-blue/70"
+                  className="mt-0.5 size-5 shrink-0 text-navy-blue/70"
                   aria-hidden
                 />
                 <span className="min-w-0">
@@ -495,16 +494,13 @@ function QualifierSelect<Value extends string>({
           onChange(values.find((option) => option === next))
         }
       >
-        <SelectTrigger
+        <CompactSelectTrigger
           aria-labelledby={labelId}
-          className={cn(
-            compactSelectClassName,
-            invalid && "border-burned-orange"
-          )}
+          variant={invalid ? "error" : "default"}
           {...(errorId ? fieldErrorAttributes(errorId, invalid) : {})}
         >
           <SelectValue />
-        </SelectTrigger>
+        </CompactSelectTrigger>
         <SelectContent>
           <SelectItem value={anyQualifier}>{any}</SelectItem>
           {values.map((option) => (

@@ -144,7 +144,7 @@ function Navigation({
       {navigation.map((section, index) => (
         <div key={section.items[0].page.href}>
           <p
-            className="mb-2 px-3 text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-navy-blue/65"
+            className="mb-2 px-3 text-admin-eyebrow font-semibold uppercase tracking-[0.16em] text-navy-blue/65"
             id={`${id}-${index}`}
           >
             {section.label({}, { locale })}
@@ -316,10 +316,10 @@ export function AdminShell({
   const locale = useRouteLocale();
 
   return (
-    <div className="min-h-screen bg-[#f6f6f3] text-navy-blue lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="min-h-dvh bg-admin-canvas text-navy-blue lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <SkipLink label={m.shellSkipToMainContent({}, { locale })} />
       <aside className="hidden border-r border-navy-blue/10 bg-white lg:block">
-        <div className="sticky top-0 max-h-screen overflow-y-auto px-4 py-5">
+        <div className="sticky top-0 max-h-dvh overflow-y-auto px-4 py-5">
           <Brand locale={locale} />
           <div className="mt-9">
             <Suspense fallback={<Navigation />}>
@@ -343,27 +343,25 @@ export function AdminShell({
                   <Menu aria-hidden className="size-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent
-                className="overflow-y-auto px-4 py-5"
-                locale={locale}
-                side="left"
-              >
-                <SheetHeader className="sr-only">
-                  <SheetTitle>
-                    {m.shellMobileNavigationTitle({}, { locale })}
-                  </SheetTitle>
-                  <SheetDescription>
-                    {m.shellMobileNavigationDescription({}, { locale })}
-                  </SheetDescription>
-                </SheetHeader>
-                <Brand locale={locale} />
-                <div className="mt-9">
-                  <Suspense fallback={<Navigation mobile />}>
-                    <ActiveNavigation
-                      mobile
-                      passes={passesNavigation?.mobile}
-                    />
-                  </Suspense>
+              <SheetContent locale={locale} side="left">
+                <div className="absolute inset-0 overflow-y-auto px-4 py-5">
+                  <SheetHeader className="sr-only">
+                    <SheetTitle>
+                      {m.shellMobileNavigationTitle({}, { locale })}
+                    </SheetTitle>
+                    <SheetDescription>
+                      {m.shellMobileNavigationDescription({}, { locale })}
+                    </SheetDescription>
+                  </SheetHeader>
+                  <Brand locale={locale} />
+                  <div className="mt-9">
+                    <Suspense fallback={<Navigation mobile />}>
+                      <ActiveNavigation
+                        mobile
+                        passes={passesNavigation?.mobile}
+                      />
+                    </Suspense>
+                  </div>
                 </div>
               </SheetContent>
             </Sheet>

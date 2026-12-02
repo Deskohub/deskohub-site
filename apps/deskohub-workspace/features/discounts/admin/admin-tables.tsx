@@ -42,6 +42,7 @@ import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import { FormDateTimeInput } from "@/shared/components/date-time/form-fields";
 import { Button } from "@/shared/components/ui/button";
+import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import { DisclosureButton } from "@/shared/components/ui/disclosure-button";
 import {
@@ -59,6 +60,7 @@ import {
   workspaceCurrencyDefinitions,
 } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
+import { cn } from "@/shared/utils";
 import { formatCount } from "@/shared/utils/number";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { mutateDiscountAdmin } from "./actions";
@@ -1353,19 +1355,17 @@ export function DiscountDefinitionFields({
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {discountProductTargetOptions.map((option) => (
                   <ChoiceCard align="center" key={option.key}>
-                    <input
+                    <Checkbox
                       checked={field.value.includes(option.key)}
-                      className="size-4 accent-[var(--brand-burned-orange)]"
                       name={field.name}
                       onBlur={field.onBlur}
-                      onChange={(event) =>
+                      onCheckedChange={(checked) =>
                         field.onChange(
-                          event.target.checked
+                          checked === true
                             ? [...field.value, option.key]
                             : field.value.filter((key) => key !== option.key)
                         )
                       }
-                      type="checkbox"
                       value={option.key}
                     />
                     <span className="text-sm font-medium">
@@ -1439,7 +1439,7 @@ export function DiscountCodeConfigurationFields({
 }) {
   const showMaxUses = promotion === "discount-code";
   const locale = useRouteLocale();
-  const { control, register, setValue } =
+  const { control, setValue } =
     useFormContext<DiscountCodeConfigurationFormValues>();
   const codeInputId = fieldId("code", code?.id);
 
@@ -1454,19 +1454,21 @@ export function DiscountCodeConfigurationFields({
               <FormLabel htmlFor={codeInputId}>
                 {m.discountsCodeLabel({}, { locale })}
               </FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  autoCapitalize="characters"
-                  className="font-mono uppercase"
-                  id={codeInputId}
-                  maxLength={64}
-                  minLength={3}
-                  required
-                  spellCheck={false}
-                  variant={fieldState.error ? "error" : "default"}
-                />
-              </FormControl>
+              {/* Codes read as monospace; the field inherits the font. */}
+              <div className="font-mono">
+                <FormControl>
+                  <Input
+                    {...field}
+                    autoCapitalize="characters"
+                    id={codeInputId}
+                    maxLength={64}
+                    minLength={3}
+                    required
+                    spellCheck={false}
+                    variant={fieldState.error ? "error" : "default"}
+                  />
+                </FormControl>
+              </div>
               {code ? null : (
                 <Button
                   className="mt-3"
@@ -1481,20 +1483,30 @@ export function DiscountCodeConfigurationFields({
             </FormItem>
           )}
         />
-        <ChoiceCard align="center" className="self-end">
-          <input
-            {...register("enabled")}
-            className="size-4 accent-[var(--brand-burned-orange)]"
-            defaultChecked={code?.enabled ?? true}
-            type="checkbox"
-          />
-          <span className="text-sm font-semibold">
-            {m.discountsEnabledLabel({}, { locale })}
-          </span>
-        </ChoiceCard>
+        <FormField
+          control={control}
+          name="enabled"
+          render={({ field }) => (
+            <ChoiceCard align="center" className="self-end">
+              <Checkbox
+                checked={field.value}
+                name={field.name}
+                onBlur={field.onBlur}
+                onCheckedChange={(checked) => field.onChange(checked === true)}
+                ref={field.ref}
+              />
+              <span className="text-sm font-semibold">
+                {m.discountsEnabledLabel({}, { locale })}
+              </span>
+            </ChoiceCard>
+          )}
+        />
       </div>
       <div
-        className={`grid gap-4 md:grid-cols-2 ${showMaxUses ? "lg:grid-cols-4" : ""}`}
+        className={cn(
+          "grid gap-4 md:grid-cols-2",
+          showMaxUses && "lg:grid-cols-4"
+        )}
       >
         {/* The redemption window stays one pair side by side at every width;
             each date-time stacks its date and time inside its half. The usage
@@ -1665,4 +1677,4 @@ function VoucherCreditFields(_props: { readonly credit?: Money | null }) {
 const fieldId = (name: string, id?: string) => (id ? `${name}-${id}` : name);
 
 const selectClassName =
-  "min-h-12 w-full rounded-[1.1rem] border border-navy-blue/12 bg-white px-4 py-3 text-base outline-none focus-visible:border-burned-orange focus-visible:ring-4 focus-visible:ring-burned-orange/10";
+  "min-h-12 w-full rounded-field border border-navy-blue/12 bg-white px-4 py-3 text-base outline-none focus-visible:border-burned-orange focus-visible:ring-4 focus-visible:ring-burned-orange/10";

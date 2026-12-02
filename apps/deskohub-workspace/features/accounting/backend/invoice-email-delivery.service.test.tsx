@@ -22,10 +22,7 @@ import {
   accountingDocumentSnapshotSchema,
 } from "@/features/accounting/accounting-document-snapshot";
 import { formatCorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
-import {
-  isLineItemInvoiceDocument,
-  isManualInvoiceDocument,
-} from "@/features/accounting/invoice";
+import { isLineItemInvoiceDocument } from "@/features/accounting/invoice";
 import {
   makeCoworkInvoiceDocument,
   makeTestManualInvoiceDocument,

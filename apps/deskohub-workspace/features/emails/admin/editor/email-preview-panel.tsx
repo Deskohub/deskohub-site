@@ -1,11 +1,12 @@
 "use client";
 
 import type { EmailValueSnapshot } from "@deskohub/workspace-admin-api";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
+import { CompactCheckbox } from "@/shared/components/ui/compact-field-controls";
 import {
   type EmailDraftFormValues,
   useEmailDraftForm,
@@ -157,7 +158,7 @@ function EmailPreviewPicture({
         </p>
       )}
       <iframe
-        className="h-[640px] w-full rounded-md border border-navy-blue/10 bg-white"
+        className="h-160 w-full rounded-md border border-navy-blue/10 bg-white"
         lang={contentLocale}
         sandbox=""
         srcDoc={shown?.preview?.html ?? ""}
@@ -188,6 +189,7 @@ export function EmailPreviewPanel({
     omittedFields,
   });
   const language = emailEditorLanguageName(activeLocale);
+  const optionalFieldIdPrefix = useId();
   const toggleField = (fieldKey: string) =>
     setOmittedFields((previous) =>
       previous.includes(fieldKey)
@@ -217,13 +219,13 @@ export function EmailPreviewPanel({
             {conditionalFields.map((fieldKey) => (
               <label
                 key={fieldKey}
+                htmlFor={`${optionalFieldIdPrefix}-${fieldKey}`}
                 className="flex cursor-pointer items-center gap-1.5 font-mono text-navy-blue text-xs"
               >
-                <input
+                <CompactCheckbox
+                  id={`${optionalFieldIdPrefix}-${fieldKey}`}
                   checked={!omittedFields.includes(fieldKey)}
-                  className="size-3.5 accent-[var(--brand-burned-orange)]"
                   onChange={() => toggleField(fieldKey)}
-                  type="checkbox"
                 />
                 {fieldKey}
               </label>

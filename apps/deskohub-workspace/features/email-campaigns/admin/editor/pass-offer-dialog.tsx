@@ -151,33 +151,32 @@ export function PassOfferDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       {/* The form is taller than a phone held sideways: scroll, so its actions stay reachable. */}
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
-        locale={locale}
-      >
-        <DialogHeader>
-          <DialogTitle>
-            {editing
-              ? m.emailCampaignsPassOfferEdit({}, { locale })
-              : m.emailCampaignsPassOfferInsert({}, { locale })}
-          </DialogTitle>
-          <DialogDescription>
-            {m.emailCampaignsPassOfferDescription({}, { locale })}
-          </DialogDescription>
-        </DialogHeader>
-        {open && (
-          <PassOfferForm
-            editing={editing}
-            initialAttributes={initialAttributes}
-            locale={locale}
-            onCancel={() => onOpenChange(false)}
-            onRemove={onRemove}
-            onSubmit={(values) => {
-              onSubmit(values);
-              onOpenChange(false);
-            }}
-          />
-        )}
+      <DialogContent locale={locale}>
+        <div className="-m-6 max-h-[calc(100dvh-2rem)] overflow-y-auto p-6">
+          <DialogHeader>
+            <DialogTitle>
+              {editing
+                ? m.emailCampaignsPassOfferEdit({}, { locale })
+                : m.emailCampaignsPassOfferInsert({}, { locale })}
+            </DialogTitle>
+            <DialogDescription>
+              {m.emailCampaignsPassOfferDescription({}, { locale })}
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <PassOfferForm
+              editing={editing}
+              initialAttributes={initialAttributes}
+              locale={locale}
+              onCancel={() => onOpenChange(false)}
+              onRemove={onRemove}
+              onSubmit={(values) => {
+                onSubmit(values);
+                onOpenChange(false);
+              }}
+            />
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

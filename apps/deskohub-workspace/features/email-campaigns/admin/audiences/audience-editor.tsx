@@ -271,7 +271,7 @@ function AudienceFilterSummary({
   const singleLocale = audienceSingleLocale(filter);
   return (
     <div className="rounded-lg bg-navy-blue/[0.04] px-4 py-3">
-      <p className="font-semibold text-[0.7rem] text-navy-blue/55 uppercase tracking-[0.12em]">
+      <p className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
         {m.emailCampaignsAudienceEditorSummaryHeading({}, { locale })}
       </p>
       <p className="mt-1 text-sm leading-6">
@@ -338,7 +338,7 @@ function ArchiveAudienceControl({
       }}
       trigger={
         <Button type="button" variant="secondary" size="sm">
-          <Archive className="h-4 w-4" aria-hidden />
+          <Archive className="size-4" aria-hidden />
           {m.emailCampaignsAudienceArchive({}, { locale })}
         </Button>
       }
@@ -385,7 +385,7 @@ function UnarchiveAudienceControl({
           execute({ audienceId });
         }}
       >
-        <ArchiveRestore className="h-4 w-4" aria-hidden />
+        <ArchiveRestore className="size-4" aria-hidden />
         {isExecuting
           ? m.emailCampaignsAudienceUnarchiving({}, { locale })
           : m.emailCampaignsAudienceUnarchive({}, { locale })}
@@ -428,7 +428,7 @@ function DeleteAudienceControl({
       }}
       trigger={
         <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="h-4 w-4" aria-hidden />
+          <Trash2 className="size-4" aria-hidden />
           {m.emailCampaignsAudienceDelete({}, { locale })}
         </Button>
       }

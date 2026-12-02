@@ -72,9 +72,9 @@ function AddBlockMenu({
             type="button"
             variant="secondary"
           >
-            <Plus aria-hidden className="h-4 w-4" />
+            <Plus aria-hidden className="size-4" />
             {m.emailsEditorStructureAddBlock({}, { locale })}
-            <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+            <ChevronDown aria-hidden className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

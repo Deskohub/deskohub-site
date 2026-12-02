@@ -6,14 +6,14 @@ import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
-import { Label } from "@/shared/components/ui/label";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
+import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { EmailBlockButtonSettings } from "./email-block-button";
@@ -185,17 +185,18 @@ function EmailBlockVisibilitySetting({ index }: { readonly index: number }) {
 
   return (
     <div className="space-y-1.5 border-navy-blue/8 border-t pt-3">
-      <Label htmlFor={whenFieldId} className="text-navy-blue/70 text-xs">
+      <CompactLabel htmlFor={whenFieldId} tone="muted">
         {m.emailsEditorBlockVisibilityLabel({}, { locale })}
-      </Label>
+      </CompactLabel>
       <Select onValueChange={handleSelect} value={currentChoice}>
-        <SelectTrigger
+        <CompactSelectTrigger
           id={whenFieldId}
-          className="h-8 max-w-md text-xs"
+          className="h-8 max-w-md"
+          tone="dense"
           {...problems.controlProps}
         >
           <SelectValue />
-        </SelectTrigger>
+        </CompactSelectTrigger>
         <SelectContent>
           <SelectItem value={alwaysVisibleValue}>
             {m.emailsEditorBlockVisibilityAlways({}, { locale })}
@@ -310,12 +311,9 @@ export function EmailBlockCard({
               {m.emailsEditorBlockTitle({ kind, number }, { locale })}
             </h3>
             {conditionBadge && (
-              <Badge
-                className="px-1.5 py-0 font-mono text-[11px]"
-                variant="subtle"
-              >
+              <CompactBadge font="mono" variant="subtle">
                 {conditionBadge}
-              </Badge>
+              </CompactBadge>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -334,7 +332,7 @@ export function EmailBlockCard({
                   type="button"
                   variant="ghost"
                 >
-                  <Icon aria-hidden className="h-4 w-4" />
+                  <Icon aria-hidden className="size-4" />
                 </Button>
               );
             })}

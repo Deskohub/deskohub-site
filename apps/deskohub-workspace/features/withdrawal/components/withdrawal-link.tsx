@@ -10,6 +10,7 @@ import {
 } from "@/features/account/withdrawal-actions";
 import { type Locale, m } from "@/features/i18n";
 import type { WithdrawalQuoteData } from "@/features/withdrawal/withdrawal-read-model";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import { cn } from "@/shared/utils";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import {
@@ -89,11 +90,8 @@ export function WithdrawalLink({
 
   return (
     <>
-      <button
-        className={cn(
-          "shrink-0 cursor-pointer self-center py-1 text-right text-[0.6875rem] leading-4 text-rose-700 underline-offset-4 hover:text-rose-800 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange focus-visible:ring-offset-2",
-          className
-        )}
+      <UnstyledButton
+        className={cn("group shrink-0 self-center", className)}
         data-pass-withdrawal-link={
           contract.kind === "reservation" ? undefined : ""
         }
@@ -101,10 +99,11 @@ export function WithdrawalLink({
           contract.kind === "reservation" ? "" : undefined
         }
         onClick={openDialog}
-        type="button"
       >
-        {m.reservationWithdrawalAction({}, { locale })}
-      </button>
+        <span className="block py-1 text-right text-2xs leading-4 text-danger-action underline-offset-4 group-hover:text-danger-action-strong group-hover:underline">
+          {m.reservationWithdrawalAction({}, { locale })}
+        </span>
+      </UnstyledButton>
       <WithdrawalConfirmDialog
         contractKind={contract.kind}
         locale={locale}

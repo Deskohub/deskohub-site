@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
+import { cn } from "@/shared/utils";
 
 type AccessCodeDigitsProps = {
   readonly code: string;
@@ -15,7 +16,7 @@ export function AccessCodeDigits({ code, className }: AccessCodeDigitsProps) {
   return (
     <output
       aria-label={Array.from(code).join(" ")}
-      className={`${className ?? "flex flex-wrap gap-2"} ph-no-capture`}
+      className={cn(className ?? "flex flex-wrap gap-2", "ph-no-capture")}
       data-ph-mask=""
       data-ph-no-capture=""
     >
