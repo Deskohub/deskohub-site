@@ -126,25 +126,15 @@ const publishingEnvironment = (
       ]
     : [];
 
-/** Plain settings only the fio poller and checkout read. */
-const fioOnlyVariables: ReadonlyArray<string> = ["FIO_QR_PAYMENTS_ENABLED"];
-const fioWorkloads: ReadonlyArray<WorkspaceWorkload> = ["api", "tasks-worker"];
-
 /**
- * The production non-secret settings each backend workload reads, in name
+ * The production non-secret settings every backend workload reads, in name
  * order. Unset settings are omitted so they never change a template.
  */
-const plainBackendEnvironment = (
-  config: WorkspaceStackConfig,
-  workload: WorkspaceWorkload
-) =>
+const plainBackendEnvironment = (config: WorkspaceStackConfig) =>
   config.stage === "production" && config.backendEnvironment
     ? Arr.sort(
         Object.entries(config.backendEnvironment).flatMap(([name, value]) =>
-          value === undefined ||
-          (fioOnlyVariables.includes(name) && !fioWorkloads.includes(workload))
-            ? []
-            : [{ name, value }]
+          value === undefined ? [] : [{ name, value }]
         ),
         Order.mapInput(
           Order.String,
@@ -197,7 +187,7 @@ const containers = (
         : []),
       ...invokerEnvironment(config, workload),
       ...publishingEnvironment(config, workload),
-      ...plainBackendEnvironment(config, workload),
+      ...plainBackendEnvironment(config),
       ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin
         ? [
             {
