@@ -3,13 +3,15 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useWatch } from "react-hook-form";
 import type { Locale } from "@/features/i18n";
-import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
+import {
+  CompactInput,
+  CompactLabel,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-field-controls";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import {
@@ -116,17 +118,13 @@ function EmailBlockSettingFrame({
 }) {
   return (
     <div className="min-w-0 space-y-1.5">
-      <Label className="text-navy-blue text-xs" htmlFor={fieldId}>
-        {label}
-      </Label>
+      <CompactLabel htmlFor={fieldId}>{label}</CompactLabel>
       {children}
       {hint && <p className="text-navy-blue/60 text-xs">{hint}</p>}
       <EmailFieldProblems fieldId={fieldId} />
     </div>
   );
 }
-
-const compactInput = "h-9 min-h-9 rounded-lg px-3 py-1.5 text-sm";
 
 /** A shared text setting, such as a destination; empty means unset. */
 export function EmailBlockTextSetting({
@@ -149,9 +147,9 @@ export function EmailBlockTextSetting({
   const { controlProps } = useEmailFieldProblems(fieldId);
   return (
     <EmailBlockSettingFrame fieldId={fieldId} hint={hint} label={label}>
-      <Input
+      <CompactInput
         {...controlProps}
-        className={compactInput}
+        radius="lg"
         id={fieldId}
         onChange={(event) => onChange(event.target.value || undefined)}
         placeholder={placeholder}
@@ -192,9 +190,10 @@ export function EmailBlockNumberSetting({
   }
   return (
     <EmailBlockSettingFrame fieldId={fieldId} hint={hint} label={label}>
-      <Input
+      <CompactInput
         {...controlProps}
-        className={`${compactInput} w-32`}
+        className="w-32"
+        radius="lg"
         id={fieldId}
         inputMode="numeric"
         min={min}
@@ -242,13 +241,14 @@ export function EmailBlockSelectSetting({
   return (
     <EmailBlockSettingFrame fieldId={fieldId} hint={hint} label={label}>
       <Select onValueChange={onChange} value={value ?? ""}>
-        <SelectTrigger
+        <CompactSelectTrigger
           {...controlProps}
-          className="h-9 min-h-9 min-w-44 rounded-lg px-3 py-1.5 text-sm"
+          className="h-9 min-w-44"
+          radius="lg"
           id={fieldId}
         >
           <SelectValue placeholder={placeholder} />
-        </SelectTrigger>
+        </CompactSelectTrigger>
         <SelectContent>
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>

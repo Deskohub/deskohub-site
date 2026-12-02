@@ -124,7 +124,7 @@ function EmailLanguageTabs() {
                   <>
                     <span
                       aria-hidden
-                      className="rounded-full bg-burned-orange px-1.5 text-[11px] text-white leading-4"
+                      className="rounded-full bg-burned-orange px-1.5 text-2xs text-white leading-4"
                     >
                       {count}
                     </span>

@@ -98,7 +98,7 @@ const resolvedValue = (
     return Result.fail(new EmailValueMissing({ name }));
   // A customer value must have the shape publication froze, whatever today's
   // catalogue says; the renderer still checks each use it reads.
-  const frozen = definition["customerShape"];
+  const { customerShape: frozen } = definition;
   const matchesFrozen = Match.valueTags(snapshot, {
     Fallback: () => true,
     Resolved: ({ value }) => {

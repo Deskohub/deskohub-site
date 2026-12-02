@@ -21,6 +21,7 @@ import {
 } from "@/shared/components/ui/searchable-picker";
 import { Toggle } from "@/shared/components/ui/toggle";
 import { Tooltip } from "@/shared/components/ui/tooltip";
+import { cn } from "@/shared/utils";
 import type { EmailDraftValueDefinition } from "./email-draft-form";
 import {
   emailInlineLinkKey,
@@ -180,10 +181,12 @@ function EmailInlineLinkPicker({
           <Toggle
             aria-disabled={!available || undefined}
             aria-label={label}
-            className="aria-disabled:opacity-50"
             pressed={currentLink !== undefined}
           >
-            <Link2 aria-hidden className="size-4" />
+            <Link2
+              aria-hidden
+              className={cn("size-4", !available && "opacity-50")}
+            />
           </Toggle>
         </DropdownMenuTrigger>
       </ToolbarHint>

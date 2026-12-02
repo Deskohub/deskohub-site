@@ -130,9 +130,9 @@ function ImageUpload({
           variant="secondary"
         >
           {stage ? (
-            <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+            <Loader2 aria-hidden className="size-4 animate-spin" />
           ) : (
-            <ImagePlus aria-hidden className="h-4 w-4" />
+            <ImagePlus aria-hidden className="size-4" />
           )}
           {src
             ? m.emailsEditorBlockImageReplace({}, { locale })

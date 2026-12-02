@@ -1,6 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { useEffect, useState } from "react";
 import type { Locale } from "@/features/i18n";
+import { Input } from "@/shared/components/ui/input";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -30,7 +31,7 @@ function LateField({ id }: { readonly id: string }) {
     const timer = setTimeout(() => setMounted(true));
     return () => clearTimeout(timer);
   }, []);
-  return mounted && <input id={id} />;
+  return mounted && <Input id={id} />;
 }
 
 let editor: ReturnType<typeof useEmailEditor>;
@@ -42,7 +43,7 @@ function Fields() {
   });
   return (
     <>
-      <input id={settingsFieldId} />
+      <Input id={settingsFieldId} />
       <LateField
         id={languageFieldId(state.activeLocale)}
         key={state.activeLocale}
