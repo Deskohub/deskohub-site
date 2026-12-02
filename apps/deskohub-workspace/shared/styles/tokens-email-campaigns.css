@@ -1,0 +1,16 @@
+/* Email campaigns admin tokens. */
+@theme inline {
+  --text-eyebrow: 0.7rem;
+  --tracking-eyebrow: 0.12em;
+  --tracking-code: 0.2em;
+  --text-badge-compact: 11px;
+  --text-editor: 15px;
+  --spacing-timeline-rail: 0.59rem;
+  --color-paper-muted: #f6f6f3;
+  --color-danger: var(--color-red-700);
+  --color-danger-strong: var(--color-red-800);
+  --color-danger-surface: var(--color-red-50);
+  --color-danger-ink: var(--color-red-900);
+  --color-success-accent: var(--color-emerald-700);
+  --color-success-indicator: var(--color-emerald-600);
+}

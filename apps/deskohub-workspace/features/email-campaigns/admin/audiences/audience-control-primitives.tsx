@@ -10,20 +10,16 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
-import { Input } from "@/shared/components/ui/input";
+import {
+  CompactInput,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
-import { cn } from "@/shared/utils";
-
-export const compactSelectClassName =
-  "min-h-9 w-auto rounded-md px-3 py-1.5 text-sm";
-export const compactInputClassName =
-  "h-9 min-h-9 rounded-md px-3 py-1.5 text-sm";
 
 /** Error message for a field path relative to the control, if any. */
 export type FieldErrorLookup = (field: string) => string | undefined;
@@ -152,16 +148,18 @@ export function CountComparisonControl({
           if (isCountOperator(next)) onChange({ operator: next, value });
         }}
       >
-        <SelectTrigger
+        <CompactSelectTrigger
           aria-label={m.emailCampaignsAudienceCountComparisonLabel(
             { subject: label },
             { locale }
           )}
           {...fieldErrorAttributes(errorId, errorAt("operator") !== undefined)}
-          className={cn(compactSelectClassName, "min-w-16 font-semibold")}
+          className="min-w-16"
         >
-          <SelectValue>{countOperators[operator]}</SelectValue>
-        </SelectTrigger>
+          <SelectValue>
+            <span className="font-semibold">{countOperators[operator]}</span>
+          </SelectValue>
+        </CompactSelectTrigger>
         <SelectContent>
           {Object.entries(countOperators).map(([key, symbol]) => (
             <SelectItem key={key} value={key}>
@@ -174,7 +172,7 @@ export function CountComparisonControl({
           ))}
         </SelectContent>
       </Select>
-      <Input
+      <CompactInput
         type="number"
         inputMode="numeric"
         min={0}
@@ -186,7 +184,7 @@ export function CountComparisonControl({
         aria-label={label}
         {...fieldErrorAttributes(errorId, invalid)}
         variant={invalid ? "error" : "default"}
-        className={cn(compactInputClassName, "w-20")}
+        className="w-20"
       />
     </span>
   );
@@ -217,15 +215,14 @@ export function SetOperatorSelect<Operator extends AudienceSetOperatorType>({
         if (operator) onChange(operator);
       }}
     >
-      <SelectTrigger
+      <CompactSelectTrigger
         aria-label={m.emailCampaignsAudienceSetMatchLabel(
           { subject: label },
           { locale }
         )}
-        className={compactSelectClassName}
       >
         <SelectValue />
-      </SelectTrigger>
+      </CompactSelectTrigger>
       <SelectContent>
         {operators.map((operator) => (
           <SelectItem key={operator} value={operator}>
@@ -264,7 +261,7 @@ export function ValueChips({
         onClick={() => onRemove(value)}
         aria-label={removeLabel(labelOf(value))}
       >
-        <X className="h-3.5 w-3.5" aria-hidden />
+        <X className="size-3.5" aria-hidden />
       </Button>
     </span>
   ));

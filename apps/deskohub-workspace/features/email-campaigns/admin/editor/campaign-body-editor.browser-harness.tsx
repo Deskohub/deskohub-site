@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { Button } from "@/shared/components/ui/button";
 import { CampaignBodyNode } from "../../body/campaign-body-document";
 import { CampaignBodyEditor } from "./campaign-body-editor";
 
@@ -41,8 +42,8 @@ function ImageEditorHarness({
             onChange={setValue}
             value={value}
           />
-          <button type="submit">Save fixture</button>
-          <button
+          <Button type="submit">Save fixture</Button>
+          <Button
             onClick={() => {
               setValue(decodeBody(localStorage.getItem("campaign-body")));
               setGeneration((current) => current + 1);
@@ -50,15 +51,12 @@ function ImageEditorHarness({
             type="button"
           >
             Reopen fixture
-          </button>
+          </Button>
           <output className="hidden" data-testid="document">
             {JSON.stringify(value)}
           </output>
         </form>
-        <iframe
-          className="mt-4 h-[600px] w-full border"
-          title="Email preview"
-        />
+        <iframe className="mt-4 h-150 w-full border" title="Email preview" />
       </main>
     </RouteLocaleProvider>
   );

@@ -106,7 +106,7 @@ export function CampaignBodyEditor({
         ...(id && { id }),
         ...(invalid && { "aria-invalid": "true" }),
         class: cn(
-          "min-h-80 px-4 py-3 text-[15px] leading-7 text-navy-blue focus:outline-none",
+          "min-h-80 px-4 py-3 text-(length:--text-editor) leading-7 text-navy-blue focus:outline-none",
           "[&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:font-semibold [&_h1]:text-2xl [&_h1]:leading-tight",
           "[&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:font-semibold [&_h2]:text-xl [&_h2]:leading-snug",
           "[&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3]:font-semibold [&_h3]:text-lg",

@@ -14,13 +14,15 @@ import { administrationHref } from "@/features/administration/administration-hre
 import { m } from "@/features/administration/i18n";
 import { type Locale, locales } from "@/features/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
-import { Input } from "@/shared/components/ui/input";
+import {
+  CompactInput,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { cn } from "@/shared/utils";
@@ -29,8 +31,6 @@ import type {
   AudienceValueOption,
 } from "../../audience-filter-summary";
 import {
-  compactInputClassName,
-  compactSelectClassName,
   FieldError,
   type FieldErrorLookup,
   fieldErrorAttributes,
@@ -204,7 +204,7 @@ export function WaitStepCard({
             <span className="text-sm">
               {m.emailAutomationFlowWaitFor({}, { locale })}
             </span>
-            <Input
+            <CompactInput
               type="number"
               inputMode="numeric"
               min={1}
@@ -220,7 +220,7 @@ export function WaitStepCard({
               aria-label={m.emailAutomationFlowWaitCountLabel({}, { locale })}
               {...fieldErrorAttributes(countErrorId, countError !== undefined)}
               variant={countError ? "error" : "default"}
-              className={cn(compactInputClassName, "w-24")}
+              className="w-24"
             />
             <Select
               value={wait.unit}
@@ -230,12 +230,11 @@ export function WaitStepCard({
                 }
               }}
             >
-              <SelectTrigger
+              <CompactSelectTrigger
                 aria-label={m.emailAutomationFlowWaitUnitLabel({}, { locale })}
-                className={compactSelectClassName}
               >
                 <SelectValue />
-              </SelectTrigger>
+              </CompactSelectTrigger>
               <SelectContent>
                 {automationDurationUnits.map((unit) => (
                   <SelectItem key={unit} value={unit}>
@@ -318,7 +317,7 @@ export function SendStepCard({
               key={contentLocale}
               className="rounded-lg bg-navy-blue/[0.035] px-3 py-2"
             >
-              <dt className="font-semibold text-[0.7rem] text-navy-blue/55 uppercase tracking-[0.12em]">
+              <dt className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
                 {m.emailAutomationFlowSendSubjectLabel(
                   { language: campaignLocaleName(contentLocale) },
                   { locale }
@@ -345,7 +344,7 @@ export function SendStepCard({
         className="inline-flex items-center gap-1.5 font-semibold text-burned-orange text-sm hover:underline"
       >
         {m.emailAutomationFlowSendEditEmail({}, { locale })}
-        <ArrowRight className="h-4 w-4" aria-hidden />
+        <ArrowRight className="size-4" aria-hidden />
       </AdministrationLink>
       <SendPolicySummary step={step} />
       {onChange && (

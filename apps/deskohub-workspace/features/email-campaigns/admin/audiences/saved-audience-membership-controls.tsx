@@ -5,7 +5,10 @@ import { ChevronDown } from "lucide-react";
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
-import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
+import {
+  CompactPickerTrigger,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import {
   SearchablePicker,
   SearchablePickerItem,
@@ -14,7 +17,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { cn } from "@/shared/utils";
@@ -22,7 +24,6 @@ import type { AudienceValueOption } from "../audience-filter-summary";
 import {
   ConditionLine,
   type ControlProps,
-  compactSelectClassName,
   FieldError,
   fieldErrorAttributes,
 } from "./audience-control-primitives";
@@ -62,15 +63,14 @@ export function SavedAudienceMembershipControls({
             if (operator) onChange({ ...condition, operator });
           }}
         >
-          <SelectTrigger
+          <CompactSelectTrigger
             aria-label={m.emailAutomationFlowSavedAudienceOperatorLabel(
               {},
               { locale }
             )}
-            className={compactSelectClassName}
           >
             <SelectValue />
-          </SelectTrigger>
+          </CompactSelectTrigger>
           <SelectContent>
             {membershipOperators.map((operator) => (
               <SelectItem key={operator} value={operator}>
@@ -140,19 +140,14 @@ function SavedAudiencePicker({
       value={chosen}
       triggerRole="combobox"
       trigger={
-        <button
-          type="button"
+        <CompactPickerTrigger
           {...fieldErrorAttributes(missingErrorId, missing)}
           aria-label={m.emailAutomationFlowSavedAudiencePickerLabel(
             {},
             { locale }
           )}
-          className={cn(
-            fieldTriggerVariants(),
-            compactSelectClassName,
-            "max-w-72 justify-between",
-            missing && "border-burned-orange"
-          )}
+          className="max-w-72"
+          variant={missing ? "error" : "default"}
         >
           <span
             className={cn(
@@ -171,7 +166,7 @@ function SavedAudiencePicker({
             className="size-4 shrink-0 text-navy-blue/60"
             aria-hidden
           />
-        </button>
+        </CompactPickerTrigger>
       }
     >
       {chosen !== undefined && !chosenAudience && (

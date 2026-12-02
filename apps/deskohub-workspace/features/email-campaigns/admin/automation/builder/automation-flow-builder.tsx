@@ -183,7 +183,7 @@ export function AutomationFlowBuilder({
       {/* Locked while saving: the saved flow replaces the form's values. */}
       <fieldset
         disabled={readOnly || save.isExecuting}
-        className="mx-auto mt-6 max-w-[44rem] min-w-0"
+        className="mx-auto mt-6 max-w-176 min-w-0"
       >
         <ol key={revision}>
           <li>
@@ -332,7 +332,7 @@ function FlowToolbar({
                 unsaved: "bg-burned-orange",
                 empty: "bg-navy-blue/30",
                 pending: "bg-sunset-yellow",
-                published: "bg-emerald-600",
+                published: "bg-success-indicator",
               }[state]
             )}
           />
