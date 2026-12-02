@@ -11,6 +11,7 @@ import { getReservationQuoteDiscount } from "@deskohub/workspace-domain/features
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Schema } from "effect";
+import type { QuoteSelection } from "../reservation/backend/booking-selection";
 import {
   getFundedReservationUrl,
   passFundingField,
@@ -19,6 +20,7 @@ import {
 } from "./pass-funding";
 import {
   completeSelectionFields,
+  resolveFundableQuoteSelection,
   resolveQuoteSelection,
 } from "./quote-selection";
 
@@ -34,13 +36,27 @@ export const quoteInputSchema = Schema.Struct({
 
 export type GetQuoteInput = typeof quoteInputSchema.Type;
 
+const withInputSelection =
+  <E, R>(
+    resolve: (
+      request: Parameters<typeof resolveQuoteSelection>[0]
+    ) => Effect.Effect<QuoteSelection, E, R>
+  ) =>
+  (input: GetQuoteInput) =>
+    Effect.succeed({ input }).pipe(
+      Effect.let("locale", ({ input }) => getAgentToolLocale(input)),
+      Effect.bind("now", () => currentInstant),
+      Effect.bind("selection", resolve)
+    );
+
 /** The input's locale, the current instant, and its priceable selection. */
-export const resolveQuoteInputSelection = (input: GetQuoteInput) =>
-  Effect.succeed({ input }).pipe(
-    Effect.let("locale", ({ input }) => getAgentToolLocale(input)),
-    Effect.bind("now", () => currentInstant),
-    Effect.bind("selection", resolveQuoteSelection)
-  );
+export const resolveQuoteInputSelection = withInputSelection(
+  resolveQuoteSelection
+);
+
+const resolveFundableInputSelection = withInputSelection(
+  resolveFundableQuoteSelection
+);
 
 export const toQuoteResult = ({
   input,
@@ -93,7 +109,7 @@ export const priceFundedBooking = Effect.fn("agentTools.getFundedQuote")(
       return Effect.fail(AgentToolError.invalidInput("pass_id"));
     }
     return requireAgentPassesOpen.pipe(
-      Effect.andThen(resolveQuoteInputSelection(input)),
+      Effect.andThen(resolveFundableInputSelection(input)),
       Effect.bind("pricing", ({ selection, locale }) =>
         Effect.all({
           advertised: quoteWithEntryPack({ selection, locale, passId }),

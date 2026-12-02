@@ -193,7 +193,7 @@ const coworkMaximumDayCount = 31;
  */
 export const resolveBookingQuoteSelection = (request: QuoteSelectionRequest) =>
   Match.value(request.selection.family).pipe(
-    Match.when("cowork", () => getCoworkQuoteSelection(request)),
+    Match.when("cowork", () => resolveCoworkQuoteSelection(request)),
     Match.when("meeting-room", () => getMeetingRoomQuoteSelection(request)),
     Match.when("office", () => getOfficeQuoteSelection(request)),
     Match.when("table", () => getTableQuoteSelection(request)),
@@ -362,7 +362,8 @@ export const resolveOfficeRange = Effect.fn(
     )
 );
 
-const getCoworkQuoteSelection = Effect.fn(
+/** Resolves a cowork selection alone, without the other families' services. */
+export const resolveCoworkQuoteSelection = Effect.fn(
   "bookingSelection.getCoworkQuoteSelection"
 )((request: QuoteSelectionRequest) =>
   Effect.succeed(request).pipe(

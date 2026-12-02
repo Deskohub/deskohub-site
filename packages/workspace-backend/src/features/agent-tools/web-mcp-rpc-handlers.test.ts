@@ -2,15 +2,23 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerAccountAccessError,
-  type CustomerAccountAccessFailure,
   customerAccountIdSchema,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import { getQuoteResultSchema } from "@deskohub/workspace-domain/features/agent-tools/get-quote.schema";
 import { layerCallerContextClient } from "@deskohub/workspace-rpc";
 import {
   type WebMcpPrepareQuoteRequest,
+  WebMcpPrepareQuoteResult,
   WebMcpRpcs,
 } from "@deskohub/workspace-rpc/web-mcp";
-import { DateTime, Effect, Layer, Option, type Schema } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { WorkspaceDatabase } from "../../db/database.service";
@@ -23,7 +31,6 @@ import {
   RequestBudget,
   RequestBudgetSpend,
 } from "../../shared/backend/request-budget/request-budget.service";
-import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { makeWebMcpRpcHandlers } from "./web-mcp-rpc-handlers";
@@ -61,7 +68,7 @@ const activeSession = {
 
 const unreadStanding = Effect.die("The preparation reads only requireActive.");
 
-const account = (standing: "active" | CustomerAccountAccessFailure["reason"]) =>
+const account = (standing: "active" | CustomerAccountAccessError["reason"]) =>
   Layer.succeed(CurrentCustomerAccount, {
     peek: unreadStanding,
     resolve: unreadStanding,
@@ -81,16 +88,13 @@ const account = (standing: "active" | CustomerAccountAccessFailure["reason"]) =>
 const budget = (spend: RequestBudgetSpend) =>
   Layer.succeed(RequestBudget, { spend: () => Effect.succeed(spend) });
 
-const sealedStateKeys = SealedStateKeys.fromConfiguration(
-  `test:${Buffer.alloc(32, 1).toString("base64url")}`
+const sealingConfiguration = ConfigProvider.layer(
+  ConfigProvider.fromUnknown({
+    CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32, 1).toString("base64url")}`,
+  })
 );
 
-const openRelease = {
-  coworkPasses: true,
-  office: true,
-  teamTable: true,
-  overnight: true,
-};
+const openRelease = { coworkPasses: true, overnight: true };
 
 const prepareQuote = (
   dependencies: {
@@ -115,10 +119,9 @@ const prepareQuote = (
       Effect.provide(
         Layer.mergeAll(
           makeWebMcpRpcHandlers(
-            Layer.mergeAll(
+            Layer.merge(
               account(dependencies.standing),
-              budget(dependencies.spend),
-              sealedStateKeys
+              budget(dependencies.spend)
             )
           ),
           CallerContextLive,
@@ -129,7 +132,8 @@ const prepareQuote = (
             userAgent: Option.none(),
           })
         ).pipe(Layer.provide(untouchedDatabase))
-      )
+      ),
+      Effect.provide(sealingConfiguration)
     )
   );
 
@@ -211,5 +215,37 @@ describe("WebMcp.prepareQuote", () => {
         },
       })
     );
+  });
+
+  test("the contract carries every field of a funded quote", () => {
+    const quote = {
+      ...getQuoteResultSchema.make({
+        family: "table",
+        total: { amount: 450, currency: "CZK" },
+        regular_price: { amount: 500, currency: "CZK" },
+        discount: { amount: 50, currency: "CZK" },
+        lines: [
+          {
+            type: "table-base",
+            seats: 4,
+            amount: { amount: 300, currency: "CZK" },
+          },
+          {
+            type: "table-usage",
+            duration_minutes: 90,
+            amount: { amount: 200, currency: "CZK" },
+          },
+        ],
+        quoted_at: "2026-06-10T08:00:00Z",
+        note: "Synthetic note",
+        reservation_url: "https://workspace.example.test/reservation",
+      }),
+      advertised_price_token: "synthetic.iv.ciphertext.tag",
+    };
+    const roundTrip = Schema.decodeUnknownSync(WebMcpPrepareQuoteResult)(
+      Schema.encodeSync(WebMcpPrepareQuoteResult)({ _tag: "Quoted", quote })
+    );
+
+    expect(roundTrip).toEqual({ _tag: "Quoted", quote });
   });
 });

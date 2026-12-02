@@ -10,8 +10,6 @@ const schemas = {
     input: Schema.Json,
     release: Schema.Struct({
       coworkPasses: Schema.Boolean,
-      office: Schema.Boolean,
-      teamTable: Schema.Boolean,
       overnight: Schema.Boolean,
     }),
   }),

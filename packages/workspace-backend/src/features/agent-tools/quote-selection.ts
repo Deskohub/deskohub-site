@@ -12,6 +12,7 @@ import { Effect, Schema } from "effect";
 import {
   type BookingSelectionInput,
   resolveBookingQuoteSelection,
+  resolveCoworkQuoteSelection,
 } from "../reservation/backend/booking-selection";
 
 /** The arguments naming one complete, priceable selection. */
@@ -41,24 +42,37 @@ const completeSelectionSchema = Schema.Struct(completeSelectionFields);
 
 type CompleteSelection = typeof completeSelectionSchema.Type;
 
+type SelectionRequest = {
+  readonly input: CompleteSelection;
+  readonly locale: Locale;
+  readonly now: Temporal.Instant;
+};
+
+const toQuoteSelectionRequest = ({ input, locale, now }: SelectionRequest) => ({
+  selection: toBookingSelectionInput(input),
+  locale,
+  now,
+});
+
 /**
  * Resolves a tool's complete selection the way the booking pages accept it.
  * A failed office capacity lookup answers `quote_unavailable` in every tool.
  */
-export const resolveQuoteSelection = ({
-  input,
-  locale,
-  now,
-}: {
-  readonly input: CompleteSelection;
-  readonly locale: Locale;
-  readonly now: Temporal.Instant;
-}) =>
-  resolveBookingQuoteSelection({
-    selection: toBookingSelectionInput(input),
-    locale,
-    now,
-  }).pipe(
+export const resolveQuoteSelection = (request: SelectionRequest) =>
+  resolveBookingQuoteSelection(toQuoteSelectionRequest(request)).pipe(
+    Effect.catchTag(
+      "BookingSelectionRejected",
+      (rejected) => Effect.fail(AgentToolError.rejectedSelection(rejected)),
+      (lookupFailure) =>
+        Effect.fail(
+          AgentToolError.unavailable("quote_unavailable")(lookupFailure)
+        )
+    )
+  );
+
+/** Resolves a selection only an entry pack can fund: a cowork visit. */
+export const resolveFundableQuoteSelection = (request: SelectionRequest) =>
+  resolveCoworkQuoteSelection(toQuoteSelectionRequest(request)).pipe(
     Effect.catchTag(
       "BookingSelectionRejected",
       (rejected) => Effect.fail(AgentToolError.rejectedSelection(rejected)),

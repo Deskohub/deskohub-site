@@ -51,8 +51,6 @@ export const WebMcpPrepareQuoteRequest = Schema.Struct({
   /** The release decisions the frontend made for this request. */
   release: Schema.Struct({
     coworkPasses: Schema.Boolean,
-    office: Schema.Boolean,
-    teamTable: Schema.Boolean,
     overnight: Schema.Boolean,
   }),
 });

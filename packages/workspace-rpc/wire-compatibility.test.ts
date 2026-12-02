@@ -2836,12 +2836,7 @@ const getCallSample = (tag: string) => {
       return {
         request: {
           input: { family: "cowork", date: "2026-06-11", pass_id: "pass" },
-          release: {
-            coworkPasses: true,
-            office: false,
-            teamTable: true,
-            overnight: false,
-          },
+          release: { coworkPasses: true, overnight: false },
         },
         rejected: new WebMcpCustomerUnauthorized(),
       };

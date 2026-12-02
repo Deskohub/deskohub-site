@@ -6,11 +6,12 @@ import {
   toAgentToolErrorResult,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { getRequestedAgentToolLocale } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-locale";
-import { Effect, Schema } from "effect";
-import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { Effect, Layer, Schema } from "effect";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@/features/passes/backend/cowork-passes-release-gate";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
-import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { webMcpBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -23,7 +24,6 @@ import {
   serveBrowserPassRequest,
   withoutStoring,
 } from "./browser-pass-request";
-import { CustomerAgentToolsLive } from "./customer-agent-tools";
 
 /** The form's JSON body, or `null` when it is unreadable. */
 const readFormInput = (request: Request) =>
@@ -64,13 +64,15 @@ const prepareLocally = (request: Request) =>
     )
   );
 
-/** The frontend decides each release gate, as checkout does. */
+/** The frontend decides each release gate the funded quote reads, as checkout does. */
 const releaseDecisions = Effect.all({
   coworkPasses: CoworkPassesReleaseGate.isOpen,
-  office: OfficeReleaseGate.isOpen,
-  teamTable: TeamTableReleaseGate.isOpen,
   overnight: OvernightStayReleaseGate.isOpen,
-}).pipe(Effect.provide(CustomerAgentToolsLive));
+}).pipe(
+  Effect.provide(
+    Layer.merge(CoworkPassesReleaseGateForRun, OvernightStayReleaseGate.Live)
+  )
+);
 
 const prepareRemotely = Effect.fnUntraced(function* (
   request: Request,
@@ -78,6 +80,10 @@ const prepareRemotely = Effect.fnUntraced(function* (
 ) {
   const refusal = screenBrowserPassRequest(request);
   if (refusal) return refusal;
+  // Closed pass funding answers before the firewall counts the call, as the
+  // local route does.
+  const release = yield* releaseDecisions;
+  if (!release.coworkPasses) return browserPassDenialResponse("passes-closed");
 
   const input = yield* readFormInput(request);
   const admitted = yield* admitCall(request).pipe(
@@ -89,7 +95,6 @@ const prepareRemotely = Effect.fnUntraced(function* (
   );
   if (admitted !== true) return admitted;
 
-  const release = yield* releaseDecisions;
   return yield* withWorkspaceRpcClient(
     RequestCaller.customer(request.headers, getRequestedAgentToolLocale(input)),
     preview,
