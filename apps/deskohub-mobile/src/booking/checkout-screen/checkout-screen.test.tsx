@@ -149,7 +149,7 @@ const showTeamTable = (
 ) => {
   const href = teamTableBookAgainHref({
     family: "table",
-    seats: 1,
+    seats: 2,
     date: checkout.booking.dateIn(20),
     startTime: "10:00",
     endTime: "10:15",
@@ -173,20 +173,26 @@ const showTeamTable = (
 
 test("a failed Team Table calendar refresh can be retried before checkout", async () => {
   const checkout = await makeFakeCheckout();
-  checkout.booking.tableSeats = [1];
+  checkout.booking.tableSeats = [4];
   const continueLabel = m.booking_continue({}, language);
   const warnings = silenceNativeWarnings();
   try {
     await showTeamTable(checkout);
+    await fill(
+      m.booking_office_person_email_label({}, language),
+      testEmailAddress("retry-guest")
+    );
+    await press(m.booking_office_person_add({}, language));
     await waitFor(
       () => button(continueLabel)?.disabled === false || undefined,
       "available preselection"
     );
     checkout.workspace.fail("getAvailability", "service-unavailable");
     await act(async () =>
-      checkout.registry.refresh(teamTableCalendarAtom({ seats: 1 }))
+      checkout.registry.refresh(teamTableCalendarAtom({ seats: 2 }))
     );
     await press(m.account_retry({}, language));
+    await press(continueLabel);
     await press(continueLabel);
     expect(router.push).toHaveBeenLastCalledWith("/book/checkout");
   } finally {
@@ -196,27 +202,33 @@ test("a failed Team Table calendar refresh can be retried before checkout", asyn
   }
 });
 
-test("a contact can book the only Team Table seat for an invitee", async () => {
+test("a contact can book a Team Table for two invitees without attending", async () => {
   const checkout = await makeFakeCheckout();
-  checkout.booking.tableSeats = [1];
-  const guest = testEmailAddress("solo-team-guest");
+  checkout.booking.tableSeats = [4];
+  const guestOne = testEmailAddress("team-guest-one");
+  const guestTwo = testEmailAddress("team-guest-two");
   const warnings = silenceNativeWarnings();
   try {
     await showTeamTable(checkout);
+    await fill(m.booking_office_person_email_label({}, language), guestOne);
+    await press(m.booking_office_person_add({}, language));
     await press(m.booking_office_person_remove_you({}, language));
     expect(button(m.booking_continue({}, language))?.disabled).toBe(true);
-    await fill(m.booking_office_person_email_label({}, language), guest);
+    await fill(m.booking_office_person_email_label({}, language), guestTwo);
     await press(m.booking_office_person_add({}, language));
+    await press(m.booking_continue({}, language));
     await press(m.booking_continue({}, language));
     expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
       _tag: "Some",
-      value: { people: { contactAttends: false, invitees: [guest] } },
+      value: {
+        people: { contactAttends: false, invitees: [guestOne, guestTwo] },
+      },
     });
     await showTeamTable(checkout, { checkingOut: true });
     await press(m.booking_details_continue({}, language));
     await waitFor(
       () =>
-        root.container().textContent?.includes(emailWithBreak(guest)) ||
+        root.container().textContent?.includes(emailWithBreak(guestOne)) ||
         undefined,
       "guest in checkout review"
     );
@@ -230,16 +242,26 @@ test("a contact can book the only Team Table seat for an invitee", async () => {
 
 test("Team Table restart refreshes the concrete availability and quote from shared caches", async () => {
   const checkout = await makeFakeCheckout();
-  checkout.booking.tableSeats = [1];
+  checkout.booking.tableSeats = [4];
   const warnings = silenceNativeWarnings();
   const ready = () =>
     button(m.booking_continue({}, language))?.disabled === false || undefined;
   try {
     await showTeamTable(checkout);
+    await fill(
+      m.booking_office_person_email_label({}, language),
+      testEmailAddress("restart-guest")
+    );
+    await press(m.booking_office_person_add({}, language));
     await waitFor(ready, "initial quote");
     await root.render(null);
     const before = checkout.workspace.calls.length;
     await showTeamTable(checkout, { restarting: true });
+    await fill(
+      m.booking_office_person_email_label({}, language),
+      testEmailAddress("restart-guest")
+    );
+    await press(m.booking_office_person_add({}, language));
     await waitFor(
       () =>
         checkout.workspace.calls.slice(before).includes("getQuote") ||
@@ -259,10 +281,15 @@ test("Team Table restart refreshes the concrete availability and quote from shar
 
 test("a Team Table quote that loses its slot refreshes the shown times", async () => {
   const checkout = await makeFakeCheckout();
-  checkout.booking.tableSeats = [1];
+  checkout.booking.tableSeats = [4];
   const warnings = silenceNativeWarnings();
   try {
     await showTeamTable(checkout);
+    await fill(
+      m.booking_office_person_email_label({}, language),
+      testEmailAddress("slot-guest")
+    );
+    await press(m.booking_office_person_add({}, language));
     await waitFor(
       () => button(m.booking_team_table_start({}, language)),
       "initial slots"
