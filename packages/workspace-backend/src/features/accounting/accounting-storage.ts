@@ -28,16 +28,15 @@ const accountingRecordModules = Layer.merge(
  * needed; being one value, it is built once per layer build however many
  * consumers share it.
  */
+const LiveOverDatabase = accountingRecordModules.pipe(
+  Layer.provide(AccountingSnapshotKeyService.Default)
+);
+
 export const AccountingStorage = {
   /** The modules, requiring the database and the key registry. */
   Default: accountingRecordModules,
+  /** The modules over the caller's database and the environment's keys. */
+  LiveOverDatabase,
   /** The modules over the Workspace database and the environment's keys. */
-  Live: accountingRecordModules.pipe(
-    Layer.provide(
-      Layer.merge(
-        WorkspaceDatabase.Default,
-        AccountingSnapshotKeyService.Default
-      )
-    )
-  ),
+  Live: LiveOverDatabase.pipe(Layer.provide(WorkspaceDatabase.Default)),
 } as const;

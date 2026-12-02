@@ -145,13 +145,12 @@ export class ManualInvoiceCreationRequests extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(
-    Layer.provide(
-      Layer.merge(
-        WorkspaceDatabase.Default,
-        AccountingSnapshotKeyService.Default
-      )
-    )
+  /** Over the caller's database and the environment's keys. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(AccountingSnapshotKeyService.Default)
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
 

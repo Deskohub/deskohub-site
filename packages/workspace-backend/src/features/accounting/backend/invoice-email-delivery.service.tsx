@@ -1,10 +1,14 @@
 import type { EmailRecipient } from "@deskohub/email";
 import { Context, Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { ReportedWorkspaceEmail } from "../../../shared/backend/config/reported-email.config";
 import { internalWorkspaceEmailRecipientFor } from "../../../shared/backend/email/workspace-email-recipients";
 import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import { AccountingStorage } from "../accounting-storage";
 import { type Invoice, InvoiceRepository } from "../invoice.repository";
 import { InvoiceCancellationNotices } from "../invoice-cancellation-notices";
 import { InvoiceEmailDeliveryRepository } from "../invoice-email-delivery.repository";
+import { invoiceCancellationNoticesLiveOverDatabase } from "./invoice-cancellation-notice-delivery";
 import { renderInvoiceDeliveryEmail } from "./invoice-delivery-email";
 import {
   deliveryError,
@@ -276,5 +280,20 @@ export class InvoiceEmailDeliveryService extends Context.Service<
         }),
       } satisfies IInvoiceEmailDeliveryService;
     })
+  );
+
+  /** Over the caller's database, with live storage, email and notices. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountingStorage.LiveOverDatabase,
+        ReportedWorkspaceEmail.LiveOverDatabase,
+        InvoiceEmailDeliveryRepository.Default,
+        invoiceCancellationNoticesLiveOverDatabase
+      )
+    )
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }

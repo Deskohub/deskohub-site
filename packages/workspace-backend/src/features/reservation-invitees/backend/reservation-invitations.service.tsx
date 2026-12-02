@@ -10,6 +10,7 @@ import {
 import type { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import type { ReservationInviteeId } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
 import type {
   ReservationInviteeNoticeKind,
   RestoredInviteeAccess,
@@ -296,5 +297,19 @@ export class ReservationInvitations extends Context.Service<
         ),
       });
     })
+  );
+
+  /** Over the caller's database and its email service. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.merge(
+        ReservationInvitees.LiveOverDatabase,
+        WorkspaceReservationRepository.Default
+      )
+    )
+  );
+  /** Over the Workspace database and the caller's email service. */
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }

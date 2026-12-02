@@ -16,6 +16,7 @@ export {
   type InvoiceAdministrationCancellationPlan,
   type InvoiceAdministrationCancelResult,
   type InvoiceAdministrationCustomer,
+  InvoiceAdministrationCustomerError,
   type InvoiceAdministrationCustomerErrorReason,
   type InvoiceAdministrationDetail,
   InvoiceAdministrationInProgressError,
@@ -27,7 +28,7 @@ export {
 
 /** The backend's invoice administration over the app's integrations. */
 export class InvoiceAdministrationService extends AdministrationService {
-  static Live = this.Default.pipe(
+  static override Live = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
         WorkspaceDatabase.Default,

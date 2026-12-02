@@ -634,7 +634,7 @@ describe("Team Table reservation management", () => {
         invitationAdd: Layer.mergeAll(
           database.layer,
           makeRecordingAdvisoryLock().layer,
-          ReservationInviteeEmailKeys.Live.pipe(
+          ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
             Layer.provide(TestSealedStateKeys)
           ),
           Layer.mock(WorkspaceReservationRepository, {

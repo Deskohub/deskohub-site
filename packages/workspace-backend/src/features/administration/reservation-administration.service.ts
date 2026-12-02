@@ -6,13 +6,18 @@ import type { AdministrationActor } from "@deskohub/workspace-domain/features/ad
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
   type DatabaseQueryError,
   isDatabaseQueryError,
 } from "../../db/sql-constraint";
+import { WorkspaceDotyposLayer } from "../../shared/backend/config/dotypos.config";
+import { ReportedWorkspaceEmail } from "../../shared/backend/config/reported-email.config";
+import { inheritedLayer } from "../../shared/backend/inherited-layer";
 import { servicePerOperation } from "../../shared/backend/service-per-operation";
-import type { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
+import { CustomerEmailLocaleService } from "../account/backend/customer-email-locale.service";
+import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { ReservationInvoiceService } from "../accounting/backend/reservation-invoice.service";
 import {
   InvoiceCancellationService,
@@ -22,12 +27,14 @@ import {
   isInvoiceReplacedOnRestoration,
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
+import { WorkspaceCheckoutNetworkDetailsService } from "../checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "../checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { PaidFulfillmentQueueService as PaidFulfillmentQueuePublication } from "../checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { WorkspaceReservationEmailService } from "../checkout/backend/fulfillment/workspace-reservation-email.service";
-import type { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
+import { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
 import { administrationForcedPaymentCancellationFailureCode } from "../checkout/backend/repositories/payment-lifecycle.repository";
-import type { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
-import type { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
+import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
+import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import {
   type ReservationAuditAttempt,
   startReservationAudit,
@@ -45,7 +52,8 @@ import {
   canCancelReservation,
   REQUESTED_CANCELLATION_RETRY_AFTER_MS,
 } from "../reservation/reservation-cancellation-policy";
-import type { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
+import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
+import { ReservationInvitations } from "../reservation-invitees/backend/reservation-invitations.service";
 import {
   ReservationAdministrationError,
   type ReservationCancellationFailureReason,
@@ -725,6 +733,55 @@ export class ReservationAdministrationService extends Context.Service<
         Layer.provide(SeatingMapReleaseGate.Default)
       )
     ).pipe(Layer.provide(shared));
+
+  /**
+   * The service over the deployment's integrations, leaving the database, its
+   * advisory lock and the queue publisher to the caller.
+   */
+  static LiveOverHost = this.perOperationOver(
+    Layer.mergeAll(
+      inheritedLayer(WorkspaceDatabase),
+      inheritedLayer(WorkspaceDatabaseAdvisoryLock),
+      WorkspaceReservationEmailService.Default.pipe(
+        Layer.provide(
+          Layer.provideMerge(
+            ReservationInvitations.LiveOverDatabase,
+            Layer.provideMerge(
+              Layer.provideMerge(
+                ReportedWorkspaceEmail.LiveOverDatabase,
+                WorkspaceCheckoutNetworkDetailsService.Default
+              ),
+              CustomerEmailLocaleService.Default
+            )
+          )
+        )
+      ),
+      WorkspaceReservationRepository.Default,
+      WorkspaceDotyposLayer,
+      WorkspaceFeatureFlagService.Default,
+      InvoiceCancellationService.LiveOverDatabase,
+      PaidFulfillmentQueuePublication.Default,
+      ReservationInvoiceService.LiveOverDatabase,
+      PaymentRefundService.LiveOverDatabase,
+      AccountingDocumentSnapshots.Default.pipe(
+        Layer.provide(AccountingSnapshotKeyService.Default)
+      ),
+      ReservationAccessService.LiveOverDatabase,
+      WorkspaceTableAssignmentService.Default.pipe(
+        Layer.provide(WorkspaceReservationRepository.Default),
+        Layer.provide(WorkspaceDotyposLayer)
+      )
+    )
+  );
+
+  /**
+   * The service over the deployment's database and lock, leaving the queue
+   * publisher to the caller: each deployment publishes its own way.
+   */
+  static Live = this.LiveOverHost.pipe(
+    Layer.provide(WorkspaceDatabaseAdvisoryLock.Default),
+    Layer.provide(WorkspaceDatabase.Default)
+  );
 }
 
 type IWorkspaceReservationEmailService =

@@ -84,8 +84,8 @@ const services = (
         ),
         AttemptPromotionCodesRepository.Default,
         CustomerAccountLinkRepository.Default,
-        ReservationInvitees.Live.pipe(
-          Layer.provide(ReservationInviteeEmailKeys.Live)
+        ReservationInvitees.OverDatabaseAndKeys.pipe(
+          Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
         ),
         checkoutDiscountRuntime(release)
       )

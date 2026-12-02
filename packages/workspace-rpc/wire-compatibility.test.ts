@@ -34,6 +34,10 @@ import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
 };
+import { readAdminInvoicesBaseline } from "./fixtures/admin-invoices-baseline";
+import adminInvoicesRecorded from "./fixtures/admin-invoices-baseline.json" with {
+  type: "json",
+};
 import { readAdminPassesBaseline } from "./fixtures/admin-passes-baseline";
 import adminPassesRecorded from "./fixtures/admin-passes-baseline.json" with {
   type: "json",
@@ -143,6 +147,13 @@ import {
   AdminEmailImageUploadUnavailable,
   AdminEmailNotFound,
   AdminEmailsUnavailable,
+  AdminInvoiceArchiveRejected,
+  AdminInvoiceCancellationRejected,
+  AdminInvoiceCreationInProgress,
+  AdminInvoiceCustomerRejected,
+  AdminInvoiceNotFound,
+  AdminInvoiceReservationCancellationRejected,
+  AdminInvoicesUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -209,6 +220,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...adminReservationsRecorded,
   ...adminPassesRecorded,
   ...adminDiscountsRecorded,
+  ...adminInvoicesRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -1150,6 +1162,94 @@ const emptyCalendarSales = {
   to: "2026-10-01",
 } as const;
 
+const adminInvoiceId = "4f0c6a52-9d2e-4b7a-8c1e-2a3b4c5d6e7f";
+const adminInvoiceReplacementId = "5a1d7b63-0e3f-4c8b-9d2f-3b4c5d6e7f80";
+const adminInvoiceNotices = {
+  customer: "accepted",
+  internal: "not_owed",
+  needsAttention: false,
+} as const;
+const adminInvoiceCancellation = {
+  cancelledAt: "2026-09-12T09:00:00.000Z",
+  cause: "invoice_cancellation",
+  source: "admin-ui",
+  actor: adminEmail,
+  correctiveDocumentNumber: "WS-2099-900001",
+  correctiveDocumentIssuedAt: "2026-09-12T09:00:00.000Z",
+  correctiveDocumentPdfUrl:
+    "/admin/invoices/00000000-0000-4000-8000-000000000001/corrective-document",
+  notices: adminInvoiceNotices,
+} as const;
+const adminInvoiceListItem = {
+  id: adminInvoiceId,
+  invoiceNumber: "WS-2099-000001",
+  issuedAt: "2026-09-10T09:00:00.000Z",
+  customerId: "customer-synthetic",
+  customerName: "Synthetic Customer",
+  reservationId: "synthetic-reservation",
+  total: "1250.00",
+  currency: "CZK",
+  paymentStatus: "paid",
+  source: "admin-ui",
+  actor: adminEmail,
+  delivery: { customer: "accepted", internal: "processing" },
+  needsAttention: false,
+  cancellation: null,
+  archivedAt: null,
+  replacesInvoiceId: null,
+  replacedByInvoiceId: adminInvoiceReplacementId,
+} as const;
+const adminInvoiceAddress = {
+  line1: "Synthetic Street 1",
+  city: "Praha",
+  postalCode: "11000",
+  country: "CZ",
+} as const;
+const adminInvoiceCustomerDetails = {
+  kind: "person",
+  email: adminEmail,
+  address: adminInvoiceAddress,
+  firstName: "Synthetic",
+  lastName: "Customer",
+} as const;
+const adminInvoiceCreateInput = {
+  invoiceId: adminInvoiceId,
+  customer: {
+    kind: "existing",
+    customerId: "customer-synthetic",
+    details: adminInvoiceCustomerDetails,
+  },
+  locale: "cs-CZ",
+  serviceDate: "2026-09-10",
+  payment: { status: "due", date: "2026-09-24" },
+  currency: "CZK",
+  variableSymbol: "2099000001",
+  lines: [{ description: "Synthetic service", price: "1250.00" }],
+} as const;
+const adminInvoicePdf = {
+  fileName: "WS-2099-000001.pdf",
+  bytes: new TextEncoder().encode("%PDF-1.7 synthetic"),
+} as const;
+const adminInvoiceDetail = {
+  ...adminInvoiceListItem,
+  cancellationPlan: {
+    customerNotice: "owed",
+    reservation: "cancels_reservation",
+  },
+  locale: "cs-CZ",
+  serviceDate: "2026-09-10",
+  dueDate: "2026-09-24",
+  paidOn: "2026-09-11",
+  variableSymbol: "2099000001",
+  lines: [{ description: "Synthetic service", price: "1250.00" }],
+  buyer: {
+    kind: "person",
+    legalName: "Synthetic Customer",
+    address: adminInvoiceAddress,
+  },
+  pdfUrl: "/admin/invoices/00000000-0000-4000-8000-000000000001/pdf",
+} as const;
+
 const successValues = {
   "AdminDiscounts.dashboard": [
     { discounts: [], codes: [], vouchers: [], calendar: emptyCalendarSales },
@@ -1328,6 +1428,229 @@ const successValues = {
         passId: adminPassId,
       },
     ],
+  ],
+  "AdminInvoices.listInvoices": [
+    { items: [], total: 0, page: 1, pageSize: 25, pageCount: 1 },
+    {
+      items: [
+        { ...adminInvoiceListItem, actorName: "Synthetic Operator" },
+        {
+          ...adminInvoiceListItem,
+          id: adminInvoiceReplacementId,
+          reservationId: null,
+          paymentStatus: "overdue",
+          source: "legacy",
+          actor: null,
+          actorName: null,
+          cancellation: adminInvoiceCancellation,
+          archivedAt: "2026-09-13T09:00:00.000Z",
+          replacesInvoiceId: adminInvoiceId,
+          replacedByInvoiceId: null,
+        },
+        {
+          documentUnavailable: true,
+          id: adminInvoiceId,
+          invoiceNumber: "WS-2099-000002",
+          issuedAt: "2026-09-10T09:00:00.000Z",
+          cancelledAt: null,
+          archivedAt: null,
+          replacesInvoiceId: null,
+          replacedByInvoiceId: null,
+        },
+      ],
+      total: 53,
+      page: 2,
+      pageSize: 25,
+      pageCount: 3,
+    },
+  ],
+  "AdminInvoices.getInvoice": [
+    {
+      ...adminInvoiceDetail,
+      settlement: { _tag: "Paid", paidOn: "2026-09-11", variableSymbol: null },
+    },
+    {
+      ...adminInvoiceDetail,
+      cancellationPlan: null,
+      paidOn: null,
+      buyer: {
+        kind: "business",
+        legalName: "Synthetic Company s.r.o.",
+        companyId: "00000000",
+        vatId: "CZ00000000",
+        address: { ...adminInvoiceAddress, line2: "Floor 2" },
+      },
+      settlement: {
+        _tag: "PaymentRequested",
+        dueDate: "2026-09-24",
+        variableSymbol: "2099000001",
+      },
+    },
+    {
+      ...adminInvoiceDetail,
+      locale: "en-US",
+      settlement: { _tag: "NothingDue", statedDueDate: null },
+    },
+  ],
+  "AdminInvoices.getInvoicePdf": [adminInvoicePdf],
+  "AdminInvoices.getInvoiceCorrectiveDocumentPdf": [
+    { ...adminInvoicePdf, fileName: "WS-2099-900001.pdf" },
+  ],
+  "AdminInvoices.getInvoicePreviewPdf": [
+    { ...adminInvoicePdf, fileName: "preview.pdf" },
+  ],
+  "AdminInvoices.getInvoiceCreationDefaults": [
+    {
+      currencies: [
+        { code: "CZK", exponent: 2, name: "Czech koruna" },
+        { code: "EUR", exponent: 2, name: "Euro" },
+      ],
+      defaultCurrency: "CZK",
+      defaultServiceDate: "2026-09-10",
+      defaultDueDate: "2026-09-24",
+      suggestedVariableSymbol: "2099000001",
+    },
+  ],
+  "AdminInvoices.previewInvoice": [adminInvoicePdf.bytes],
+  "AdminInvoices.getInvoiceBreadcrumb": [
+    { invoiceNumber: "2026000001" },
+    { invoiceNumber: null },
+  ],
+  "AdminInvoices.createInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        invoiceNumber: "WS-2099-000001",
+        changed: true,
+        needsAttention: false,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.searchInvoiceCustomers": [
+    [],
+    [
+      {
+        id: "customer-synthetic",
+        displayName: "Synthetic Customer",
+        hasName: true,
+        lifecycle: "active",
+        email: adminEmail,
+        details: adminInvoiceCustomerDetails,
+      },
+      {
+        id: "customer-company",
+        displayName: "Synthetic Company",
+        hasName: false,
+        lifecycle: "expired",
+        email: null,
+        details: {
+          kind: "business",
+          email: adminEmail,
+          phone: "+420000000000",
+          address: adminInvoiceAddress,
+          companyName: "Synthetic Company s.r.o.",
+          companyId: "00000000",
+        },
+      },
+      {
+        id: "customer-incomplete",
+        displayName: "Unnamed customer",
+        hasName: false,
+        lifecycle: "active",
+        email: null,
+        details: {
+          kind: "person",
+          email: "",
+          firstName: "",
+          lastName: "",
+          address: {
+            line1: "",
+            city: "",
+            postalCode: "",
+            country: "CZ",
+          },
+        },
+      },
+    ],
+  ],
+  "AdminInvoices.resendInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        changed: true,
+        needsAttention: false,
+        notices: adminInvoiceNotices,
+        reservationId: "synthetic-reservation",
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        changed: false,
+        needsAttention: true,
+        notices: null,
+        reservationId: null,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.previewInvoiceCancellation": [
+    { state: "cancelled" },
+    {
+      state: "live",
+      invoiceNumber: "WS-2099-000001",
+      customerNotice: "not_owed",
+      reservation: null,
+    },
+    {
+      state: "live",
+      invoiceNumber: "WS-2099-000001",
+      customerNotice: "owed",
+      reservation: {
+        reservationId: "synthetic-reservation",
+        type: "cowork",
+        product: { kind: "cowork", tier: "open-space" },
+        date: "2026-09-10",
+        startsAt: "2026-09-10T08:00:00.000Z",
+        endsAt: "2026-09-10T16:00:00.000Z",
+      },
+    },
+  ],
+  "AdminInvoices.cancelInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        outcome: "cancelled",
+        cancellation: adminInvoiceCancellation,
+        reservation: {
+          reservationId: "synthetic-reservation",
+          outcome: "cancelled",
+          email: "sent",
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        outcome: "already_cancelled",
+        cancellation: adminInvoiceCancellation,
+        reservation: null,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.archiveInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        archivedAt: "2026-09-13T09:00:00.000Z",
+        changed: true,
+      },
+      invalidated: [],
+    },
   ],
   "AdminCustomers.listCustomers": [
     {
@@ -3743,6 +4066,105 @@ const getCallSample = (tag: string) => {
           reason: "recovery_failed",
         }),
       };
+    case "AdminInvoices.listInvoices":
+      return {
+        request: { sort: "issuedAt", direction: "desc", page: 2 },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.getInvoice":
+    case "AdminInvoices.getInvoiceCorrectiveDocumentPdf":
+    case "AdminInvoices.resendInvoice":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.getInvoicePdf":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.getInvoicePreviewPdf":
+      return {
+        request: { previewId: adminInvoiceReplacementId },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.getInvoiceCreationDefaults":
+      return {
+        request: undefined,
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.previewInvoice":
+      return {
+        request: adminInvoiceCreateInput,
+        rejected: new AdminInvoiceCustomerRejected({
+          reason: "customer-deleted",
+          message: "The customer was deleted.",
+        }),
+      };
+    case "AdminInvoices.getInvoiceBreadcrumb":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.createInvoice":
+      return {
+        request: {
+          ...adminInvoiceCreateInput,
+          customer: {
+            kind: "new",
+            details: {
+              kind: "business",
+              email: adminEmail,
+              phone: "+420000000000",
+              address: { ...adminInvoiceAddress, line2: "Floor 2" },
+              companyName: "Synthetic Company s.r.o.",
+              companyId: "00000000",
+              vatId: "CZ00000000",
+              firstName: "Synthetic",
+              lastName: "Contact",
+            },
+          },
+          payment: { status: "paid", date: "2026-09-10" },
+        },
+        rejected: new AdminInvoiceCustomerRejected({
+          reason: "customer-email-ambiguous",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.searchInvoiceCustomers":
+      return {
+        request: { query: "synthetic" },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.previewInvoiceCancellation":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceCancellationRejected({
+          code: "document_unavailable",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.cancelInvoice":
+      return {
+        request: {
+          invoiceId: adminInvoiceId,
+          confirmedCustomerNotice: true,
+          reservation: { sendCancellationEmail: false },
+        },
+        rejected: new AdminInvoiceReservationCancellationRejected({
+          code: "not_cancellable",
+          reason: "pending_payment",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.archiveInvoice":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceArchiveRejected({
+          code: "not_cancelled",
+          message: "Synthetic rejection",
+        }),
+      };
     case "AdminPayments.listOrders":
       return {
         request: {
@@ -4394,6 +4816,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAdminPassesBaseline;
       } else if (sample.tag.startsWith("AdminDiscounts.")) {
         reader = readAdminDiscountsBaseline;
+      } else if (sample.tag.startsWith("AdminInvoices.")) {
+        reader = readAdminInvoicesBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {

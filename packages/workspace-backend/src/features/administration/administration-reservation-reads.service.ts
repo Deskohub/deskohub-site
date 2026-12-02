@@ -1,9 +1,27 @@
 import { Context, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { WorkspaceDotyposLayer } from "../../shared/backend/config/dotypos.config";
+import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
+import {
+  postHogManagementConnection,
+  postHogRuntimeConfig,
+} from "../../shared/backend/config/posthog.config";
+import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
+import { AccountingStorage } from "../accounting/accounting-storage";
+import { RestoredInvoicePlans } from "../accounting/backend/restored-invoice-plan";
+import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { makeAdministrationBookingReads } from "./administration-booking-reads";
 import { makeAdministrationOverviewReads } from "./administration-overview-reads";
 import { makeAdministrationReadCore } from "./administration-read-core";
 import { makeAdministrationReservationReads } from "./administration-reservation-reads";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
+import { PaymentAdministrationService } from "./payment-administration.service";
+import {
+  PostHogHistoryRuntimeConfig,
+  PostHogReservationHistory,
+} from "./posthog-reservation-history";
 
 const makeReads = Effect.gen(function* () {
   const readCore = yield* makeAdministrationReadCore;
@@ -13,6 +31,24 @@ const makeReads = Effect.gen(function* () {
     ...(yield* makeAdministrationOverviewReads),
   };
 });
+
+/** The PostHog history settings, read when the layer is built. */
+const postHogHistoryRuntimeConfigLayer = Layer.effect(
+  PostHogHistoryRuntimeConfig,
+  Effect.gen(function* () {
+    const { environment, serviceName } = yield* postHogRuntimeConfig;
+    const connection = yield* postHogManagementConnection;
+    return {
+      environment,
+      serviceName,
+      ...(connection._tag === "Some" && {
+        apiKey: connection.value.apiKey,
+        host: connection.value.host.toString(),
+        projectId: connection.value.projectId,
+      }),
+    };
+  })
+);
 
 /**
  * What administration reads about reservations and bookings: the Overview,
@@ -26,5 +62,35 @@ export class AdministrationReservationReads extends Context.Service<
   static Default = Layer.effect(this, makeReads).pipe(
     // The directory has one implementation: tests substitute `DotyposService` beneath it.
     Layer.provideMerge(AdministrationCustomerDirectory.Default)
+  );
+
+  /** The reads over the caller's database and the deployment's integrations. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        WorkspaceDotyposLayer,
+        PostHogReservationHistory.Default.pipe(
+          Layer.provide(postHogHistoryRuntimeConfigLayer),
+          Layer.provide(FetchHttpClient.layer)
+        ),
+        PaymentAdministrationService.Default.pipe(
+          Layer.provide(WorkspaceNexiLayer)
+        ),
+        ReservationAuthorDirectory.Default,
+        WorkspaceReservationRepository.Default,
+        RestoredInvoicePlans.Default.pipe(
+          Layer.provide(
+            AccountingStorage.Default.pipe(
+              Layer.provide(AccountingSnapshotKeyService.Default)
+            )
+          )
+        )
+      )
+    )
+  );
+
+  /** The reads over the deployment's live integrations; reads its settings when built. */
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
