@@ -71,7 +71,9 @@ mock.module(
   () => ({ ...preparation, prepareBrowserPassQuote: prepareLocal })
 );
 
-const { AgentToolAdmission } = await import("./agent-tool-admission.service");
+const { AgentToolFirewallAdmission } = await import(
+  "./agent-tool-firewall-admission"
+);
 const passRequest = await import("./browser-pass-request");
 mock.module("./browser-pass-request", () => ({
   ...passRequest,
@@ -84,7 +86,7 @@ mock.module("./browser-pass-request", () => ({
       ? Effect.succeed(passRequest.withoutStoring(refusal))
       : serve(accountId).pipe(
           Effect.map(passRequest.withoutStoring),
-          Effect.provide(AgentToolAdmission.Default)
+          Effect.provide(AgentToolFirewallAdmission)
         );
   },
 }));

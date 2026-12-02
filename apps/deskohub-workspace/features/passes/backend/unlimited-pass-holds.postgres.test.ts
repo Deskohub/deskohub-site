@@ -16,7 +16,12 @@ import {
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import { startBrowserPassPurchaseTool as browserPurchaseTool } from "@deskohub/workspace-backend/features/agent-tools/agent-pass-tools";
 import { BrowserAgentAccount } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-call-budget";
+import {
+  type CustomerPassLayerSet,
+  CustomerPassLayers,
+} from "@deskohub/workspace-backend/features/customer-api/customer-pass-layers";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -113,13 +118,10 @@ import { prepareUnlimitedPassRecovery } from "./unlimited-pass-recovery";
 
 // The tool's production dependencies are replaced by the suite's PostgreSQL
 // and provider layers. Keep the actual CustomerPasses operation and locks.
-mock.module("./customer-pass-purchase-layers", () => ({
-  customerPassPurchaseLayers: { agentStart: Layer.empty },
-}));
-const { startBrowserPassPurchaseTool: browserPurchaseTool } = await import(
-  "@deskohub/workspace-backend/features/agent-tools/agent-pass-tools"
-);
 const browserPassPurchaseTestLayer = Layer.mergeAll(
+  Layer.mock(CustomerPassLayers, {
+    purchases: { begin: Layer.empty } as CustomerPassLayerSet["purchases"],
+  }),
   CustomerPasses.Default,
   CoworkPassesReleaseGate.fromEvaluation(Effect.succeed(true)),
   Layer.mock(CustomerAuthentication, {})
