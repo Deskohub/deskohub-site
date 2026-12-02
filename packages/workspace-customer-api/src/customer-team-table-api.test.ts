@@ -34,7 +34,9 @@ describe("Team Table offerings in the customer contract", () => {
     const followingHourPrice = czk(value);
     const body = offerings({ ...offering, followingHourPrice });
     const decoded = decode(body);
-    expect(decoded.offerings[0]?.followingHourPrice).toEqual(followingHourPrice);
+    expect(decoded.offerings[0]?.followingHourPrice).toEqual(
+      followingHourPrice
+    );
     expect(encode(decoded)).toEqual(body);
   });
 });
