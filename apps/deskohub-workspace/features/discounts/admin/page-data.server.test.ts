@@ -14,6 +14,9 @@ import { adminCustomerCode } from "./customer-admin-fixtures.test-utils";
 const access = mockAdministratorAccess("discount-administration-pages");
 
 mock.module("server-only", () => ({}));
+mock.module("@/features/i18n/server/request-locale", () => ({
+  getRequestLocale: () => Promise.resolve("en-US"),
+}));
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,

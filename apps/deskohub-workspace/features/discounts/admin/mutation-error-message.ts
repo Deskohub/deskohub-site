@@ -1,10 +1,10 @@
 import type { AdministrationOperationError } from "@deskohub/workspace-admin-api";
-import type { Layer } from "effect";
+import type { Effect } from "effect";
 import { m } from "@/features/administration/i18n";
 import type { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
 import type { Locale } from "@/features/i18n";
+import type { mutateDiscounts } from "./discount-admin-transport.server";
 import type { DiscountOperationFailureCode } from "./discount-operation-errors";
-import type { DiscountOperations } from "./discount-operations.service";
 
 const failureCopy = {
   "discount-not-found": m.discountsErrorDiscountMissing,
@@ -44,7 +44,7 @@ export const getDiscountMutationFailureMessage = (
   failure:
     | AdministrationOperationError
     | AdministratorUnauthorizedError
-    | Layer.Error<typeof DiscountOperations.Live>,
+    | Effect.Error<ReturnType<typeof mutateDiscounts>>,
   locale: Locale
 ): string =>
   ("code" in failure && isFailureCode(failure.code)

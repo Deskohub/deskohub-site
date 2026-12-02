@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   AdminCustomersRpcHandlers,
+  AdminDiscountsRpcHandlers,
   AdminPassesRpcHandlers,
   WorkspaceBackendLive,
 } from "@deskohub/workspace-backend";
@@ -36,5 +37,10 @@ test("customer administration starts without Dotypos configuration", async () =>
 
 test("pass administration starts without Dotypos configuration", async () => {
   const exit = await buildsWithoutDotypos(AdminPassesRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("discount administration starts without Dotypos configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminDiscountsRpcHandlers);
   expect(Exit.isSuccess(exit)).toBe(true);
 });
