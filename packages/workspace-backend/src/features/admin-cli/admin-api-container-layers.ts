@@ -100,9 +100,10 @@ export type AdminApiProcessServices =
   | ReviewAccounts;
 
 /** Enqueues the cache invalidation each discount mutation needs. */
-const discountSettlement = DiscountCacheInvalidationSettlement.pipe(
-  Layer.provide(ConfiguredCloudTasksPublisher)
-);
+export const adminApiDiscountSettlement =
+  DiscountCacheInvalidationSettlement.pipe(
+    Layer.provide(ConfiguredCloudTasksPublisher)
+  );
 
 const email = WorkspaceEmailLayer.pipe(
   Layer.provide(WorkspaceServerAnalyticsLayer)
@@ -389,7 +390,7 @@ export const provideAdminApiContainerServices =
               )
             )
           ),
-          discountSettlement
+          adminApiDiscountSettlement
         )
       ),
       Layer.provide(AccountRoleGrants.Live),

@@ -73,9 +73,12 @@ const agentToolServerVersion = "1.0.0";
 
 /**
  * How 2025-era requests are answered. The SDK serves them as event streams
- * whatever response mode it is given, so a host that relays only JSON
- * exchanges, as the EdgeGateway does, rejects them; 2026-era calls are
- * answered with JSON either way.
+ * whatever response mode it is given; 2026-era calls are answered with JSON
+ * either way. The Next app serves them. Behind the EdgeGateway, which
+ * buffers each exchange, the customer agent-tools container rejects them,
+ * while the WebMCP container serves its site client's requests because each
+ * stateless reply stream closes after one message. Both containers refuse a
+ * `subscriptions/listen` stream with `rejectEventStreams`.
  */
 export const AgentToolLegacyRequests = Context.Reference<"serve" | "reject">(
   "@deskohub-workspace/agent-tools/AgentToolLegacyRequests",
