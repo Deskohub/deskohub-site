@@ -9,7 +9,7 @@ import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protec
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { getRequestHeaders } from "@/shared/backend/utils/request-headers";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
-import { protectedReservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import { postOrderInvoiceBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
   withWorkspaceRpcClient,
@@ -64,7 +64,7 @@ export const processPostOrderInvoiceRequest = Effect.fn(
     verifiedBots: { allow: customerAgentNames },
     callSite: "accounting.manage-post-order-invoice",
   });
-  const { transport, preview } = yield* protectedReservationReadsBackend;
+  const { transport, preview } = yield* postOrderInvoiceBackend;
   if (transport === "local") {
     return yield* managePostOrderInvoiceLocally(input).pipe(
       Effect.provide(localInvoices)

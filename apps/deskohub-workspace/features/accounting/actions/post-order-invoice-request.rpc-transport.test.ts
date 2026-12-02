@@ -16,7 +16,7 @@ const previewModule = await import(
 );
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   ...previewModule,
-  protectedReservationReadsBackend: Effect.succeed({
+  postOrderInvoiceBackend: Effect.succeed({
     transport: "rpc",
     preview: undefined,
   }),

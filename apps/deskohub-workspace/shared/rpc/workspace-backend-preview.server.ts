@@ -160,6 +160,9 @@ export const reservationInviteesBackend = resolveBackend(
 export const protectedReservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT")
 );
+export const postOrderInvoiceBackend = resolveBackend(
+  resolveTransport("WORKSPACE_POST_ORDER_INVOICE_TRANSPORT")
+);
 export const contactBackend = resolveBackend(
   resolveTransport("WORKSPACE_CONTACT_TRANSPORT")
 );
