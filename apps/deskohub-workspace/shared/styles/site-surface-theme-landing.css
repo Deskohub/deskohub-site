@@ -5,13 +5,10 @@
   --color-night-blue: #0d1258;
 
   --radius-panel: 1.25rem;
-  --radius-panel-lg: 1.75rem;
   --radius-5xl: 2.5rem;
 
-  --text-2xs: 0.6875rem;
   --text-footnote: 0.8125rem;
   --text-callout: 0.9375rem;
-  --text-title-sm: 1.0625rem;
 
   --shadow-float: 0 12px 32px -18px rgb(0 2 79 / 0.7);
   --shadow-sheet: 0 18px 40px -12px rgb(0 2 79 / 0.6);

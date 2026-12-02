@@ -39,7 +39,7 @@ export function PublicPageBreadcrumbs({
     <nav
       aria-label={m.breadcrumbLabel({}, { locale })}
       className={cn(
-        "font-mono text-2xs uppercase tracking-[0.1em]",
+        "font-mono text-caption uppercase tracking-[0.1em]",
         { light: "text-navy-blue/64", inverse: "text-silver/72" }[tone],
         className
       )}

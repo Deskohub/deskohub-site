@@ -31,7 +31,7 @@ async function WorkspaceMapPreviewContent() {
       <h1 className="sr-only">
         {m.checkoutEmailLocationHeading({}, { locale })}
       </h1>
-      <div className="mx-auto max-w-150 rounded-tile-sm border border-border-warm bg-page-warm shadow-2xl shadow-navy-blue/12">
+      <div className="mx-auto max-w-150 rounded-panel border border-border-warm bg-page-warm shadow-2xl shadow-navy-blue/12">
         <div className="px-5 py-4.5">
           <div className="mb-1.75 font-extrabold text-accent-ink text-xs uppercase tracking-[0.16em]">
             {m.checkoutEmailLocationHeading({}, { locale })}
@@ -55,7 +55,7 @@ async function WorkspaceMapPreviewContent() {
         />
         <div className="bg-page-warm px-5 pt-0 pb-5.5 text-center">
           <a
-            className="relative z-1 -mt-6 inline-block rounded-full border border-navy-blue bg-navy-blue px-7 py-3.5 text-center font-extrabold text-page-warm text-compact leading-5 no-underline"
+            className="relative z-1 -mt-6 inline-block rounded-full border border-navy-blue bg-navy-blue px-7 py-3.5 text-center font-extrabold text-page-warm text-callout leading-5 no-underline"
             href={workspaceGoogleDirectionsUrl}
             rel="noopener noreferrer"
             target="_blank"

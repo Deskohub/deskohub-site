@@ -14,9 +14,7 @@
   --color-preview-backdrop: var(--color-gray-500);
 
   --radius-tile: 1.35rem;
-  --radius-tile-sm: 1.25rem;
 
-  --text-compact: 0.9375rem;
   --text-md: 1.0625rem;
 
   --shadow-panel-lg: 0 44px 140px -54px rgba(0, 2, 79, 0.62);

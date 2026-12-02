@@ -103,7 +103,7 @@ export function InstallGuideDialog({
           />
           <DialogTitle className="flex-1">
             {/* A span, so the weight isn't overridden by the base h2 rule. */}
-            <span className="block font-semibold text-navy-blue text-title-sm leading-6">
+            <span className="block font-semibold text-navy-blue text-md leading-6">
               {m.installGuideTitle({}, { locale })}
             </span>
           </DialogTitle>

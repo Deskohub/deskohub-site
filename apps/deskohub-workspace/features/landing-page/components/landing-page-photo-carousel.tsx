@@ -338,7 +338,7 @@ function LandingPagePhotoCarouselSlide({
       type="button"
       {...getSlideFeedback(slideRole, shouldReduceMotion)}
     >
-      <span className="relative block h-full overflow-hidden rounded-3xl bg-navy-blue sm:rounded-panel-lg">
+      <span className="relative block h-full overflow-hidden rounded-3xl bg-navy-blue sm:rounded-card-lg">
         <CloudinaryImage
           source={image.publicId}
           alt={image.alt}
