@@ -9,9 +9,6 @@ const runtimeTest =
   "features/gallery/backend/load-venue-photos.control-flow.test.ts";
 
 const allowedServerImports = new Set([
-  "app/api/webhooks/cloudinary/route.ts",
-  "app/api/webhooks/cloudinary/route.test.ts",
-  "features/account/backend/customer-avatar.service.ts",
   // The avatar test supplies a mock layer for the Cloudinary service tag.
   "features/account/backend/customer-avatar.service.test.ts",
   "features/email-campaigns/backend/campaign-image.service.test.ts",
@@ -34,14 +31,13 @@ test("Cloudinary server reads stay behind cached workspace boundaries", async ()
   const offenders: string[] = [];
 
   for (const filePath of await listSourceFiles(workspaceRoot)) {
-    const contents = await readFile(filePath, "utf8");
+    const specifiers = importedModules(await readFile(filePath, "utf8"));
 
     const relativePath = relative(workspaceRoot, filePath);
     if (
-      (contents.includes(cloudinaryServerModule) &&
+      (specifiers.has(cloudinaryServerModule) &&
         !allowedServerImports.has(relativePath)) ||
-      (contents.includes(cloudinaryRuntimeModule) &&
-        relativePath !== runtimeTest)
+      (specifiers.has(cloudinaryRuntimeModule) && relativePath !== runtimeTest)
     ) {
       offenders.push(relativePath);
     }
@@ -128,6 +124,14 @@ test("gallery searches stay server-only and cannot enumerate avatar assets", asy
   const avatarSource = await readWorkspaceSource(customerAvatarService);
   expect(avatarSource).toContain('import "server-only";');
 });
+
+// Module specifiers the file loads or mocks, ignoring plain string literals
+// such as banned-import lists in other boundary tests.
+function importedModules(contents: string): Set<string> {
+  const pattern =
+    /(?:\bfrom|\bimport|\bimport\s*\(|\bmock\.module\s*\()\s*["']([^"']+)["']/g;
+  return new Set(Array.from(contents.matchAll(pattern), (match) => match[1]));
+}
 
 async function readWorkspaceSource(relativePath: string): Promise<string> {
   return readFile(resolve(workspaceRoot, relativePath), "utf8");

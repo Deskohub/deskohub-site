@@ -1,4 +1,3 @@
-import { brandFontVariation } from "@deskohub/brand-tokens";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
 import { type ComponentRef, useRef, useState } from "react";
@@ -8,7 +7,13 @@ import { m } from "../../i18n/messages";
 import { choiceIndexForKey, tabStopIndex } from "../../ui/choice-group-keys";
 import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
-import { color, radius, space, typeScale } from "../../ui/tokens";
+import {
+  color,
+  fontVariation,
+  radius,
+  space,
+  typeScale,
+} from "../../ui/tokens";
 import type { MeetingRoomStartChoice } from "../selection/meeting-room-selection";
 
 const gap = space.sm;
@@ -210,7 +215,7 @@ const styles = StyleSheet.create({
   checkedTime: { color: color.white },
   takenTime: {
     color: color.disabledInk,
-    fontVariationSettings: brandFontVariation(500),
+    fontVariationSettings: fontVariation(500),
     fontWeight: "500",
     textDecorationLine: "line-through",
   },

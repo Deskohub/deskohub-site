@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { accessStackHeader } from "../../../src/account/reservations/access-screen";
 import { useAppLocale } from "../../../src/i18n/locale-context";
 import { m } from "../../../src/i18n/messages";
-import { stackScreenOptions } from "../../../src/ui/navigation";
+import { stackScreenOptions } from "../../../src/navigation/navigation";
 
 /**
  * A reservation's screens that open above the tabs, so the tab bar is

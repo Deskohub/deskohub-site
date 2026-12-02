@@ -2,7 +2,7 @@ import {
   CloudinaryWebhookVerifier,
   makeCloudinaryRuntimeConfigLayer,
   verifyCloudinaryWebhookRequest,
-} from "@deskohub/cloudinary/server";
+} from "@deskohub/cloudinary/webhook";
 import { Effect, Layer } from "effect";
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";

@@ -5,13 +5,13 @@ import { useAuthSession } from "../../src/auth/use-auth-session";
 import { AccountConsentSyncRoot } from "../../src/consent/account-consent-sync-root";
 import { CustomerDataProvider } from "../../src/customer-api/customer-data-provider";
 import {
+  NavigationRail,
+  navigationRailWidth,
+} from "../../src/navigation/navigation-rail";
+import {
   StatusBarObserverContext,
   useStatusBarForeground,
 } from "../../src/ui/focused-status-bar";
-import {
-  NavigationRail,
-  navigationRailWidth,
-} from "../../src/ui/navigation-rail";
 import { AvailableWidthContext, useViewport } from "../../src/ui/viewport";
 
 /**

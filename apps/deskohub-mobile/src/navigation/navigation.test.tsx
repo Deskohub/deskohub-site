@@ -14,13 +14,15 @@ mock.module("expo-router", () =>
   })
 );
 
-const { AppBar } = await import("./app-bar");
-const { FocusedStatusBar } = await import("./focused-status-bar");
+const { AppBar } = await import("../ui/app-bar");
+const { FocusedStatusBar } = await import("../ui/focused-status-bar");
 const { StackHeader, stackScreenOptions, tabScreenOptions } = await import(
   "./navigation"
 );
-const { elementTree, find, flatStyle } = await import("./testing/element-tree");
-const { color } = await import("./tokens");
+const { elementTree, find, flatStyle } = await import(
+  "../ui/testing/element-tree"
+);
+const { color } = await import("../ui/tokens");
 
 const header = (
   props: Partial<NativeStackHeaderProps> & {

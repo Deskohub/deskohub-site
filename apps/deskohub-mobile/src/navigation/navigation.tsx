@@ -11,10 +11,14 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AppLocale } from "../i18n/app-locale";
 import { useBackFallback } from "../routing/back-fallback";
-import { AppBar } from "./app-bar";
-import { FocusedStatusBar } from "./focused-status-bar";
-import { color } from "./tokens";
-import { type ContentWidth, useContentColumn, useViewport } from "./viewport";
+import { AppBar } from "../ui/app-bar";
+import { FocusedStatusBar } from "../ui/focused-status-bar";
+import { color } from "../ui/tokens";
+import {
+  type ContentWidth,
+  useContentColumn,
+  useViewport,
+} from "../ui/viewport";
 
 // Options are one object per locale, so a navigator sees the same options
 // until the locale changes. The stack header is the app's own `AppBar`,

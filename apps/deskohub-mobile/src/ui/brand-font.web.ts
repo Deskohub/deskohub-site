@@ -7,7 +7,7 @@ import { useFonts } from "expo-font";
  */
 export const useBrandFontReady = (): boolean => {
   const [loaded, error] = useFonts({
-    [brandFonts.appFamily]: require("../assets/fonts/Sculpin.ttf"),
+    [brandFonts.appFamily]: require("../../assets/fonts/Sculpin.ttf"),
   });
   return loaded || error !== null;
 };

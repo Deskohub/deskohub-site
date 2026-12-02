@@ -17,7 +17,8 @@
     "./errors": "./src/errors.ts",
     "./expression": "./src/expression.ts",
     "./schema": "./src/schema.ts",
-    "./telemetry": "./src/telemetry.ts"
+    "./telemetry": "./src/telemetry.ts",
+    "./webhook": "./src/webhook.ts"
   },
   "dependencies": {
     "@deskohub/cache-tag-hash": "workspace:*",

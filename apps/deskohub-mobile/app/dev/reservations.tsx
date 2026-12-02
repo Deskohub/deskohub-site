@@ -4,7 +4,7 @@ import { Layer } from "effect";
 import { Atom } from "effect/reactivity";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ReservationAccessScreen } from "../../src/account/reservations/access-screen";
 import {
@@ -155,10 +155,7 @@ function SampleBookingView({
   const locale = useAppLocale();
   const visit = statusVisitOf(after);
   return (
-    <SafeAreaView
-      edges={["top"]}
-      style={{ flex: 1, backgroundColor: color.paper }}
-    >
+    <SafeAreaView edges={["top"]} style={styles.screen}>
       <FocusedStatusBar style="dark" />
       <AppBar
         title={
@@ -169,7 +166,7 @@ function SampleBookingView({
         back={visit === "after-payment" ? "close" : "back"}
         onBack={() => undefined}
       />
-      <View style={{ flex: 1 }}>
+      <View style={styles.fill}>
         <OrderStatusScreen
           orderId={CustomerReservationOrderId.make(orderId)}
           visit={visit}
@@ -193,7 +190,10 @@ function SampleAccessView({ orderId }: { readonly orderId: string }) {
   return (
     <SafeAreaView
       edges={["top"]}
-      style={{ flex: 1, backgroundColor: navy ? color.navy : color.paper }}
+      style={[
+        styles.fill,
+        { backgroundColor: navy ? color.navy : color.paper },
+      ]}
     >
       <FocusedStatusBar style={navy ? "light" : "dark"} />
       <AppBar
@@ -201,7 +201,7 @@ function SampleAccessView({ orderId }: { readonly orderId: string }) {
         onBack={() => undefined}
         tone={navy ? "navy" : "paper"}
       />
-      <View style={{ flex: 1 }}>
+      <View style={styles.fill}>
         <ReservationAccessScreen orderId={id} />
       </View>
     </SafeAreaView>
@@ -254,17 +254,14 @@ const sampleWithdrawalOrder = "sample-desk-fulfilled";
 function SampleWithdrawalView() {
   const locale = useAppLocale();
   return (
-    <SafeAreaView
-      edges={["top"]}
-      style={{ flex: 1, backgroundColor: color.paper }}
-    >
+    <SafeAreaView edges={["top"]} style={styles.screen}>
       <FocusedStatusBar style="dark" />
       <AppBar
         title={m.withdrawalConfirmTitle({}, { locale })}
         back="back"
         onBack={() => undefined}
       />
-      <View style={{ flex: 1 }}>
+      <View style={styles.fill}>
         <WithdrawalScreen
           orderId={CustomerReservationOrderId.make(sampleWithdrawalOrder)}
         />
@@ -272,3 +269,8 @@ function SampleWithdrawalView() {
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.paper },
+  fill: { flex: 1 },
+});

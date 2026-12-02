@@ -1,11 +1,11 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useWindowDimensions } from "react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { gallerySections } from "../../src/dev-gallery/design-system-sections";
 import { AppBar } from "../../src/ui/app-bar";
 import { Button } from "../../src/ui/controls";
 import { FocusedStatusBar } from "../../src/ui/focused-status-bar";
 import { LongTextProvider } from "../../src/ui/gallery/gallery-kit";
-import { gallerySections } from "../../src/ui/gallery/sections";
 import { ListGroup, ListRow } from "../../src/ui/list";
 import { ScrollScreen } from "../../src/ui/scroll-screen";
 import { Text } from "../../src/ui/text";
@@ -31,10 +31,7 @@ function DesignSystemGallery() {
   const open = gallerySections.find((entry) => entry.key === section);
   const longText = long === "1";
   return (
-    <SafeAreaView
-      edges={["top"]}
-      style={{ flex: 1, backgroundColor: color.paper }}
-    >
+    <SafeAreaView edges={["top"]} style={styles.screen}>
       <FocusedStatusBar style="dark" />
       <AppBar
         title={open ? open.title : "Design system"}
@@ -80,3 +77,7 @@ const galleryBack = (sectionOpen: boolean) => {
   if (sectionOpen) return () => router.setParams({ section: undefined });
   return router.canGoBack() ? () => router.back() : undefined;
 };
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.paper },
+});
