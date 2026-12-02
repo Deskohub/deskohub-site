@@ -213,7 +213,6 @@ export {
   AvatarRpcs,
   AvatarUnavailable,
 } from "./avatar";
-
 export {
   CacheInvalidationRequest,
   cloudinaryImageTag,
@@ -252,6 +251,10 @@ export {
   CheckoutRpcs,
   CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,
+  MockPaymentCapability,
+  MockPaymentDecision,
+  MockPaymentUnavailable,
+  MockPaymentWebhookRefused,
   NexiWebhookRefused,
   NexiWebhookRequest,
   nexiWebhookFailures,
@@ -297,6 +300,12 @@ export {
   MarketingManagementAccessGrant,
   MarketingManagementAccessToken,
 } from "./email-preferences";
+export {
+  EmailWebhookRefused,
+  EmailWebhookRpcs,
+  PostHogEmailWebhookRequest,
+  ResendWebhookRequest,
+} from "./email-webhooks";
 export { BackendUnavailable } from "./errors";
 export {
   forwardedExchangeRequestHeaders,

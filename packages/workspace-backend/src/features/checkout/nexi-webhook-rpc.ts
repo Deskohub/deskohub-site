@@ -22,7 +22,9 @@ import { paymentAnalytics } from "./reservation-payment-rpc";
 type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
 
 /** Records the payment analytics a webhook produces, abandonment included. */
-const webhookAnalytics = (events: RecordedAnalytics[]): ICheckoutAnalytics => ({
+export const webhookAnalytics = (
+  events: RecordedAnalytics[]
+): ICheckoutAnalytics => ({
   ...paymentAnalytics(events),
   paymentAbandoned: ({ attempt, timestamp }) =>
     Effect.sync(() => {
@@ -34,7 +36,7 @@ const webhookAnalytics = (events: RecordedAnalytics[]): ICheckoutAnalytics => ({
     }),
 });
 
-const encodePublications = (publications: readonly QueuePublication[]) =>
+export const encodePublications = (publications: readonly QueuePublication[]) =>
   Schema.decodeUnknownEffect(Schema.Array(CheckoutQueuePublication))(
     publications
   );

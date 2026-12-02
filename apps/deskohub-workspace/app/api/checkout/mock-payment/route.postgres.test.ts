@@ -106,7 +106,12 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
         }),
       });
     const submit = (decision: string, token?: string) =>
-      run(submitMockHostedPaymentDecision(request(decision, token)));
+      run(
+        submitMockHostedPaymentDecision(
+          request(decision, token),
+          database.layer
+        )
+      );
 
     return {
       adapter,
@@ -180,7 +185,11 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
     const untrustedUrl = new URL(session.hostedPage);
     untrustedUrl.searchParams.set("token", wrongToken);
     expect(
-      (await run(readMockHostedPaymentPage(new Request(untrustedUrl)))).status
+      (
+        await run(
+          readMockHostedPaymentPage(new Request(untrustedUrl), database.layer)
+        )
+      ).status
     ).toBe(404);
     expect((await submit("approved", wrongToken)).status).toBe(404);
     expect((await submit("invalid")).status).toBe(404);
@@ -196,7 +205,7 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
     expect(await verify()).toMatchObject({ status: "pending", mismatches: [] });
 
     const page = await run(
-      readMockHostedPaymentPage(new Request(session.hostedPage))
+      readMockHostedPaymentPage(new Request(session.hostedPage), database.layer)
     );
     expect(page.status).toBe(200);
     expect(page.headers.get("Cache-Control")).toBe("private, no-store");

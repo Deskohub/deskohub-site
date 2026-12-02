@@ -105,6 +105,9 @@ const resolveBackend = Effect.fnUntraced(function* (
 export const emailPreferencesBackend = resolveBackend(
   emailPreferencesTransport
 );
+export const emailWebhooksBackend = resolveBackend(
+  resolveTransport("WORKSPACE_EMAIL_WEBHOOKS_TRANSPORT")
+);
 export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );

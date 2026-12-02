@@ -95,6 +95,8 @@ import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
   ContinueReservationPaymentRequest,
+  MockPaymentCapability,
+  MockPaymentDecision,
   NexiWebhookRequest,
   OpenPayStateRequest,
   PaymentReturnDestinationRequest,
@@ -111,6 +113,10 @@ import {
   openPreferences,
   unsubscribeOneClick,
 } from "./email-preferences";
+import type {
+  PostHogEmailWebhookRequest,
+  ResendWebhookRequest,
+} from "./email-webhooks";
 import { BackendUnavailable } from "./errors";
 import type { GalleryImagesRequest } from "./gallery";
 import type {
@@ -820,6 +826,18 @@ export const makeWorkspaceRpcClient = () =>
         ),
       preparePaymentRetry: (payload: typeof PreparePaymentRetryRequest.Type) =>
         withBackendFailures(client("Checkout.preparePaymentRetry", payload)),
+      receiveResend: (payload: typeof ResendWebhookRequest.Type) =>
+        withBackendFailures(client("EmailWebhooks.receiveResend", payload)),
+      receivePostHog: (payload: typeof PostHogEmailWebhookRequest.Type) =>
+        withBackendFailures(client("EmailWebhooks.receivePostHog", payload)),
+      authorizeMockPayment: (payload: typeof MockPaymentCapability.Type) =>
+        withBackendFailures(client("Checkout.authorizeMockPayment", payload)),
+      decideMockPayment: (payload: typeof MockPaymentDecision.Type) =>
+        withBackendFailures(client("Checkout.decideMockPayment", payload)),
+      processMockPaymentWebhook: (payload: typeof NexiWebhookRequest.Type) =>
+        withBackendFailures(
+          client("Checkout.processMockPaymentWebhook", payload)
+        ),
       processNexiWebhook: (payload: typeof NexiWebhookRequest.Type) =>
         withBackendFailures(client("Checkout.processNexiWebhook", payload)),
       reopenPaymentPage: (payload: {
