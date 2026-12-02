@@ -14,6 +14,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { Input } from "@/shared/components/ui/input";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { stubFetch } from "@/shared/testing/fetch-stub.test-utils";
@@ -191,7 +192,7 @@ describe("AdministrationTableToolbar", () => {
       <RouteLocaleProvider locale="en-US">
         <AdministrationTableToolbar
           count={null}
-          filters={<input aria-label="Filter" />}
+          filters={<Input aria-label="Filter" />}
           label="Table controls"
         />
       </RouteLocaleProvider>
@@ -222,7 +223,7 @@ describe("AdministrationTableToolbar", () => {
             exportHref={Promise.resolve("/admin/customers/export")}
             filters={<div>Filters</div>}
             label="Customer table controls"
-            search={<input aria-label="Search" />}
+            search={<Input aria-label="Search" />}
           />
         </RouteLocaleProvider>
       )

@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { Button } from "@/shared/components/ui/button";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
@@ -82,7 +83,7 @@ describe("AdministrationDataTable", () => {
           activations.push([item.id, expanded])
         }
         renderActions={(item) => (
-          <button type="button">{`Open ${item.name}`}</button>
+          <Button>{`Open ${item.name}`}</Button>
         )}
       />
     );

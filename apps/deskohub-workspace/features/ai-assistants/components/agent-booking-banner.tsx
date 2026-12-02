@@ -14,9 +14,9 @@ import { AgentBookingPicker } from "./agent-booking-picker";
  */
 export function AgentBookingBanner({ locale }: { locale: Locale }) {
   return (
-    <div className="flex items-center gap-3 rounded-[1.875rem] bg-[#fbf8f3] py-2 pr-2 pl-4.5 text-navy-blue ring-1 ring-white/20 sm:gap-3.5 sm:rounded-[2.125rem] sm:py-2.5 sm:pr-2.5 sm:pl-5.5">
+    <div className="flex items-center gap-3 rounded-agent-banner bg-paper py-2 pr-2 pl-4.5 text-navy-blue ring-1 ring-white/20 sm:gap-3.5 sm:rounded-agent-banner-wide sm:py-2.5 sm:pr-2.5 sm:pl-5.5">
       <Sparkle className="size-4.5 shrink-0 text-sunset-yellow" />
-      <p className="min-w-0 flex-1 text-[0.9375rem] leading-snug sm:text-base">
+      <p className="min-w-0 flex-1 text-body-compact leading-snug sm:text-base">
         <span className="sm:hidden">
           {m.agentBookingBannerShortText({}, { locale })}
         </span>

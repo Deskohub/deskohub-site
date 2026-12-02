@@ -176,7 +176,7 @@ function ReservationActivityGrid<
       <div className="mb-1 grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2">
         <span />
         <div
-          className="grid gap-px text-[0.5rem] text-navy-blue/55 @lg:gap-0.5 @lg:text-[0.625rem] @3xl:gap-1 @3xl:text-xs"
+          className="grid gap-px text-calendar-axis text-navy-blue/55 @lg:gap-0.5 @lg:text-calendar-axis-wide @3xl:gap-1 @3xl:text-xs"
           style={gridStyle}
         >
           {weekStarts.map((weekStart, week) => (
@@ -199,7 +199,7 @@ function ReservationActivityGrid<
       <div className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2">
         <div
           aria-hidden="true"
-          className="grid grid-rows-7 gap-px text-[0.5rem] leading-none text-navy-blue/55 @lg:gap-0.5 @lg:text-[0.625rem] @3xl:gap-1 @3xl:text-xs"
+          className="grid grid-rows-7 gap-px text-calendar-axis leading-none text-navy-blue/55 @lg:gap-0.5 @lg:text-calendar-axis-wide @3xl:gap-1 @3xl:text-xs"
         >
           <span>{formatWeekday({ isoDay: 1, locale })}</span>
           <span />

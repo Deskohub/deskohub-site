@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { cleanup, render, within } from "@testing-library/react";
+import { Button } from "@/shared/components/ui/button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -38,7 +39,7 @@ describe("ConfirmDialog", () => {
         open={true}
         pending={false}
         title="Delete this draft?"
-        trigger={<button type="button">Delete draft</button>}
+        trigger={<Button>Delete draft</Button>}
       />
     );
     const view = render(renderDialog(null));
