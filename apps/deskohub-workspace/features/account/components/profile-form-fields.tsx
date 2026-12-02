@@ -9,7 +9,7 @@ import {
 import { type Locale, m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
 import { FormControl, FormField, FormItem } from "@/shared/components/ui/form";
-import { FormDangerMessage } from "@/shared/components/ui/form-danger-message";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 
@@ -76,7 +76,7 @@ export function ProfileTextField({
                 type={options.type}
               />
             </FormControl>
-            <FormDangerMessage id={`${options.id}-error`} />
+            <DangerFormMessage id={`${options.id}-error`} />
           </FormItem>
         );
       }}
@@ -164,7 +164,7 @@ export function ProfileReferralCodeField({
               { locale }
             )}
           </p>
-          <FormDangerMessage id="profile-referral-code-error" />
+          <DangerFormMessage id="profile-referral-code-error" />
         </FormItem>
       )}
     />

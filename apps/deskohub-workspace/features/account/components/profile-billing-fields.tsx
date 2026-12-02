@@ -12,7 +12,7 @@ import type { useAresBusinessLookup } from "@/features/account/components/use-ar
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { FormControl, FormField, FormItem } from "@/shared/components/ui/form";
-import { FormDangerMessage } from "@/shared/components/ui/form-danger-message";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 
@@ -74,7 +74,7 @@ export function ProfileBillingFields({
                 </option>
               </select>
             </FormControl>
-            <FormDangerMessage id="account-profile-billing-error" />
+            <DangerFormMessage id="account-profile-billing-error" />
           </FormItem>
         )}
       />
@@ -230,7 +230,7 @@ function CompanyIdLookupField({
                   }}
                 />
               </FormControl>
-              <FormDangerMessage id="account-profile-billing-company-id-error" />
+              <DangerFormMessage id="account-profile-billing-company-id-error" />
             </>
           );
         }}

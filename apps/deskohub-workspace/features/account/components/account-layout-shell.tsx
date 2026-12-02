@@ -74,7 +74,7 @@ function AccountHelp({ locale }: { readonly locale: Locale }) {
       <h2 className="text-sm font-semibold text-ink">
         {m.accountHelpTitle({}, { locale })}
       </h2>
-      <p className="mt-2 text-sm leading-6 text-ink-muted">
+      <p className="mt-2 text-sm leading-6 text-ink-quiet">
         <Interpolate
           string={m.accountHelpBody({ contact: "{contact}" }, { locale })}
           mapping={{

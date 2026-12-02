@@ -87,7 +87,7 @@
   --color-pass-savings-surface: #fbf6ee;
   --color-pass-savings-surface-hover: #f6ebdc;
   --shadow-pass-savings: 0 -8px 18px -14px #522d1b55;
-  --shadow-account-card: 0 18px 40px -28px rgba(0, 2, 79, 0.35);
+  --shadow-history-card: 0 18px 40px -28px rgba(0, 2, 79, 0.35);
   --shadow-reservation-card: 0 12px 30px -24px rgba(0, 2, 79, 0.45);
   --text-2xs: 10px;
   --text-section-title: 15px;
@@ -106,7 +106,6 @@
   /* Count badges on account navigation, such as open reservations. */
   --color-count-badge: #b06147;
   /* Secondary body text on warm help panels. */
-  --color-ink-muted: #52647c;
   /* Resting shadow of a raised white card. */
   --shadow-card: 0 18px 40px -28px rgba(0, 2, 79, 0.45);
   /* Floating shadow of the sign-in and auth cards. */

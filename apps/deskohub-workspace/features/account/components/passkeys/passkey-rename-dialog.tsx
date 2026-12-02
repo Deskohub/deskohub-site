@@ -27,7 +27,7 @@ import {
   FormItem,
   FormLabel,
 } from "@/shared/components/ui/form";
-import { FormDangerMessage } from "@/shared/components/ui/form-danger-message";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import { Input } from "@/shared/components/ui/input";
 
 const createRenameFormSchema = (locale: Locale) =>
@@ -156,7 +156,7 @@ function PasskeyRenameForm({
                     maxLength={PASSKEY_NAME_MAXIMUM_LENGTH}
                   />
                 </FormControl>
-                <FormDangerMessage />
+                <DangerFormMessage />
               </FormItem>
             )}
           />

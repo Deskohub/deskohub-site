@@ -334,7 +334,7 @@ function FeaturedReservationItem({
 
   return (
     <li className="min-w-0">
-      <div className="min-w-0 overflow-hidden rounded-2xl border border-line-attention bg-white shadow-account-card">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-line-attention bg-white shadow-history-card">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 p-6 @4xl:py-4">
           <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-3">
             <StatusBadge
@@ -972,7 +972,7 @@ function GroupEmptyNotice({ empty }: { readonly empty: string }) {
 function ProviderUnavailableNotice({ locale }: { readonly locale: Locale }) {
   return (
     <section className="min-w-0">
-      <div className="rounded-2xl border border-line bg-white p-6 shadow-account-card">
+      <div className="rounded-2xl border border-line bg-white p-6 shadow-history-card">
         <h2 className="break-words text-xl font-semibold leading-tight text-navy-blue">
           {m.accountReservationsUnavailableTitle({}, { locale })}
         </h2>
