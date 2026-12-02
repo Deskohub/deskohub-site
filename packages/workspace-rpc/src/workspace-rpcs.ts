@@ -13,6 +13,7 @@ import { AnalyticsWarehouseRpcs } from "./analytics-warehouse";
 import { AvatarRpcs } from "./avatar";
 import { CapabilitiesRpcs } from "./capabilities";
 import { CheckoutRpcs } from "./checkout";
+import { ContactRpcs } from "./contact";
 import { CustomerInvoicesRpcs } from "./customer-invoices";
 import { EdgeGatewayRpcs } from "./edge-gateway";
 import { EmailPreferencesRpcs } from "./email-preferences";
@@ -45,6 +46,7 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   AvatarRpcs,
   CapabilitiesRpcs,
   CheckoutRpcs,
+  ContactRpcs,
   CustomerInvoicesRpcs,
   EdgeGatewayRpcs,
   GalleryRpcs,

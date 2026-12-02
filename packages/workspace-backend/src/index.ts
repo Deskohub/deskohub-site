@@ -16,6 +16,7 @@ export { WebMcpGatewayContainer } from "./features/agent-tools/web-mcp-container
 export { WebMcpRpcHandlers } from "./features/agent-tools/web-mcp-rpc-handlers";
 export { AnalyticsWarehouseRpcHandlers } from "./features/analytics-warehouse/dotypos-customer-source-rpc-handlers";
 export { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
+export { ContactRpcHandlers } from "./features/contact/contact-rpc-handlers";
 export { CustomerApiGatewayContainer } from "./features/customer-api/customer-api-container";
 export { AdminDiscountsRpcHandlers } from "./features/discounts/admin/admin-discounts-rpc-handlers";
 export { AdminCampaignsRpcHandlers } from "./features/email-campaigns/admin-campaigns-rpc-handlers";

@@ -4,18 +4,18 @@ import {
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
-import {
-  renderContactBusinessEmail,
-  renderContactConfirmationEmail,
-} from "@deskohub/workspace-backend/features/contact/backend/contact-emails";
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { Context, Effect, Layer } from "effect";
-import { contactSubmissionLogFields } from "@/features/contact/schemas/contact";
-import { type Locale, m } from "@/features/i18n";
 import {
   internalWorkspaceEmailRecipientFor,
   workspaceEmailRecipient,
-} from "@/shared/backend/email/workspace-email-recipients";
-import { StorageError } from "@/shared/backend/errors";
+} from "../../../shared/backend/email/workspace-email-recipients";
+import { StorageError } from "../../../shared/backend/errors";
+import {
+  renderContactBusinessEmail,
+  renderContactConfirmationEmail,
+} from "./contact-emails";
 
 interface ContactSubmission {
   name: string;
@@ -26,6 +26,7 @@ interface ContactSubmission {
   locale: Locale;
 }
 
+/** Delivers a validated contact form submission to Deskohub and the sender. */
 export interface IContactService {
   readonly submit: (
     data: Omit<ContactSubmission, "submittedAt" | "locale">,
@@ -55,7 +56,8 @@ export class ContactService extends Context.Service<
           function* (data, locale) {
             yield* Effect.annotateLogsScoped({
               locale,
-              ...contactSubmissionLogFields(data),
+              hasPhone: Boolean(data.phone),
+              messageLength: data.message.length,
             });
             yield* Effect.logInfo("Workspace contact submission started");
 

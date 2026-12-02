@@ -75,6 +75,10 @@ import { readCheckoutWebhookBaseline } from "./fixtures/checkout-webhook-baselin
 import checkoutWebhookRecorded from "./fixtures/checkout-webhook-baseline.json" with {
   type: "json",
 };
+import { readContactBaseline } from "./fixtures/contact-baseline";
+import contactRecorded from "./fixtures/contact-baseline.json" with {
+  type: "json",
+};
 import { readCustomerInvoicesBaseline } from "./fixtures/customer-invoices-baseline";
 import customerInvoicesRecorded from "./fixtures/customer-invoices-baseline.json" with {
   type: "json",
@@ -127,6 +131,10 @@ import referralsRecorded from "./fixtures/referrals-baseline.json" with {
 };
 import { readReopenPaymentPageBaseline } from "./fixtures/reopen-payment-page-baseline";
 import reopenPaymentPageRecorded from "./fixtures/reopen-payment-page-baseline.json" with {
+  type: "json",
+};
+import { readReservationInvoiceManageBaseline } from "./fixtures/reservation-invoice-manage-baseline";
+import reservationInvoiceManageRecorded from "./fixtures/reservation-invoice-manage-baseline.json" with {
   type: "json",
 };
 import { readReservationPaymentBaseline } from "./fixtures/reservation-payment-baseline";
@@ -198,6 +206,7 @@ import { AccountDataExportUnavailable } from "./src/account-data-export";
 import { DotyposCustomerExportBudgetSpent } from "./src/analytics-warehouse";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
+import { ContactSubmissionUnavailable } from "./src/contact";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
 import { GalleryUnavailable } from "./src/gallery";
 import { LegalUnavailable } from "./src/legal";
@@ -247,6 +256,8 @@ const baseline: Readonly<Record<string, string>> = {
   ...passesReadsRecorded,
   ...passesCheckoutRecorded,
   ...withdrawalsRecorded,
+  ...reservationInvoiceManageRecorded,
+  ...contactRecorded,
 };
 
 const requestId = "17";
@@ -3305,6 +3316,12 @@ const successValues = {
     },
   ],
   "ReservationInvoice.state": ["create", "issued", "cancelled", "unavailable"],
+  "ReservationInvoice.manage": [
+    { status: "created", delivered: true },
+    { status: "already-issued", delivered: false },
+    { status: "resent" },
+  ],
+  "Contact.submit": [undefined],
   "ReservationPricing.advertisement": [
     { quote: clearPriceQuote, complete: true },
   ],
@@ -3844,6 +3861,30 @@ const getCallSample = (tag: string) => {
       return {
         request: { orderId: "reservation-1" },
         rejected: new ReservationInvoiceUnavailable(),
+      };
+    case "ReservationInvoice.manage":
+      return {
+        request: {
+          operation: "create",
+          orderId: "reservation-1",
+          address: {
+            line1: "Fixture street 1",
+            city: "Fixture city",
+            postalCode: "11000",
+            country: "CZ",
+          },
+        },
+        rejected: new ReservationInvoiceUnavailable(),
+      };
+    case "Contact.submit":
+      return {
+        request: {
+          name: "Fixture Customer",
+          email: "fixture-recipient",
+          phone: "+420600000000",
+          message: "Fixture contact message",
+        },
+        rejected: new ContactSubmissionUnavailable(),
       };
     case "ReservationAvailability.query":
     case "ReservationAvailability.meetingStartTimes":
@@ -4458,6 +4499,7 @@ const getSamples = Effect.gen(function* () {
       tag === "Checkout.submitReservation" ||
       tag === "Checkout.continueReservationPayment" ||
       isProtectedRead(tag) ||
+      tag === "ReservationInvoice.manage" ||
       tag === "Checkout.reopenPaymentPage" ||
       tag === "Checkout.refreshReservationStatus" ||
       tag === "Checkout.preparePaymentRetry";
@@ -4874,6 +4916,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readPassesCheckoutBaseline;
       } else if (sample.tag.startsWith("Passes.")) {
         reader = readPassesReadsBaseline;
+      } else if (sample.tag === "ReservationInvoice.manage") {
+        reader = readReservationInvoiceManageBaseline;
+      } else if (sample.tag.startsWith("Contact.")) {
+        reader = readContactBaseline;
       } else if (sample.tag.startsWith("Withdrawals.")) {
         reader = readWithdrawalsBaseline;
       } else if (sample.tag.startsWith("Legal.")) {

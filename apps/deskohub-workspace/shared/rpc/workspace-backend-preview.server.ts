@@ -157,6 +157,9 @@ export const reservationReadsBackend = resolveBackend(
 export const protectedReservationReadsBackend = resolveBackend(
   resolveTransport("WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT")
 );
+export const contactBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CONTACT_TRANSPORT")
+);
 
 // This is the immutable deployment hostname that preview provisioning verifies.
 const previewAuthHost = Config.schema(

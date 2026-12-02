@@ -255,7 +255,7 @@ export const AdminInvoicePage = Schema.Struct({
   pageCount: Schema.Number,
 });
 
-const InvoiceBuyerAddress = Schema.Struct({
+export const InvoiceBuyerAddress = Schema.Struct({
   line1: Schema.String,
   line2: Schema.optional(Schema.String),
   city: Schema.String,
