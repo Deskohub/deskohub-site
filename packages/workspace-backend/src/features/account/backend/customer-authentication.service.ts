@@ -316,4 +316,12 @@ export class CustomerAuthentication extends Context.Service<
         session: readAuthoritySession(source.phases),
       }).pipe(Effect.flatMap(decodeCustomerAccountSession)),
     });
+
+  /**
+   * No browser session, for work outside any customer request, such as a
+   * worker job or a Better Auth hook that already identified the account.
+   */
+  static NoSession = Layer.succeed(this, {
+    currentUser: Effect.succeed(null),
+  });
 }

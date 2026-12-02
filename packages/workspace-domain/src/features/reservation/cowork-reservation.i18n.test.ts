@@ -1,5 +1,4 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import * as m from "@deskohub/i18n/paraglide/messages";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Result, Schema } from "effect";
 import { instantStringSchema } from "../../shared/utils/temporal";
@@ -35,7 +34,7 @@ describe("cowork reservation schema", () => {
 
     expect(interval).toEqual({
       startsAt: instantStringSchema.make("2099-06-09T22:00:00Z"),
-      endsAt: instantStringSchema.make("2099-06-10T15:00:00Z"),
+      endsAt: instantStringSchema.make("2099-06-10T22:00:00Z"),
     });
   });
 
@@ -131,40 +130,21 @@ describe("cowork reservation schema", () => {
     }
   });
 
-  test("applies the Open Space same-day 17:00 cutoff only to today", () => {
-    const now = Temporal.PlainDate.from("2099-06-10")
+  test("never ends an Open Space day before midnight", () => {
+    const evening = Temporal.PlainDate.from("2099-06-10")
       .toZonedDateTime("Europe/Prague")
-      .with({ hour: 17, minute: 0 })
+      .with({ hour: 23, minute: 59 })
       .toInstant();
 
-    expect(
-      isCoworkOpenSpaceDayCutoffReached({
-        entryTier: "open-space",
-        date: "2099-06-10",
-        now,
-      })
-    ).toBe(true);
-    expect(
-      isCoworkOpenSpaceDayCutoffReached({
-        entryTier: "open-space",
-        date: "2099-06-10",
-        now: now.subtract({ minutes: 1 }),
-      })
-    ).toBe(false);
-    expect(
-      isCoworkOpenSpaceDayCutoffReached({
-        entryTier: "open-space",
-        date: "2099-06-11",
-        now,
-      })
-    ).toBe(false);
-    expect(
-      isCoworkOpenSpaceDayCutoffReached({
-        entryTier: "reserved-desk",
-        date: "2099-06-10",
-        now,
-      })
-    ).toBe(false);
+    for (const entryTier of ["open-space", "reserved-desk"] as const) {
+      expect(
+        isCoworkOpenSpaceDayCutoffReached({
+          entryTier,
+          date: "2099-06-10",
+          now: evening,
+        })
+      ).toBe(false);
+    }
   });
 });
 
@@ -184,7 +164,7 @@ describe("cowork offer intervals across daylight-saving changes", () => {
     );
   });
 
-  test("keeps Open Space at 00:00-17:00 Prague-local across DST", () => {
+  test("keeps whole Prague calendar days for Open Space across DST", () => {
     const normalize = Schema.decodeSync(reservationIntervalSchema);
     const fall = normalize(
       getCoworkReservationIntervalInput("open-space", "2026-10-25")
@@ -192,7 +172,7 @@ describe("cowork offer intervals across daylight-saving changes", () => {
     expect(fall.startsAt).toBe(
       instantStringSchema.make("2026-10-24T22:00:00Z")
     );
-    expect(fall.endsAt).toBe(instantStringSchema.make("2026-10-25T16:00:00Z"));
+    expect(fall.endsAt).toBe(instantStringSchema.make("2026-10-25T23:00:00Z"));
     const spring = normalize(
       getCoworkReservationIntervalInput("open-space", "2027-03-28")
     );
@@ -200,7 +180,7 @@ describe("cowork offer intervals across daylight-saving changes", () => {
       instantStringSchema.make("2027-03-27T23:00:00Z")
     );
     expect(spring.endsAt).toBe(
-      instantStringSchema.make("2027-03-28T15:00:00Z")
+      instantStringSchema.make("2027-03-28T22:00:00Z")
     );
   });
 
@@ -300,30 +280,23 @@ describe("cowork reservation localized issues", () => {
     marketingConsent: false,
   };
 
-  test("localizes an ended Open Space day", () => {
-    setSystemTime(new Date("2026-01-05T16:30:00Z"));
+  test("accepts an Open Space day late in the evening", () => {
+    setSystemTime(new Date("2026-01-05T22:30:00Z"));
     try {
-      const result = safeParseCoworkReservation(openSpaceToday);
-      expect(Result.isFailure(result)).toBe(true);
-      if (Result.isFailure(result)) {
-        expect(String(result.failure)).toContain(
-          m.reservationValidationOpenSpaceDayEnded({ until: "17:00" })
-        );
-      }
+      expect(Result.isSuccess(safeParseCoworkReservation(openSpaceToday))).toBe(
+        true
+      );
     } finally {
       setSystemTime();
     }
   });
 
-  test("rejects an overnight stay outside Reserved Desk at the stay", () => {
+  test("accepts an overnight Open Space stay", () => {
     const result = safeParseCoworkReservation({
       ...openSpaceToday,
       date: "2099-06-10",
       stay: "overnight",
     });
-    expect(Result.isFailure(result)).toBe(true);
-    if (Result.isFailure(result)) {
-      expect(String(result.failure)).toContain('at ["stay"]');
-    }
+    expect(Result.isSuccess(result)).toBe(true);
   });
 });

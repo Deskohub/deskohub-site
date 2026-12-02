@@ -13,7 +13,7 @@ import type { PaymentState, ReservationState } from "../../db/schema";
 
 /**
  * When a booked reservation's service runs, in the units a withdrawal counts:
- * a cowork day or Reserved Desk stay is one day from its arrival date, an
+ * a cowork day or overnight stay is one day from its arrival date, an
  * office runs whole Prague days, and a meeting room runs booked hours or one
  * whole day.
  */

@@ -1,5 +1,5 @@
-import type { AdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import type { AdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { Effect, Match, Schema } from "effect";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";

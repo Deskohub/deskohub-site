@@ -112,7 +112,6 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
     ]);
     for (const line of [
       m.pricingOpeningHoursSpace({}, { locale }),
-      m.pricingOpeningHoursOpenSpace({ until: "17:00" }, { locale }),
       m.pricingOpeningHoursCodeAccess({}, { locale }),
       `${address.street}, ${address.cityDistrict}, ${address.postalCode} ${address.city}`,
       ...[29_000, 41_000, 35_000, 98_000, 182_000, 53_000, 31_500].map(

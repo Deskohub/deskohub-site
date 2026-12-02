@@ -42,6 +42,7 @@ import {
   type OfficeReservationOrderInput,
   officeAdvertisedPriceReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -141,7 +142,6 @@ import { ReviewSandbox } from "@/features/review-accounts";
 import { NoReviewAccounts } from "@/features/review-accounts/backend/review-accounts.repository.mock";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
-import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   captureLogAnnotationsWithExit,
   expectScalarLogAnnotations,

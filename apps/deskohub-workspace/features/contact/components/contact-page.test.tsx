@@ -15,6 +15,5 @@ for (const locale of locales) {
 
     expect(html).toContain(m.contactOpeningHoursLabel({}, { locale }));
     expect(html).toContain(getPublicOpeningHours(locale));
-    expect(html).toContain("17:00");
   });
 }

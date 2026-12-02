@@ -2940,6 +2940,70 @@ describe("DotyposService reservations", () => {
     expect(await readJsonBody(patchCall)).toEqual({ note: "accepted quote" });
   });
 
+  test("moves a reservation end with an ETag-protected patch in epoch milliseconds", async () => {
+    const endDate = new Date("2026-12-03T23:00:00.000Z");
+    const fetchMock = mockDotyposFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (
+        url.pathname === "/clouds/cloud-id/reservations/reservation-id" &&
+        request.method === "GET"
+      ) {
+        return Response.json(reservation(), {
+          headers: { etag: '"reservation-etag"' },
+        });
+      }
+      if (
+        url.pathname === "/clouds/cloud-id/reservations/reservation-id" &&
+        request.method === "PATCH"
+      ) {
+        return Response.json(reservation());
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    await runWithService(
+      Effect.gen(function* () {
+        const dotypos = yield* DotyposService;
+        return yield* dotypos.updateReservation({
+          reservationId: dotyposReservationId("reservation-id"),
+          endDate,
+        });
+      }),
+      fetchMock
+    );
+
+    const patchCall = findCall(
+      fetchMock.mock.calls,
+      (call) => getMethod(call) === "PATCH"
+    );
+    expect(getHeader(patchCall, "If-Match")).toBe('"reservation-etag"');
+    expect(await readJsonBody(patchCall)).toEqual({
+      endDate: endDate.getTime(),
+    });
+  });
+
+  test("rejects a reservation update without a field before calling Dotypos", async () => {
+    const fetchMock = mockDotyposFetch(() => {
+      throw new Error("unused");
+    });
+
+    const error = await runWithService(
+      Effect.flip(
+        Effect.gen(function* () {
+          const dotypos = yield* DotyposService;
+          return yield* dotypos.updateReservation({
+            reservationId: dotyposReservationId("reservation-id"),
+          });
+        })
+      ),
+      fetchMock
+    );
+
+    expect(error).toMatchObject({ operation: "updateReservation" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test("rejects an empty reservation update note before calling Dotypos", async () => {
     const fetchMock = mockDotyposFetch(() => {
       throw new Error("unused");

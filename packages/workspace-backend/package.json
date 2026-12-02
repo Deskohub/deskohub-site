@@ -44,12 +44,16 @@
     "./features/checkout/backend/fulfillment/reservation-emails": "./src/features/checkout/backend/fulfillment/reservation-emails.tsx",
     "./features/checkout/backend/fulfillment/workspace-reservation-email.service": "./src/features/checkout/backend/fulfillment/workspace-reservation-email.service.tsx",
     "./features/contact/backend/contact-emails": "./src/features/contact/backend/contact-emails.tsx",
+    "./features/email-campaigns/campaign-email": "./src/features/email-campaigns/campaign-email.tsx",
+    "./features/emails/body/email-content": "./src/features/emails/body/email-content.tsx",
+    "./features/emails/body/email-preview": "./src/features/emails/body/email-preview.tsx",
     "./features/withdrawal/backend/withdrawal-emails.service": "./src/features/withdrawal/backend/withdrawal-emails.service.tsx",
     "./features/reservation-invitees/backend/reservation-invitations.service": "./src/features/reservation-invitees/backend/reservation-invitations.service.tsx",
     "./features/*": "./src/features/*.ts",
     "./sandbox": "./src/sandbox.ts",
     "./shared/backend/email/render-react-email": "./src/shared/backend/email/render-react-email.tsx",
-    "./shared/*": "./src/shared/*.ts"
+    "./shared/*": "./src/shared/*.ts",
+    "./workers/*": "./src/workers/*.ts"
   },
   "scripts": {
     "lint": "biome check .",

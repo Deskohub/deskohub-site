@@ -26,6 +26,7 @@ import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reserva
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import {
   AlertTriangle,
+  Armchair,
   Clock3,
   Coffee,
   Monitor,
@@ -88,7 +89,7 @@ import {
   useReservationSelectionUrl,
   useWatchedSelection,
 } from "@/features/reservation/components/use-reservation-selection-url";
-import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import {
   formatReservationInputDate,
   getCurrentWorkspaceDate,
@@ -242,7 +243,7 @@ export function CoworkReservationForm({
     stay: selectedStay,
   } = selection;
   const offersStayChoice =
-    overnightStayOffered && selectedTier === overnightCoworkStayTier;
+    overnightStayOffered && canCoworkTierHaveOvernightStay(selectedTier);
   const isOvernightStay = offersStayChoice && selectedStay === "overnight";
   useReservationSelectionUrl(coworkSelectionLink, selection);
   const allowedMonitorOptions =
@@ -463,8 +464,8 @@ export function CoworkReservationForm({
                 onChange={(tier) => {
                   const change = () => {
                     field.onChange(tier);
-                    // Only a Reserved Desk offers an overnight stay.
-                    if (tier !== overnightCoworkStayTier) {
+                    // Only Open Space and Reserved Desk offer an overnight stay.
+                    if (!canCoworkTierHaveOvernightStay(tier)) {
                       form.setValue("stay", undefined);
                     }
                     onTierChange(tier);
@@ -788,8 +789,8 @@ function CoworkTierPerks({
   const content: WorkspaceProductTierCardMessages =
     workspaceProductTierCardMessages[tier];
   const perkIcons = {
-    "open-space": [Wifi],
-    "reserved-desk": [Clock3, Coffee, Monitor],
+    "open-space": [Clock3, Wifi],
+    "reserved-desk": [Armchair, Coffee, Monitor],
   }[tier];
   const perksLabelId = `cowork-tier-perks-label-${tier}`;
 

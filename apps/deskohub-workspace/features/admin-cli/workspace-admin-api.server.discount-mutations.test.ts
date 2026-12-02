@@ -22,6 +22,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiTest } from "effect/http-api";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 
 // Every calendar discount cache invalidation and `after` callback.
 const refreshes: string[] = [];
@@ -110,6 +111,7 @@ const UnusedAdministrationServices = Layer.mergeAll(
   Layer.mock(ReservationAccessAdministration, {}),
   Layer.mock(AdministrationService, {}),
   Layer.mock(CliAuthentication, {}),
+  DiscountMutationSettlement.Live,
   // The in-memory client can't send the `dhw` version.
   Layer.succeed(CliClientCompatibility, (httpEffect) => httpEffect)
 );

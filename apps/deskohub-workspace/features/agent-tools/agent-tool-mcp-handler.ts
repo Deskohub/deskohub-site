@@ -264,6 +264,11 @@ const exchangeAgentToolMcpRequest = <R>({
                 runInRequest,
               }),
             {
+              // JSON replies for 2026-era requests: no agent tool emits
+              // mid-call messages, and a buffering gateway forward cannot
+              // carry a stream. 2025-era requests use the SDK's legacy
+              // transport, which ignores this option and still streams.
+              responseMode: "json",
               onerror: (cause) =>
                 void runInRequest(
                   Effect.logError("Agent tool MCP request failed", { cause })

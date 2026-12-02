@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import type { ComponentProps } from "react";
@@ -18,7 +19,6 @@ import {
 import { workspaceReservationProductFamilies } from "@/features/discounts/product-target";
 import { type Locale, m } from "@/features/i18n";
 import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
-import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

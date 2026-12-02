@@ -201,12 +201,4 @@ describe("llms.txt facts", () => {
     }
     expect(productNames(false).size).toBeLessThan(allNames.size);
   });
-
-  test("states the Open Space cut-off from the site constants", () => {
-    const { openingHours } = summaryAndOpeningHours(true);
-
-    expect(openingHours).toContain(
-      workspaceSiteConstants.openingHours.openSpaceUsableUntil
-    );
-  });
 });

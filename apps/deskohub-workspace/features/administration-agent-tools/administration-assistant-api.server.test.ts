@@ -12,6 +12,7 @@ import {
   CliSessionUnauthorized,
   type CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
+import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
@@ -61,7 +62,7 @@ import { AccountRoleGrants } from "@/features/administrators/backend/account-rol
 import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "@/features/administrators/backend/administrator-assistant-connections.service";
 import type { CustomerAgentCaller } from "@/features/agent-tools/customer-agent-caller";
-import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
@@ -368,6 +369,7 @@ const makeInstanceServices = ({
       finish: () => Effect.void,
     }),
     Layer.mock(CliAuthenticationAdmission, {}),
+    DiscountMutationSettlement.Live,
     Layer.mock(AdministrationService, {
       loadReservation: (id) =>
         Effect.sync(() => {

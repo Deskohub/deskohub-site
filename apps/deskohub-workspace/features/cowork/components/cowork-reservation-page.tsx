@@ -27,6 +27,7 @@ import { isTeamTablePageOpenAfterConnection } from "@/features/public-pages/back
 import { isOvernightStayOfferedAfterConnection } from "@/features/reservation/backend/overnight-stay-release-gate.server";
 import { isRememberedCoworkOfferAvailable } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
 import {
   coworkReservationPath,
@@ -113,7 +114,7 @@ const applyEntryPack = (
       pack.tier === "reserved-desk-workstation"
         ? (values.monitorOption ?? workspaceProductMonitorOptions[0])
         : undefined,
-    stay: entryTier === "reserved-desk" ? values.stay : undefined,
+    stay: canCoworkTierHaveOvernightStay(entryTier) ? values.stay : undefined,
   };
 };
 

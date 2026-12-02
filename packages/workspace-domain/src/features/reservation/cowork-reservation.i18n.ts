@@ -64,7 +64,7 @@ const formatCoworkReservationIssue = (
       }),
       "overnight-stay-unavailable": ({ path }) => ({
         path,
-        issue: "Only a Reserved Desk offers an overnight stay.",
+        issue: "Only Open Space and Reserved Desk offer an overnight stay.",
       }),
     })
   );
@@ -199,6 +199,7 @@ const normalizeCoworkReservationOrder = (
           ...base,
           ...openSpaceProduct,
           date,
+          ...(data.stay === "overnight" && { stay: "overnight" }),
         }),
       "reserved-desk": (reservedDeskProduct) =>
         normalizedReservedDeskCoworkReservationOrderSchema.make({

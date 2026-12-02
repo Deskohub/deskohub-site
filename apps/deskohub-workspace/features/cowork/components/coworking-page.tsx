@@ -19,7 +19,6 @@ import {
 import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
 import { formatMoney } from "@/shared/money/money";
-import { cn } from "@/shared/utils";
 import {
   getCoworkingAmenities,
   getCoworkingDesks,
@@ -191,54 +190,6 @@ function CoworkingDesks({
             {m.coworkingDesksIntro({}, { locale })}
           </p>
         </div>
-
-        <figure className="m-0 mt-16 sm:mt-20">
-          <figcaption className="text-sm text-silver/72">
-            {m.coworkingDayRulerLabel({}, { locale })}
-          </figcaption>
-          <div className="mt-6 grid gap-5">
-            {desks.map((desk) => (
-              <div
-                className="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-center sm:gap-6"
-                key={desk.tier}
-              >
-                <span className="text-lg tracking-[-0.02em]">
-                  {getWorkspaceProductTierTitle(desk.tier, locale)}
-                </span>
-                <div className="relative h-11 rounded-full bg-white/7 ring-1 ring-white/12 ring-inset">
-                  <div
-                    className={cn(
-                      "flex h-full items-center rounded-full px-4 text-sm font-semibold whitespace-nowrap",
-                      {
-                        "open-space": "bg-burned-orange",
-                        "reserved-desk": "bg-sunset-yellow text-navy-blue",
-                      }[desk.tier]
-                    )}
-                    style={{ width: `${(desk.usableUntilHour / 24) * 100}%` }}
-                  >
-                    {desk.hours}
-                  </div>
-                </div>
-              </div>
-            ))}
-            <div
-              aria-hidden="true"
-              className="grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6"
-            >
-              <div className="relative col-start-1 h-5 text-xs tabular-nums text-silver/56 sm:col-start-2">
-                {[0, 6, 12, 18, 24].map((hour) => (
-                  <span
-                    className="absolute top-0 -translate-x-1/2 first:translate-x-0 last:-translate-x-full"
-                    key={hour}
-                    style={{ left: `${(hour / 24) * 100}%` }}
-                  >
-                    {`${String(hour).padStart(2, "0")}:00`}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </figure>
 
         <div className="mt-16 grid gap-6 lg:grid-cols-2">
           {desks.map((desk) => {

@@ -33,7 +33,7 @@ const reservationSchema = Schema.Struct({
   stay: Schema.optionalKey(
     coworkStaySchema.annotate({
       description:
-        "Cowork only, when its time can be read: overnight for a Reserved Desk held from noon on the arrival date to noon the next date (Prague time), otherwise day.",
+        "Cowork only, when its time can be read: overnight for an Open Space or Reserved Desk held from noon on the arrival date to noon the next date (Prague time), otherwise day.",
     })
   ),
   starts_at: Schema.NullOr(Schema.String),

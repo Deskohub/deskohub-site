@@ -89,6 +89,22 @@ export const CustomerOfferingAddOn = Schema.Struct({
   ),
 }).annotate({ identifier: "CustomerOfferingAddOn" });
 
+/**
+ * When a cowork day stay can be used, Prague HH:mm. An absent `endsAt` means
+ * the whole Prague calendar day (24/7). `upcoming` advertises a scheduled
+ * change taking effect on the `effectiveFrom` arrival date.
+ */
+export const CustomerCoworkDayHours = Schema.Struct({
+  endsAt: Schema.optionalKey(CustomerStartTime),
+  upcoming: Schema.optionalKey(
+    Schema.Struct({
+      effectiveFrom: CustomerPlainDate,
+      endsAt: Schema.optionalKey(CustomerStartTime),
+    })
+  ),
+}).annotate({ identifier: "CustomerCoworkDayHours" });
+export type CustomerCoworkDayHours = typeof CustomerCoworkDayHours.Type;
+
 /** One bookable product at its regular and its advertised price. */
 export const CustomerOffering = Schema.Union([
   Schema.Struct({
@@ -105,6 +121,11 @@ export const CustomerOffering = Schema.Union([
     advertisedPrice: CustomerAdvertisedPrice,
     bookableDates: CustomerBookableDates,
     addOns: Schema.Array(CustomerOfferingAddOn),
+    /**
+     * When a day stay can be used, with any scheduled change. Optional while
+     * servers that don't send it are still deployed.
+     */
+    dayHours: Schema.optionalKey(CustomerCoworkDayHours),
     /**
      * Present only while the offering can be booked as an overnight stay
      * (`stay: "overnight"`): it starts at `startTime` on the arrival date and
@@ -193,7 +214,7 @@ export const CustomerAvailabilityQuery = Schema.Struct({
   /** Cowork only. */
   monitorOption: Schema.optionalKey(CustomerMonitorOption),
   /**
-   * Cowork Reserved Desk only: the stay to check. An overnight stay keeps
+   * Cowork Open Space and Reserved Desk only: the stay to check. An overnight stay keeps
    * the dates as arrival dates. Defaults to a day stay.
    */
   stay: Schema.optionalKey(CustomerCoworkStay),

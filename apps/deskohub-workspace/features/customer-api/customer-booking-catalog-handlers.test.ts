@@ -407,7 +407,7 @@ describe("listOfferings", () => {
     expect(await families(false)).toEqual(["cowork", "cowork", "office"]);
   });
 
-  test("advertises the overnight stay on the Reserved Desk only while it is offered", async () => {
+  test("advertises 24/7 day hours, and the overnight stay on Open Space and Reserved Desk while it is offered", async () => {
     const coworkOfferings = async (overnightStayOffered: boolean) => {
       const api = makeCustomerApiTestServer({
         bookingCatalog: pricedCatalog({
@@ -430,14 +430,15 @@ describe("listOfferings", () => {
     };
 
     const offered = await coworkOfferings(true);
-    expect(offered.reservedDesk.overnightStay).toEqual({
-      startTime: "12:00",
-      endTime: "12:00",
-    });
-    expect(offered.openSpace).not.toHaveProperty("overnightStay");
-    expect((await coworkOfferings(false)).reservedDesk).not.toHaveProperty(
-      "overnightStay"
-    );
+    const closed = await coworkOfferings(false);
+    for (const tier of ["reservedDesk", "openSpace"] as const) {
+      expect(offered[tier].overnightStay).toEqual({
+        startTime: "12:00",
+        endTime: "12:00",
+      });
+      expect(offered[tier].dayHours).toEqual({});
+      expect(closed[tier]).not.toHaveProperty("overnightStay");
+    }
   });
 
   test("refuses a language the site doesn't speak", async () => {

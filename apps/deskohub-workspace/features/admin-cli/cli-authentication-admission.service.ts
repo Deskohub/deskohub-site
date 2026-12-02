@@ -1,22 +1,16 @@
+import {
+  CliAuthenticationAdmission as Admission,
+  CliAuthenticationAdmissionError,
+} from "@deskohub/workspace-backend/features/admin-cli/cli-authentication-admission.service";
 import { checkRateLimit } from "@vercel/firewall";
-import { Context, Data, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 const cliAuthenticationStartRateLimitId = "cli-authentication-start";
 
-interface ICliAuthenticationAdmission {
-  readonly isStartAllowed: Effect.Effect<
-    boolean,
-    CliAuthenticationAdmissionError,
-    HttpServerRequest.HttpServerRequest
-  >;
-}
-
-export class CliAuthenticationAdmission extends Context.Service<
-  CliAuthenticationAdmission,
-  ICliAuthenticationAdmission
->()("@deskohub-workspace/admin-cli/CliAuthenticationAdmission") {
-  static Default = Layer.succeed(this, {
+/** CLI authentication admission gated by the Vercel Firewall rate limit. */
+export class CliAuthenticationAdmission extends Admission {
+  static Live = Layer.succeed(this, {
     isStartAllowed: HttpServerRequest.HttpServerRequest.pipe(
       Effect.flatMap((request) =>
         Effect.tryPromise({
@@ -35,7 +29,3 @@ export class CliAuthenticationAdmission extends Context.Service<
     ),
   });
 }
-
-class CliAuthenticationAdmissionError extends Data.TaggedError(
-  "CliAuthenticationAdmissionError"
-) {}

@@ -2,7 +2,6 @@ export {
   findWorkspaceProductTargetsIssue,
   getWorkspaceProductTargetKey,
   getWorkspaceProductTargetsCovering,
-  isReservationProductTarget,
   type WorkspaceProductFamily,
   type WorkspaceProductTarget,
   workspaceProductTargetMatches,

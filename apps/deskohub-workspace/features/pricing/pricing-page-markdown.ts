@@ -38,7 +38,6 @@ export const pricingPageMarkdown = (
   { offerings, pricingPasses, teamTablePrices }: PublicPageMarkdownSources
 ): Effect.Effect<MarkdownBlocks> => {
   const { address } = workspaceSiteConstants.location;
-  const { openSpaceUsableUntil } = workspaceSiteConstants.openingHours;
 
   return Effect.map(
     Effect.all(
@@ -51,12 +50,6 @@ export const pricingPageMarkdown = (
       markdownHeading(2, m.pricingOpeningHoursTitle({}, { locale })),
       markdownList([
         markdownListItem(m.pricingOpeningHoursSpace({}, { locale })),
-        markdownListItem(
-          m.pricingOpeningHoursOpenSpace(
-            { until: openSpaceUsableUntil },
-            { locale }
-          )
-        ),
         markdownListItem(m.pricingOpeningHoursCodeAccess({}, { locale })),
       ]),
       ...getPriceFamilies(loaded, locale).flatMap(

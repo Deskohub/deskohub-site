@@ -376,38 +376,80 @@ describe("coworkEnablement", () => {
 
   describe("same-day Open Space", () => {
     const openSpace = draftOn(today);
+    const transitionOfferings: ReadonlyArray<CustomerOffering> = offerings.map(
+      (offering) =>
+        offering.family === "cowork" && offering.tier === "open-space"
+          ? {
+              ...offering,
+              dayHours: {
+                endsAt: "17:00",
+                upcoming: { effectiveFrom: "2026-12-01" },
+              },
+            }
+          : offering
+    );
+    const transitionBlockers = (
+      draft: CoworkDraft,
+      now: Date,
+      coworkAvailability: CoworkAvailability
+    ) =>
+      coworkEnablement(draft, {
+        now,
+        offerings: transitionOfferings,
+        bookableDates: sampleBookableDates(pragueToday(now), "cowork"),
+        availability: coworkAvailability,
+      }).blockers;
 
-    test("closes at 17:00 Prague time", () => {
+    test("closes at 17:00 Prague time before the transition date", () => {
       expect(
-        blockerTags(openSpace, new Date("2026-11-07T15:59:00Z"), settled())
+        transitionBlockers(
+          openSpace,
+          new Date("2026-11-07T15:59:00Z"),
+          settled()
+        )
       ).toEqual([]);
       expect(
-        blockerTags(openSpace, new Date("2026-11-07T16:00:00Z"), settled())
-      ).toEqual(["OpenSpaceClosedToday"]);
+        transitionBlockers(
+          openSpace,
+          new Date("2026-11-07T16:00:00Z"),
+          settled()
+        )
+      ).toEqual([{ _tag: "OpenSpaceClosedToday", closesAt: "17:00" }]);
     });
 
-    test("closes at 17:00 Prague summer time", () => {
+    test("closes at 17:00 Prague summer time before the transition date", () => {
       const summer = selectCoworkDate(openSpace, "2026-07-01");
 
       expect(
-        blockerTags(summer, new Date("2026-07-01T14:59:00Z"), settled())
+        transitionBlockers(summer, new Date("2026-07-01T14:59:00Z"), settled())
       ).toEqual([]);
       expect(
-        blockerTags(summer, new Date("2026-07-01T15:00:00Z"), settled())
-      ).toEqual(["OpenSpaceClosedToday"]);
+        transitionBlockers(summer, new Date("2026-07-01T15:00:00Z"), settled())
+      ).toEqual([{ _tag: "OpenSpaceClosedToday", closesAt: "17:00" }]);
+    });
+
+    test("stays open past 17:00 from the transition date onward", () => {
+      const dec1 = selectCoworkDate(openSpace, "2026-12-01");
+
+      expect(
+        transitionBlockers(dec1, new Date("2026-12-01T18:00:00Z"), settled())
+      ).toEqual([]);
+      expect(
+        blockerTags(openSpace, new Date("2026-11-07T18:00:00Z"), settled())
+      ).toEqual([]);
     });
 
     test("doesn't affect tomorrow or a Reserved Desk", () => {
       const evening = new Date("2026-11-07T18:00:00Z");
 
       expect(
-        blockerTags(
+        transitionBlockers(
           selectCoworkDate(openSpace, "2026-11-08"),
           evening,
           settled()
         )
       ).toEqual([]);
-      expect(blockerTags(reservedDesk, evening, settled())).toEqual([]);
+      expect(transitionBlockers(reservedDesk, evening, settled())).toEqual([]);
     });
   });
 
@@ -659,15 +701,20 @@ describe("overnight stay", () => {
     ).toEqual([undefined, undefined, undefined]);
   });
 
-  test("goes back to a day when switching to Open Space", () => {
-    const openSpace = selectCoworkTier(overnight, "open-space");
-
-    expect(openSpace.stay).toBe("day");
-    expect(Option.getOrThrow(toCoworkSelection(openSpace))).not.toHaveProperty(
-      "stay"
+  test("keeps overnight when switching tiers if the target tier offers it, else returns to day", () => {
+    const openSpaceKept = selectCoworkTier(overnight, "open-space");
+    expect(openSpaceKept.stay).toBe("overnight");
+    expect(Option.getOrThrow(toCoworkSelection(openSpaceKept)).stay).toBe(
+      "overnight"
     );
+
+    const openSpaceFitted = fitCoworkStay(openSpaceKept, overnightOfferings);
+    expect(openSpaceFitted.stay).toBe("day");
     expect(
-      coworkAvailabilityQueries(openSpace, bookableDates).range
+      Option.getOrThrow(toCoworkSelection(openSpaceFitted))
+    ).not.toHaveProperty("stay");
+    expect(
+      coworkAvailabilityQueries(openSpaceFitted, bookableDates).range
     ).not.toHaveProperty("stay");
   });
 

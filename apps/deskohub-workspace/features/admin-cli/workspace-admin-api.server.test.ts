@@ -125,6 +125,7 @@ import {
   DiscountAdministration,
   DiscountAdminServiceDatesError,
 } from "@/features/discounts/admin/discount-administration.service";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { featureFlagsByCohort } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import {
@@ -298,6 +299,7 @@ const callAdministrationApi = <A, E>(
   administrationClient.pipe(
     Effect.flatMap(call),
     Effect.provide(AdminCliAdministrationApiHandlers),
+    Effect.provide(DiscountMutationSettlement.Live),
     Effect.provide(UnusedWithdrawalService),
     Effect.provide(GrantedAdministrator),
     Effect.provide(actorAuthorizedCliRequest(services.channel)),
@@ -659,6 +661,7 @@ describe("Workspace Admin API", () => {
       }),
       ledger.layer,
       Layer.mock(CliAuthenticationAdmission, {}),
+      DiscountMutationSettlement.Live,
       Layer.mock(AdministrationService, {}),
       Layer.mock(AdministratorRoster, {}),
       Layer.mock(LegacyAdministratorBackfill, {}),
@@ -791,6 +794,7 @@ describe("Workspace Admin API", () => {
       });
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(AuthorizedCliRequest),
@@ -943,6 +947,7 @@ describe("Workspace Admin API", () => {
         .pipe(Effect.flip);
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(ActorAuthorizedCliRequest),
@@ -1221,6 +1226,7 @@ describe("Workspace Admin API", () => {
       return { created, pending };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(ActorAuthorizedCliRequest),
@@ -1384,6 +1390,7 @@ describe("Workspace Admin API", () => {
       return { recovered, rejected };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(AuthorizedCliRequest),
@@ -1513,6 +1520,7 @@ describe("Workspace Admin API", () => {
       };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(ActorAuthorizedCliRequest),
@@ -1631,6 +1639,7 @@ describe("Workspace Admin API", () => {
       return { renamed, revoked, sessions };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(
@@ -1694,6 +1703,7 @@ describe("Workspace Admin API", () => {
         .pipe(Effect.flip);
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(AuthorizedCliRequest),
@@ -2652,6 +2662,7 @@ describe("customer and reservation administration endpoints", () => {
             DiscardedAdministrationActionLog,
             Layer.mock(CliAuthentication, {}),
             Layer.mock(CliAuthenticationAdmission, {}),
+            DiscountMutationSettlement.Live,
             UnusedAdministrationService,
             Layer.mock(AdministratorRoster, {}),
             Layer.mock(LegacyAdministratorBackfill, {}),
@@ -2828,6 +2839,7 @@ describe("standalone access-code CLI endpoint", () => {
   ) =>
     operation.pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(bearer),

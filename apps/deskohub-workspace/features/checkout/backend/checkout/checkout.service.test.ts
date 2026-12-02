@@ -3076,10 +3076,10 @@ describe("CheckoutService", () => {
     }
   });
 
-  test("rejects a new Open Space payment at the 17:00 same-day cutoff", async () => {
+  test("rejects a new Open Space payment once its day ends at midnight", async () => {
     const originalNow = Temporal.Now.instant;
-    // 17:00 Prague on the reserved date is the exclusive Open Space end.
-    Temporal.Now.instant = () => Temporal.Instant.from("2099-06-10T15:00:00Z");
+    // The next Prague midnight is the exclusive Open Space end.
+    Temporal.Now.instant = () => Temporal.Instant.from("2099-06-10T22:00:00Z");
     const endedReservation = buildSaleableCoworkReservation(
       "open-space",
       "2099-06-10"
@@ -3258,7 +3258,7 @@ describe("CheckoutService", () => {
 
   test("does not complete an internal payment when the reserved day ends during final revalidation", async () => {
     const originalNow = Temporal.Now.instant;
-    let now = Temporal.Instant.from("2099-06-10T14:59:59Z");
+    let now = Temporal.Instant.from("2099-06-10T21:59:59Z");
     Temporal.Now.instant = () => now;
     const zeroTotalReservationEndedDay = Schema.decodeUnknownSync(
       normalizedCoworkReservationOrderSchema
@@ -3284,9 +3284,9 @@ describe("CheckoutService", () => {
     const confirm = mock(() => {
       revalidationCount += 1;
       if (revalidationCount === 2) {
-        // The 17:00 Open Space cutoff arrives during the final revalidation
-        // inside the internal payment completion.
-        now = Temporal.Instant.from("2099-06-10T15:00:00Z");
+        // The Open Space day's midnight end arrives during the final
+        // revalidation inside the internal payment completion.
+        now = Temporal.Instant.from("2099-06-10T22:00:00Z");
       }
       return Effect.succeed(makeReservation(orderId));
     });

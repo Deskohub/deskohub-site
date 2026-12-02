@@ -30,8 +30,8 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import {
   type CoworkStay,
+  canCoworkTierHaveOvernightStay,
   isOvernightCoworkStay,
-  overnightCoworkStayTier,
 } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
 import { meetingRoomStartDateTimeSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
@@ -93,7 +93,7 @@ export type BookingSelectionInput = {
   /** Office seats or Team Table capacity. Offices default to 1. */
   readonly seats?: number;
   readonly tier?: WorkspaceCoworkCurrentTier;
-  /** Reserved Desk only: the stay. Defaults to a day stay. */
+  /** Open Space and Reserved Desk only: the stay. Defaults to a day stay. */
   readonly stay?: CoworkStay;
   readonly coffee?: boolean;
   readonly monitorOption?: WorkspaceProductMonitorOption;
@@ -110,7 +110,7 @@ export type SelectedReservation =
       readonly entryTier: WorkspaceCoworkCurrentTier;
       readonly coffee: boolean;
       readonly monitorOption?: WorkspaceProductMonitorOption;
-      /** Present only for an overnight Reserved Desk stay. */
+      /** Present only for an overnight cowork stay. */
       readonly stay?: "overnight";
     }
   | {
@@ -445,7 +445,7 @@ export const ensureCoworkStayOpen = ({
   readonly entryTier: WorkspaceCoworkCurrentTier | undefined;
 }) => {
   if (stay !== "overnight") return Effect.void;
-  if (entryTier !== overnightCoworkStayTier) {
+  if (!canCoworkTierHaveOvernightStay(entryTier)) {
     return Effect.fail(BookingSelectionRejected.invalidField("stay"));
   }
   return OvernightStayReleaseGate.isOpen.pipe(
