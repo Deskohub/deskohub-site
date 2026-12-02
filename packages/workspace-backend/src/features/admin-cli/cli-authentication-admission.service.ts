@@ -22,8 +22,9 @@ export class CliAuthenticationAdmission extends Context.Service<
   ICliAuthenticationAdmission
 >()("@deskohub-workspace/admin-cli/CliAuthenticationAdmission") {
   /**
-   * Admits every start, for a runtime that only receives requests the
-   * forwarding edge already passed through its gate.
+   * Admits every start and verifies nothing. Use it only on a runtime whose
+   * sole ingress is the forwarding edge, which already ran the rate-limit
+   * gate on `POST /api/v1/cli/auth`.
    */
   static AdmittedAtEdge = Layer.succeed(this, {
     isStartAllowed: Effect.succeed(true),

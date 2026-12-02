@@ -68,7 +68,7 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(calendarExpressionPhrasingLayer),
     Layer.provide(SharedAvailabilityInventoryLive),
     Layer.provide(VercelQueuePublisher),
-    Layer.provide(CliAuthenticationAdmission.Default),
+    Layer.provide(CliAuthenticationAdmission.Live),
     Layer.provide(CliAuthentication.Live)
   );
 

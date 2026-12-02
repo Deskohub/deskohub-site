@@ -10,7 +10,7 @@ const cliAuthenticationStartRateLimitId = "cli-authentication-start";
 
 /** CLI authentication admission gated by the Vercel Firewall rate limit. */
 export class CliAuthenticationAdmission extends Admission {
-  static Default = Layer.succeed(this, {
+  static Live = Layer.succeed(this, {
     isStartAllowed: HttpServerRequest.HttpServerRequest.pipe(
       Effect.flatMap((request) =>
         Effect.tryPromise({

@@ -56,10 +56,7 @@ export class DiscountMutationSettlement extends Context.Service<
   {
     readonly start: (mutation: DiscountAdminMutation) => Effect.Effect<void>;
   }
->()("@deskohub-workspace/discounts/DiscountMutationSettlement") {
-  /** Settles nothing, for a runtime that holds no cache the mutation stales. */
-  static None = Layer.succeed(this, { start: () => Effect.void });
-}
+>()("@deskohub-workspace/discounts/DiscountMutationSettlement") {}
 
 /**
  * Builds the discount operation port from the discount administration, for

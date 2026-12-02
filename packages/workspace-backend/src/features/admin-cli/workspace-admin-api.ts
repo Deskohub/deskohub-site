@@ -102,7 +102,7 @@ import {
   administrationCallerSupportsTeamTable,
   minimumDhwVersions,
 } from "./cli-client-version";
-import { cliDiscountRequestLedger } from "./cli-discount-request-ledger";
+import { makeCliDiscountRequestLedger } from "./cli-discount-request-ledger";
 import { AdminCliAutomationsApiHandlers } from "./email-automations-api";
 import { AdminCliCampaignsApiHandlers } from "./email-campaigns-api";
 
@@ -171,7 +171,10 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
     const standaloneAccessCodes = yield* StandaloneAccessCodeAdministration;
     const ledger = yield* AdministrationRequestLedger;
     const productDetailsBackfill = yield* ReservationProductDetailsBackfill;
-    const discountSettlement = yield* DiscountMutationSettlement;
+    const cliDiscountRequestLedger = makeCliDiscountRequestLedger(
+      ledger,
+      yield* DiscountMutationSettlement
+    );
     return handlers
       .handle("getOverview", () =>
         Effect.all(
@@ -687,13 +690,7 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
           return yield* invokeAsCliCaller(
             operations.invoke("mutateDiscounts", mutation),
             DiscountRequestLedger,
-            (caller) =>
-              cliDiscountRequestLedger(
-                ledger,
-                caller,
-                payload,
-                discountSettlement
-              )
+            (caller) => cliDiscountRequestLedger(caller, payload)
           ).pipe(
             // The endpoint decoded the payload with the strict v1 schema.
             Effect.catchTag("CliInputInvalid", (invalid) => Effect.die(invalid))
