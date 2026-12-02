@@ -1,7 +1,10 @@
-import { AuthPageShell } from "@/features/account/components/auth-card";
+import {
+  AuthCard,
+  AuthPageShell,
+} from "@/features/account/components/auth-card";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
-import { Card, CardContent } from "@/shared/components/ui/card";
+import { ShapedSkeleton } from "@/shared/components/ui/shaped-skeleton";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 
 export function SignInLoading({ locale }: { readonly locale: Locale }) {
@@ -15,26 +18,26 @@ export function SignInLoading({ locale }: { readonly locale: Locale }) {
 /** The sign-in card's loading state, on the page and in the modal. */
 export function SignInCardSkeleton({ locale }: { readonly locale: Locale }) {
   return (
-    <Card
+    <AuthCard
       aria-busy="true"
       aria-label={m.accountSignInLoading({}, { locale })}
-      className="w-full rounded-3xl border-white/70 bg-white/94 shadow-[0_32px_100px_-48px_rgba(0,2,79,0.55)]"
+      className="w-full"
       data-slot="sign-in-loading"
       role="status"
     >
-      <CardContent aria-hidden="true" className="space-y-5 p-8 sm:p-10">
-        <Skeleton className="h-4 w-32 rounded-full" />
-        <Skeleton className="h-10 w-4/5 rounded-2xl" />
+      <div aria-hidden="true" className="space-y-5">
+        <ShapedSkeleton className="h-4 w-32" shape="line" />
+        <ShapedSkeleton className="h-10 w-4/5" shape="panel" />
         <div className="space-y-3">
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-11/12" />
         </div>
         <div className="space-y-2">
-          <Skeleton className="h-4 w-20 rounded-full" />
-          <Skeleton className="h-13 w-full rounded-xl" />
+          <ShapedSkeleton className="h-4 w-20" shape="line" />
+          <ShapedSkeleton className="h-13 w-full" shape="control" />
         </div>
-        <Skeleton className="h-10 w-48 rounded-full bg-burned-orange/18" />
-      </CardContent>
-    </Card>
+        <ShapedSkeleton className="h-10 w-48" shape="line" tone="accent" />
+      </div>
+    </AuthCard>
   );
 }

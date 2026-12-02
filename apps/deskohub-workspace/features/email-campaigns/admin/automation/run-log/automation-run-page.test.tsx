@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { formatAdministrationDateTime } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

@@ -2,7 +2,7 @@
 
 import type { CalendarExpressionType as CalendarExpression } from "@deskohub/workspace-admin-api";
 import { useState } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useCampaignOperation } from "../../use-campaign-operation";
 import {
   type CalendarPreviewView,

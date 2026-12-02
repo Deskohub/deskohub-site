@@ -29,7 +29,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
-import { Skeleton } from "@/shared/components/ui/skeleton";
+import { ShapedSkeleton } from "@/shared/components/ui/shaped-skeleton";
 import { protectedReservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -258,11 +258,15 @@ function ReservationAccessFallback({
       className="block bg-white p-6 text-navy-blue sm:p-10"
     >
       <div aria-hidden="true" className="flex items-center gap-4 sm:gap-6">
-        <Skeleton className="h-13 w-13 shrink-0 rounded-full bg-aquamarine-green/14 ring-8 ring-aquamarine-green/8 sm:h-16 sm:w-16" />
+        <ShapedSkeleton
+          shape="circle"
+          tone="success"
+          className="size-13 shrink-0 sm:size-16"
+        />
         <div className="min-w-0 flex-1 space-y-5">
-          <Skeleton className="h-12 w-full max-w-lg rounded-2xl" />
-          <Skeleton className="h-5 w-full max-w-xl rounded-full" />
-          <Skeleton className="h-5 w-3/4 rounded-full" />
+          <ShapedSkeleton shape="panel" className="h-12 w-full max-w-lg" />
+          <ShapedSkeleton shape="line" className="h-5 w-full max-w-xl" />
+          <ShapedSkeleton shape="line" className="h-5 w-3/4" />
         </div>
       </div>
     </output>

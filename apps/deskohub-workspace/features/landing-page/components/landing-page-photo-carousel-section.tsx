@@ -29,9 +29,9 @@ export async function LandingPagePhotoCarouselSection({
         <div className="absolute -left-10 top-1/2 h-36 w-40 -translate-y-1/2 text-navy-blue/30">
           <LandingPageHexagon />
         </div>
-        <div className="absolute bottom-12 left-16 h-14 w-14 rotate-45 rounded-2xl bg-navy-blue" />
-        <div className="absolute bottom-24 left-32 h-9 w-9 rotate-45 rounded-xl bg-navy-blue" />
-        <div className="absolute right-24 top-12 h-18 w-18 rotate-45 rounded-[1.6rem] bg-black/10" />
+        <div className="absolute bottom-12 left-16 size-14 rotate-45 rounded-2xl bg-navy-blue" />
+        <div className="absolute bottom-24 left-32 size-9 rotate-45 rounded-xl bg-navy-blue" />
+        <div className="absolute right-24 top-12 size-18 rotate-45 rounded-3xl bg-black/10" />
         <div className="absolute bottom-8 right-0 h-32 w-64">
           <div className="absolute bottom-5 right-8 h-1 w-48 rotate-[-30deg] bg-navy-blue" />
           <div className="absolute bottom-14 right-16 h-1 w-32 rotate-[-30deg] bg-navy-blue" />

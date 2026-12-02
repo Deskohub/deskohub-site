@@ -122,11 +122,13 @@ mock.module("@deskohub/i18n/paraglide/messages", () => ({
 }));
 
 const { AccountSectionPathCheck, AccountSections, getAccountSectionMetadata } =
-  await import("./account-section-route");
+  await import("@/features/account/components/account-section-route");
 const { default: AccountLayout } = await import(
   "@/app/[locale]/(site)/(full-header)/account/layout"
 );
-const { AccountSignInRedirect } = await import("./account-sign-in-redirect");
+const { AccountSignInRedirect } = await import(
+  "@/features/account/components/account-sign-in-redirect"
+);
 
 const isProps = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
 

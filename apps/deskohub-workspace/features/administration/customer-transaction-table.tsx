@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { AdministrationLink as Link } from "./admin-link";
 import type { AdministrationCustomerTransaction } from "./administration.service";
 import { administrationHref } from "./administration-href";

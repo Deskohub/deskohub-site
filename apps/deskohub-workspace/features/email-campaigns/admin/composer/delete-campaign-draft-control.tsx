@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { CampaignOperationFailureCopy } from "../campaign-operation-failure";
 import { useCampaignOperation } from "../use-campaign-operation";
@@ -47,7 +47,7 @@ export function DeleteCampaignDraftControl({
       }}
       trigger={
         <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="h-4 w-4" aria-hidden />
+          <Trash2 className="size-4" aria-hidden />
           {m.emailCampaignsDraftDelete({}, { locale })}
         </Button>
       }

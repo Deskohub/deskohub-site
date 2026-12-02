@@ -10,7 +10,7 @@ import {
 import type { ReactNode } from "react";
 import { isLocale, type Locale } from "@/features/i18n";
 import { languageNames } from "@/features/i18n/language-labels";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

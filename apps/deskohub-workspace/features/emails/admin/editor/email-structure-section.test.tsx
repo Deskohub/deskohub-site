@@ -57,7 +57,7 @@ const answer = (body: typeof storedImage) =>
     Object.assign(async () => Response.json(body), { preconnect })
   );
 
-const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
 const { EmailEditorProvider } = await import("./email-editor-context");
 const { emailEditorFieldIds } = await import("./email-editor-field-ids");
 const { EmailStructureSection } = await import("./email-structure-section");

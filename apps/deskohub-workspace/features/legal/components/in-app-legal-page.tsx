@@ -31,22 +31,22 @@ export async function InAppLegalPage({
   }));
 
   return (
-    <main className="min-h-screen bg-[#f8f5ef] px-5 pt-4 pb-5 break-words text-navy-blue">
+    <main className="min-h-dvh bg-in-app-surface px-5 pt-4 pb-5 break-words text-navy-blue">
       <div className="mx-auto max-w-3xl">
         <div className="space-y-2 pt-2">
-          <h1 className="text-[1.625rem] leading-8 tracking-[-0.3px] [--font-heading-weight:700]">
+          <h1 className="text-in-app-title [--font-heading-weight:700]">
             {document.title}
           </h1>
-          <p className="text-xs font-medium text-[#4a5a72]">
+          <p className="text-xs font-medium text-in-app-muted">
             {m.legalPageLastUpdatedLabel({}, { locale })}: {document.updatedAt}
           </p>
           {document.translationNotice !== undefined && (
-            <p className="text-xs font-medium text-[#4a5a72]">
+            <p className="text-xs font-medium text-in-app-muted">
               {document.translationNotice}
             </p>
           )}
         </div>
-        <div className="mt-6 space-y-4 text-[0.9375rem] leading-[1.4375rem]">
+        <div className="mt-6 space-y-4 text-in-app-body">
           <p>{document.lead}</p>
           <LegalDocumentSections sections={sections} variant="in-app" />
         </div>

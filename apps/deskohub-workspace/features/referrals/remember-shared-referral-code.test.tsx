@@ -13,6 +13,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import { parseReferralCode } from "./client";
 import {
+  browserCookieJar,
   forgetSettledReferralCode,
   referralCodeCookieName,
 } from "./referral-code-cookie";
@@ -24,6 +25,15 @@ const rememberedCode = () =>
     .map((cookie) => cookie.trim())
     .find((cookie) => cookie.startsWith(`${referralCodeCookieName}=`))
     ?.slice(referralCodeCookieName.length + 1);
+
+const rememberCode = (code: string) =>
+  browserCookieJar.set(referralCodeCookieName, code, {
+    path: "/",
+    sameSite: "lax",
+    secure: false,
+    maxAge: 3600,
+    httpOnly: false,
+  });
 
 const openPage = (url: string, prerendering = false) => {
   window.happyDOM.setURL(url);
@@ -41,6 +51,7 @@ describe("RememberSharedReferralCode", () => {
   });
   afterEach(() => {
     cleanup();
+    // biome-ignore lint/suspicious/noDocumentCookie: happy-dom ignores Max-Age=0, so only an expired date clears the cookie between tests.
     document.cookie = `${referralCodeCookieName}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
     Reflect.deleteProperty(document, "prerendering");
     window.happyDOM.setURL(originalUrl);
@@ -52,12 +63,12 @@ describe("RememberSharedReferralCode", () => {
     if (settled === undefined) throw new Error("Expected a fixture referral");
     openPage("https://deskohub.test/en-US/reservation/cowork");
 
-    document.cookie = `${referralCodeCookieName}=RFL12345; Path=/`;
-    document.cookie = `${referralCodeCookieName}=RFL67890; Path=/`;
+    rememberCode("RFL12345");
+    rememberCode("RFL67890");
     forgetSettledReferralCode(settled);
     expect(rememberedCode()).toBe("RFL67890");
 
-    document.cookie = `${referralCodeCookieName}=rfl12345; Path=/`;
+    rememberCode("rfl12345");
     forgetSettledReferralCode(settled);
     expect(parseReferralCode(rememberedCode())).toBeUndefined();
   });
@@ -71,7 +82,7 @@ describe("RememberSharedReferralCode", () => {
   });
 
   test("keeps a code the browser already remembers", () => {
-    document.cookie = `${referralCodeCookieName}=RFLFIRST1; Path=/`;
+    rememberCode("RFLFIRST1");
     openPage("https://deskohub.test/en-US/account?ref=RFLSECOND");
 
     render(<RememberSharedReferralCode />);

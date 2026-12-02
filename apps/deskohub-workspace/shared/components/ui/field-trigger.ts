@@ -6,7 +6,7 @@ import { cva } from "class-variance-authority";
  * up in one form. Mark an empty field with `data-placeholder`.
  */
 const fieldTriggerVariants = cva(
-  "flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-[1.1rem] border bg-white px-4 py-3 text-left text-base text-navy-blue outline-none transition data-[placeholder]:text-navy-blue/55 focus-visible:ring-2 focus-visible:ring-burned-orange disabled:cursor-not-allowed disabled:opacity-50",
+  "flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-field border bg-white px-4 py-3 text-left text-base text-navy-blue outline-none transition data-[placeholder]:text-navy-blue/55 focus-visible:ring-2 focus-visible:ring-burned-orange disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {

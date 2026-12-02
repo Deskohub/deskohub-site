@@ -20,6 +20,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
 import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import { currencyCZK } from "@/shared/money/currencies";
 import {
   registerWorkspaceComponentTestEnv,
@@ -73,9 +74,9 @@ const Harness = ({
   return (
     <>
       <output data-testid="checkout">{JSON.stringify(checkout)}</output>
-      <button onClick={retry} type="button">
+      <UnstyledButton onClick={retry} type="button">
         Retry
-      </button>
+      </UnstyledButton>
       <output data-testid="one-hour">
         {JSON.stringify(prices.of(oneHour)?.amount ?? null)}
       </output>

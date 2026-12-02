@@ -11,7 +11,7 @@ registerWorkspaceComponentTestEnv();
 // React DOM and Radix detect the DOM when they load, so load them after it.
 const { cleanup, render } = await import("@testing-library/react");
 const { FormProvider, useForm } = await import("react-hook-form");
-const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
 const { EmailEditorProvider } = await import("./email-editor-context");
 const { EmailBlockValueSettings } = await import(
   "./email-block-value-settings"

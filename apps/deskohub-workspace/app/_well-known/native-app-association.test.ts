@@ -1,5 +1,5 @@
 // Bun skips dot directories when it collects tests, so the `.well-known`
-// routes are covered here, next to their handlers.
+// routes are covered here, in a private app folder Next.js does not route.
 
 import { describe, expect, mock, test } from "bun:test";
 import * as envModule from "@/env";

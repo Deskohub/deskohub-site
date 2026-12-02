@@ -529,8 +529,8 @@ function DryRunRows({
             {rows.map(({ key, row, name, detail, triggeredAt, sendAt }) => (
               <TableRow key={key}>
                 {replay && (
-                  <TableCell className="whitespace-nowrap">
-                    {triggeredAt}
+                  <TableCell>
+                    <span className="whitespace-nowrap">{triggeredAt}</span>
                   </TableCell>
                 )}
                 <TableCell>
@@ -539,8 +539,10 @@ function DryRunRows({
                 <TableCell>
                   <OutcomeCell flow={flow} locale={locale} row={row} />
                 </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {sendAt ?? <span className="text-navy-blue/40">—</span>}
+                <TableCell>
+                  <span className="whitespace-nowrap">
+                    {sendAt ?? <span className="text-navy-blue/40">—</span>}
+                  </span>
                 </TableCell>
               </TableRow>
             ))}
@@ -626,9 +628,11 @@ function RowFlag({
     <Tooltip
       contentClassName="max-w-xs"
       trigger={
-        <Badge className="cursor-help" tabIndex={0} variant="subtle">
-          {label}
-        </Badge>
+        <span className="cursor-help">
+          <Badge tabIndex={0} variant="subtle">
+            {label}
+          </Badge>
+        </span>
       }
     >
       {description}

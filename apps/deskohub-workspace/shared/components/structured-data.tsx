@@ -1,5 +1,5 @@
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type { StaticImageData } from "next/image";
-import type { Locale } from "@/features/i18n";
 import { getWorkspaceCanonicalUrl } from "@/shared/utils/site-constants";
 import {
   getLocalBusinessStructuredData,

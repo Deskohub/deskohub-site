@@ -9,7 +9,7 @@ import {
 import { Effect, Schema } from "effect";
 import { createRoot } from "react-dom/client";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { AutomationFlowBuilder } from "./automation-flow-builder";
 import type { AutomationFlowBuilderData } from "./automation-flow-page-data.server";
 

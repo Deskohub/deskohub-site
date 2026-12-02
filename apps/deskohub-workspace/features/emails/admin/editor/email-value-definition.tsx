@@ -5,13 +5,14 @@ import { useId, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
-import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
-import { Input } from "@/shared/components/ui/input";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
+import {
+  CompactInput,
+  CompactPickerTrigger,
+} from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
-import { cn } from "@/shared/utils";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type EmailDraftValueDefinition,
   type EmailDraftValueSource,
@@ -105,14 +106,14 @@ function EmailValueDefinitionHeader({
           {title}
         </h3>
         {kind && (
-          <Badge className="px-1.5 py-0 text-[11px]" variant="subtle">
+          <CompactBadge variant="subtle">
             {emailValueKindLabel(kind, locale)}
-          </Badge>
+          </CompactBadge>
         )}
         {!used && (
-          <Badge className="px-1.5 py-0 text-[11px]" variant="default">
+          <CompactBadge variant="default">
             {m.emailsEditorValuesUnused({}, { locale })}
-          </Badge>
+          </CompactBadge>
         )}
       </div>
       <div className="flex items-center gap-1">
@@ -171,11 +172,12 @@ function EmailValueNameField({
       <Label htmlFor={nameId}>
         {m.emailsEditorValuesNameLabel({}, { locale })}
       </Label>
-      <Input
+      <CompactInput
         id={nameId}
         autoComplete="off"
         spellCheck={false}
-        className="h-9 min-h-9 max-w-sm rounded-md px-3 py-1.5 font-mono text-sm"
+        className="max-w-sm"
+        font="mono"
         variant={nameProblems.invalid ? "error" : "default"}
         value={name ?? ""}
         onChange={(event) => {
@@ -221,19 +223,14 @@ function EmailValueCustomerPath({
         onSelect={onSelect}
         triggerRole="combobox"
         trigger={
-          <button
+          <CompactPickerTrigger
             id={pathId}
-            type="button"
-            className={cn(
-              fieldTriggerVariants({
-                variant: pathProblems.invalid ? "error" : "default",
-              }),
-              "min-h-9 w-auto min-w-56 max-w-full justify-between rounded-md px-3 py-1.5 text-sm"
-            )}
+            className="w-auto min-w-56 max-w-full"
+            variant={pathProblems.invalid ? "error" : "default"}
             data-placeholder={path?.length ? undefined : ""}
             {...pathProblems.controlProps}
           >
-            <span className="min-w-0 truncate font-mono text-[13px]">
+            <span className="min-w-0 truncate font-mono text-code">
               {path?.length
                 ? emailCustomerFieldPathLabel(path)
                 : m.emailsEditorValuesPathChoose({}, { locale })}
@@ -242,7 +239,7 @@ function EmailValueCustomerPath({
               className="size-4 shrink-0 text-navy-blue/60"
               aria-hidden
             />
-          </button>
+          </CompactPickerTrigger>
         }
       />
       <EmailFieldProblems fieldId={pathId} />
@@ -454,10 +451,9 @@ function EmailValueFallbackInput({
           { locale }
         )}
       </Label>
-      <Input
+      <CompactInput
         id={id}
         lang={language}
-        className="h-9 min-h-9 rounded-md px-3 py-1.5 text-sm"
         variant={invalid ? "error" : "default"}
         value={value}
         onChange={(event) => onChange(event.target.value)}

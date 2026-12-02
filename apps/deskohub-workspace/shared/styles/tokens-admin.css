@@ -1,0 +1,129 @@
+/* Design tokens for administration and customer self-service features:
+   feedback roles, type steps, surfaces and the pass products. */
+@theme inline {
+  --color-admin-danger: var(--color-red-700);
+  --color-admin-danger-strong: var(--color-red-800);
+  --color-danger-subtle: var(--color-red-100);
+  /* Destructive text actions, matching the Button danger tone. */
+  --color-danger-action: var(--color-rose-700);
+  --color-danger-action-strong: var(--color-rose-800);
+  --color-admin-success: var(--color-emerald-800);
+  --color-success-subtle: var(--color-emerald-50);
+  --text-admin-2xs: 0.6875rem;
+
+  /* In-app legal pages match the mobile app's native screens. */
+  --color-in-app-surface: #f8f5ef;
+  --color-in-app-muted: #4a5a72;
+  --text-in-app-title: 1.625rem;
+  --text-in-app-title--line-height: 2rem;
+  --text-in-app-title--letter-spacing: -0.3px;
+  --text-in-app-body: 0.9375rem;
+  --text-in-app-body--line-height: 1.4375rem;
+
+  /* The glass panel of checkout follow-up pages. */
+  --text-flow-title: 1.75rem;
+
+  /* A floating card on account pages. */
+
+  /* Form fields share the Input primitive's corner. */
+
+  /* Administration shell, AI assistant surfaces and the team page. */
+  /* Administration shell */
+  --color-admin-canvas: #f6f6f3;
+  --color-table-detail: #fafafd;
+  --text-admin-eyebrow: 0.68rem;
+  --spacing-timeline-rail: 0.59rem;
+  --text-calendar-axis: 0.5rem;
+  --text-calendar-axis-wide: 0.625rem;
+
+  /* Status roles */
+  --color-danger-muted: var(--color-red-200);
+
+  /* AI assistant booking surfaces */
+  --color-admin-paper: #fbf8f3;
+  --color-paper-tile: #f3f1ec;
+  --text-body-compact: 0.9375rem;
+  --text-agent-tile: 0.8125rem;
+  --text-body-relaxed: 1.0625rem;
+  --radius-agent-banner: 1.875rem;
+  --radius-agent-banner-wide: 2.125rem;
+  --radius-agent-tile: 0.875rem;
+  --radius-paper-dialog: 1.375rem;
+
+  /* Team page */
+  --drop-shadow-founder-name: 0 2px 4px rgba(0, 2, 79, 0.9);
+  --shadow-founder-photo: 0 16px 32px -18px rgba(0, 2, 79, 0.72);
+  --shadow-founder-badge: 0 2px 4px rgba(221, 72, 10, 0.38);
+  --shadow-glass-panel: 0 20px 40px -28px rgba(0, 0, 0, 0.5);
+  --radius-glass-panel: 1.5rem;
+  --radius-team-ornament: 4rem;
+  --color-team-glow-amber: rgba(236, 164, 35, 0.22);
+  --color-team-glow-mint: rgba(0, 223, 153, 0.18);
+  --color-founder-photo-from: #00024f;
+  --color-founder-photo-to: #1a1c71;
+
+  /* Email campaign editor. */
+  --text-eyebrow: 0.7rem;
+  --tracking-eyebrow: 0.12em;
+  --tracking-code: 0.2em;
+  --text-editor: 15px;
+  --color-admin-paper-muted: #fbfaf7;
+  --color-admin-danger-surface: var(--color-red-50);
+  --color-danger-ink: var(--color-red-900);
+  --color-success-accent: var(--color-emerald-700);
+  --color-success-indicator: var(--color-emerald-600);
+
+  /* Email editor. */
+  --text-code: 0.8125rem;
+
+  /* Pass products: the Entry pack ticket, the Unlimited pass card and their pages. */
+  --color-pass-focus: #a3f0d6;
+  --color-pass-divider: #777caf;
+
+  --color-pass-entry-ink: #6a270e;
+  --color-pass-entry-detail: #793f25;
+  --color-pass-entry-edge: #d4a17d;
+  --color-pass-entry-seam: #ae6e4c;
+  --color-pass-entry-mark-seam: #aa643c;
+  --color-pass-entry-watermark: #ead8c6;
+  --color-pass-entry-watermark-stub: #1b100a;
+
+  --color-pass-unlimited-base: #761730;
+  --color-pass-unlimited-border: #b06c7d;
+  --color-pass-unlimited-ink: #fff6f8;
+  --color-pass-unlimited-subtle: #fae8ee;
+  --color-pass-unlimited-footer: #ffdae6;
+  --color-pass-unlimited-expiry: #eadce0;
+  --color-pass-unlimited-line: #f5c0d050;
+  --color-pass-unlimited-mark: #fff2f5;
+  --color-pass-unlimited-photo: #f3b8c8;
+  --color-pass-unlimited-photo-border: #efb5cb73;
+  --color-pass-unlimited-photo-stripe: #ffccdc20;
+  --color-pass-unlimited-photo-glow-start: #f3b8c848;
+  --color-pass-unlimited-photo-glow-end: #e5a2c024;
+  --color-pass-foil-start: #ffc2cc;
+  --color-pass-foil-mid: #d999bf;
+  --color-pass-foil-end: #f3d9c6;
+
+  --radius-admin-panel: 2.25rem;
+  --radius-pass-ticket: 10px;
+  --radius-pass-ticket-edge: 11px;
+
+  --shadow-panel-float: 0 44px 140px -54px rgba(0, 2, 79, 0.62);
+  --shadow-pass-unlimited: 0 3px 8px #060a3a22;
+  --drop-shadow-pass-ticket: 0 3px 3px #65371b10;
+
+  --text-pass-hero: 1.75rem;
+  --text-pass-eyebrow: 0.65rem;
+  --text-pass-title: 1.84rem;
+  --text-pass-title-medium: 1.65rem;
+  --text-pass-title-compact: 1.62rem;
+  --text-pass-title-small: 1.4rem;
+  --text-pass-sizes: 1.28rem;
+  --text-pass-sizes-compact: 1.11rem;
+  --text-pass-detail: 0.92rem;
+  --text-pass-action: 0.82rem;
+  --text-pass-fine: 0.74rem;
+  --text-pass-caption: 0.73rem;
+  --text-pass-fine-compact: 0.67rem;
+}

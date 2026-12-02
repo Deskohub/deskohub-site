@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Card, CardContent } from "@/shared/components/ui/card";
 import { cn } from "@/shared/utils";
 
 type ReservationFormCardProps = {
@@ -16,20 +15,22 @@ export function ReservationFormCard({
   sale,
 }: ReservationFormCardProps) {
   return (
-    <Card
+    // A plain surface rather than PanelCard: the sale state adds a glowing
+    // border and ring that no card variant carries. A labelled section is a
+    // region landmark.
+    <section
       aria-busy={busy}
       aria-label={ariaLabel}
       className={cn(
-        "relative overflow-hidden rounded-4xl border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm",
+        "relative overflow-hidden rounded-4xl border border-white/55 bg-white/94 text-navy-blue shadow-panel-lg backdrop-blur-sm",
         sale &&
-          "glow-border glow-border-purple-300 glow-border-count-1 glow-border-duration-5000 border-purple-300/60 ring-4 ring-purple-500/10"
+          "glow-border glow-border-sale-border glow-border-count-1 glow-border-duration-5000 border-sale-border/60 ring-4 ring-sale-ring/10"
       )}
       data-reservation-sale={sale ? "active" : undefined}
-      role={ariaLabel ? "region" : undefined}
     >
       <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-sunset-yellow/80 to-transparent" />
       {sale}
-      <CardContent className="pt-6">{children}</CardContent>
-    </Card>
+      <div className="p-6">{children}</div>
+    </section>
   );
 }

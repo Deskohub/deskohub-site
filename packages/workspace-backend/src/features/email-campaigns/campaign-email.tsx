@@ -123,7 +123,7 @@ const renderCampaign = (
       body={
         <>
           {input.confirmationCode && (
-            <Text className="m-0 mb-4 rounded-[8px] border border-[#ffd166] border-solid bg-[#fff8e1] px-4 py-3 text-[14px] leading-[20px] text-[#1c1f3b]">
+            <Text className="m-0 mb-4 rounded-notice border border-notice-border border-solid bg-notice px-4 py-3 text-ink-strong text-sm">
               {m.emailCampaignTestNotice(
                 { code: input.confirmationCode },
                 { locale: input.locale }

@@ -1,0 +1,48 @@
+/* Surfaces, text tones and elevations the public site's pages share. Pages
+   use these names instead of arbitrary hex, rgba and shadow values. */
+@theme inline {
+  --color-page-warm: #f4f1ea;
+  --color-page-stone: #f4f3ef;
+  --color-page-sand: #fbf8f3;
+  --color-site-ink-muted: #64748b;
+  --color-border-subtle: #dfe4ec;
+  --color-tile-peach: #f8efe3;
+  --color-tile-cream: #fff9ef;
+  --color-border-warm: #e6ded2;
+  --color-site-accent-ink: #006b55;
+  --color-preview-backdrop: var(--color-gray-500);
+
+  --radius-tile: 1.35rem;
+
+  --text-md: 1.0625rem;
+  --text-site-section-title: 2.2rem;
+
+  --shadow-panel-lg: 0 44px 140px -54px rgba(0, 2, 79, 0.62);
+  --shadow-panel-md: 0 32px 100px -48px rgba(0, 2, 79, 0.55);
+  --shadow-panel: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
+  --shadow-panel-sm: 0 24px 70px -50px rgba(0, 2, 79, 0.72);
+  --shadow-panel-frosted: 0 40px 120px -52px rgba(0, 2, 79, 0.55);
+  --shadow-panel-xs: 0 18px 60px -46px rgba(0, 2, 79, 0.7);
+}
+
+/* Sunset glow top left, aquamarine glow bottom right. */
+@utility bg-site-glow {
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(236, 164, 35, 0.22), transparent 34%),
+    radial-gradient(circle at 85% 75%, rgba(0, 223, 153, 0.12), transparent 30%);
+}
+
+/* Softer variant pinned to the top left and right edge. */
+@utility bg-site-glow-soft {
+  background-image:
+    radial-gradient(circle at 8% 8%, rgba(236, 164, 35, 0.19), transparent 31%),
+    radial-gradient(circle at 92% 40%, rgba(0, 223, 153, 0.11), transparent 28%);
+}
+
+/* Gallery page: sunset and chilean-fire glows over a warm fade. */
+@utility bg-gallery-glow {
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(236, 164, 35, 0.22), transparent 30%),
+    radial-gradient(circle at 88% 18%, rgba(221, 72, 10, 0.16), transparent 28%),
+    linear-gradient(180deg, var(--color-page-warm) 0%, #ffffff 48%, var(--color-page-warm) 100%);
+}

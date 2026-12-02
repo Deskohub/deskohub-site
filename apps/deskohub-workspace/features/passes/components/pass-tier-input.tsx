@@ -91,7 +91,7 @@ export function PassTierInput({
                 <Image
                   alt=""
                   src={artwork[option]}
-                  className="h-full w-full object-cover object-right-top"
+                  className="size-full object-cover object-right-top"
                 />
               }
             >

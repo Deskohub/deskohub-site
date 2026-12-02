@@ -3,6 +3,10 @@ import { cn } from "@/shared/utils";
 
 type UnstyledButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly ref?: React.Ref<HTMLButtonElement>;
+  /** `round` clips the hit area, and its focus outline, to a circle. */
+  readonly shape?: "default" | "round";
+  /** `light` draws the focus outline in white for dark backgrounds. */
+  readonly focusTone?: "default" | "light";
 };
 
 /**
@@ -13,6 +17,8 @@ type UnstyledButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
  */
 function UnstyledButton({
   className,
+  focusTone = "default",
+  shape = "default",
   type = "button",
   ...props
 }: UnstyledButtonProps) {
@@ -20,6 +26,8 @@ function UnstyledButton({
     <button
       className={cn(
         "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burned-orange disabled:cursor-not-allowed",
+        shape === "round" && "rounded-full",
+        focusTone === "light" && "focus-visible:outline-white",
         className
       )}
       type={type}

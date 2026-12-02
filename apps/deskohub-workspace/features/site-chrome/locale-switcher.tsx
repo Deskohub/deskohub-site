@@ -205,15 +205,11 @@ function LanguageMenuWithLinks({
             </>
           );
           return isCurrent ? (
-            <DropdownMenuItem
-              key={locale}
-              aria-current="true"
-              className="font-semibold"
-            >
+            <DropdownMenuItem key={locale} aria-current="true">
               {label}
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem key={locale} asChild className="cursor-pointer">
+            <DropdownMenuItem key={locale} asChild>
               <a
                 href={getLocaleHref(locale)}
                 hrefLang={locale}

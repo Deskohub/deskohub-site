@@ -19,18 +19,20 @@ import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
+import {
+  CompactInput,
+  CompactPickerTrigger,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
-import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
-import { Input } from "@/shared/components/ui/input";
 import {
   SearchablePicker,
   SearchablePickerItem,
@@ -40,10 +42,9 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
-import { cn } from "@/shared/utils";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type AudienceFilterHolder,
   canHoldCampaignSource,
@@ -71,8 +72,6 @@ import {
   ConditionText,
   type ControlProps,
   CountComparisonControl,
-  compactInputClassName,
-  compactSelectClassName,
   countComparisonError,
   FieldError,
   type FieldErrorLookup,
@@ -173,7 +172,7 @@ function DatePeriodControl({
     countLabel: string
   ) => (
     <span className="inline-flex items-center gap-1.5">
-      <Input
+      <CompactInput
         type="number"
         inputMode="numeric"
         min={1}
@@ -188,7 +187,7 @@ function DatePeriodControl({
         aria-label={countLabel}
         {...fieldErrorAttributes(errorId, errorAt("count") !== undefined)}
         variant={errorAt("count") ? "error" : "default"}
-        className={cn(compactInputClassName, "w-20")}
+        className="w-20"
       />
       <Select
         value={period.unit}
@@ -196,14 +195,13 @@ function DatePeriodControl({
           if (isDatePeriodUnit(unit)) onChange({ ...period, unit });
         }}
       >
-        <SelectTrigger
+        <CompactSelectTrigger
           aria-label={m.emailCampaignsAudiencePeriodUnitLabel(subject, {
             locale,
           })}
-          className={compactSelectClassName}
         >
           <SelectValue />
-        </SelectTrigger>
+        </CompactSelectTrigger>
         <SelectContent>
           {Object.keys(datePeriodUnits)
             .filter(isDatePeriodUnit)
@@ -223,7 +221,7 @@ function DatePeriodControl({
     update: (date: string) => DatePeriod,
     bounds: { readonly min?: string; readonly max?: string } = {}
   ) => (
-    <Input
+    <CompactInput
       type="date"
       value={date}
       {...bounds}
@@ -234,7 +232,7 @@ function DatePeriodControl({
         errorAt(field) !== undefined || errorAt("") !== undefined
       )}
       variant={errorAt(field) || errorAt("") ? "error" : "default"}
-      className={cn(compactInputClassName, "w-40 max-w-full")}
+      className="w-40 max-w-full"
     />
   );
 
@@ -248,12 +246,11 @@ function DatePeriodControl({
           }
         }}
       >
-        <SelectTrigger
+        <CompactSelectTrigger
           aria-label={m.emailCampaignsAudiencePeriodLabel(subject, { locale })}
-          className={compactSelectClassName}
         >
           <SelectValue />
-        </SelectTrigger>
+        </CompactSelectTrigger>
         <SelectContent>
           {kinds.map((kind) => (
             <SelectItem key={kind} value={kind}>
@@ -286,15 +283,14 @@ function DatePeriodControl({
               if (next) onChange({ ...value, side: next });
             }}
           >
-            <SelectTrigger
+            <CompactSelectTrigger
               aria-label={m.emailAutomationFlowPeriodTriggerWindowSideLabel(
                 subject,
                 { locale }
               )}
-              className={compactSelectClassName}
             >
               <SelectValue />
-            </SelectTrigger>
+            </CompactSelectTrigger>
             <SelectContent>
               {triggerWindowSides.map((side) => (
                 <SelectItem key={side} value={side}>
@@ -407,16 +403,13 @@ function ChoiceParamControl({
     )),
     Match.when("select", () => (
       <Select value={chosen ?? absentValue} onValueChange={pick}>
-        <SelectTrigger
+        <CompactSelectTrigger
           aria-label={label}
-          className={cn(
-            compactSelectClassName,
-            invalid && "border-burned-orange"
-          )}
+          variant={invalid ? "error" : "default"}
           {...fieldErrorAttributes(errorId, invalid)}
         >
           <SelectValue />
-        </SelectTrigger>
+        </CompactSelectTrigger>
         <SelectContent>
           {param.absent && (
             <SelectItem value={absentValue}>{wording?.absent ?? ""}</SelectItem>
@@ -490,15 +483,7 @@ function CampaignSourceControl({
       }
       triggerRole="combobox"
       trigger={
-        <button
-          type="button"
-          aria-label={wording.label}
-          className={cn(
-            fieldTriggerVariants(),
-            compactSelectClassName,
-            "max-w-72 justify-between"
-          )}
-        >
+        <CompactPickerTrigger aria-label={wording.label} className="max-w-72">
           <span className="min-w-0 truncate">
             {value?._tag === "This"
               ? thisCampaign
@@ -509,7 +494,7 @@ function CampaignSourceControl({
             className="size-4 shrink-0 text-navy-blue/60"
             aria-hidden
           />
-        </button>
+        </CompactPickerTrigger>
       }
     >
       <SearchablePickerItem label={wording.absent} value={absentValue}>
@@ -755,15 +740,14 @@ export function DateConditionControls({
             }
           }}
         >
-          <SelectTrigger
+          <CompactSelectTrigger
             aria-label={m.emailCampaignsAudienceDateConditionLabel(
               { subject: label },
               { locale }
             )}
-            className={compactSelectClassName}
           >
             <SelectValue />
-          </SelectTrigger>
+          </CompactSelectTrigger>
           <SelectContent>
             {dateOperatorKeys.map((operator) => (
               <SelectItem key={operator} value={operator}>
@@ -829,7 +813,7 @@ function ValueEntry({
         onRemove={(value) => onChange(values.filter((v) => v !== value))}
         removeLabel={wording.remove}
       />
-      <Input
+      <CompactInput
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -843,7 +827,7 @@ function ValueEntry({
         aria-label={wording.add}
         {...fieldErrorAttributes(errorId, invalid)}
         variant={invalid ? "error" : "default"}
-        className={cn(compactInputClassName, "w-44 max-w-full")}
+        className="w-44 max-w-full"
       />
     </>
   );
@@ -889,7 +873,7 @@ function LookupPicker({
             aria-describedby={invalid ? errorId : undefined}
           >
             {wording.choose}
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+            <ChevronDown className="size-3.5" aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">

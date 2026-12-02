@@ -1,11 +1,12 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { baseLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { bindDrag } from "@ui-sdk/core";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import * as React from "react";
-import { baseLocale, type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
 

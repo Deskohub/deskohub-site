@@ -70,7 +70,7 @@ export function DisconnectCustomerAgentDialog({
         </DialogHeader>
         <div
           aria-live="assertive"
-          className="mt-4 min-h-5 text-sm text-red-700"
+          className="mt-4 min-h-5 text-sm text-account-danger"
         >
           {failed && m.accountAssistantDisconnectFailed({}, { locale })}
         </div>

@@ -1,3 +1,4 @@
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import "@/shared/polyfills/temporal";
 
 import {
@@ -77,9 +78,9 @@ mock.module(
   "@/features/withdrawal/components/reservation-withdrawal-link",
   () => ({
     ReservationWithdrawalLink: () => (
-      <button type="button">
+      <UnstyledButton type="button">
         {m.reservationWithdrawalAction({}, { locale: "en-US" })}
-      </button>
+      </UnstyledButton>
     ),
   })
 );

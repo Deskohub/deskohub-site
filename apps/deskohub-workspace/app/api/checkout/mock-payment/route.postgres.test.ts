@@ -13,23 +13,24 @@ import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { GET, POST } from "@/app/api/checkout/mock-payment/route";
+
 import type { WorkspaceDatabase } from "@/db/database.service";
 import { mockPaymentSessions } from "@/db/schema/mock-payment-sessions";
+import {
+  readMockHostedPaymentPage,
+  submitMockHostedPaymentDecision,
+} from "@/features/checkout/backend/payment/mock-hosted-payment-route.server";
+import {
+  authorizeMockPaymentSession,
+  makeMockPaymentProvider,
+} from "@/features/checkout/backend/payment/mock-payment-provider";
+import type { PaymentSessionInput } from "@/features/checkout/backend/payment/payment-provider";
 import {
   resetDeploymentConfig,
   setDeploymentConfig,
 } from "@/shared/testing/deployment-config.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  readMockHostedPaymentPage,
-  submitMockHostedPaymentDecision,
-} from "./mock-hosted-payment-route.server";
-import {
-  authorizeMockPaymentSession,
-  makeMockPaymentProvider,
-} from "./mock-payment-provider";
-import type { PaymentSessionInput } from "./payment-provider";
+import { GET, POST } from "./route";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "mock_payment_provider"

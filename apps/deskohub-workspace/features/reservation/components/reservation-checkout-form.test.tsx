@@ -9,6 +9,7 @@ import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
+import { Input } from "@/shared/components/ui/input";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { workspaceRouterRefresh } from "@/shared/testing/workspace-component-module-mocks";
 import {
@@ -196,7 +197,7 @@ function Harness({
       selectionSummary={selectionSummary}
       selection={{ kind: "cowork", fromSearchParams }}
     >
-      <input
+      <Input
         aria-label="Reservation date"
         {...form.register("date", { required: "Pick a date" })}
       />

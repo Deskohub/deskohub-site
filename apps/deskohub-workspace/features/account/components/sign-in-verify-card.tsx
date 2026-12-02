@@ -18,6 +18,7 @@ import {
 } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import { leaveDocument } from "@/shared/browser/document-navigation";
+import { ShapedSkeleton } from "@/shared/components/ui/shaped-skeleton";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { parseSameOriginPath } from "@/shared/utils/same-origin-path";
 
@@ -94,9 +95,9 @@ export function SignInVerifyCard({
           className="space-y-5"
           role="status"
         >
-          <Skeleton className="h-10 w-4/5 rounded-2xl" />
+          <ShapedSkeleton className="h-10 w-4/5" shape="panel" />
           <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-13 w-full rounded-xl" />
+          <ShapedSkeleton className="h-13 w-full" shape="control" />
         </div>
       </AuthCard>
     );

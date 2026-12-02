@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { m } from "@/features/i18n";
+import { Input } from "@/shared/components/ui/input";
 import {
   UnsavedChangesProvider,
   useUnsavedChanges,
@@ -41,7 +42,7 @@ function DirtyForm() {
     message: "Leave this form?",
   });
   return (
-    <input
+    <Input
       aria-label="Dirty form"
       value={draft}
       onChange={(event) => setDraft(event.currentTarget.value)}

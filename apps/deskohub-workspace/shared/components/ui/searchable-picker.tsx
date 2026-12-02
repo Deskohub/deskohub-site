@@ -94,7 +94,7 @@ export function SearchablePicker({
         align={align}
         anchor={anchor}
         className={cn(
-          "w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[1.5rem] border border-navy-blue/12 bg-white text-navy-blue shadow-[0_24px_80px_-36px_rgba(0,2,79,0.65)] outline-none",
+          "w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-3xl border border-navy-blue/12 bg-white text-navy-blue shadow-overlay outline-none",
           className
         )}
         sideOffset={8}

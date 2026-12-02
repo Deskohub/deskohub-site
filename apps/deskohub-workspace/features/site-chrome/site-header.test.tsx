@@ -16,7 +16,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentProps, ReactNode } from "react";
-import type { SiteHeaderAccountEntry } from "@/shared/components/site-header-config";
+import type { SiteHeaderAccountEntry } from "@/features/site-chrome/site-header-config";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

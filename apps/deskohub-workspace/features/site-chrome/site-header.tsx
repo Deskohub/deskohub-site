@@ -5,25 +5,26 @@ import { usePathname } from "next/navigation";
 import { Suspense, use, useState } from "react";
 import type { LocalePreferenceSaving } from "@/features/account/switch-locale";
 import type { Locale } from "@/features/i18n";
-import { GuardedLink as Link } from "@/shared/components/guarded-link";
-import { LanguageMenu } from "@/shared/components/locale-switcher";
+import { LanguageMenu } from "@/features/site-chrome/locale-switcher";
 import {
   AdministratorEntryButton,
   AdministratorEntryMenuButton,
-} from "@/shared/components/site-header-administrator-entry";
+} from "@/features/site-chrome/site-header-administrator-entry";
 import type {
   SiteHeaderAccountEntry,
   SiteHeaderAdministratorEntry,
-} from "@/shared/components/site-header-config";
+} from "@/features/site-chrome/site-header-config";
 import type {
   SiteHeaderLink,
   SiteHeaderMenuItem,
-} from "@/shared/components/site-header-links";
-import { SiteHeaderLogo } from "@/shared/components/site-header-logo";
+} from "@/features/site-chrome/site-header-links";
+import { SiteHeaderLogo } from "@/features/site-chrome/site-header-logo";
+import { GuardedLink as Link } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuHeaderTrigger,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
@@ -186,31 +187,19 @@ function NavigationGroupMenu({
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-sm uppercase tracking-[0.08em] transition-colors hover:text-sunset-yellow focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sunset-yellow xl:max-2xl:text-xs xl:max-2xl:normal-case xl:max-2xl:tracking-normal",
-            active ? "text-sunset-yellow" : "text-white/76"
-          )}
-        >
+        <DropdownMenuHeaderTrigger active={active}>
           <span>{label}</span>
           <ChevronDown className="size-3.5 shrink-0 opacity-75" aria-hidden />
-        </button>
+        </DropdownMenuHeaderTrigger>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         sideOffset={14}
-        className="min-w-48 border-white/12 bg-navy-blue/98 p-1.5 text-white backdrop-blur-md"
+        tone="header"
+        className="min-w-48"
       >
         {items.map((item) => (
-          <DropdownMenuItem
-            key={item.id}
-            asChild
-            className={cn(
-              "cursor-pointer rounded-md px-3 py-2 text-sm text-white/85 focus:bg-white/10 focus:text-sunset-yellow",
-              activeHref === item.href && "bg-white/8 text-sunset-yellow"
-            )}
-          >
+          <DropdownMenuItem key={item.id} asChild tone="header">
             <Link
               href={item.href}
               aria-current={activeHref === item.href ? "page" : undefined}
@@ -264,7 +253,7 @@ export function SiteHeader({
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 h-(--site-header-height) border-b border-white/10 bg-navy-blue/92 text-white backdrop-blur-md">
-      <div className="mx-auto flex h-full w-full max-w-[120rem] items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6 min-[1728px]:gap-6 min-[1728px]:px-8">
+      <div className="mx-auto flex size-full max-w-9xl items-center justify-between gap-3 px-3 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2 xl:px-4 2xl:gap-3 2xl:px-6 min-[1728px]:gap-6 min-[1728px]:px-8">
         <Link
           href={`/${currentLocale}`}
           aria-label="Deskohub Workspace"
@@ -344,9 +333,9 @@ export function SiteHeader({
             onClick={() => setMobileMenuOpen((open) => !open)}
           >
             {mobileMenuOpen ? (
-              <X className="h-5 w-5" />
+              <X className="size-5" />
             ) : (
-              <Menu className="h-5 w-5" />
+              <Menu className="size-5" />
             )}
           </Button>
         </div>

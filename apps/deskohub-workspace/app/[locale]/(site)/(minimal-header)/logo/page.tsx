@@ -25,7 +25,7 @@ export default async function LogoPage() {
   const locale = await getRequestLocale();
 
   return (
-    <main className="flex min-h-screen flex-col gap-8 bg-gray-500 pt-[calc(var(--site-header-height)+2rem)]">
+    <main className="flex min-h-dvh flex-col gap-8 bg-preview-backdrop pt-[calc(var(--site-header-height)+2rem)]">
       <h1 className="sr-only">{m.logoVariantsTitle({}, { locale })}</h1>
       <div className="flex gap-4 items-center justify-center">
         <Logo styling={{ color: "dark", variant: "small" }} width={SIZE} />

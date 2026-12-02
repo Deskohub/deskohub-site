@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { useEffect, useId, useMemo } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type {
   EmailDraftInlineParts,

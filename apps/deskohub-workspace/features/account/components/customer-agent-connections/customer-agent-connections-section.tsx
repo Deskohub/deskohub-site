@@ -61,7 +61,7 @@ export function CustomerAgentConnectionsSection({
 
         {connections === null && (
           <p
-            className="mt-5 rounded-xl border border-[#dfe4ec] px-4 py-5 text-sm leading-6 text-navy-blue/68"
+            className="mt-5 rounded-xl border border-line px-4 py-5 text-sm leading-6 text-navy-blue/68"
             id="account-assistants-unavailable"
           >
             {m.accountAssistantsUnavailable({}, { locale })}
@@ -70,7 +70,7 @@ export function CustomerAgentConnectionsSection({
         {connections !== null && connections.length > 0 && (
           <ul
             aria-labelledby="account-assistants-title"
-            className="mt-5 divide-y divide-[#e6ebf1] rounded-xl border border-[#dfe4ec]"
+            className="mt-5 divide-y divide-line-soft rounded-xl border border-line"
           >
             {connections.map((connection) => {
               const name =
@@ -86,7 +86,7 @@ export function CustomerAgentConnectionsSection({
                   data-assistant-connection-id={connection.id}
                   key={connection.id}
                 >
-                  <span className="hidden size-10 shrink-0 items-center justify-center rounded-xl bg-[#f4f3ef] text-navy-blue @xl:flex">
+                  <span className="hidden size-10 shrink-0 items-center justify-center rounded-xl bg-surface-sand text-navy-blue @xl:flex">
                     <Bot aria-hidden className="size-5" />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -118,7 +118,7 @@ export function CustomerAgentConnectionsSection({
                           >
                             <Check
                               aria-hidden
-                              className="mt-1 size-4 shrink-0 text-emerald-600"
+                              className="mt-1 size-4 shrink-0 text-account-success"
                             />
                             {describeCustomerAgentScope(scope, locale)}
                           </li>
@@ -168,10 +168,10 @@ export function CustomerAgentConnectionsSection({
         )}
         {connections?.length === 0 && (
           <div
-            className="mt-5 flex flex-col items-center rounded-xl border border-dashed border-[#cfd6e0] bg-[#fbfcfd] px-6 py-8 text-center"
+            className="mt-5 flex flex-col items-center rounded-xl border border-dashed border-line-dashed bg-surface-mist px-6 py-8 text-center"
             id="account-assistants-empty"
           >
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-burned-orange shadow-[0_12px_28px_-18px_rgba(0,2,79,0.45)]">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-burned-orange shadow-empty-state-icon">
               <Bot aria-hidden className="size-6" />
             </span>
             <p className="mt-4 font-semibold text-navy-blue">

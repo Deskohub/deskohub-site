@@ -35,10 +35,9 @@ function MagicLinkEmail({ locale, url, code }: MagicLinkEmailProps) {
       </WorkspaceEmailBody>
       <Section className="mt-6 text-center">
         <Link
-          className="inline-block rounded-full bg-aquamarine px-7 py-3 text-[14px] font-bold leading-[20px] text-navy no-underline"
+          className="inline-block rounded-full bg-aquamarine px-7 py-3 text-sm font-bold leading-5 text-navy no-underline"
           href={url}
           rel="noopener"
-          style={{ backgroundColor: "#00df99", color: "#00024f" }}
           target="_blank"
         >
           {m.accountMagicLinkEmailButton({}, { locale })}
@@ -46,21 +45,15 @@ function MagicLinkEmail({ locale, url, code }: MagicLinkEmailProps) {
       </Section>
       {code && (
         <Section className="mt-7 rounded-2xl bg-cream px-5 py-5 text-center">
-          <Text className="m-0 text-[14px] leading-[22px] text-[#373a59]">
+          <Text className="m-0 text-label text-ink">
             {m.accountMagicLinkEmailCodeIntro({}, { locale })}
           </Text>
           {/* Two inline halves read as "482 913" but keep the text line bare. */}
-          <Text
-            className="m-0 mt-2 text-[32px] font-bold leading-[40px] tracking-[6px] text-navy"
-            style={{
-              fontFamily:
-                "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
-            }}
-          >
+          <Text className="m-0 mt-2 font-bold font-mono text-navy text-otp tracking-otp">
             <span>{code.slice(0, 3)}</span>
-            <span style={{ marginLeft: "14px" }}>{code.slice(3)}</span>
+            <span className="ml-3.5">{code.slice(3)}</span>
           </Text>
-          <Text className="m-0 mt-2 text-[13px] leading-[20px] text-[#565975]">
+          <Text className="m-0 mt-2 text-caption text-ink-muted">
             {m.accountMagicLinkEmailCodeExpiry({}, { locale })}
           </Text>
         </Section>

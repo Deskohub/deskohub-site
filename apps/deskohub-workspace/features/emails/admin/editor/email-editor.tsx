@@ -3,13 +3,13 @@
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { isLocale, type Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@/shared/components/ui/tabs";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useEmailDraftForm } from "./email-draft-form";
 import { EmailEditorProvider, useEmailEditor } from "./email-editor-context";
 import {
@@ -124,7 +124,7 @@ function EmailLanguageTabs() {
                   <>
                     <span
                       aria-hidden
-                      className="rounded-full bg-burned-orange px-1.5 text-[11px] text-white leading-4"
+                      className="rounded-full bg-burned-orange px-1.5 text-admin-2xs text-white leading-4"
                     >
                       {count}
                     </span>

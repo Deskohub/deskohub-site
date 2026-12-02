@@ -2,8 +2,8 @@
 
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useEmailDraftForm } from "./email-draft-form";
 import {
   EmailFieldProblems,

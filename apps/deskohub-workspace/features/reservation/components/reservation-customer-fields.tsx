@@ -34,7 +34,7 @@ import {
   FormItem,
   FormMessage,
 } from "@/shared/components/ui/form";
-import { Input } from "@/shared/components/ui/input";
+import { ShapedInput } from "@/shared/components/ui/shaped-input";
 import { ReservationFormLabel } from "./reservation-form-label";
 
 /** The form-only fields every reservation form holds beside its schema's. */
@@ -276,7 +276,7 @@ function ReservationExistingCustomerCard({
   return (
     <section
       aria-labelledby="reservation-existing-customer-heading"
-      className="space-y-4 rounded-[1.4rem] border border-navy-blue/10 bg-navy-blue/2.5 p-4 sm:p-5"
+      className="space-y-4 rounded-tile border border-navy-blue/10 bg-navy-blue/2.5 p-4 sm:p-5"
     >
       <h3
         className="text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72"
@@ -384,7 +384,7 @@ function ReservationAccountUnavailable({
   return (
     <section
       aria-labelledby="reservation-account-unavailable-heading"
-      className="space-y-3 rounded-[1.4rem] border border-burned-orange/20 bg-burned-orange/8 p-4 sm:p-5"
+      className="space-y-3 rounded-tile border border-burned-orange/20 bg-burned-orange/8 p-4 sm:p-5"
       role="alert"
     >
       <h3
@@ -426,7 +426,7 @@ function ReservationAccountSupportRequired({
   return (
     <section
       aria-labelledby="reservation-account-support-heading"
-      className="space-y-3 rounded-[1.4rem] border border-burned-orange/20 bg-burned-orange/8 p-4 sm:p-5"
+      className="space-y-3 rounded-tile border border-burned-orange/20 bg-burned-orange/8 p-4 sm:p-5"
       role="alert"
     >
       <h3
@@ -543,12 +543,10 @@ function ReservationTextField({
         <FormItem>
           <ReservationFormLabel required>{label}</ReservationFormLabel>
           <FormControl>
-            <Input
+            <ShapedInput
               {...field}
               autoComplete={autoComplete}
-              className={
-                readOnly ? "bg-navy-blue/5 text-navy-blue/72" : undefined
-              }
+              tone={readOnly ? "muted" : "default"}
               placeholder={placeholder}
               readOnly={readOnly}
               type={type}

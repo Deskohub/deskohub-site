@@ -67,22 +67,22 @@ export function LegalScreen({
       {accountDataExportAvailable && (
         <section
           aria-labelledby={accountDataExportTitleId}
-          className="mt-8 min-w-0 border-t border-[#e5e9ef] pt-6"
+          className="mt-8 min-w-0 border-t border-line-faint pt-6"
         >
           <h3
-            className="break-words text-[18px] font-semibold leading-6 text-[#1f2d43]"
+            className="break-words text-lg font-semibold leading-6 text-ink-heading"
             id={accountDataExportTitleId}
           >
             {m.legalScreenExportTitle({}, { locale })}
           </h3>
-          <p className="mt-1 break-words text-base leading-6 text-[#586c88]">
+          <p className="mt-1 break-words text-base leading-6 text-account-ink-muted">
             {m.legalScreenExportDescription({}, { locale })}
           </p>
           <AccountDataExport
             href={getAccountDataExportPath(locale)}
             locale={locale}
           />
-          <p className="mt-4 break-words text-sm leading-5 text-[#586c88]">
+          <p className="mt-4 break-words text-sm leading-5 text-account-ink-muted">
             {m.legalScreenExportOmissions({}, { locale })}
           </p>
           <p className="mt-2 text-sm leading-5">

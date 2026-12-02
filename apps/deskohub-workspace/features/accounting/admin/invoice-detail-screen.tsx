@@ -81,7 +81,7 @@ async function InvoiceDetailContent({
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="overflow-hidden rounded-2xl border border-navy-blue/10 bg-white">
           <iframe
-            className="h-[75vh] min-h-[40rem] w-full"
+            className="h-[75vh] min-h-160 w-full"
             src={localizeAdministrationHref(invoice.pdfUrl, locale)}
             title={m.accountingInvoiceDetailPdfTitle(
               { invoiceNumber: invoice.invoiceNumber },

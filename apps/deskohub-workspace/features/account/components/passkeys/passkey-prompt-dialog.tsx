@@ -5,12 +5,9 @@ import { useState } from "react";
 import type { PasskeyCreationResult } from "@/features/account/passkeys";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
+import { Dialog, DialogHeader } from "@/shared/components/ui/dialog";
+import { DialogDisplayTitle } from "@/shared/components/ui/dialog-display-title";
+import { FlushDialogContent } from "@/shared/components/ui/flush-dialog-content";
 
 type PasskeyPromptDialogProps = {
   readonly locale: Locale;
@@ -60,21 +57,20 @@ export function PasskeyPromptDialog({
         if (!nextOpen && !creating) onDismiss();
       }}
     >
-      <DialogContent
+      <FlushDialogContent
         aria-describedby="passkey-prompt-points"
-        className="max-w-sm overflow-hidden p-0"
         locale={locale}
       >
-        <div className="flex justify-center bg-[radial-gradient(circle_at_30%_20%,rgba(236,164,35,0.28),transparent_55%),radial-gradient(circle_at_80%_90%,rgba(0,223,153,0.18),transparent_50%)] bg-[#f4f3ef] px-6 pt-8 pb-6">
-          <span className="flex size-16 items-center justify-center rounded-2xl bg-white text-burned-orange shadow-[0_18px_40px_-20px_rgba(0,2,79,0.5)]">
+        <div className="flex justify-center bg-(image:--gradient-passkey-glow) bg-surface-sand px-6 pt-8 pb-6">
+          <span className="flex size-16 items-center justify-center rounded-2xl bg-white text-burned-orange shadow-dialog-icon">
             <Fingerprint aria-hidden className="size-8" strokeWidth={1.75} />
           </span>
         </div>
         <div className="px-6 pt-5 pb-6">
           <DialogHeader>
-            <DialogTitle className="pr-0 text-center text-2xl">
+            <DialogDisplayTitle align="center">
               {m.accountPasskeyPromptTitle({}, { locale })}
-            </DialogTitle>
+            </DialogDisplayTitle>
           </DialogHeader>
           <ul
             className="mt-5 space-y-2 text-sm leading-5 text-navy-blue/78"
@@ -93,7 +89,10 @@ export function PasskeyPromptDialog({
               </li>
             ))}
           </ul>
-          <div aria-live="polite" className="mt-4 min-h-5 text-sm text-red-700">
+          <div
+            aria-live="polite"
+            className="mt-4 min-h-5 text-sm text-account-danger"
+          >
             {failed && m.accountPasskeyCreateFailed({}, { locale })}
           </div>
           <div className="mt-2 flex flex-col gap-2">
@@ -124,7 +123,7 @@ export function PasskeyPromptDialog({
             {m.accountPasskeyPromptLater({}, { locale })}
           </p>
         </div>
-      </DialogContent>
+      </FlushDialogContent>
     </Dialog>
   );
 }

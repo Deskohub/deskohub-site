@@ -1,0 +1,93 @@
+/* Tokens for the landing page, contact, office, gallery and install-guide
+   surfaces, on top of site-surface-theme.css. */
+@theme {
+  /* The middle of the night-blue page gradient, behind focus-ring offsets. */
+  --color-night-blue: #0d1258;
+
+  --radius-site-panel: 1.25rem;
+  --radius-5xl: 2.5rem;
+
+  --text-footnote: 0.8125rem;
+  --text-callout: 0.9375rem;
+
+  --shadow-float: 0 12px 32px -18px rgb(0 2 79 / 0.7);
+  --shadow-sheet: 0 18px 40px -12px rgb(0 2 79 / 0.6);
+  --shadow-install-bar: 0 0 0 1px #e4dfd5, 0 12px 28px -10px rgb(0 2 79 / 0.45);
+  --shadow-burned-orange-glow: 0 20px 80px -20px rgb(221 72 10 / 0.95);
+
+  --drop-shadow-banner: 0 30px 45px rgb(0 2 79 / 0.42);
+  --drop-shadow-pointer: 0 2px 4px rgb(0 0 0 / 0.35);
+
+  /* Leaflet's own attribution colours, kept on the map credit. */
+  --color-map-credit: #333333;
+  --color-map-credit-link: #0078a8;
+
+  /* The install guide's pictures draw iOS and Chrome controls in the
+     colours those browsers use, so visitors recognise what to tap. */
+  --color-install-pointer: #ffc86b;
+  --color-ios-surface: #f2f2f7;
+  --color-ios-label: #1c1c1e;
+  --color-ios-secondary: #8e8e93;
+  --color-ios-tertiary: #c7c7cc;
+  --color-ios-fill: #e5e5ea;
+  --color-ios-blue: #007aff;
+  --color-chrome-label: #1f1f1f;
+  --color-chrome-grey: #5f6368;
+  --color-chrome-blue: #1a73e8;
+  --radius-ios-row: 10px;
+  --radius-ios-sheet: 14px;
+  --radius-ios-chip: 18px;
+  --radius-ios-tap: 22px;
+  --shadow-ios-control: 0 1px 4px rgb(0 0 0 / 0.14);
+  --shadow-ios-tap-ring: 0 0 0 2.5px #e2570f, 0 0 0 7px rgb(226 87 15 / 0.18);
+}
+
+@utility bg-hero-vignette {
+  background-image: radial-gradient(
+    circle at bottom center,
+    rgb(0 2 79 / 0.2) 20%,
+    rgb(0 2 79 / 0.8) 50%,
+    rgb(0 2 79 / 0.8) 100%
+  );
+}
+
+@utility bg-hero-glow {
+  background-image:
+    radial-gradient(circle at 16% 18%, rgb(255 255 255 / 0.08), transparent 22%),
+    radial-gradient(circle at 88% 20%, rgb(236 164 35 / 0.34), transparent 18%),
+    radial-gradient(circle at 64% 80%, rgb(221 72 10 / 0.22), transparent 22%);
+}
+
+@utility bg-location-separator {
+  background-image: linear-gradient(to right, #ff9222, #fc8c18);
+}
+
+/* Fades the map under the location card: from the top on a phone, from the
+   left on a wide screen. */
+@utility bg-location-scrim {
+  background-image: linear-gradient(
+    180deg,
+    rgb(244 241 234 / 0.8) 0%,
+    rgb(244 241 234 / 0.84) 36%,
+    rgb(244 241 234 / 0.14) 78%,
+    rgb(244 241 234 / 0) 100%
+  );
+}
+
+@utility bg-location-scrim-wide {
+  background-image: linear-gradient(
+    90deg,
+    rgb(244 241 234 / 0.96) 0%,
+    rgb(244 241 234 / 0.82) 38%,
+    transparent 75%
+  );
+}
+
+@utility bg-photo-tint {
+  background-image: linear-gradient(
+    135deg,
+    rgb(0 2 79 / 0.18),
+    transparent 42%,
+    rgb(245 125 0 / 0.18)
+  );
+}

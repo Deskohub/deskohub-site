@@ -7,7 +7,7 @@ import {
 import type { ReactNode } from "react";
 import { FormProvider, type UseFormReturn, useForm } from "react-hook-form";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import type { EmailDraftFormValues } from "./email-draft-form";
 import { EmailEditorProvider } from "./email-editor-context";
 

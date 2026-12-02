@@ -2,8 +2,8 @@
 
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { type ReactNode, Suspense, use } from "react";
+import type { SiteHeaderAdministratorEntry } from "@/features/site-chrome/site-header-config";
 import { GuardedLink as Link } from "@/shared/components/guarded-link";
-import type { SiteHeaderAdministratorEntry } from "@/shared/components/site-header-config";
 import { Button } from "@/shared/components/ui/button";
 
 type AdministratorEntryProps = {

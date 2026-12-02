@@ -66,7 +66,7 @@ const buttonClasses = cva(
           "border bg-white bg-linear-to-b from-transparent to-navy-blue/4 px-6 py-3 shadow-button-raised-subtle active:translate-y-px active:shadow-button-pressed-subtle",
         ghost: "px-3 py-2",
         link: "underline underline-offset-4",
-        tile: "flex-col gap-3 border border-dashed bg-[#fbfcfd] text-center",
+        tile: "flex-col gap-3 border border-dashed bg-surface-subtle text-center",
       },
       tone: {
         "burned-orange": "",
@@ -138,7 +138,7 @@ const buttonClasses = cva(
         variant: "primary",
         tone: "nexi",
         class:
-          "bg-[#2D32AA] bg-none text-white [--button-tint:#2D32AA] hover:bg-[#212861]",
+          "bg-nexi bg-none text-white [--button-tint:var(--color-nexi)] hover:bg-nexi-deep",
       },
       {
         variant: "primary",
@@ -239,7 +239,8 @@ const buttonClasses = cva(
       {
         variant: "tile",
         tone: "muted",
-        class: "border-[#cbd7e5] text-[#53657f] hover:border-[#a9b8cb]",
+        class:
+          "border-outline-neutral text-ink-tertiary hover:border-outline-neutral-strong",
       },
       { size: ["xl", "xl-compact"], caps: true, class: "tracking-[0.18em]" },
       {

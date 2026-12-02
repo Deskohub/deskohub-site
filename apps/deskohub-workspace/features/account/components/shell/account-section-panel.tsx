@@ -76,7 +76,7 @@ export function AccountSectionPanel({
     <section
       aria-labelledby={headingId}
       className={cn(
-        "min-w-0 rounded-2xl border bg-white p-5 text-navy-blue shadow-[0_18px_40px_-28px_rgba(0,2,79,0.45)] @xl:p-8 [&_input]:scroll-mb-[calc(12rem+env(safe-area-inset-bottom))] [&_select]:scroll-mb-[calc(12rem+env(safe-area-inset-bottom))]",
+        "min-w-0 rounded-2xl border bg-white p-5 text-navy-blue shadow-card @xl:p-8 [&_input]:scroll-mb-[calc(12rem+env(safe-area-inset-bottom))] [&_select]:scroll-mb-[calc(12rem+env(safe-area-inset-bottom))]",
         tone.border,
         density.section,
         // An edge-to-edge footer with content takes the bottom padding's place,
@@ -85,7 +85,7 @@ export function AccountSectionPanel({
         // creating a scroll container, so it stays sticky.
         footer !== undefined &&
           footerLayout === "edge-to-edge" &&
-          "has-[>[data-footer-layout=edge-to-edge]>:not(template)]:overflow-clip has-[>[data-footer-layout=edge-to-edge]>:not(template)]:pb-0!",
+          "has-[>[data-footer-layout=edge-to-edge]>:not(template)]:overflow-clip has-[>[data-footer-layout=edge-to-edge]>:not(template)]:pb-0",
         className
       )}
       {...rest}
@@ -131,7 +131,7 @@ export function AccountSectionPanel({
               // footer that renders nothing, or is still streaming in (React
               // holds its place with a `template`), leaves the panel as is.
               "edge-to-edge":
-                "bottom-[max(var(--install-bar-space,0px),env(safe-area-inset-bottom))] mt-[18px] -mx-5 not-has-[>:not(template)]:hidden @xl:-mx-8",
+                "bottom-[max(var(--install-bar-space,0px),env(safe-area-inset-bottom))] mt-4.5 -mx-5 not-has-[>:not(template)]:hidden @xl:-mx-8",
             }[footerLayout]
           )}
           data-footer-layout={footerLayout}
