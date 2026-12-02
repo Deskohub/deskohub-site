@@ -33,7 +33,7 @@ export function CheckoutPayCard({
       <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-sunset-yellow/80 to-transparent" />
       <div className="space-y-3 p-6">
         <h1
-          className="text-3xl leading-tight text-navy-blue sm:text-hero-title"
+          className="text-3xl text-navy-blue sm:text-hero-title"
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
         >

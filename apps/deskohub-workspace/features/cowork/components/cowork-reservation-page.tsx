@@ -336,7 +336,7 @@ export function CoworkOfferReplaced({ locale }: { readonly locale: Locale }) {
   return (
     <PanelCard padding="none" size="hero">
       <div className="space-y-3 p-6">
-        <h2 className="text-3xl leading-tight text-navy-blue sm:text-hero-title">
+        <h2 className="text-3xl text-navy-blue sm:text-hero-title">
           {m.reservationValidationCoworkOfferReplaced({}, { locale })}
         </h2>
       </div>

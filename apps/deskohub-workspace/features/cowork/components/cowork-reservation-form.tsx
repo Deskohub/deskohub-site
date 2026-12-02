@@ -94,6 +94,7 @@ import {
   FormMessage,
 } from "@/shared/components/ui/form";
 import { Switch } from "@/shared/components/ui/switch";
+import { UnboxedFormItem } from "@/shared/components/ui/unboxed-form-item";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
@@ -855,7 +856,7 @@ function CoworkCoffeeAddonField({
       control={control}
       name="coffee"
       render={({ field }) => (
-        <FormItem className="grid" data-cowork-addon-column>
+        <UnboxedFormItem data-cowork-addon-column>
           <CoworkOptionalAddonToggle
             addon="coffee"
             checked={field.value}
@@ -867,7 +868,7 @@ function CoworkCoffeeAddonField({
           >
             <FormMessage />
           </CoworkOptionalAddonToggle>
-        </FormItem>
+        </UnboxedFormItem>
       )}
     />
   );
@@ -926,7 +927,7 @@ function CoworkWorkstationAddonField({
       control={control}
       name="monitorOption"
       render={({ field }) => (
-        <FormItem className="grid" data-cowork-addon-column>
+        <UnboxedFormItem data-cowork-addon-column>
           <CoworkOptionalAddonToggle
             addon="workstation"
             checked={
@@ -1038,7 +1039,7 @@ function CoworkWorkstationAddonField({
             </div>
           )}
           <FormMessage className="md:col-span-2" />
-        </FormItem>
+        </UnboxedFormItem>
       )}
     />
   );

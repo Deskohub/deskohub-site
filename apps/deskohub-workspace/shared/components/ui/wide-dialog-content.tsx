@@ -10,7 +10,7 @@ import { buttonVariants } from "./button";
  * Dialog content for a full page shown in place, such as reservation details:
  * wide, edge to edge, scrolling within the viewport, with a raised white close
  * button that stays legible over imagery. The close button is the content's
- * first direct `<button>` child.
+ * only direct `<button>` child, rendered after `children`.
  */
 function WideDialogContent({
   children,
