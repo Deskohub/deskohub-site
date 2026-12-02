@@ -208,7 +208,8 @@ const fulfillment = ReservationFulfillment.Default.pipe(
   )
 );
 
-/** Refunds go through Nexi only; mock payments stay off in the container. */
+/** Refunds use the deployment stage's providers: Nexi in production, and
+ * the mock provider too in preview and sandbox stages. */
 const paymentRefunds = PaymentRefundService.Default.pipe(
   Layer.provide(PaymentRefundRepository.Default),
   Layer.provide(WorkerPaymentProviders)
@@ -365,10 +366,12 @@ const calendarPhrasing = Layer.succeed(CalendarExpressionPhrasing, {
  */
 export const provideAdminApiContainerServices =
   (process: Layer.Layer<AdminApiProcessServices>) =>
-  <A, E, R>(layer: Layer.Layer<A, E, R>) =>
-    layer.pipe(
+  <A, E, R>(layer: Layer.Layer<A, E, R>) => {
+    // One layer value, so the memo map builds its shared set once.
+    const reservationAdministrationLayer = reservationAdministration(process);
+    return layer.pipe(
       Layer.provide(administration),
-      Layer.provide(reservationAdministration(process)),
+      Layer.provide(reservationAdministrationLayer),
       Layer.provide(withdrawals),
       Layer.provide(
         ReservationProductDetailsBackfill.Default.pipe(
@@ -406,7 +409,7 @@ export const provideAdminApiContainerServices =
               InvoiceEmailDeliveryRepository.Default,
               InvoiceArchiveRepository.Live,
               invoiceCancellation,
-              reservationAdministration(process),
+              reservationAdministrationLayer,
               ManualInvoiceCreationRequests.Live,
               invoiceEmails,
               ContainerDotypos
@@ -441,3 +444,4 @@ export const provideAdminApiContainerServices =
       Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
       Layer.provideMerge(process)
     );
+  };
