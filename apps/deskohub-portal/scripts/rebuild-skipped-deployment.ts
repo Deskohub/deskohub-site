@@ -44,7 +44,7 @@ export const portalInputReason = (
   path: string,
   graph: PackageGraph
 ): string | undefined => {
-  if (path === "bun.lock" || path.split("/").at(-1) === "package.json") {
+  if (path === "bun.lock") {
     return `${path} can change the shared install`;
   }
   const packagePath = owningPackagePath(path, graph.packagePaths);
