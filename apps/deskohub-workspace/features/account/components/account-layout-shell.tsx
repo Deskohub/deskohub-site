@@ -70,14 +70,11 @@ const anonymousDisabledSections = [
 
 function AccountHelp({ locale }: { readonly locale: Locale }) {
   return (
-    <div
-      className="rounded-2xl border border-[#dfe4ec] p-4"
-      style={{ backgroundColor: "#eeebe5" }}
-    >
-      <h2 className="text-sm font-semibold text-[#344258]">
+    <div className="rounded-2xl border border-line bg-surface-linen p-4">
+      <h2 className="text-sm font-semibold text-ink">
         {m.accountHelpTitle({}, { locale })}
       </h2>
-      <p className="mt-2 text-sm leading-6 text-[#52647c]">
+      <p className="mt-2 text-sm leading-6 text-ink-muted">
         <Interpolate
           string={m.accountHelpBody({ contact: "{contact}" }, { locale })}
           mapping={{

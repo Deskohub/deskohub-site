@@ -5,6 +5,8 @@ import {
   accountSectionLabel,
 } from "@/features/account/sections";
 import { m } from "@/features/i18n";
+import { Input } from "@/shared/components/ui/input";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import { AccountSectionPanel } from "./account-section-panel";
 import { AccountShell } from "./account-shell";
 
@@ -30,7 +32,7 @@ function AccountShellHarness() {
       reservationCount={3}
       sidebarFooter={<p>Synthetic help card</p>}
       signOut={
-        <button type="button">{m.accountSignOut({}, { locale })}</button>
+        <UnstyledButton>{m.accountSignOut({}, { locale })}</UnstyledButton>
       }
     >
       {sections.map((section) => (
@@ -43,11 +45,14 @@ function AccountShellHarness() {
             title={accountSectionLabel(section, locale)}
             variant={section === "danger" ? "destructive" : "default"}
           >
-            <label className="grid gap-2">
+            <label
+              className="grid gap-2"
+              htmlFor={`${section}-synthetic-field`}
+            >
               Synthetic field
-              <input className="w-full rounded-md border px-3 py-2" />
+              <Input id={`${section}-synthetic-field`} />
             </label>
-            <div data-synthetic-long-content="" style={{ height: "2400px" }} />
+            <div className="h-600" data-synthetic-long-content="" />
           </AccountSectionPanel>
         </div>
       ))}

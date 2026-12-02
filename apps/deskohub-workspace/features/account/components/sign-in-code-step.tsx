@@ -156,7 +156,7 @@ export function SignInCodeStep({
         disabled={dead || settling}
         aria-invalid={invalid}
         aria-describedby="account-sign-in-code-status"
-        className="mt-2 flex w-full max-w-[22rem] items-center gap-2 data-disabled:opacity-50 sm:gap-3"
+        className="mt-2 flex w-full max-w-88 items-center gap-2 data-disabled:opacity-50 sm:gap-3"
       >
         {[
           [0, 1, 2],
@@ -173,7 +173,7 @@ export function SignInCodeStep({
                   index={slot}
                   className={cn(
                     "relative flex h-14 w-full items-center justify-center rounded-xl border bg-white text-2xl font-semibold tabular-nums text-navy-blue transition data-active:z-10 data-active:border-burned-orange data-active:ring-2 data-active:ring-burned-orange/70 data-[fake-caret]:after:h-6 data-[fake-caret]:after:w-px data-[fake-caret]:after:animate-caret-blink data-[fake-caret]:after:bg-navy-blue",
-                    invalid ? "border-red-700/70" : "border-navy-blue/45"
+                    invalid ? "border-danger/70" : "border-navy-blue/45"
                   )}
                 />
               ))}
@@ -192,7 +192,7 @@ export function SignInCodeStep({
           {
             neutral: "text-navy-blue/68",
             success: "text-aquamarine-ink",
-            error: "text-red-700",
+            error: "text-danger",
           }[statusTone]
         )}
       >
@@ -316,7 +316,7 @@ function CodeStepEmailControls({
         onClick={onResend}
       >
         {resendStatus === "sending" && (
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          <Loader2 aria-hidden="true" className="size-4 animate-spin" />
         )}
         {cooldownSeconds > 0
           ? m.accountSignInCodeResendCooldown(

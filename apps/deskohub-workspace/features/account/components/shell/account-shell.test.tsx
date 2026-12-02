@@ -15,6 +15,7 @@ import {
   accountSectionLabel,
 } from "@/features/account/sections";
 import { type Locale, m } from "@/features/i18n";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -74,7 +75,7 @@ function makeProps(
     children: <p>Account content</p>,
     locale,
     onSectionChange: () => undefined,
-    signOut: <button type="button">Sign out</button>,
+    signOut: <UnstyledButton>Sign out</UnstyledButton>,
     ...overrides,
   };
 }
