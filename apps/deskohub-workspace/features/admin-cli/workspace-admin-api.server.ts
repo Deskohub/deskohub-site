@@ -20,6 +20,10 @@ import {
   CurrentCliSession,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import {
+  ReservationWithdrawalNotFoundError,
+  retryReservationWithdrawal,
+} from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
 import { DateTime, Effect, Layer, Match, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
@@ -50,10 +54,6 @@ import {
   type ReservationAdministrationError,
   ReservationAdministrationService,
 } from "@/features/administration/reservation-administration.service";
-import {
-  ReservationWithdrawalNotFoundError,
-  retryReservationWithdrawal,
-} from "@/features/administration/reservation-withdrawal";
 import {
   AdministratorRoster,
   LegacyAdministratorBackfill,

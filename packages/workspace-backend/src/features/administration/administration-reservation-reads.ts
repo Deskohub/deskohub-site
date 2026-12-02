@@ -93,7 +93,7 @@ import {
   isCustomerOwnAuthor,
   ReservationAuthorDirectory,
 } from "../account/backend/reservation-author-directory.service";
-import { ReservationInvoiceService } from "../accounting/backend/reservation-invoice.service";
+import { RestoredInvoicePlans } from "../accounting/backend/restored-invoice-plan";
 import {
   isInvoiceReplacedOnRestoration,
   type ReservationInvoiceStanding,
@@ -587,7 +587,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
   const reservationAuthors = yield* ReservationAuthorDirectory;
   const reservations = yield* WorkspaceReservationRepository;
   const customerDirectory = yield* AdministrationCustomerDirectory;
-  const reservationInvoices = yield* ReservationInvoiceService;
+  const restoredInvoices = yield* RestoredInvoicePlans;
 
   /**
    * Whether restoring the reservation reissues its cancelled invoice, as
@@ -595,7 +595,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
    * none, so the preview promises none.
    */
   const isInvoiceReissuedOnRestore = (reservationId: WorkspaceReservationId) =>
-    reservationInvoices.planRestoredInvoice({ reservationId }).pipe(
+    restoredInvoices.plan({ reservationId }).pipe(
       Effect.map((plan) => plan.kind === "reissue"),
       Effect.catch((cause) =>
         Effect.logWarning(

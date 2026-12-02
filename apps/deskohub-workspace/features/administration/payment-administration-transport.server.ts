@@ -51,7 +51,9 @@ const nexiOrderFromWire = (order: typeof NexiStaffOrder.Type): NexiOrder => ({
   operations: order.operations.map(nexiOperationFromWire),
 });
 
-const orderFromWire = (order: typeof StaffOrder.Type): AdministrationOrder => ({
+export const orderFromWire = (
+  order: typeof StaffOrder.Type
+): AdministrationOrder => ({
   ...order,
   orderId: NexiOrderIdSchema.make(order.orderId),
   provider: order.provider === null ? null : nexiOrderFromWire(order.provider),

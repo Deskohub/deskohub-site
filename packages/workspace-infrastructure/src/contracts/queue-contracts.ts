@@ -117,7 +117,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
     topic: "workspace-paid-fulfillment",
     // The reservation-holds sweep on the scheduler worker publishes it too.
-    producers: ["tasks-worker", "scheduler-worker"],
+    producers: ["tasks-worker", "scheduler-worker", "api"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),
