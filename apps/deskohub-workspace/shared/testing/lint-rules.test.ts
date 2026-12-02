@@ -1167,6 +1167,96 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects liquid-glass outside the primitives", "import { Glass } from \"@samasante/liquid-glass\";\nexport const probe = Glass;\n", true],
     ],
   },
+  {
+    name: "mobile-design-system-closed-variants", diagnostic: "This prop accepts any string or number",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects an open variant", "interface CardProps { variant: string }\n", true],
+      ["rejects an open size string", "interface CardProps { size?: string }\n", true],
+      ["permits a union variant", "interface CardProps { variant: \"plain\" | \"raised\" }\n", false],
+      ["permits a numeric size", "interface IconProps { size?: number }\n", false],
+      ["permits an open variant outside src/ui", "interface CardProps { variant: string }\n", false, "apps/deskohub-mobile/src/booking/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-boolean-variants", diagnostic: "This is a boolean for one look",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-inline-style", diagnostic: "style sets a property to a fixed value",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects a fixed inline number", "export const Box = () => <View style={{ padding: 12 }} />;\n", true],
+      ["permits a runtime inline value", "export const Box = ({ width }: { width: number }) => <View style={{ width }} />;\n", false],
+      ["permits a StyleSheet reference", "export const Box = () => <View style={styles.box} />;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-raw-colors", diagnostic: "This is a hardcoded color",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects a hex colour in a style sheet", "export const styles = { box: { backgroundColor: \"#ffffff\" } };\n", true],
+      ["rejects an rgba colour prop", "export const Box = () => <Icon color=\"rgba(0, 0, 0, 0.5)\" />;\n", true],
+      ["permits a colour token", "export const styles = { box: { backgroundColor: color.surface } };\n", false],
+      ["permits a hex colour in the tokens", "export const color = { surface: \"#FFFFFF\" };\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
+    ],
+  },
+  {
+    name: "mobile-design-system-icon-button-label", diagnostic: "This pressable holds only an icon",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects an unlabelled icon pressable", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", true],
+      ["rejects an unlabelled lucide icon pressable", "import X from \"lucide-react-native/icons/x\";\nexport const Close = () => <Pressable onPress={close}><X size={20} /></Pressable>;\n", true],
+      ["permits a labelled icon pressable", "export const Close = () => <Pressable accessibilityLabel=\"Close\" onPress={close}><CloseIcon /></Pressable>;\n", false],
+      ["permits a pressable with text", "export const Close = () => <Pressable onPress={close}><Text>Close</Text></Pressable>;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-rebuilt-primitives", diagnostic: "This rebuilds a primitive the design system already has",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects React Native's Modal", "import { Modal, View } from \"react-native\";\nexport { Modal, View };\n", true],
+      ["rejects React Native's ActivityIndicator", "import { ActivityIndicator } from \"react-native\";\nexport { ActivityIndicator };\n", true],
+      ["permits React Native's View", "import { View } from \"react-native\";\nexport { View };\n", false],
+      ["permits a type-only import", "import type { ModalProps } from \"react-native\";\nexport type { ModalProps };\n", false],
+      ["permits Modal inside src/ui", "import { Modal } from \"react-native\";\nexport { Modal };\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-wrapped-libraries", diagnostic: "This is a library the design system wraps",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects lottie outside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", true],
+      ["rejects brand motion outside src/ui", "import { die } from \"@deskohub/brand-motion/loading-die\";\nexport const probe = die;\n", true],
+      ["permits lottie inside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-semantic-tokens-only", diagnostic: "This imports the raw brand palette",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects the brand palette outside src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", true],
+      ["permits the brand palette in src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
+      ["permits a type-only import", "import type { BrandColor } from \"@deskohub/brand-tokens\";\nexport type Probe = BrandColor;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-one-way-imports", diagnostic: "src/ui sits below the feature folders",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects a feature import from src/ui", "import { book } from \"../booking/book\";\nexport const probe = book;\n", true],
+      ["rejects an app import from src/ui", "import Screen from \"../../app/index\";\nexport const probe = Screen;\n", true],
+      ["rejects a feature import from a src/ui subfolder", "import { book } from \"../../booking/book\";\nexport const probe = book;\n", true, "apps/deskohub-mobile/src/ui/gallery/probe.tsx"],
+      ["permits a sibling import", "import { color } from \"./tokens\";\nexport const probe = color;\n", false],
+      ["permits a src/ui import from a subfolder", "import { color } from \"../tokens\";\nexport const probe = color;\n", false, "apps/deskohub-mobile/src/ui/gallery/probe.tsx"],
+      ["permits a package import", "import { View } from \"react-native\";\nexport { View };\n", false],
+      ["permits the i18n foundation", "import { m } from \"../i18n/messages\";\nexport const probe = m;\n", false],
+    ],
+  },
 ];
 
 const lintCases = rules.flatMap(({ name, diagnostic, module, cases }) =>
