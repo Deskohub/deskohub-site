@@ -282,6 +282,13 @@ test("Team Table slots require an exact empty table through the 24/7 day", async
         startDate: "2027-01-10T23:00:00Z",
         endDate: "2027-01-11T15:30:00Z",
       }),
+      makeReservation({
+        id: "occupied-6",
+        tableId: "table-6",
+        status: "CONFIRMED",
+        startDate: "2027-01-10T23:00:00Z",
+        endDate: "2027-01-11T15:30:00Z",
+      }),
     ],
   });
   expect(result).toMatchObject({

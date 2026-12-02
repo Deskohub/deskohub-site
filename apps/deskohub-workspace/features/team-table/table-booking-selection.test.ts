@@ -29,10 +29,10 @@ describe("Team Table booking selection", () => {
   test("does not take a time from an unsupported size or out-of-range date", () => {
     expect(
       getTableBookingSelection(
-        { seats: 3, date: "2027-05-28", startTime: "09:15", endTime: "10:00" },
+        { seats: 7, date: "2027-05-28", startTime: "09:15", endTime: "10:00" },
         bookingWindow
       )
-    ).toEqual({ seats: 4, date: "2026-11-27", startTime: "", endTime: "" });
+    ).toEqual({ seats: 2, date: "2026-11-27", startTime: "", endTime: "" });
   });
 
   test("drops a linked start outside the 15-minute grid and a slot at its exclusive end", () => {
