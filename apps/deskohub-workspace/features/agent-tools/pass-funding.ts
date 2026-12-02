@@ -27,8 +27,6 @@ export const withoutPassFunding = <R>(
 });
 
 export {
-  getFundedReservationUrl,
   passFundingField,
-  quoteWithEntryPack,
   requireAgentPassesOpen,
 } from "@deskohub/workspace-backend/features/agent-tools/pass-funding";

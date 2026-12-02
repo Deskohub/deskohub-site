@@ -86,14 +86,14 @@ const prepareRemotely = Effect.fnUntraced(function* (
   if (!release.coworkPasses) return browserPassDenialResponse("passes-closed");
 
   const input = yield* readFormInput(request);
-  const admitted = yield* admitCall(request).pipe(
-    Effect.as(true),
+  const admissionRefusal = yield* admitCall(request).pipe(
+    Effect.as(undefined),
     Effect.catchTag("AgentToolError", (error) =>
       Effect.succeed(refusalResponse(error, input))
     ),
     Effect.provide(AgentToolAdmission.Default)
   );
-  if (admitted !== true) return admitted;
+  if (admissionRefusal) return admissionRefusal;
 
   return yield* withWorkspaceRpcClient(
     RequestCaller.customer(request.headers, getRequestedAgentToolLocale(input)),

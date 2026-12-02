@@ -16,8 +16,6 @@ import { defineAgentTool, defineMixedAccessAgentTool } from "./agent-tool";
 import { getQuoteResultSchema } from "./get-quote.schema";
 import { passFundingScope, withoutPassFunding } from "./pass-funding";
 
-export { getBrowserPassPreparationQuote } from "@deskohub/workspace-backend/features/agent-tools/get-quote";
-
 const quoteToolDefinition = {
   name: "get_quote",
   title: "Quote a Deskohub Workspace booking",
