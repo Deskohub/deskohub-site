@@ -271,8 +271,9 @@ export const validateDotypos = (
             "Dotypos reservation is not assigned to a Team Table"
           );
           assert(
-            Number(assignedTable.seats) === data.table.seats,
-            "Dotypos Team Table seat capacity does not match the booked size"
+            Number(assignedTable.seats) >=
+              1 + data.table.checkoutInvitees.length,
+            "Dotypos Team Table seat capacity does not fit the booked party"
           );
           return assignedTable.name?.trim() || undefined;
         }
