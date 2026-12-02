@@ -67,7 +67,7 @@ describe("queue contracts", () => {
       holdCleanup: hours("workspace-reservation-hold-cleanup"),
     }).toEqual({
       campaignSend: 48,
-      automationUnit: "provider-default",
+      automationUnit: 168,
       fioPoll: 24,
       latePayment: 168,
       paidFulfillment: 24,
@@ -117,10 +117,7 @@ describe("queue contracts", () => {
       workspaceQueueContracts
         .filter((contract) => contract.activationGate !== undefined)
         .map((contract) => contract.topic)
-    ).toEqual([
-      "workspace-email-automation-unit",
-      "workspace-reservation-hold-cleanup",
-    ]);
+    ).toEqual(["workspace-reservation-hold-cleanup"]);
   });
 
   test("give each sandbox run's queues the run's disposable suffix", () => {
@@ -158,6 +155,7 @@ describe("queue contracts", () => {
       },
       {
         maxAttempts: -1,
+        maxRetryDuration: "604800s",
         minBackoff: "60s",
         maxBackoff: "900s",
         maxDoublings: 4,
