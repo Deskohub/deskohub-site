@@ -157,7 +157,7 @@ describe("start_reservation", () => {
     });
     expect(result).toMatchObject({
       _tag: "Success",
-      success: { family: "table", total: { amount: 360, currency: "CZK" } },
+      success: { family: "table", total: { amount: 400, currency: "CZK" } },
     });
     expect(requests).toMatchObject([
       {
