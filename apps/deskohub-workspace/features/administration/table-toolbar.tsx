@@ -58,7 +58,7 @@ export function AdministrationTableToolbar({
           )}
         >
           {count}
-          {search && <div className="w-full sm:max-w-[32rem]">{search}</div>}
+          {search && <div className="w-full sm:max-w-128">{search}</div>}
         </div>
         <ToolbarControls
           actions={actions}
