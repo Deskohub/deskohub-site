@@ -43,6 +43,9 @@ export function WorkspaceEmailLayout({
           presets: [pixelBasedPreset],
           theme: {
             extend: {
+              borderRadius: {
+                notice: "8px",
+              },
               colors: {
                 aquamarine: "#00df99",
                 cream: "#f4f1ea",
