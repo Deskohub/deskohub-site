@@ -138,7 +138,7 @@ function InvoiceRows({
         aria-hidden="true"
         className={cn(
           rowGridClassName,
-          "hidden border-b border-line-soft pb-3 text-xs font-semibold uppercase tracking-[0.06em] text-column-label @xl:grid"
+          "border-b border-line-soft pb-3 text-xs font-semibold uppercase tracking-[0.06em] text-column-label @max-xl:hidden"
         )}
       >
         <span>{labels.number}</span>
