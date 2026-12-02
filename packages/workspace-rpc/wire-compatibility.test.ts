@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -2829,7 +2829,7 @@ const getCallSample = (tag: string) => {
     case "AnalyticsWarehouse.dotyposCustomers":
       return {
         request: {
-          authorization: "Bearer synthetic-wire-only",
+          authorization: Redacted.make("Bearer synthetic-wire-only"),
           since: "2026-01-01T00:00:00.000Z",
           cursor: "synthetic-cursor",
         },

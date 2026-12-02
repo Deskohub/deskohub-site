@@ -7,7 +7,7 @@ import type {
   DotyposCustomerSourcePage,
   DotyposCustomerSourceRequest,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
-import { ConfigProvider, Effect } from "effect";
+import { ConfigProvider, Effect, Redacted } from "effect";
 
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 const backendModule = await import(
@@ -46,7 +46,7 @@ const { readDotyposCustomerSourceWithTransport } = await import(
   "./dotypos-customer-source-transport.server"
 );
 const payload: typeof DotyposCustomerSourceRequest.Type = {
-  authorization: "Bearer synthetic-source-token",
+  authorization: Redacted.make("Bearer synthetic-source-token"),
   since: "2026-10-01T12:00:00.000Z",
 };
 
@@ -62,6 +62,9 @@ test.each([
     dotyposCustomerSource.mockClear();
     const config = ConfigProvider.fromEnvRecord({
       VERCEL_ENV: "production",
+      // The local path's pool connects lazily; nothing reaches it here.
+      DATABASE_URL:
+        "postgresql://postgres@127.0.0.1:1/postgres?sslmode=disable",
       ...(setting && { WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT: setting }),
     });
 

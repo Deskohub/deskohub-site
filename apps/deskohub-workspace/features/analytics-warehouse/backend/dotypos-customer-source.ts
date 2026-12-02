@@ -5,7 +5,7 @@ import type {
   DotyposCustomerSourcePage,
   DotyposCustomerSourceRequest,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
-import { Effect, Match } from "effect";
+import { Effect, Match, Redacted } from "effect";
 import { NextResponse } from "next/server";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 
@@ -21,7 +21,9 @@ export const readDotyposCustomerSourceRequest = (
   );
   const authorization = request.headers.get("authorization");
   return {
-    ...(authorization !== null && { authorization }),
+    ...(authorization !== null && {
+      authorization: Redacted.make(authorization),
+    }),
     ...(since !== undefined && { since }),
     ...(cursor !== undefined && { cursor }),
   };

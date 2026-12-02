@@ -12,7 +12,7 @@ import {
   DotyposCustomersUnavailable,
   InvalidDotyposCustomerSourceQuery,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { PreviewBackendUnavailable } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   type DotyposCustomerSourceReadFailure,
@@ -80,17 +80,16 @@ describe("Dotypos customer source HTTP mapping", () => {
 
 describe("readDotyposCustomerSourceRequest", () => {
   test("forwards the authorization header and query values unread", () => {
-    expect(
-      readDotyposCustomerSourceRequest(
-        new Request(`${sourceUrl}?since=not-a-date&cursor=c&other=x`, {
-          headers: { authorization: "Bearer synthetic" },
-        })
-      )
-    ).toEqual({
-      authorization: "Bearer synthetic",
-      since: "not-a-date",
-      cursor: "c",
-    });
+    const { authorization, ...query } = readDotyposCustomerSourceRequest(
+      new Request(`${sourceUrl}?since=not-a-date&cursor=c&other=x`, {
+        headers: { authorization: "Bearer synthetic" },
+      })
+    );
+
+    expect(authorization && Redacted.value(authorization)).toBe(
+      "Bearer synthetic"
+    );
+    expect(query).toEqual({ since: "not-a-date", cursor: "c" });
   });
 
   test("omits what PostHog leaves out", () => {

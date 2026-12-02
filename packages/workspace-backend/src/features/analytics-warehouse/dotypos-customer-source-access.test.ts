@@ -37,7 +37,7 @@ describe("resolveDotyposCustomerSourceToken", () => {
   }
 });
 
-const readAccess = (env: Record<string, string>) =>
+const readAccess = (env: Record<string, string | undefined>) =>
   Effect.runPromiseExit(
     Effect.service(DotyposCustomerSourceAccess).pipe(
       Effect.map(({ token }) => Option.map(token, Redacted.value)),

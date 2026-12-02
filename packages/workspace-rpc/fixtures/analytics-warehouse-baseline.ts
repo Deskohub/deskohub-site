@@ -10,7 +10,7 @@ const retryAfter = {
 };
 const schemas = {
   request: Schema.Struct({
-    authorization: Schema.optionalKey(Schema.String),
+    authorization: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
     since: Schema.optionalKey(Schema.String),
     cursor: Schema.optionalKey(Schema.String),
   }),

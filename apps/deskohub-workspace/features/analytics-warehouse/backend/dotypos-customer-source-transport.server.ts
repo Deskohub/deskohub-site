@@ -1,6 +1,7 @@
 import "server-only";
 
 import { baseLocale } from "@deskohub/i18n/locale-registry";
+import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { serveDotyposCustomerSource } from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source";
 import type { DotyposCustomerSourceRequest } from "@deskohub/workspace-rpc/analytics-warehouse";
 import { Effect } from "effect";
@@ -19,7 +20,9 @@ export const readDotyposCustomerSourceWithTransport = Effect.fnUntraced(
   function* (payload: typeof DotyposCustomerSourceRequest.Type) {
     const { transport, preview } = yield* analyticsWarehouseBackend;
     if (transport === "local") {
-      return yield* serveDotyposCustomerSource(payload);
+      return yield* serveDotyposCustomerSource(payload).pipe(
+        Effect.provide(WorkspaceDatabase.Default)
+      );
     }
 
     return yield* withWorkspaceRpcClient(

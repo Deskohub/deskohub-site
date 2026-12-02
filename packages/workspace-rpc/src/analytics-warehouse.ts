@@ -7,10 +7,10 @@ export const dotyposCustomers = "AnalyticsWarehouse.dotyposCustomers";
 /**
  * PostHog's raw pull: its `Authorization` header and query values. The
  * backend checks the bearer token and validates `since` and `cursor`, so the
- * edge forwards them unread. The backend redacts the header on receipt.
+ * edge forwards them unread. The header stays redacted once decoded.
  */
 export const DotyposCustomerSourceRequest = Schema.Struct({
-  authorization: Schema.optionalKey(Schema.String),
+  authorization: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   since: Schema.optionalKey(Schema.String),
   cursor: Schema.optionalKey(Schema.String),
 });

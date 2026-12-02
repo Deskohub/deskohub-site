@@ -17,7 +17,7 @@ import {
   DotyposCustomerExportBudgetUnavailable,
   DotyposCustomerSourceDisabled,
   type DotyposCustomerSourceError,
-  DotyposCustomerSourcePage,
+  type DotyposCustomerSourcePage,
   type DotyposCustomerSourceRequest,
   type DotyposCustomerSourceRow,
   DotyposCustomerSourceUnauthorized,
@@ -28,6 +28,7 @@ import {
 } from "@deskohub/workspace-rpc/analytics-warehouse";
 import {
   Array as Arr,
+  Cause,
   Data,
   DateTime,
   Duration,
@@ -36,6 +37,7 @@ import {
   Match,
   Option,
   Redacted,
+  Result,
   Schema,
 } from "effect";
 import { WorkspaceDotyposLayer } from "../../shared/backend/config/dotypos.config";
@@ -65,19 +67,18 @@ export const readDotyposCustomerSource = (
 > =>
   readSourcePage(request).pipe(
     Effect.catchTags({
-      DotyposCustomerSourceDisabled: (error) => rejectRequest(404, error),
-      DotyposCustomerSourceUnauthorized: (error) => rejectRequest(401, error),
-      InvalidDotyposCustomerSourceQuery: (error) => rejectRequest(400, error),
+      DotyposCustomerSourceDisabled: (error) => rejectRequest(error),
+      DotyposCustomerSourceUnauthorized: (error) => rejectRequest(error),
+      InvalidDotyposCustomerSourceQuery: (error) => rejectRequest(error),
       DotyposCustomerExportBudgetExhausted: ({ retryAt }) =>
         deferRequest(retryAt),
       RequestBudgetUnavailable: (error) =>
-        failUpstream(error, 503, new DotyposCustomerExportBudgetUnavailable()),
+        failUpstream(error, new DotyposCustomerExportBudgetUnavailable()),
       DotyposUnavailable: (error) =>
         Match.value(error.reason).pipe(
           Match.when("rate-limited", () =>
             failUpstream(
               error,
-              429,
               new DotyposCustomersRateLimited({
                 retryAfterSeconds: Duration.toSeconds(dotyposRateLimitBackoff),
               })
@@ -85,16 +86,16 @@ export const readDotyposCustomerSource = (
           ),
           Match.when(
             Match.is("server", "transport", "timeout", "empty-response"),
-            () => failUpstream(error, 502, new DotyposCustomersUnavailable())
+            () => failUpstream(error, new DotyposCustomersUnavailable())
           ),
           Match.exhaustive
         ),
       DotyposRejected: (error) =>
-        failUpstream(error, 502, new DotyposCustomersUnavailable()),
+        failUpstream(error, new DotyposCustomersUnavailable()),
       UnexpectedDotyposCustomerPage: (error) =>
-        failUpstream(error, 502, new DotyposCustomersUnavailable()),
+        failUpstream(error, new DotyposCustomersUnavailable()),
       UnpageableDotyposCustomerGroup: (error) =>
-        failUpstream(error, 502, new DotyposCustomersUnavailable()),
+        failUpstream(error, new DotyposCustomersUnavailable()),
     })
   );
 
@@ -108,19 +109,29 @@ export const serveDotyposCustomerSource = (
   request: typeof DotyposCustomerSourceRequest.Type
 ) => readDotyposCustomerSource(request).pipe(Effect.provide(sourceServices));
 
-// Layer failures can quote configuration values, so only the tag is logged.
+/**
+ * The source's own services. The export budget spends through the host's
+ * database pool. A configuration failure, which can quote configuration
+ * values, logs only its tag and leaves as `DotyposCustomerSourceUnavailable`;
+ * defects and interruptions propagate.
+ */
 const sourceServices = Layer.mergeAll(
   DotyposCustomerSourceAccess.FromConfig,
-  RequestBudget.Live,
+  RequestBudget.Default,
   WorkspaceDotyposLayer
 ).pipe(
-  Layer.tapError((error) =>
-    Effect.logError("Dotypos customer source could not start", {
-      errorTag: error._tag,
-    })
-  ),
-  Layer.catchCause(() =>
-    Layer.effectContext(Effect.fail(new DotyposCustomerSourceUnavailable()))
+  Layer.catchCause((cause) =>
+    Layer.effectContext(
+      Result.match(Cause.findError(cause), {
+        onFailure: Effect.failCause,
+        onSuccess: (error) =>
+          Effect.logError("Dotypos customer source could not start", {
+            errorTag: error._tag,
+          }).pipe(
+            Effect.andThen(Effect.fail(new DotyposCustomerSourceUnavailable()))
+          ),
+      })
+    )
   )
 );
 
@@ -129,10 +140,7 @@ const readSourcePage = (request: typeof DotyposCustomerSourceRequest.Type) =>
     Effect.bind("access", () => Effect.service(DotyposCustomerSourceAccess)),
     Effect.tap(({ access }) =>
       authorizeRequest({
-        authorization: Option.map(
-          Option.fromUndefinedOr(request.authorization),
-          Redacted.make
-        ),
+        authorization: Option.fromUndefinedOr(request.authorization),
         access,
       })
     ),
@@ -147,9 +155,7 @@ const readSourcePage = (request: typeof DotyposCustomerSourceRequest.Type) =>
         hasNextPage: page.next_cursor !== null,
       })
     ),
-    Effect.flatMap(({ page }) =>
-      Schema.encodeEffect(DotyposCustomerSourcePage)(page).pipe(Effect.orDie)
-    ),
+    Effect.map(({ page }) => page),
     Effect.withSpan("DotyposCustomerSource.read")
   );
 
@@ -696,9 +702,9 @@ const toSourceRow = ({
   };
 };
 
-const rejectRequest = <E>(statusCode: 400 | 401 | 404, error: E) =>
+const rejectRequest = <E extends { readonly _tag: string }>(error: E) =>
   Effect.logWarning("Dotypos customer source rejected a request", {
-    statusCode,
+    errorTag: error._tag,
   }).pipe(Effect.andThen(Effect.fail(error)));
 
 /**
@@ -715,7 +721,7 @@ const deferRequest = (retryAt: DateTime.Utc) =>
     ),
     Effect.tap((retryAfterSeconds) =>
       Effect.logInfo("Dotypos customer source deferred a request", {
-        statusCode: 429,
+        errorTag: "DotyposCustomerExportBudgetSpent",
         retryAfterSeconds,
       })
     ),
@@ -725,23 +731,22 @@ const deferRequest = (retryAt: DateTime.Utc) =>
   );
 
 /**
- * Logs only the failure's classification, never its cause: Dotypos failures
- * can carry customer values in their causes. A Dotypos failure logs its
- * `dotyposFailureLogFields`, any other failure its tag. PostHog retries 429
- * and 5xx answers.
+ * Logs only the failure's classification and the contract error it answers
+ * with, never its cause: Dotypos failures can carry customer values in their
+ * causes. A Dotypos failure logs its `dotyposFailureLogFields`, any other
+ * failure its tag.
  */
-const failUpstream = <E>(
+const failUpstream = <E extends { readonly _tag: string }>(
   error:
     | DotyposReadFailure
     | RequestBudgetUnavailable
     | UnexpectedDotyposCustomerPage
     | UnpageableDotyposCustomerGroup,
-  statusCode: 429 | 502 | 503,
   failure: E
 ) =>
   Effect.logError("Dotypos customer source could not read Dotypos", {
     ...(error._tag === "DotyposUnavailable" || error._tag === "DotyposRejected"
       ? dotyposFailureLogFields(error)
       : { errorTag: error._tag }),
-    statusCode,
+    answer: failure._tag,
   }).pipe(Effect.andThen(Effect.fail(failure)));
