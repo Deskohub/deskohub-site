@@ -17,6 +17,7 @@ import {
 } from "@deskohub/email";
 import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { readUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal";
 import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
@@ -88,7 +89,6 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { beginUnlimitedPassChange } from "../admin/begin-unlimited-pass-change";
 import { completePassChange } from "../admin/complete-pass-change";
 import { unlimitedPassDays } from "../pass-offer";
 import { passPurchaseQuoteCodec } from "../pass-purchase-quote";

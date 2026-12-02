@@ -4,7 +4,6 @@ export {
   claimEntryPackGifts,
   type EntryPackGiftState,
   queueEntryPackGiftResend,
-  queueInitialEntryPackGift,
   readEntryPackGiftState,
   recoverEntryPackGiftClaims,
   resolveEntryPackGiftInvitation,

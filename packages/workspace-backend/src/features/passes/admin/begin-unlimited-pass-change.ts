@@ -1,22 +1,26 @@
-import { cancelPassUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { Effect } from "effect";
-import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
-import {
-  customerAccounts,
-  passPurchases,
-  workspaceReservations,
-} from "@/db/schema";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
-import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import { getReservationHoldExpiresAt } from "@/features/reservation/reservation-hold-deadline";
-import { getWorkspaceAvailabilityRange } from "@/features/reservation/workspace-availability";
+import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { getReservationHoldExpiresAt } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
+import { getWorkspaceAvailabilityRange } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
 import {
   currentInstant,
   getPlainDatesBetween,
   plainDateStringSchema,
-} from "@/shared/utils/temporal";
+} from "@deskohub/workspace-domain/shared/utils/temporal";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { Effect } from "effect";
+import {
+  WorkspaceDatabase,
+  WorkspaceTransaction,
+} from "../../../db/database.service";
+import {
+  customerAccounts,
+  passPurchases,
+  workspaceReservations,
+} from "../../../db/schema";
+import { WorkspaceLockSections } from "../../../db/workspace-locks";
+import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import { cancelPassUnlimitedAutoRenewal } from "../backend/unlimited-auto-renewal-ledger";
 import { withUnlimitedPassCapacityForDates } from "../backend/unlimited-pass-capacity";
 import { readUnlimitedPassDays } from "../backend/unlimited-pass-holds";
 import {
@@ -25,7 +29,6 @@ import {
   readUnlimitedPassSelection,
   requireUnlimitedPassWindow,
 } from "../backend/unlimited-pass-orders";
-import { passValidityEnd } from "./pass-adjustments";
 import type { PassChangeRequest } from "./pass-change";
 import {
   insertPassChange,

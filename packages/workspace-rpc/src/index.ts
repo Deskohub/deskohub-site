@@ -155,6 +155,9 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminPassChangeRefused,
+  AdminPassChangeRequest,
+  AdminPassChangeResult,
   AdminPassDetail,
   AdminPassesRpcs,
   AdminPassesUnavailable,

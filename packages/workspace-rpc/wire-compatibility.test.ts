@@ -164,6 +164,7 @@ import {
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
+  AdminPassChangeRefused,
   AdminPassesUnavailable,
   AdminPaymentsUnavailable,
   AdminReservationAccessRefused,
@@ -1441,6 +1442,10 @@ const successValues = {
         passId: adminPassId,
       },
     ],
+  ],
+  "AdminPasses.changePass": [
+    { passId: adminPassId, status: "completed" },
+    { passId: adminPassId, status: "pending" },
   ],
   "AdminInvoices.listInvoices": [
     { items: [], total: 0, page: 1, pageSize: 25, pageCount: 1 },
@@ -3952,6 +3957,23 @@ const getCallSample = (tag: string) => {
       return {
         request: { reservationIds: ["reservation-synthetic"] },
         rejected: new AdminPassesUnavailable(),
+      };
+    case "AdminPasses.changePass":
+      return {
+        request: {
+          locale: "cs-CZ",
+          requestId: "00000000-0000-4000-8000-000000000004",
+          reason: "Synthetic reassignment",
+          change: {
+            _tag: "reassign",
+            email: adminEmail,
+            recipientName: "Synthetic Holder",
+            passId: adminPassId,
+            expectedHolderAccountId: "account-synthetic",
+            expectedHolderVersion: 2,
+          },
+        },
+        rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
     case "AdminEmails.listLibrary":
       return { request: undefined, rejected: new AdminEmailsUnavailable() };

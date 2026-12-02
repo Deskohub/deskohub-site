@@ -5,6 +5,7 @@ import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { DateTime, Effect, Option } from "effect";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import {
+  type AdministrationCustomerExportInput,
   type AdministrationCustomerListInput,
   AdministrationService,
 } from "./administration.service";
@@ -26,6 +27,19 @@ export const listAdministrationCustomers = (
       administration.listCustomers(input)
     ).pipe(Effect.provide(AdministrationService.Live)),
     (client) => client.listAdministrationCustomers(input)
+  );
+
+/** Every customer the list's filters match, for the CSV export. */
+export const exportAdministrationCustomers = (
+  locale: SupportedLocale,
+  input: AdministrationCustomerExportInput
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.flatMap(AdministrationService, (administration) =>
+      administration.exportCustomers(input)
+    ).pipe(Effect.provide(AdministrationService.Live)),
+    (client) => client.exportAdministrationCustomers(input)
   );
 
 /** The findable customers matching an administrator's search. */

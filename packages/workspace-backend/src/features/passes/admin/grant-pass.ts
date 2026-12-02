@@ -1,20 +1,26 @@
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { getEntryPackValidity } from "@deskohub/workspace-domain/features/passes/pass-offer";
+import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { getWorkspaceAvailabilityRange } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
+import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
+import {
+  currentInstant,
+  plainDateStringSchema,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Schema } from "effect";
-import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
-import { orders, passPurchases } from "@/db/schema";
-import { WorkspaceLockSections } from "@/db/workspace-locks";
-import { findPurchaseLoginEmail } from "@/features/account/backend/customer-account-by-email";
-import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import type { Locale } from "@/features/i18n";
-import { getWorkspaceDate } from "@/features/reservation/reservation-date";
-import { getWorkspaceAvailabilityRange } from "@/features/reservation/workspace-availability";
-import { currencyCZK } from "@/shared/money/currencies";
-import { currentInstant, plainDateStringSchema } from "@/shared/utils/temporal";
+import {
+  WorkspaceDatabase,
+  WorkspaceTransaction,
+} from "../../../db/database.service";
+import { orders, passPurchases } from "../../../db/schema";
+import { WorkspaceLockSections } from "../../../db/workspace-locks";
+import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
+import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { withUnlimitedPassCapacity } from "../backend/unlimited-pass-capacity";
 import { recordUnlimitedPassOrder } from "../backend/unlimited-pass-orders";
 import { resolvePassHolderCustomer } from "../backend/unlimited-pass-purchase";
-import { getEntryPackValidity } from "../pass-offer";
-import { passPurchaseQuoteCodec } from "../pass-purchase-quote";
 import type { PassChangeRequest } from "./pass-change";
 import {
   insertPassChange,
@@ -28,7 +34,7 @@ type GrantRequest = PassChangeRequest & {
 
 export const grantPass = Effect.fn("grantPass")(function* (
   input: GrantRequest,
-  locale: Locale,
+  locale: SupportedLocale,
   recipientName?: string
 ) {
   const actor = yield* CurrentAdministrator;

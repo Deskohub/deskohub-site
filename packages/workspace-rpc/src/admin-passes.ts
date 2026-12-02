@@ -1,3 +1,4 @@
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext, RequireAdministrator } from "./caller";
@@ -275,6 +276,101 @@ export const AdminReservationPassLink = Schema.Struct({
   passId: PassId,
 });
 
+const PassAccountId = Schema.Trim.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(255)
+).pipe(Schema.brand("CustomerAccountId"));
+const PassRefundValue = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })
+);
+const PassRecipient = {
+  email: Schema.Trim.check(Schema.isNonEmpty()),
+  recipientName: Schema.optionalKey(
+    Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120))
+  ),
+};
+const PassGrantSelection = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    tier: PassTier,
+    size: Schema.Literals([5, 10]),
+  }),
+  Schema.Struct({
+    startDate: PassDate,
+    tier: Schema.Literal("open-space"),
+    coffee: Schema.Boolean,
+  }),
+  Schema.Struct({ startDate: PassDate, tier: Schema.Literal("reserved-desk") }),
+  Schema.Struct({
+    startDate: PassDate,
+    tier: Schema.Literal("reserved-desk-workstation"),
+    monitorOption: Schema.Literals([
+      "2x27-qhd",
+      "2x32-qhd",
+      "2x27-4k",
+      "2x32-4k",
+    ]),
+  }),
+]);
+
+/**
+ * A pass grant, reassignment, validity change or cancellation the
+ * administrator asked for, in the locale of any email it sends. The request
+ * ID makes a repeated call replay the first answer.
+ */
+export const AdminPassChangeRequest = Schema.Struct({
+  locale: Schema.Literals(supportedLocales),
+  requestId: Schema.String.check(Schema.isUUID()),
+  reason: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  change: Schema.TaggedUnion({
+    grant: { ...PassRecipient, selection: PassGrantSelection },
+    reassign: {
+      ...PassRecipient,
+      passId: PassId,
+      expectedHolderAccountId: PassAccountId,
+      expectedHolderVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    },
+    validity: {
+      passId: PassId,
+      expectedValidUntil: PassDate,
+      lastDay: PassDate,
+      refundValue: PassRefundValue,
+    },
+    cancel: {
+      passId: PassId,
+      expectedValidUntil: PassDate,
+      refundValue: PassRefundValue,
+      sendCancellationEmail: Schema.Boolean,
+    },
+  }),
+});
+
+/** Where the change stands: done, failed at a provider, or still settling. */
+export const AdminPassChangeResult = Schema.Struct({
+  passId: PassId,
+  status: Schema.Literals(["completed", "failed", "pending"]),
+});
+
+/** The pass refused the change; the reason says why. */
+export class AdminPassChangeRefused extends Schema.TaggedError<AdminPassChangeRefused>()(
+  "AdminPassChangeRefused",
+  {
+    reason: Schema.Literals([
+      "not-found",
+      "changed",
+      "pending-change",
+      "successor-present",
+      "invalid-validity",
+      "refund-limit",
+      "first-use",
+      "pending-claims",
+      "holder-unavailable",
+      "capacity",
+      "provider",
+    ]),
+  }
+) {}
+
 /** The pass records or Dotypos couldn't be read. */
 export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavailable>()(
   "AdminPassesUnavailable",
@@ -282,9 +378,9 @@ export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavai
 ) {}
 
 /**
- * Pass administration reads: the pass list and search, one pass, a
- * customer's passes, and the passes behind reservations. Every call needs a
- * current administrator grant.
+ * Pass administration: the pass list and search, one pass, a customer's
+ * passes, the passes behind reservations, and pass changes. Every call needs
+ * a current administrator grant.
  */
 export class AdminPassesRpcs extends RpcGroup.make(
   Rpc.make("AdminPasses.listPasses", {
@@ -306,6 +402,11 @@ export class AdminPassesRpcs extends RpcGroup.make(
     payload: AdminReservationPassLinksRequest,
     success: Schema.Array(AdminReservationPassLink),
     error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.changePass", {
+    payload: AdminPassChangeRequest,
+    success: AdminPassChangeResult,
+    error: Schema.Union([AdminPassChangeRefused, AdminPassesUnavailable]),
   })
 )
   .middleware(RequireAdministrator)

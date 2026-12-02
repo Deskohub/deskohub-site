@@ -9,6 +9,7 @@ import { withAdministrationTransport } from "@/shared/rpc/administration-transpo
 import {
   type AdministrationBookingListInput,
   type AdministrationOverviewSource,
+  type AdministrationReservationExportInput,
   AdministrationService,
   getAdministrationReservationOverview,
 } from "./administration.service";
@@ -81,6 +82,17 @@ export const listAdministrationReservations = (
     locale,
     locally((administration) => administration.listReservations(input)),
     (client) => client.listAdministrationReservations(input)
+  );
+
+/** Every reservation the list's filters match, for the CSV export. */
+export const exportAdministrationReservations = (
+  locale: SupportedLocale,
+  input: AdministrationReservationExportInput
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.exportReservations(input)),
+    (client) => client.exportAdministrationReservations(input)
   );
 
 /** One reservation with everything its page shows; null when absent. */

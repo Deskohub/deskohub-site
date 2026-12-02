@@ -62,6 +62,7 @@ import type {
 } from "./admin-invoices";
 import type {
   AdminCustomerPassesRequest,
+  AdminPassChangeRequest,
   AdminPassListRequest,
   AdminPassRequest,
   AdminReservationPassLinksRequest,
@@ -673,6 +674,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminPasses.listReservationPassLinks", payload)
         ),
+      changeAdministrationPass: (payload: typeof AdminPassChangeRequest.Type) =>
+        withBackendFailures(client("AdminPasses.changePass", payload)),
       getAdministrationDiscountDashboard: () =>
         withBackendFailures(client("AdminDiscounts.dashboard", {})),
       getAdministrationDiscountCodesPage: () =>
