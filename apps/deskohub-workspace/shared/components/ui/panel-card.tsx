@@ -9,6 +9,8 @@ const panelCardVariants = cva("border bg-white/94", {
     size: {
       compact: "rounded-3xl border-white/70 bg-white/92 shadow-panel",
       default: "rounded-3xl border-white/70 shadow-panel-md",
+      frosted:
+        "relative overflow-hidden rounded-4xl border-white/50 bg-white/92 shadow-panel-frosted backdrop-blur-sm",
       hero: "relative overflow-hidden rounded-4xl border-white/55 text-navy-blue shadow-panel-lg backdrop-blur-sm",
     },
     padding: {

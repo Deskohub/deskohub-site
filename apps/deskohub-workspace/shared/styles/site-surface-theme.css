@@ -21,6 +21,7 @@
   --shadow-panel-md: 0 32px 100px -48px rgba(0, 2, 79, 0.55);
   --shadow-panel: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
   --shadow-panel-sm: 0 24px 70px -50px rgba(0, 2, 79, 0.72);
+  --shadow-panel-frosted: 0 40px 120px -52px rgba(0, 2, 79, 0.55);
   --shadow-panel-xs: 0 18px 60px -46px rgba(0, 2, 79, 0.7);
 }
 

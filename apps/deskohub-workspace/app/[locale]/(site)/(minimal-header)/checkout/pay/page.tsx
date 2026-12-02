@@ -412,7 +412,7 @@ function InvalidPayState({
     <CheckoutFlowLayout activeStepKey="pay" locale={locale}>
       <PanelCard size="hero">
         <div className="space-y-3 p-6">
-          <h1 className="text-3xl leading-tight text-navy-blue sm:text-4xl">
+          <h1 className="text-3xl text-navy-blue sm:text-hero-title">
             {m.checkoutPayInvalidStateTitle({}, { locale })}
           </h1>
           <p className="max-w-2xl font-mono text-9xl text-center leading-96 text-navy-blue/50 sm:text-8xl">

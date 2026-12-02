@@ -155,10 +155,10 @@ export function ContactFormClient({
   }, [hydratedHasOutcome, nativeResult]);
 
   return (
-    <PanelCard id="contact-form" padding="none" size="hero">
+    <PanelCard id="contact-form" padding="none" size="frosted">
       <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-sunset-yellow/70 to-transparent" />
       <div className="space-y-1.5 p-6">
-        <h2 className="text-3xl text-navy-blue leading-tight sm:text-4xl">
+        <h2 className="text-3xl text-navy-blue sm:text-4xl">
           {m.contactFormTitle({}, { locale })}
         </h2>
       </div>
