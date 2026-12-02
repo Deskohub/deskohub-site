@@ -22,6 +22,7 @@ import {
   getOvernightStayTimes,
 } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
+import { getCoworkDayHours } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { coworkReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import {
@@ -423,6 +424,7 @@ const toCustomerOffering = (
         advertisedPrice,
         bookableDates,
         addOns: cowork.addOns,
+        dayHours: getCoworkDayHours(cowork.tier),
         ...(overnightStayOffered &&
           canCoworkTierHaveOvernightStay(cowork.tier) && {
             overnightStay: getOvernightStayTimes(),
