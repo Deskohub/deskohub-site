@@ -4,6 +4,9 @@
   --color-danger: var(--color-red-700);
   --color-danger-strong: var(--color-red-800);
   --color-danger-subtle: var(--color-red-100);
+  /* Destructive text actions, matching the Button danger tone. */
+  --color-danger-action: var(--color-rose-700);
+  --color-danger-action-strong: var(--color-rose-800);
   --color-success: var(--color-emerald-800);
   --color-success-subtle: var(--color-emerald-50);
   --text-2xs: 0.6875rem;

@@ -8,10 +8,8 @@ import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { CompactBadge } from "@/shared/components/ui/compact-badge";
-import {
-  CompactLabel,
-  CompactSelectTrigger,
-} from "@/shared/components/ui/compact-field-controls";
+import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import {
   Select,
   SelectContent,
@@ -194,8 +192,7 @@ function EmailBlockVisibilitySetting({ index }: { readonly index: number }) {
         <CompactSelectTrigger
           id={whenFieldId}
           className="h-8 max-w-md"
-          radius="field"
-          size="xs"
+          tone="dense"
           {...problems.controlProps}
         >
           <SelectValue />

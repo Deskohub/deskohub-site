@@ -18,6 +18,8 @@ const compactFieldTriggerVariants = cva("", {
     tone: {
       field: "min-h-9 w-auto rounded-md px-3 py-1.5 text-sm",
       toolbar: "h-8 min-h-8 w-auto rounded-md px-2.5 py-1 text-sm",
+      /** Full field size and width with small text, for a row's settings. */
+      dense: "text-xs",
       label:
         "h-7 min-h-7 w-auto gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 font-semibold text-(length:--text-eyebrow) text-navy-blue/65 uppercase tracking-eyebrow hover:border-navy-blue/20",
     },
@@ -27,16 +29,25 @@ const compactFieldTriggerVariants = cva("", {
   },
 });
 
+/** Corner overrides for a compact trigger: `lg` for settings panels. */
+const compactFieldTriggerRadiusVariants = cva("", {
+  variants: { radius: { default: "", lg: "rounded-lg" } },
+  defaultVariants: { radius: "default" },
+});
+
 type CompactFieldTriggerVariants = VariantProps<typeof fieldTriggerVariants> &
-  VariantProps<typeof compactFieldTriggerVariants>;
+  VariantProps<typeof compactFieldTriggerVariants> &
+  VariantProps<typeof compactFieldTriggerRadiusVariants>;
 
 function compactFieldTriggerClassName({
   variant,
   tone,
+  radius,
 }: CompactFieldTriggerVariants) {
   return cn(
     fieldTriggerVariants({ variant }),
-    compactFieldTriggerVariants({ tone })
+    compactFieldTriggerVariants({ tone }),
+    compactFieldTriggerRadiusVariants({ radius })
   );
 }
 
@@ -52,6 +63,7 @@ function CompactSelectTrigger({
   children,
   variant,
   tone,
+  radius,
   ref,
   ...props
 }: CompactSelectTriggerProps) {
@@ -60,7 +72,7 @@ function CompactSelectTrigger({
       ref={ref}
       data-slot="select-trigger"
       className={cn(
-        compactFieldTriggerClassName({ variant, tone }),
+        compactFieldTriggerClassName({ variant, tone, radius }),
         "justify-between [&>span]:min-w-0 [&>span]:truncate",
         className
       )}

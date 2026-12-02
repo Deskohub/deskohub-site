@@ -2,7 +2,7 @@
 
 import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
-import { CompactSelectTrigger } from "@/shared/components/ui/compact-field-controls";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   Select,

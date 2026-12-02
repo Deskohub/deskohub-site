@@ -2,64 +2,8 @@
 
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
-import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
 import { Label } from "@/shared/components/ui/label";
-import { SelectTrigger } from "@/shared/components/ui/select";
 import { cn } from "@/shared/utils";
-
-const compactSelectTriggerVariants = cva("", {
-  variants: {
-    size: {
-      sm: "min-h-9 px-3 py-1.5 text-sm",
-      xs: "text-xs",
-    },
-    radius: { field: "", md: "rounded-md", lg: "rounded-lg" },
-  },
-  defaultVariants: { size: "sm", radius: "md" },
-});
-
-type CompactSelectTriggerProps = React.ComponentProps<typeof SelectTrigger> &
-  VariantProps<typeof compactSelectTriggerVariants>;
-
-function CompactSelectTrigger({
-  className,
-  size,
-  radius,
-  ...props
-}: CompactSelectTriggerProps) {
-  return (
-    <SelectTrigger
-      className={cn(compactSelectTriggerVariants({ size, radius }), className)}
-      {...props}
-    />
-  );
-}
-
-type CompactFieldTriggerButtonProps =
-  React.ButtonHTMLAttributes<HTMLButtonElement> &
-    VariantProps<typeof fieldTriggerVariants> & {
-      readonly ref?: React.Ref<HTMLButtonElement>;
-    };
-
-/** A compact button that opens a picker, matching `CompactSelectTrigger`. */
-function CompactFieldTriggerButton({
-  className,
-  variant,
-  type = "button",
-  ...props
-}: CompactFieldTriggerButtonProps) {
-  return (
-    <button
-      className={cn(
-        fieldTriggerVariants({ variant }),
-        "min-h-9 justify-between rounded-md px-3 py-1.5 text-sm",
-        className
-      )}
-      type={type}
-      {...props}
-    />
-  );
-}
 
 const compactLabelVariants = cva("", {
   variants: {
@@ -119,10 +63,4 @@ function LinkRowButton({
   );
 }
 
-export {
-  CompactCheckbox,
-  CompactFieldTriggerButton,
-  CompactLabel,
-  CompactSelectTrigger,
-  LinkRowButton,
-};
+export { CompactCheckbox, CompactLabel, LinkRowButton };

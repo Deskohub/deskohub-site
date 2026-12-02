@@ -3,11 +3,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useWatch } from "react-hook-form";
 import type { Locale } from "@/features/i18n";
+import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
 import {
-  CompactLabel,
+  CompactInput,
   CompactSelectTrigger,
-} from "@/shared/components/ui/compact-field-controls";
-import { CompactInput } from "@/shared/components/ui/compact-fields";
+} from "@/shared/components/ui/compact-fields";
 import {
   Select,
   SelectContent,
@@ -243,7 +243,7 @@ export function EmailBlockSelectSetting({
       <Select onValueChange={onChange} value={value ?? ""}>
         <CompactSelectTrigger
           {...controlProps}
-          className="h-9 min-w-44"
+          className="h-9 w-full min-w-44"
           radius="lg"
           id={fieldId}
         >

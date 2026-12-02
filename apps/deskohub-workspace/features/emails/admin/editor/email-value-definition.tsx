@@ -8,8 +8,10 @@ import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import { CompactBadge } from "@/shared/components/ui/compact-badge";
-import { CompactFieldTriggerButton } from "@/shared/components/ui/compact-field-controls";
-import { CompactInput } from "@/shared/components/ui/compact-fields";
+import {
+  CompactInput,
+  CompactPickerTrigger,
+} from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   type EmailDraftValueDefinition,
@@ -221,7 +223,7 @@ function EmailValueCustomerPath({
         onSelect={onSelect}
         triggerRole="combobox"
         trigger={
-          <CompactFieldTriggerButton
+          <CompactPickerTrigger
             id={pathId}
             className="w-auto min-w-56 max-w-full"
             variant={pathProblems.invalid ? "error" : "default"}
@@ -237,7 +239,7 @@ function EmailValueCustomerPath({
               className="size-4 shrink-0 text-navy-blue/60"
               aria-hidden
             />
-          </CompactFieldTriggerButton>
+          </CompactPickerTrigger>
         }
       />
       <EmailFieldProblems fieldId={pathId} />
