@@ -1,6 +1,3 @@
 import "server-only";
 
-export {
-  EmailPersistence,
-  EmailVersionInvalid,
-} from "@deskohub/workspace-backend/features/emails/backend/email-persistence.service";
+export { EmailPersistence } from "@deskohub/workspace-backend/features/emails/backend/email-persistence.service";

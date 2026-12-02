@@ -1,5 +1,4 @@
 export {
-  type InvoiceCancellationCause,
   InvoiceCancellationError,
   type InvoiceCancellationFact,
   type InvoiceCancellationRecord,

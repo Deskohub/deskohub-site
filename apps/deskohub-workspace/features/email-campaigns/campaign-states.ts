@@ -10,6 +10,4 @@ export {
   isAutomatedCampaign,
   isOnceCampaign,
   type OnceCampaignStatus,
-  retryableRecipientStatuses,
-  undeliveredRecipientStatuses,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-states";

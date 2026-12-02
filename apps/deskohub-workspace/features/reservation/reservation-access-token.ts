@@ -1,6 +1,5 @@
 export {
   type ReservationAccessToken,
-  type ReservationInvitationToken,
   reservationAccessTokenQueryParam,
   reservationAccessTokenSchema,
   reservationInvitationTokenQueryParam,

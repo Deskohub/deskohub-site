@@ -82,11 +82,14 @@ if (testDatabase) {
   );
 }
 // Pass reminder writes are released here, without reading the live flag.
-mock.module("../automation/backend/pass-reminder-release", () => ({
-  CoworkPassesReleaseGateForReminders: CoworkPassesReleaseGate.fromEvaluation(
-    Effect.succeed(true)
-  ),
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/email-campaigns/automation/backend/pass-reminder-release",
+  () => ({
+    CoworkPassesReleaseGateForReminders: CoworkPassesReleaseGate.fromEvaluation(
+      Effect.succeed(true)
+    ),
+  })
+);
 mock.module("next/cache", () => ({
   ...nextCache,
   ...recordNextCache().module,

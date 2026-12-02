@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { channel } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { Effect } from "effect";
@@ -29,7 +36,20 @@ const vercelHost = {
 
 const lifecycleKey = Symbol.for("@deskohub-workspace/runtime-lifecycle");
 
+// Each test gets a fresh lifecycle, and the process's own comes back after
+// the file. Shutting down the process's lifecycle would run the hooks that
+// modules imported by other tests registered, such as the shared database
+// pool's close, and break those modules for the rest of the process.
+const processLifecycle = Reflect.get(globalThis, lifecycleKey);
+
+afterAll(() => {
+  if (processLifecycle === undefined) {
+    Reflect.deleteProperty(globalThis, lifecycleKey);
+  } else Reflect.set(globalThis, lifecycleKey, processLifecycle);
+});
+
 beforeEach(() => {
+  Reflect.deleteProperty(globalThis, lifecycleKey);
   registerRuntimeHost(vercelHost);
 });
 

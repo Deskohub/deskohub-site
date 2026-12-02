@@ -1,1 +1,1 @@
-export { previewEmailDocument } from "@deskohub/workspace-backend/features/emails/body/email-preview-document";
+export { previewEmailDocument } from "@deskohub/workspace-domain/features/emails/body/email-preview-document";
