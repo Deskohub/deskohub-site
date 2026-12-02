@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 // Bun skips dot directories when it collects tests, so the `.well-known`
-// route handlers are covered here, next to the handler they share.
+// route handlers are covered here, in a private app folder Next.js does not route.
 
 import { describe, expect, mock, test } from "bun:test";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
