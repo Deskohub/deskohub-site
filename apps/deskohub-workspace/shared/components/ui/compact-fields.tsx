@@ -19,7 +19,7 @@ const compactFieldTriggerVariants = cva("", {
       field: "min-h-9 w-auto rounded-md px-3 py-1.5 text-sm",
       toolbar: "h-8 min-h-8 w-auto rounded-md px-2.5 py-1 text-sm",
       label:
-        "h-7 min-h-7 w-auto gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 font-semibold text-eyebrow text-navy-blue/65 uppercase tracking-eyebrow hover:border-navy-blue/20",
+        "h-7 min-h-7 w-auto gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 font-semibold text-(length:--text-eyebrow) text-navy-blue/65 uppercase tracking-eyebrow hover:border-navy-blue/20",
     },
   },
   defaultVariants: {
