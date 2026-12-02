@@ -137,3 +137,16 @@ test("answers 413 above the surface body limit without calling the handler", asy
   expect(Exit.isSuccess(atLimit) && atLimit.value.status).toBe(200);
   expect(handled).toHaveLength(1);
 });
+
+test("keeps a redirect's Location header unchanged", async () => {
+  const location = `${publicOrigin}/api/auth/callback?state=s`;
+  const result = await Effect.runPromise(
+    forwardExchange(exchange({ method: "GET" }), {
+      ...forwarding,
+      handler: async () =>
+        new Response(null, { status: 302, headers: { location } }),
+    })
+  );
+  expect(result.status).toBe(302);
+  expect(result.headers).toContainEqual(["location", location]);
+});
