@@ -50,7 +50,7 @@ export function PostOrderInvoicePage({
   return (
     <CheckoutFlowLayout activeStepKey="complete" locale={locale}>
       <section
-        className="overflow-hidden rounded-flow-panel border border-white/55 bg-white/94 text-navy-blue shadow-flow-panel backdrop-blur-sm"
+        className="overflow-hidden rounded-panel border border-white/55 bg-white/94 text-navy-blue shadow-panel-float backdrop-blur-sm"
         data-ph-mask=""
         data-ph-no-capture=""
         data-post-order-invoice={invoice.displayState}

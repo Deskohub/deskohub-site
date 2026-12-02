@@ -22,7 +22,7 @@ export function ReviewPaymentDisabledPage({
   return (
     <CheckoutFlowLayout activeStepKey="pay" locale={locale}>
       <div
-        className="rounded-flow-panel border border-white/55 bg-white/94 p-6 text-navy-blue shadow-flow-panel backdrop-blur-sm sm:p-10"
+        className="rounded-panel border border-white/55 bg-white/94 p-6 text-navy-blue shadow-panel-float backdrop-blur-sm sm:p-10"
         id="review-payment-disabled"
       >
         <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
