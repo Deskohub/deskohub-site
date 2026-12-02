@@ -68,18 +68,23 @@ RUN bun turbo run build --filter=deskohub-workspace-api
 FROM production-build AS container-smoke-build
 RUN cd apps/deskohub-workspace-api && bun build.ts container-smoke
 
-FROM node AS production
+# What the production image runs on, without its entrypoint.
+FROM node AS production-runtime
 WORKDIR /app
-COPY --from=production-build /repo/apps/deskohub-workspace-api/dist/workspace-api.mjs ./
 COPY --from=runtime-modules /runtime/node_modules/ ./node_modules/
 # Accounting PDFs read their font from the working directory.
 COPY apps/deskohub-workspace/assets/fonts/Sculpin/ ./assets/fonts/Sculpin/
 ENV NODE_ENV=production PORT=8080 WORKSPACE_RUNTIME_HOST=container
 USER node
-EXPOSE 8080
-CMD ["node", "workspace-api.mjs"]
 
-# test-image.sh only: proves sharp and the PDF fonts load in the production image.
-FROM production AS container-smoke
+# test-image.sh only: proves sharp and the PDF fonts load on the production
+# runtime.
+FROM production-runtime AS container-smoke
 COPY --from=container-smoke-build /repo/apps/deskohub-workspace-api/dist/container-smoke.mjs ./
 CMD ["node", "container-smoke.mjs"]
+
+# The deploy builds without --target, so production must stay the last stage.
+FROM production-runtime AS production
+COPY --from=production-build /repo/apps/deskohub-workspace-api/dist/workspace-api.mjs ./
+EXPOSE 8080
+CMD ["node", "workspace-api.mjs"]
