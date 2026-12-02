@@ -45,6 +45,30 @@
   --color-surface-muted: oklch(98.4% 0.003 247.858);
   --color-surface-paper: oklch(98.5% 0.001 106.423);
   --color-surface-sand: #f4f3ef;
+
+  /* Account screens: neutral ink, lines, label type and raised-card shadows. */
+  --color-ink-heading: #1f2d43;
+  --color-ink-muted: #586c88;
+  --color-ink-quiet: #52647c;
+  --color-ink-subdued: #51627c;
+  --color-list-marker: #8291a6;
+  --color-line-faint: #e5e9ef;
+  --color-line-dashed: #cfd6e0;
+  --color-field-border: #cad3df;
+  --color-surface-mist: #fbfcfd;
+  --color-accent-surface: #eef0ff;
+  --color-accent-ink: #3536c9;
+  --text-label: 13px;
+  --tracking-label: 0.04em;
+  --shadow-empty-state-icon: 0 12px 28px -18px rgba(0, 2, 79, 0.45);
+  --shadow-dialog-icon: 0 18px 40px -20px rgba(0, 2, 79, 0.5);
+  --shadow-account-card: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
+}
+
+/* Account security dialogs: decorative glows behind the icon. */
+:root {
+  --gradient-reauthentication-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 60%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.2), transparent 55%);
+  --gradient-passkey-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 55%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.18), transparent 50%);
 }
 
 /* Clone A: account reservation history, billing and pass surfaces. */

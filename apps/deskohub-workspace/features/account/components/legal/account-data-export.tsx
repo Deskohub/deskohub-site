@@ -13,6 +13,7 @@ import { runWorkspaceBrowserEffect } from "@/shared/browser/workspace-browser-ef
 import { reportWorkspaceBrowserFailure } from "@/shared/browser/workspace-browser-logs";
 import { Button } from "@/shared/components/ui/button";
 import { DisclosureButton } from "@/shared/components/ui/disclosure-button";
+import { cn } from "@/shared/utils";
 
 /**
  * Where the last download request stands. `delivered` means the browser was
@@ -142,7 +143,7 @@ export function AccountDataExport({
         {state !== "idle" && (
           <p
             className={
-              state === "error" ? "mt-2 text-red-700" : "mt-2 text-[#586c88]"
+              state === "error" ? "mt-2 text-danger" : "mt-2 text-ink-muted"
             }
           >
             {{
@@ -165,14 +166,15 @@ export function AccountDataExport({
       >
         <ChevronDown
           aria-hidden="true"
-          className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${
-            contentsOpen ? "rotate-180" : ""
-          }`}
+          className={cn(
+            "size-4 shrink-0 transition-transform motion-reduce:transition-none",
+            contentsOpen && "rotate-180"
+          )}
         />
         {m.legalScreenExportContentsToggle({}, { locale })}
       </DisclosureButton>
       <ul
-        className="mt-1 list-disc pl-5 text-sm leading-5 text-[#586c88]"
+        className="mt-1 list-disc pl-5 text-sm leading-5 text-ink-muted"
         data-slot="account-data-export-contents"
         hidden={!contentsOpen}
         id={contentsId}

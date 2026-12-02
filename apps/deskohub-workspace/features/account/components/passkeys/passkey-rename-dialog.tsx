@@ -26,8 +26,8 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "@/shared/components/ui/form";
+import { FormDangerMessage } from "@/shared/components/ui/form-danger-message";
 import { Input } from "@/shared/components/ui/input";
 
 const createRenameFormSchema = (locale: Locale) =>
@@ -156,11 +156,11 @@ function PasskeyRenameForm({
                     maxLength={PASSKEY_NAME_MAXIMUM_LENGTH}
                   />
                 </FormControl>
-                <FormMessage className="text-sm font-normal text-red-700" />
+                <FormDangerMessage />
               </FormItem>
             )}
           />
-          <div aria-live="polite" className="mt-3 min-h-5 text-sm text-red-700">
+          <div aria-live="polite" className="mt-3 min-h-5 text-sm text-danger">
             {failed && m.accountPasskeyRenameFailed({}, { locale })}
           </div>
           <DialogFooter className="mt-4">

@@ -15,6 +15,7 @@ import type * as avatarActions from "@/features/account/avatar-actions";
 import type { CustomerAvatarPresentation } from "@/features/account/contracts";
 import { m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
+import { Button } from "@/shared/components/ui/button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -422,12 +423,12 @@ describe("ProfileForm", () => {
       );
       return (
         <>
-          <button type="button" onClick={() => setSection("profile")}>
+          <Button type="button" onClick={() => setSection("profile")}>
             Identity section
-          </button>
-          <button type="button" onClick={() => setSection("billing")}>
+          </Button>
+          <Button type="button" onClick={() => setSection("billing")}>
             Billing section
-          </button>
+          </Button>
           <ProfileForm
             email={adaAddress}
             locale="en-US"
@@ -528,12 +529,12 @@ describe("ProfileForm", () => {
       );
       return (
         <>
-          <button type="button" onClick={() => setSection("profile")}>
+          <Button type="button" onClick={() => setSection("profile")}>
             Identity section
-          </button>
-          <button type="button" onClick={() => setSection("billing")}>
+          </Button>
+          <Button type="button" onClick={() => setSection("billing")}>
             Billing section
-          </button>
+          </Button>
           <output data-testid="active-section">{section}</output>
           <ProfileForm
             email={adaAddress}
@@ -1072,7 +1073,7 @@ describe("ProfileForm", () => {
         const [mode, setMode] = React.useState<"visible" | "hidden">("visible");
         return (
           <UnsavedChangesProvider>
-            <button
+            <Button
               type="button"
               onClick={() =>
                 setMode((currentMode) =>
@@ -1081,7 +1082,7 @@ describe("ProfileForm", () => {
               }
             >
               Toggle activity
-            </button>
+            </Button>
             <Activity mode={mode}>
               <ProfileForm
                 mode="edit"
@@ -1625,13 +1626,13 @@ describe("ProfileForm", () => {
         );
         return (
           <>
-            <button type="button" onClick={() => setSection("profile")}>
+            <Button type="button" onClick={() => setSection("profile")}>
               Identity section
-            </button>
-            <button type="button" onClick={() => setSection("billing")}>
+            </Button>
+            <Button type="button" onClick={() => setSection("billing")}>
               Billing section
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => {
                 // The router refresh re-renders the form with fresh server
@@ -1648,7 +1649,7 @@ describe("ProfileForm", () => {
               }}
             >
               Apply server refresh
-            </button>
+            </Button>
             <ProfileFormComponent
               email={adaAddress}
               locale="en-US"
