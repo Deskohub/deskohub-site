@@ -55,9 +55,13 @@ describe("Team Table hourly prices", () => {
   });
 
   test("decodes current zero usage and historical paid usage", () => {
-    const decode = Schema.decodeUnknownSync(tableReservationQuoteItemSchema);
+    const decode = Schema.decodeSync(tableReservationQuoteItemSchema);
     for (const amount of [getTableUsageAmount(4, 105), currencyCZK(14_000)]) {
-      const item = { type: "table-usage", durationMinutes: 105, amount };
+      const item = {
+        type: "table-usage" as const,
+        durationMinutes: 105,
+        amount,
+      };
       expect(decode(item)).toEqual(item);
     }
     expect(getTableBaseAmount(4)).toEqual(currencyCZK(40_000));
