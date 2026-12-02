@@ -122,7 +122,7 @@ const pageRefusals = {
 export const loadPublishedCampaignEmails = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
-    PublishedCampaignEmails.use((emails) => emails.list).pipe(
+    Effect.flatMap(PublishedCampaignEmails, (emails) => emails.list).pipe(
       Effect.provide(
         PublishedCampaignEmails.Default.pipe(
           Layer.provide(WorkspaceDatabase.Default)

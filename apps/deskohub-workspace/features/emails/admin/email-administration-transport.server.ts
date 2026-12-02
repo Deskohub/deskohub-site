@@ -28,7 +28,7 @@ const library = EmailLibrary.Default.pipe(
 
 const local = <A, E>(
   use: (library: EmailLibrary["Service"]) => Effect.Effect<A, E>
-) => EmailLibrary.use(use).pipe(Effect.provide(library));
+) => Effect.flatMap(EmailLibrary, use).pipe(Effect.provide(library));
 
 const refusedAdministrator = () =>
   Effect.fail(
