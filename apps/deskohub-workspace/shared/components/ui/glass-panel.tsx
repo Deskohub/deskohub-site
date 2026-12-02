@@ -1,8 +1,12 @@
 "use client";
+import { cva } from "class-variance-authority";
 import type * as React from "react";
-
+import { GlassCard } from "@/shared/components/ui/glass-card";
 import { cn } from "@/shared/utils";
-import { GlassCard } from "./glass-card";
+
+const glassPanelVariants = cva(
+  "rounded-glass-panel border border-white/35 text-white shadow-glass-panel"
+);
 
 type GlassPanelProps = React.ComponentProps<typeof GlassCard>;
 
@@ -12,13 +16,7 @@ type GlassPanelProps = React.ComponentProps<typeof GlassCard>;
  */
 function GlassPanel({ className, ...props }: GlassPanelProps) {
   return (
-    <GlassCard
-      className={cn(
-        "rounded-glass-panel border border-white/35 text-white shadow-glass-panel",
-        className
-      )}
-      {...props}
-    />
+    <GlassCard className={cn(glassPanelVariants(), className)} {...props} />
   );
 }
 

@@ -345,23 +345,23 @@ export function AdminShell({
               </SheetTrigger>
               <SheetContent locale={locale} side="left">
                 <div className="absolute inset-0 overflow-y-auto px-4 py-5">
-                <SheetHeader className="sr-only">
-                  <SheetTitle>
-                    {m.shellMobileNavigationTitle({}, { locale })}
-                  </SheetTitle>
-                  <SheetDescription>
-                    {m.shellMobileNavigationDescription({}, { locale })}
-                  </SheetDescription>
-                </SheetHeader>
-                <Brand locale={locale} />
-                <div className="mt-9">
-                  <Suspense fallback={<Navigation mobile />}>
-                    <ActiveNavigation
-                      mobile
-                      passes={passesNavigation?.mobile}
-                    />
-                  </Suspense>
-                </div>
+                  <SheetHeader className="sr-only">
+                    <SheetTitle>
+                      {m.shellMobileNavigationTitle({}, { locale })}
+                    </SheetTitle>
+                    <SheetDescription>
+                      {m.shellMobileNavigationDescription({}, { locale })}
+                    </SheetDescription>
+                  </SheetHeader>
+                  <Brand locale={locale} />
+                  <div className="mt-9">
+                    <Suspense fallback={<Navigation mobile />}>
+                      <ActiveNavigation
+                        mobile
+                        passes={passesNavigation?.mobile}
+                      />
+                    </Suspense>
+                  </div>
                 </div>
               </SheetContent>
             </Sheet>

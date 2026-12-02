@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
+import { TableCell, TableHead, TableRow } from "@/shared/components/ui/table";
 import { cn } from "@/shared/utils";
-import { TableCell, TableHead, TableRow } from "./table";
 
 const tableRowVariants = cva("", {
   variants: {
@@ -22,10 +22,10 @@ const tableRowVariants = cva("", {
 
 const tableCellVariants = cva("", {
   variants: {
-    align: { start: "", end: "text-right" },
+    textAlign: { start: "", end: "text-right" },
     inset: { default: "", detail: "border-t border-navy-blue/10 p-5" },
   },
-  defaultVariants: { align: "start", inset: "default" },
+  defaultVariants: { textAlign: "start", inset: "default" },
 });
 
 /** A table row with a tone (selected, detail, header) and optional keyboard activation styling. */
@@ -46,7 +46,7 @@ function TableRowVariant({
 
 /** A table cell with alignment and an inset for expanded detail content. */
 function TableCellVariant({
-  align,
+  textAlign,
   className,
   inset,
   ...props
@@ -54,7 +54,7 @@ function TableCellVariant({
   VariantProps<typeof tableCellVariants>) {
   return (
     <TableCell
-      className={cn(tableCellVariants({ align, inset }), className)}
+      className={cn(tableCellVariants({ textAlign, inset }), className)}
       {...props}
     />
   );
@@ -62,14 +62,14 @@ function TableCellVariant({
 
 /** A table header cell with alignment. */
 function TableHeadVariant({
-  align,
+  textAlign,
   className,
   ...props
 }: React.ComponentProps<typeof TableHead> &
-  Pick<VariantProps<typeof tableCellVariants>, "align">) {
+  Pick<VariantProps<typeof tableCellVariants>, "textAlign">) {
   return (
     <TableHead
-      className={cn(tableCellVariants({ align }), className)}
+      className={cn(tableCellVariants({ textAlign }), className)}
       {...props}
     />
   );

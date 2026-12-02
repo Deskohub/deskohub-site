@@ -2,46 +2,10 @@
 
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
+import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
+import { Label } from "@/shared/components/ui/label";
+import { SelectTrigger } from "@/shared/components/ui/select";
 import { cn } from "@/shared/utils";
-import { Badge } from "./badge";
-import { fieldTriggerVariants } from "./field-trigger";
-import { type Input, inputVariants } from "./input";
-import { Label } from "./label";
-import { SelectTrigger } from "./select";
-
-/**
- * Smaller form controls for dense editing surfaces, such as the email editor's
- * block settings, where full-height fields would crowd the layout.
- */
-const compactControlVariants = cva("h-9 min-h-9 px-3 py-1.5 text-sm", {
-  variants: {
-    radius: { md: "rounded-md", lg: "rounded-lg" },
-    font: { sans: "", mono: "font-mono" },
-  },
-  defaultVariants: { radius: "md", font: "sans" },
-});
-
-type CompactInputProps = React.ComponentProps<typeof Input> &
-  VariantProps<typeof compactControlVariants>;
-
-function CompactInput({
-  className,
-  radius,
-  font,
-  variant,
-  ...props
-}: CompactInputProps) {
-  return (
-    <input
-      className={cn(
-        inputVariants({ variant }),
-        compactControlVariants({ radius, font }),
-        className
-      )}
-      {...props}
-    />
-  );
-}
 
 const compactSelectTriggerVariants = cva("", {
   variants: {
@@ -102,7 +66,7 @@ const compactLabelVariants = cva("", {
     tone: {
       default: "text-navy-blue text-xs",
       muted: "text-navy-blue/70 text-xs",
-      code: "truncate font-mono font-normal text-code",
+      code: "truncate font-mono font-normal text-(length:--text-code)",
     },
   },
   defaultVariants: { tone: "default" },
@@ -115,23 +79,6 @@ function CompactLabel({ className, tone, ...props }: CompactLabelProps) {
   return (
     <Label
       className={cn(compactLabelVariants({ tone }), className)}
-      {...props}
-    />
-  );
-}
-
-const compactBadgeVariants = cva("px-1.5 py-0 text-2xs", {
-  variants: { font: { sans: "", mono: "font-mono" } },
-  defaultVariants: { font: "sans" },
-});
-
-type CompactBadgeProps = React.ComponentProps<typeof Badge> &
-  VariantProps<typeof compactBadgeVariants>;
-
-function CompactBadge({ className, font, ...props }: CompactBadgeProps) {
-  return (
-    <Badge
-      className={cn(compactBadgeVariants({ font }), className)}
       {...props}
     />
   );
@@ -173,10 +120,8 @@ function LinkRowButton({
 }
 
 export {
-  CompactBadge,
   CompactCheckbox,
   CompactFieldTriggerButton,
-  CompactInput,
   CompactLabel,
   CompactSelectTrigger,
   LinkRowButton,

@@ -1,9 +1,22 @@
 "use client";
 
+import { cva } from "class-variance-authority";
 import type * as React from "react";
+import { DialogContent, DialogTitle } from "@/shared/components/ui/dialog";
+import { SheetContent } from "@/shared/components/ui/sheet";
 import { cn } from "@/shared/utils";
-import { DialogContent, DialogTitle } from "./dialog";
-import { SheetContent } from "./sheet";
+
+const paperDialogVariants = cva(
+  "rounded-paper-dialog border-white/20 bg-paper p-7"
+);
+
+const paperSheetVariants = cva(
+  "rounded-t-3xl border-0 bg-paper px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]"
+);
+
+const eyebrowDialogTitleVariants = cva(
+  "pr-0 text-xs uppercase tracking-[0.14em] text-burned-orange"
+);
 
 /**
  * Warm paper variants of the overlay primitives, for offers that sit over a
@@ -15,10 +28,7 @@ function PaperDialogContent({
 }: React.ComponentProps<typeof DialogContent>) {
   return (
     <DialogContent
-      className={cn(
-        "rounded-paper-dialog border-white/20 bg-paper p-7",
-        className
-      )}
+      className={cn(paperDialogVariants(), className)}
       {...props}
     />
   );
@@ -30,13 +40,7 @@ function PaperSheetContent({
   ...props
 }: React.ComponentProps<typeof SheetContent>) {
   return (
-    <SheetContent
-      className={cn(
-        "rounded-t-3xl border-0 bg-paper px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]",
-        className
-      )}
-      {...props}
-    />
+    <SheetContent className={cn(paperSheetVariants(), className)} {...props} />
   );
 }
 
@@ -47,10 +51,7 @@ function EyebrowDialogTitle({
 }: React.ComponentProps<typeof DialogTitle>) {
   return (
     <DialogTitle
-      className={cn(
-        "pr-0 text-xs uppercase tracking-[0.14em] text-burned-orange",
-        className
-      )}
+      className={cn(eyebrowDialogTitleVariants(), className)}
       {...props}
     />
   );
@@ -65,7 +66,7 @@ function GlassPillButton({
   return (
     <button
       className={cn(
-        "group inline-flex max-w-full cursor-pointer items-center gap-2.5 rounded-3xl bg-white/8 px-3.5 py-1.5 text-left text-body-compact text-white ring-1 ring-white/18 ring-inset transition-colors hover:bg-white/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange sm:px-4 sm:py-2 sm:text-body-relaxed",
+        "group inline-flex max-w-full cursor-pointer items-center gap-2.5 rounded-3xl bg-white/8 px-3.5 py-1.5 text-left text-(length:--text-body-compact) text-white ring-1 ring-white/18 ring-inset transition-colors hover:bg-white/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange sm:px-4 sm:py-2 sm:text-body-relaxed",
         className
       )}
       type={type}

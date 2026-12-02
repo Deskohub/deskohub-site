@@ -7,8 +7,8 @@ import {
   test,
 } from "bun:test";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { Button } from "@/shared/components/ui/button";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { Button } from "@/shared/components/ui/button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -82,9 +82,7 @@ describe("AdministrationDataTable", () => {
         onRowActivate={(item, expanded) =>
           activations.push([item.id, expanded])
         }
-        renderActions={(item) => (
-          <Button>{`Open ${item.name}`}</Button>
-        )}
+        renderActions={(item) => <Button>{`Open ${item.name}`}</Button>}
       />
     );
     const [first, second] = bodyRows(view.getByRole("table"));

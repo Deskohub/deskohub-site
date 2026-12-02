@@ -7,8 +7,8 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import {
-  CompactBadge,
   CompactLabel,
   CompactSelectTrigger,
 } from "@/shared/components/ui/compact-field-controls";

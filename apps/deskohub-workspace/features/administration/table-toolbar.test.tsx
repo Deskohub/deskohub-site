@@ -14,8 +14,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Input } from "@/shared/components/ui/input";
 import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { Input } from "@/shared/components/ui/input";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { stubFetch } from "@/shared/testing/fetch-stub.test-utils";
 import {

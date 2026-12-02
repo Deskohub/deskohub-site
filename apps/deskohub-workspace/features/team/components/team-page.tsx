@@ -93,12 +93,12 @@ export function TeamPage({ locale }: TeamPageProps) {
 
                 <GlassPanel className="relative -ml-14 min-w-0 flex-1 sm:-ml-20">
                   <div className="px-5 pb-5 pl-18 pt-14 sm:px-6 sm:pb-6 sm:pl-24 sm:pt-16">
-                  <h2 className="text-2xl leading-tight sm:text-3xl">
-                    {founder.role}
-                  </h2>
-                  <p className="mt-2 text-sm leading-6 text-white/72 sm:mt-3 sm:leading-7">
-                    {founder.description}
-                  </p>
+                    <h2 className="text-2xl leading-tight sm:text-3xl">
+                      {founder.role}
+                    </h2>
+                    <p className="mt-2 text-sm leading-6 text-white/72 sm:mt-3 sm:leading-7">
+                      {founder.description}
+                    </p>
                   </div>
                 </GlassPanel>
               </div>

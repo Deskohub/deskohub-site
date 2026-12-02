@@ -4,10 +4,10 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useWatch } from "react-hook-form";
 import type { Locale } from "@/features/i18n";
 import {
-  CompactInput,
   CompactLabel,
   CompactSelectTrigger,
 } from "@/shared/components/ui/compact-field-controls";
+import { CompactInput } from "@/shared/components/ui/compact-fields";
 import {
   Select,
   SelectContent,

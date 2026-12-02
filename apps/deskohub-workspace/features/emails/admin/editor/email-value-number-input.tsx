@@ -1,6 +1,6 @@
 "use client";
 
-import { CompactInput } from "@/shared/components/ui/compact-field-controls";
+import { CompactInput } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   EmailFieldProblems,

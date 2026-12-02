@@ -7,11 +7,9 @@ import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
-import {
-  CompactBadge,
-  CompactFieldTriggerButton,
-  CompactInput,
-} from "@/shared/components/ui/compact-field-controls";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
+import { CompactFieldTriggerButton } from "@/shared/components/ui/compact-field-controls";
+import { CompactInput } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   type EmailDraftValueDefinition,

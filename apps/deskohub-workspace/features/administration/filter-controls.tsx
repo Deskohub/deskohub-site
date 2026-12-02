@@ -7,9 +7,9 @@ import {
   type DateInputProps,
 } from "@/shared/components/date-time/date-input";
 import {
-  CompactInput,
-  compactControlClassName,
-} from "@/shared/components/ui/compact-input";
+  FilterInput,
+  filterControlClassName,
+} from "@/shared/components/ui/filter-input";
 import { cn } from "@/shared/utils";
 import {
   type AdministrationHref,
@@ -68,7 +68,7 @@ export function AdministrationFilterInput({
   className,
   ...props
 }: ComponentProps<"input">) {
-  return <CompactInput className={className} {...props} />;
+  return <FilterInput className={className} {...props} />;
 }
 
 export function AdministrationFilterSelect({
@@ -77,7 +77,7 @@ export function AdministrationFilterSelect({
   ...props
 }: ComponentProps<"select">) {
   return (
-    <select className={cn(compactControlClassName, className)} {...props}>
+    <select className={cn(filterControlClassName, className)} {...props}>
       {children}
     </select>
   );

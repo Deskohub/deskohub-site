@@ -100,15 +100,19 @@ function CompactPickerTrigger({
 }
 
 /** Class names for an `Input` at inline-control or toolbar density. */
-const compactInputVariants = cva("rounded-md text-sm", {
+const compactInputVariants = cva("text-sm", {
   variants: {
     tone: {
       field: "h-9 min-h-9 px-3 py-1.5",
       toolbar: "h-8 min-h-8 px-2 py-1",
     },
+    radius: { md: "rounded-md", lg: "rounded-lg" },
+    font: { sans: "", mono: "font-mono" },
   },
   defaultVariants: {
     tone: "field",
+    radius: "md",
+    font: "sans",
   },
 });
 
@@ -117,10 +121,16 @@ interface CompactInputProps
     VariantProps<typeof compactInputVariants> {}
 
 /** An `Input` at inline-control or toolbar density. */
-function CompactInput({ className, tone, ...props }: CompactInputProps) {
+function CompactInput({
+  className,
+  tone,
+  radius,
+  font,
+  ...props
+}: CompactInputProps) {
   return (
     <Input
-      className={cn(compactInputVariants({ tone }), className)}
+      className={cn(compactInputVariants({ tone, radius, font }), className)}
       {...props}
     />
   );

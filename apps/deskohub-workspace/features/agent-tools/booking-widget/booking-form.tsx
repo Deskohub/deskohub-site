@@ -7,6 +7,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
 import { withMeetingRoomEarlySetup } from "@/features/reservation/meeting-room-early-setup-link";
 import { Button } from "@/shared/components/ui/button";
+import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import {
   Form,
@@ -15,12 +16,11 @@ import {
   FormItem,
   FormLabel,
 } from "@/shared/components/ui/form";
-import { Checkbox } from "@/shared/components/ui/checkbox";
+import { SegmentedControl } from "@/shared/components/ui/segmented-control";
 import {
   ThemedFormMessage,
   ThemedInput,
 } from "@/shared/components/ui/themed-view-controls";
-import { SegmentedControl } from "@/shared/components/ui/segmented-control";
 import type { AgentToolErrorResult } from "../agent-tool-error";
 import type { AgentToolMoney } from "../agent-tool-money";
 import type { CheckAvailabilityResult } from "../check-availability.schema";

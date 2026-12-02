@@ -148,7 +148,7 @@ function AdministrationDataTableBodyRow<T extends RowData>({
           </TableCell>
         ))}
         {renderActions && (
-          <TableCellVariant align="end">
+          <TableCellVariant textAlign="end">
             {renderActions(row.original, expanded)}
           </TableCellVariant>
         )}
@@ -249,7 +249,7 @@ export function AdministrationDataTable<T extends RowData>({
               );
             })}
             {renderActions && (
-              <TableHeadVariant align="end" className="w-24">
+              <TableHeadVariant textAlign="end" className="w-24">
                 {actionsLabel ?? m.administrationTableActions({}, { locale })}
               </TableHeadVariant>
             )}

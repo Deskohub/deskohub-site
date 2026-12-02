@@ -4,7 +4,7 @@ import { ComboboxGroup, ComboboxGroupLabel } from "@ui-sdk/react/combobox";
 import type { ReactElement } from "react";
 import { m } from "@/features/administration/i18n";
 import { useRouteLocale } from "@/features/i18n/route-locale";
-import { CompactBadge } from "@/shared/components/ui/compact-field-controls";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import {
   SearchablePicker,
   SearchablePickerItem,
