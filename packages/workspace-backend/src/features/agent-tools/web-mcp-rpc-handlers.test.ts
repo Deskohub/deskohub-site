@@ -131,9 +131,11 @@ const prepareQuote = (
             clientAddress: Option.none(),
             userAgent: Option.none(),
           })
-        ).pipe(Layer.provide(untouchedDatabase))
-      ),
-      Effect.provide(sealingConfiguration)
+        ).pipe(
+          Layer.provide(untouchedDatabase),
+          Layer.provideMerge(sealingConfiguration)
+        )
+      )
     )
   );
 
