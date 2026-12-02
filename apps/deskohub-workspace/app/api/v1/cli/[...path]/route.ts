@@ -3,6 +3,10 @@ import {
   continueMutationsAfterDisconnect,
   defineWorkspaceHttpApiRoute,
 } from "@/shared/backend/workspace-http-api-route";
+import { routeAdminApi } from "@/shared/rpc/admin-api-gateway.server";
+
+const serveWorkspaceAdminApi = (request: Request) =>
+  routeAdminApi(request, handleWorkspaceAdminApiRequest);
 
 export const GET = defineWorkspaceHttpApiRoute(
   {
@@ -11,7 +15,7 @@ export const GET = defineWorkspaceHttpApiRoute(
     caller: "client",
     failureMessage: "The administration API request could not be completed.",
   },
-  handleWorkspaceAdminApiRequest
+  serveWorkspaceAdminApi
 );
 
 const workspaceAdminApiMutationRoute = defineWorkspaceHttpApiRoute(
@@ -21,7 +25,7 @@ const workspaceAdminApiMutationRoute = defineWorkspaceHttpApiRoute(
     caller: "client",
     failureMessage: "The administration API request could not be completed.",
   },
-  continueMutationsAfterDisconnect(handleWorkspaceAdminApiRequest)
+  continueMutationsAfterDisconnect(serveWorkspaceAdminApi)
 );
 
 export {
