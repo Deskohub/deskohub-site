@@ -97,6 +97,19 @@ export const optionalSecrets = [
     consumers: backendWorkloads,
   },
   {
+    environmentVariable: "RESEND_WEBHOOK_SECRET",
+    secretId: "workspace-resend-webhook-secret",
+    versionVariable: "GCP_PRODUCTION_RESEND_WEBHOOK_SECRET_VERSION",
+    consumers: ["api"],
+  },
+  {
+    environmentVariable: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+    secretId: "workspace-posthog-email-webhook-signing-secret",
+    versionVariable:
+      "GCP_PRODUCTION_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION",
+    consumers: ["api"],
+  },
+  {
     environmentVariable: "POSTHOG_API_KEY",
     secretId: "workspace-posthog-api-key",
     versionVariable: "GCP_PRODUCTION_POSTHOG_API_KEY_VERSION",

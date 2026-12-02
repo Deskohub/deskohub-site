@@ -1,10 +1,11 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { NextResponse } from "next/server";
 import {
   DeliveryReportHandlersLive,
   deliveryReportHandlers,
 } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
+import { receiveEmailWebhookOnBackend } from "@/shared/backend/email/email-webhook-transport.server";
 import { workspaceResendWebhookConfigLayer } from "@/shared/backend/email/resend-webhook.config";
 import { resendWebhookRefusal } from "@/shared/backend/email/resend-webhook-disposition";
 import { defineWebhookRoute } from "@/shared/backend/service-route";
@@ -20,8 +21,10 @@ export const POST = defineWebhookRoute(
     operation: "resendWebhook",
     failureMessage: "Resend webhook processing failed",
   },
-  (request) =>
-    ingestDeliveryReport(request, deliveryReportHandlers).pipe(
+  Effect.fnUntraced(function* (request: Request) {
+    const remote = yield* receiveEmailWebhookOnBackend(request, "resend");
+    if (Option.isSome(remote)) return remote.value;
+    return yield* ingestDeliveryReport(request, deliveryReportHandlers).pipe(
       Effect.tap((result) =>
         Effect.logInfo("Resend webhook response ready", { result })
       ),
@@ -32,7 +35,8 @@ export const POST = defineWebhookRoute(
           DeliveryReportHandlersLive
         )
       )
-    )
+    );
+  })
 );
 
 /**

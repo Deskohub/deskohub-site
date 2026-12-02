@@ -91,6 +91,87 @@ const webhook = {
   }),
 };
 
+const mockCapability = Schema.Struct({
+  paymentId: Schema.String,
+  token: Schema.String,
+});
+const mockUnavailable = Schema.TaggedStruct("MockPaymentUnavailable", {});
+const emailRequest = Schema.Struct({
+  body: Schema.NullOr(Schema.String),
+  id: Schema.NullOr(Schema.String),
+  timestamp: Schema.NullOr(Schema.String),
+  signature: Schema.NullOr(Schema.String),
+});
+const emailError = Schema.TaggedStruct("EmailWebhookRefused", {
+  status: Schema.Literals([400, 401, 500]),
+  code: Schema.String,
+  logsOnly: Schema.optionalKey(Schema.Boolean),
+});
+type WireSchema = Schema.Top & { readonly DecodingServices: never };
+const contracts = new Map<
+  string,
+  { request: WireSchema; success: WireSchema; error: WireSchema }
+>([
+  ["Checkout.processNexiWebhook", webhook],
+  [
+    "Checkout.processMockPaymentWebhook",
+    {
+      ...webhook,
+      error: Schema.TaggedStruct("MockPaymentWebhookRefused", {
+        failure: webhook.error.fields.failure,
+        eventId: webhook.error.fields.eventId,
+        orderId: webhook.error.fields.orderId,
+        analytics: webhook.error.fields.analytics,
+        publications: webhook.error.fields.publications,
+      }),
+    },
+  ],
+  [
+    "Checkout.authorizeMockPayment",
+    {
+      request: mockCapability,
+      success: Schema.Boolean,
+      error: mockUnavailable,
+    },
+  ],
+  [
+    "Checkout.decideMockPayment",
+    {
+      request: Schema.Struct({
+        ...mockCapability.fields,
+        decision: Schema.Literals(["approved", "declined"]),
+      }),
+      success: Schema.Struct({ returnUrl: Schema.optionalKey(Schema.String) }),
+      error: mockUnavailable,
+    },
+  ],
+  [
+    "EmailWebhooks.receiveResend",
+    {
+      request: emailRequest,
+      success: Schema.Union([
+        Schema.Struct({ status: Schema.Literal("processed") }),
+        Schema.Struct({
+          status: Schema.Literal("ignored"),
+          reason: Schema.String,
+        }),
+      ]),
+      error: emailError,
+    },
+  ],
+  [
+    "EmailWebhooks.receivePostHog",
+    {
+      request: emailRequest,
+      success: Schema.Struct({
+        status: Schema.Literals(["polled", "not-configured"]),
+        reason: Schema.optionalKey(Schema.String),
+      }),
+      error: emailError,
+    },
+  ],
+]);
+
 export const readCheckoutWebhookBaseline = Effect.runSync(
   Effect.gen(function* () {
     const { codecFor, makeUnsafe } = yield* RpcSerialization.RpcSerialization;
@@ -105,15 +186,15 @@ export const readCheckoutWebhookBaseline = Effect.runSync(
       kind: Parameters<typeof readBaseline>[1],
       bytes: Uint8Array
     ): unknown => {
-      if (tag !== "Checkout.processNexiWebhook")
-        throw new Error(`Unexpected webhook baseline tag: ${tag}`);
+      const contract = contracts.get(tag);
+      if (!contract) throw new Error(`Unexpected webhook baseline tag: ${tag}`);
       switch (kind) {
         case "request-payload":
-          return decode(webhook.request)(bytes);
+          return decode(contract.request)(bytes);
         case "success":
-          return decode(webhook.success)(bytes);
+          return decode(contract.success)(bytes);
         case "rejected":
-          return decode(webhook.error)(bytes);
+          return decode(contract.error)(bytes);
         case "invalid-caller":
           return decode(InvalidCaller)(bytes);
         case "request-frame":
@@ -132,14 +213,14 @@ export const readCheckoutWebhookBaseline = Effect.runSync(
           if (message._tag === "Request") {
             return {
               ...message,
-              payload: decode(webhook.request)(message.payload),
+              payload: decode(contract.request)(message.payload),
             };
           }
           if (message._tag !== "Exit")
             throw new Error("Expected a baseline exit");
-          const failure = Schema.Union([webhook.error, InvalidCaller]);
+          const failure = Schema.Union([contract.error, InvalidCaller]);
           const exit = decode(
-            Schema.Exit(webhook.success, failure, Schema.Defect())
+            Schema.Exit(contract.success, failure, Schema.Defect())
           )(message.exit);
           return {
             _tag: message._tag,
@@ -148,8 +229,9 @@ export const readCheckoutWebhookBaseline = Effect.runSync(
               ? { _tag: "Success", value: exit.value }
               : {
                   _tag: "Failure",
-                  error: Option.getOrThrow(Cause.findErrorOption(exit.cause))
-                    ._tag,
+                  error: Schema.decodeUnknownSync(
+                    Schema.Struct({ _tag: Schema.String })
+                  )(Option.getOrThrow(Cause.findErrorOption(exit.cause)))._tag,
                 },
           };
         }

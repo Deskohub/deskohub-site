@@ -3,7 +3,16 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
-import { Effect, Schema } from "effect";
+import {
+  CallerContextLive,
+  EmailWebhookRpcHandlers,
+} from "@deskohub/workspace-backend";
+import {
+  EmailWebhookRpcs,
+  layerCallerContextClient,
+} from "@deskohub/workspace-rpc";
+import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
+import { RpcTest } from "effect/rpc";
 import { customerMarketingConsents } from "@/db/schema";
 import {
   createWorkspaceEnv,
@@ -92,6 +101,47 @@ const sendResendWebhook = async (input: {
   };
 };
 
+const sendResendRpc = (payload: string, databaseUrl: string) => {
+  const { request } = signedResendWebhookRequest({
+    secret: webhookSigningSecret,
+    payload,
+  });
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(EmailWebhookRpcs);
+      return yield* client["EmailWebhooks.receiveResend"]({
+        body: payload,
+        id: request.headers.get("svix-id"),
+        timestamp: request.headers.get("svix-timestamp"),
+        signature: request.headers.get("svix-signature"),
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          EmailWebhookRpcHandlers,
+          CallerContextLive,
+          layerCallerContextClient({
+            correlationId: crypto.randomUUID(),
+            locale: "cs-CZ",
+            clientAddress: Option.none(),
+            userAgent: Option.none(),
+          })
+        )
+      ),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({
+          WORKSPACE_DEPLOYMENT_STAGE: "preview",
+          DATABASE_URL: databaseUrl,
+          EMAIL_API_KEY: "re_synthetic",
+          RESEND_WEBHOOK_SECRET: webhookSigningSecret,
+        })
+      )
+    )
+  );
+};
+
 const newRouteReservationId = () =>
   workspaceReservationIdSchema.make(`reservation-${crypto.randomUUID()}`);
 const newRouteEmailId = () =>
@@ -137,34 +187,35 @@ describe.skipIf(!postgresDatabase)(
       });
     });
 
-    test("records a campaign bounce on the recipient and leaves consent alone", async () => {
-      if (!postgresDatabase) return;
-      const dotyposCustomerId = DotyposCustomerIdSchema.make(
-        `webhook-${crypto.randomUUID()}`
-      );
-      const emailId = newRouteEmailId();
-      const { campaignId, sendId } = await seedCampaignSend(
-        postgresDatabase.db,
-        {
-          purpose: "marketing",
-          status: "sent",
-          recipients: [
-            { dotyposCustomerId, status: "sent", providerMessageId: emailId },
-          ],
-        }
-      );
-      await Effect.runPromise(
-        postgresDatabase.db.insert(customerMarketingConsents).values({
-          dotyposCustomerId,
-          documentHash: "hash",
-          locale: "cs-CZ",
-          grantedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
-        })
-      );
+    test.each(["local", "rpc"] as const)(
+      "records a campaign bounce through %s and leaves consent alone",
+      async (transport) => {
+        if (!postgresDatabase) return;
+        const dotyposCustomerId = DotyposCustomerIdSchema.make(
+          `webhook-${crypto.randomUUID()}`
+        );
+        const emailId = newRouteEmailId();
+        const { campaignId, sendId } = await seedCampaignSend(
+          postgresDatabase.db,
+          {
+            purpose: "marketing",
+            status: "sent",
+            recipients: [
+              { dotyposCustomerId, status: "sent", providerMessageId: emailId },
+            ],
+          }
+        );
+        await Effect.runPromise(
+          postgresDatabase.db.insert(customerMarketingConsents).values({
+            dotyposCustomerId,
+            documentHash: "hash",
+            locale: "cs-CZ",
+            grantedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+          })
+        );
 
-      try {
-        const { response, body } = await sendResendWebhook({
-          payload: JSON.stringify({
+        try {
+          const payload = JSON.stringify({
             type: "email.bounced",
             created_at: deliveryCreatedAt,
             data: {
@@ -173,31 +224,40 @@ describe.skipIf(!postgresDatabase)(
                 category: "email-campaign",
                 campaignSendId: sendId,
                 dotyposCustomerId,
-                deploymentEnvironment: env.VERCEL_ENV,
+                deploymentEnvironment:
+                  transport === "rpc" ? "preview" : env.VERCEL_ENV,
               },
             },
-          }),
-        });
-
-        expect(response.status).toBe(200);
-        expect(body.status).toBe("processed");
-        const { rows: recipients } = await postgresDatabase.pool.query(
-          "select status from email_campaign_recipients where send_id = $1",
-          [sendId]
-        );
-        expect(recipients).toEqual([{ status: "bounced" }]);
-        const { rows: consents } = await postgresDatabase.pool.query(
-          "select withdrawn_at from customer_marketing_consents where dotypos_customer_id = $1",
-          [dotyposCustomerId]
-        );
-        expect(consents).toEqual([{ withdrawn_at: null }]);
-      } finally {
-        await deleteCampaigns(postgresDatabase.pool, [campaignId]);
-        await postgresDatabase.pool.query(
-          "delete from customer_marketing_consents where dotypos_customer_id = $1",
-          [dotyposCustomerId]
-        );
+          });
+          if (transport === "rpc") {
+            const databaseUrl = process.env.WORKSPACE_TEST_DATABASE_URL;
+            if (!databaseUrl) throw new Error("Missing test database.");
+            expect(await sendResendRpc(payload, databaseUrl)).toEqual({
+              status: "processed",
+            });
+          } else {
+            const { response, body } = await sendResendWebhook({ payload });
+            expect(response.status).toBe(200);
+            expect(body.status).toBe("processed");
+          }
+          const { rows: recipients } = await postgresDatabase.pool.query(
+            "select status from email_campaign_recipients where send_id = $1",
+            [sendId]
+          );
+          expect(recipients).toEqual([{ status: "bounced" }]);
+          const { rows: consents } = await postgresDatabase.pool.query(
+            "select withdrawn_at from customer_marketing_consents where dotypos_customer_id = $1",
+            [dotyposCustomerId]
+          );
+          expect(consents).toEqual([{ withdrawn_at: null }]);
+        } finally {
+          await deleteCampaigns(postgresDatabase.pool, [campaignId]);
+          await postgresDatabase.pool.query(
+            "delete from customer_marketing_consents where dotypos_customer_id = $1",
+            [dotyposCustomerId]
+          );
+        }
       }
-    });
+    );
   }
 );

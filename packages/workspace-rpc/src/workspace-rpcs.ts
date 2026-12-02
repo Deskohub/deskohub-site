@@ -17,6 +17,7 @@ import { ContactRpcs } from "./contact";
 import { CustomerInvoicesRpcs } from "./customer-invoices";
 import { EdgeGatewayRpcs } from "./edge-gateway";
 import { EmailPreferencesRpcs } from "./email-preferences";
+import { EmailWebhookRpcs } from "./email-webhooks";
 import { GalleryRpcs } from "./gallery";
 import { LegalRpcs } from "./legal";
 import { MobileRpcs } from "./mobile";
@@ -50,6 +51,7 @@ export const WorkspaceRpcs = EmailPreferencesRpcs.merge(
   ContactRpcs,
   CustomerInvoicesRpcs,
   EdgeGatewayRpcs,
+  EmailWebhookRpcs,
   GalleryRpcs,
   LegalRpcs,
   MobileRpcs,

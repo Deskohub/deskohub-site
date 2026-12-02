@@ -1,10 +1,16 @@
-import { Effect, Option } from "effect";
+import { baseLocale } from "@deskohub/i18n/locale-registry";
+import { Effect, type Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 import {
   authorizeMockPaymentSession,
   decideMockPaymentSession,
@@ -56,7 +62,13 @@ const renderHostedPayment = ({ paymentId, token }: MockPaymentCapability) =>
 
 export const readMockHostedPaymentPage = Effect.fn(
   "mockPayment.readHostedPage"
-)(function* (request: Request) {
+)(function* (
+  request: Request,
+  database: Layer.Layer<
+    WorkspaceDatabase,
+    Layer.Error<typeof WorkspaceDatabase.Default>
+  > = WorkspaceDatabase.Default
+) {
   const { searchParams } = new URL(request.url);
   const capability = {
     paymentId: searchParams.get("paymentId"),
@@ -64,13 +76,30 @@ export const readMockHostedPaymentPage = Effect.fn(
   };
 
   if (!isMockPaymentCapability(capability)) return notFound();
-  if (!(yield* authorizeMockPaymentSession(capability))) return notFound();
+  const { transport, preview } = yield* checkoutBackend;
+  const authorized =
+    transport === "local"
+      ? yield* authorizeMockPaymentSession(capability).pipe(
+          Effect.provide(database)
+        )
+      : yield* withWorkspaceRpcClient(
+          RequestCaller.public(baseLocale),
+          preview,
+          (client) => client.authorizeMockPayment(capability)
+        );
+  if (!authorized) return notFound();
   return renderHostedPayment(capability);
 });
 
 export const submitMockHostedPaymentDecision = Effect.fn(
   "mockPayment.submitDecision"
-)(function* (request: Request) {
+)(function* (
+  request: Request,
+  database: Layer.Layer<
+    WorkspaceDatabase,
+    Layer.Error<typeof WorkspaceDatabase.Default>
+  > = WorkspaceDatabase.Default
+) {
   const form = yield* Effect.tryPromise(() => request.formData()).pipe(
     Effect.option
   );
@@ -84,7 +113,17 @@ export const submitMockHostedPaymentDecision = Effect.fn(
   if (!isMockPaymentCapability(capability)) return notFound();
   if (decision !== "approved" && decision !== "declined") return notFound();
 
-  const returnUrl = yield* decideMockPaymentSession(capability, decision);
+  const { transport, preview } = yield* checkoutBackend;
+  const returnUrl =
+    transport === "local"
+      ? yield* decideMockPaymentSession(capability, decision).pipe(
+          Effect.provide(database)
+        )
+      : (yield* withWorkspaceRpcClient(
+          RequestCaller.public(baseLocale),
+          preview,
+          (client) => client.decideMockPayment({ ...capability, decision })
+        )).returnUrl;
   if (!returnUrl) return notFound();
 
   return new Response(null, {
@@ -107,8 +146,7 @@ const handleMockHostedPaymentRoute = defineWorkspaceRoute(
     return handler(request).pipe(
       Effect.mapError(
         WorkspaceRouteFailure.internal("Test payment is unavailable.")
-      ),
-      Effect.provide(WorkspaceDatabase.Default)
+      )
     );
   }
 );

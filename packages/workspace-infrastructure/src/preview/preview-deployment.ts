@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   type PreviewRole,
   type PreviewTarget,
+  previewApiSecrets,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -124,9 +125,8 @@ const matchesPreviewAuth = (
   service: PreviewServiceReadback,
   target: Candidate
 ) => {
-  const email = service.template?.containers[0]?.env?.find(
-    (item) => item.name === "EMAIL_API_KEY"
-  );
+  const environment = service.template?.containers[0]?.env;
+  const email = environment?.find((item) => item.name === "EMAIL_API_KEY");
   const reference = email?.valueSource?.secretKeyRef;
   return (
     environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
@@ -134,7 +134,16 @@ const matchesPreviewAuth = (
     (target.emailApiKeyVersion
       ? reference?.secret === previewEmailSecret &&
         reference.version === target.emailApiKeyVersion
-      : email === undefined)
+      : email === undefined) &&
+    environmentOf(service).get("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID") ===
+      target.accountingSnapshotKey?.keyId &&
+    previewApiSecrets(target).every(([name, secret, version]) => {
+      const entry = environment?.find((item) => item.name === name);
+      const binding = entry?.valueSource?.secretKeyRef;
+      return version
+        ? binding?.secret === secret && binding.version === version
+        : entry === undefined;
+    })
   );
 };
 

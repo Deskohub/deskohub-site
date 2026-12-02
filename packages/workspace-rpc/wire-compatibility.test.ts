@@ -133,6 +133,9 @@ import { readReferralsBaseline } from "./fixtures/referrals-baseline";
 import referralsRecorded from "./fixtures/referrals-baseline.json" with {
   type: "json",
 };
+import remainingWebhooksRecorded from "./fixtures/remaining-webhooks-baseline.json" with {
+  type: "json",
+};
 import { readReopenPaymentPageBaseline } from "./fixtures/reopen-payment-page-baseline";
 import reopenPaymentPageRecorded from "./fixtures/reopen-payment-page-baseline.json" with {
   type: "json",
@@ -194,10 +197,13 @@ import {
   CheckoutStatusUnavailable,
   CliApprovalUnavailable,
   EdgeGatewayRpcs,
+  EmailWebhookRefused,
   FioRefundUnavailable,
   GatewaySurfaceRejected,
   HttpExchangeChunk,
   InvalidCallerHeaders,
+  MockPaymentUnavailable,
+  MockPaymentWebhookRefused,
   Mutation,
   NexiWebhookRefused,
   PayStateRejected,
@@ -233,6 +239,7 @@ import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
   ...recorded,
+  ...remainingWebhooksRecorded,
   ...referralsRecorded,
   ...legalRecorded,
   ...accountRecorded,
@@ -296,7 +303,16 @@ const errorFields = (error: { readonly _tag: string }) => {
   }
   if (error instanceof DotyposCustomerExportBudgetSpent)
     return { _tag: error._tag, retryAfterSeconds: error.retryAfterSeconds };
-  if (error instanceof NexiWebhookRefused) {
+  if (error instanceof EmailWebhookRefused) {
+    const { _tag, status, code, logsOnly } = error;
+    return logsOnly === undefined
+      ? { _tag, status, code }
+      : { _tag, status, code, logsOnly };
+  }
+  if (
+    error instanceof NexiWebhookRefused ||
+    error instanceof MockPaymentWebhookRefused
+  ) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
     return { _tag, failure, eventId, orderId, analytics, publications };
   }
@@ -2846,6 +2862,29 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "Checkout.authorizeMockPayment": [true, false],
+  "Checkout.decideMockPayment": [
+    { returnUrl: "https://checkout.example.test/return" },
+    {},
+  ],
+  "Checkout.processMockPaymentWebhook": [
+    {
+      result: {
+        result: { status: "accepted", eventId: "mock-event" },
+        analytics: [],
+        publications: [],
+      },
+      invalidated: [],
+    },
+  ],
+  "EmailWebhooks.receiveResend": [
+    { status: "processed" },
+    { status: "ignored", reason: "unhandled" },
+  ],
+  "EmailWebhooks.receivePostHog": [
+    { status: "polled", reason: "complete" },
+    { status: "not-configured" },
+  ],
   "Checkout.processNexiWebhook": [
     {
       result: {
@@ -3536,6 +3575,51 @@ const getCallSample = (tag: string) => {
           release: preparePayStateRequest.release,
         },
         rejected: new PayStateRejected(),
+      };
+    case "Checkout.authorizeMockPayment":
+      return {
+        request: { paymentId: "mock-session", token: "synthetic-token" },
+        rejected: new MockPaymentUnavailable(),
+      };
+    case "Checkout.decideMockPayment":
+      return {
+        request: {
+          paymentId: "mock-session",
+          token: "synthetic-token",
+          decision: "approved",
+        },
+        rejected: new MockPaymentUnavailable(),
+      };
+    case "Checkout.processMockPaymentWebhook":
+      return {
+        request: {
+          notification: {
+            paymentId: "mock-session",
+            token: "synthetic-token",
+            eventId: "mock-event",
+          },
+        },
+        rejected: new MockPaymentWebhookRefused({
+          failure: "verification_mismatch",
+          eventId: "mock-event",
+          orderId: "mock-session",
+          analytics: [],
+          publications: [],
+        }),
+      };
+    case "EmailWebhooks.receiveResend":
+    case "EmailWebhooks.receivePostHog":
+      return {
+        request: {
+          body: "{}",
+          id: "synthetic-id",
+          timestamp: "123",
+          signature: "synthetic-signature",
+        },
+        rejected: new EmailWebhookRefused({
+          status: 401,
+          code: "verification_failed",
+        }),
       };
     case "Checkout.processNexiWebhook":
       return {
@@ -5043,7 +5127,11 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReservationPaymentBaseline;
       } else if (sample.tag === "Checkout.preparePaymentRetry") {
         reader = readPreparePaymentRetryBaseline;
-      } else if (sample.tag === "Checkout.processNexiWebhook") {
+      } else if (
+        sample.tag === "Checkout.processNexiWebhook" ||
+        sample.tag.startsWith("EmailWebhooks.") ||
+        /Checkout\.(authorizeMock|decideMock|processMock)/.test(sample.tag)
+      ) {
         reader = readCheckoutWebhookBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;

@@ -307,7 +307,7 @@ export const deliveryReportHandlerOwningIgnores = <
  */
 export const ingestDeliveryReport = Effect.fn("processResendWebhookRequest")(
   function* <R>(
-    request: Request,
+    request: Pick<Request, "headers" | "text">,
     handlers: readonly DeliveryReportHandler<R>[]
   ) {
     const payload = yield* Effect.tryPromise({

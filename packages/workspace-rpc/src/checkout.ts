@@ -313,6 +313,32 @@ export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()
   }
 ) {}
 
+export const MockPaymentCapability = Schema.Struct({
+  paymentId: Schema.String,
+  token: Schema.String,
+});
+
+export const MockPaymentDecision = Schema.Struct({
+  ...MockPaymentCapability.fields,
+  decision: Schema.Literals(["approved", "declined"]),
+});
+
+export class MockPaymentUnavailable extends Schema.TaggedError<MockPaymentUnavailable>()(
+  "MockPaymentUnavailable",
+  {}
+) {}
+
+export class MockPaymentWebhookRefused extends Schema.TaggedError<MockPaymentWebhookRefused>()(
+  "MockPaymentWebhookRefused",
+  {
+    failure: Schema.Literals(nexiWebhookFailures),
+    eventId: Schema.optionalKey(Schema.String),
+    orderId: Schema.optionalKey(Schema.String),
+    analytics: Schema.Array(WebhookPaymentAnalytics),
+    publications: Schema.Array(CheckoutQueuePublication),
+  }
+) {}
+
 export class CheckoutRpcs extends RpcGroup.make(
   Rpc.make("Checkout.submitReservation", {
     payload: SubmitReservationRequest,
@@ -351,6 +377,27 @@ export class CheckoutRpcs extends RpcGroup.make(
       })
     ),
     error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.authorizeMockPayment", {
+    payload: MockPaymentCapability,
+    success: Schema.Boolean,
+    error: MockPaymentUnavailable,
+  }),
+  Rpc.make("Checkout.decideMockPayment", {
+    payload: MockPaymentDecision,
+    success: Schema.Struct({ returnUrl: Schema.optionalKey(Schema.String) }),
+    error: MockPaymentUnavailable,
+  }),
+  Rpc.make("Checkout.processMockPaymentWebhook", {
+    payload: NexiWebhookRequest,
+    success: Mutation(
+      Schema.Struct({
+        result: NexiWebhookResult,
+        analytics: Schema.Array(WebhookPaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: MockPaymentWebhookRefused,
   }),
   Rpc.make("Checkout.processNexiWebhook", {
     payload: NexiWebhookRequest,

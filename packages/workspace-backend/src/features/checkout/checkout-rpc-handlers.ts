@@ -23,6 +23,11 @@ import {
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
+import {
+  authorizeMockPaymentRpc,
+  decideMockPaymentRpc,
+  processMockPaymentWebhookRpc,
+} from "./mock-payment-rpc";
 import { processNexiWebhookRpc } from "./nexi-webhook-rpc";
 import { paymentReturnDestinationRpc } from "./payment-return-destination-rpc";
 import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
@@ -78,6 +83,9 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
     "Checkout.preparePaymentRetry": preparePaymentRetryRpc,
     "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
     "Checkout.refreshReservationStatus": refreshReservationStatusRpc,
+    "Checkout.authorizeMockPayment": authorizeMockPaymentRpc,
+    "Checkout.decideMockPayment": decideMockPaymentRpc,
+    "Checkout.processMockPaymentWebhook": processMockPaymentWebhookRpc,
     "Checkout.processNexiWebhook": processNexiWebhookRpc,
     "Checkout.paymentReturnDestination": paymentReturnDestinationRpc,
     "Checkout.preparePayState": Effect.fnUntraced(function* (input) {

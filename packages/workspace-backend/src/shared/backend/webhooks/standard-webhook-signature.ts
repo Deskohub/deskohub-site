@@ -44,7 +44,10 @@ class StandardWebhookBodyUnreadable extends Data.TaggedError(
  */
 export const verifyStandardWebhookRequest = Effect.fn(
   "verifyStandardWebhookRequest"
-)(function* (request: Request, signingSecret: Redacted.Redacted<string>) {
+)(function* (
+  request: Pick<Request, "headers" | "text">,
+  signingSecret: Redacted.Redacted<string>
+) {
   const verifier = yield* Effect.try({
     try: () => new Webhook(Redacted.value(signingSecret)),
     catch: (cause) => new StandardWebhookSecretInvalid({ cause }),
