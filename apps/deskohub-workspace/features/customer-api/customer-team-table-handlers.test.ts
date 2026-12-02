@@ -408,7 +408,7 @@ describe("Team Table booking", () => {
     ]);
   });
 
-  test("quotes separate base and usage fees and passes the exact selection and people to checkout", async () => {
+  test("quotes a flat booking charge and passes the exact selection and people to checkout", async () => {
     const interval = getTableReservationInterval(date, "09:00", "10:15");
     const invitees = [testEmailAddress("guest")];
     let submitted: unknown;
@@ -441,7 +441,7 @@ describe("Team Table booking", () => {
     expect(advertisedPriceToken.length).toBeGreaterThan(0);
     expect(quote).toMatchObject({
       product: tableProduct,
-      total: { value: 34_000 },
+      total: { value: 40_000 },
       summary: {
         sections: expect.arrayContaining([
           expect.objectContaining({
@@ -449,8 +449,8 @@ describe("Team Table booking", () => {
             items: expect.arrayContaining([
               expect.objectContaining({
                 seats: 4,
-                baseAmount: { value: 24_000, currency: "CZK", exponent: 2 },
-                usageAmount: { value: 10_000, currency: "CZK", exponent: 2 },
+                baseAmount: { value: 40_000, currency: "CZK", exponent: 2 },
+                usageAmount: { value: 0, currency: "CZK", exponent: 2 },
               }),
             ]),
           }),
