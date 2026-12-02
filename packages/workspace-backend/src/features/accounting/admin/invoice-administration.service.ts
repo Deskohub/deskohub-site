@@ -83,13 +83,16 @@ import {
   Schema,
 } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { WorkspaceLocks } from "../../../db/workspace-locks";
+import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import {
   describeAdministrationCustomer,
   isFindableAdministrationCustomer,
 } from "../../administration/customer-identity";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
+import { AccountingStorage } from "../accounting-storage";
 import { renderCorrectiveDocumentPdfFile } from "../backend/corrective-document-pdf";
 import { InvoiceEmailDeliveryService } from "../backend/invoice-email-delivery.service";
 import { renderInvoicePdf, renderInvoicePdfFile } from "../backend/invoice-pdf";
@@ -335,7 +338,7 @@ export type InvoiceAdministrationCustomerErrorReason =
   | "customer-id-missing"
   | "invoice-id-reused";
 
-class InvoiceAdministrationCustomerError extends Data.TaggedError(
+export class InvoiceAdministrationCustomerError extends Data.TaggedError(
   "InvoiceAdministrationCustomerError"
 )<{
   readonly reason: InvoiceAdministrationCustomerErrorReason;
@@ -940,6 +943,34 @@ export class InvoiceAdministrationService extends Context.Service<
   static Default = Layer.effect(this, makeInvoiceAdministrationService).pipe(
     // The directory has one implementation: tests substitute `DotyposService` beneath it.
     Layer.provide(AdministrationCustomerDirectory.Default)
+  );
+
+  /**
+   * Invoice administration over the deployment's integrations, leaving the
+   * database, its advisory lock and the queue publisher to the caller.
+   */
+  static LiveOverHost = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountingStorage.LiveOverDatabase,
+        InvoiceEmailDeliveryRepository.Default,
+        InvoiceArchiveRepository.Default,
+        InvoiceCancellationService.LiveOverDatabase,
+        ReservationAdministrationService.LiveOverHost,
+        ManualInvoiceCreationRequests.LiveOverDatabase,
+        InvoiceEmailDeliveryService.LiveOverDatabase,
+        WorkspaceDotyposLayer
+      )
+    )
+  );
+
+  /**
+   * Invoice administration over the deployment's live integrations, leaving
+   * the queue publisher to the caller: each deployment publishes its own way.
+   */
+  static Live = this.LiveOverHost.pipe(
+    Layer.provide(WorkspaceDatabaseAdvisoryLock.Default),
+    Layer.provide(WorkspaceDatabase.Default)
   );
 }
 

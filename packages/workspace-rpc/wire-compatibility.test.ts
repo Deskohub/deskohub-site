@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -18,6 +18,10 @@ import { readAdminAccessBaseline } from "./fixtures/admin-access-baseline";
 import adminAccessRecorded from "./fixtures/admin-access-baseline.json" with {
   type: "json",
 };
+import { readAdminCampaignsBaseline } from "./fixtures/admin-campaigns-baseline";
+import adminCampaignsRecorded from "./fixtures/admin-campaigns-baseline.json" with {
+  type: "json",
+};
 import { readAdminCustomersBaseline } from "./fixtures/admin-customers-baseline";
 import adminCustomersRecorded from "./fixtures/admin-customers-baseline.json" with {
   type: "json",
@@ -30,12 +34,24 @@ import { readAdminEmailsBaseline } from "./fixtures/admin-emails-baseline";
 import adminEmailsRecorded from "./fixtures/admin-emails-baseline.json" with {
   type: "json",
 };
+import { readAdminInvoicesBaseline } from "./fixtures/admin-invoices-baseline";
+import adminInvoicesRecorded from "./fixtures/admin-invoices-baseline.json" with {
+  type: "json",
+};
 import { readAdminPassesBaseline } from "./fixtures/admin-passes-baseline";
 import adminPassesRecorded from "./fixtures/admin-passes-baseline.json" with {
   type: "json",
 };
 import { readAdminPaymentsBaseline } from "./fixtures/admin-payments-baseline";
 import adminPaymentsRecorded from "./fixtures/admin-payments-baseline.json" with {
+  type: "json",
+};
+import { readAdminReservationsBaseline } from "./fixtures/admin-reservations-baseline";
+import adminReservationsRecorded from "./fixtures/admin-reservations-baseline.json" with {
+  type: "json",
+};
+import { readAnalyticsWarehouseBaseline } from "./fixtures/analytics-warehouse-baseline";
+import analyticsWarehouseRecorded from "./fixtures/analytics-warehouse-baseline.json" with {
   type: "json",
 };
 import { readAvatarBaseline } from "./fixtures/avatar-baseline";
@@ -120,23 +136,41 @@ import reservationPaymentRecorded from "./fixtures/reservation-payment-baseline.
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
   type: "json",
 };
+import { readWebMcpBaseline } from "./fixtures/web-mcp-baseline";
+import webMcpRecorded from "./fixtures/web-mcp-baseline.json" with {
+  type: "json",
+};
 import recorded from "./fixtures/wire-baseline.json" with { type: "json" };
 import { readWithdrawalsBaseline } from "./fixtures/withdrawals-baseline";
 import withdrawalsRecorded from "./fixtures/withdrawals-baseline.json" with {
   type: "json",
 };
 import {
+  AdminCampaignsUnavailable,
   AdminCliUnavailable,
   AdminCustomerExportUnavailable,
   AdminCustomersUnavailable,
   AdminDiscountMutationRefused,
   AdminDiscountsUnavailable,
   AdminEmailImageUploadUnavailable,
+  AdminEmailNotFound,
+  AdminEmailsUnavailable,
+  AdminInvoiceArchiveRejected,
+  AdminInvoiceCancellationRejected,
+  AdminInvoiceCustomerRejected,
+  AdminInvoiceNotFound,
+  AdminInvoiceReservationCancellationRejected,
+  AdminInvoicesUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
   AdminPassesUnavailable,
   AdminPaymentsUnavailable,
+  AdminReservationAccessRefused,
+  AdminReservationExportUnavailable,
+  AdminReservationMutationRefused,
+  AdminReservationsUnavailable,
+  AdminReservationWithdrawalNotFound,
   CallerHeaders,
   CampaignUnsubscribeRejected,
   CapabilityExchangeRejected,
@@ -161,6 +195,7 @@ import {
 } from "./src";
 import { AccountAccessRefused } from "./src/account";
 import { AccountDataExportUnavailable } from "./src/account-data-export";
+import { DotyposCustomerExportBudgetSpent } from "./src/analytics-warehouse";
 import { AvatarUnavailable } from "./src/avatar";
 import { encodeCallerHeaders } from "./src/caller";
 import { CustomerInvoicesUnavailable } from "./src/customer-invoices";
@@ -174,6 +209,7 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { WebMcpCustomerUnauthorized } from "./src/web-mcp";
 import { WithdrawalUnavailable } from "./src/withdrawals";
 
 const baseline: Readonly<Record<string, string>> = {
@@ -184,13 +220,18 @@ const baseline: Readonly<Record<string, string>> = {
   ...accountDeletionRecorded,
   ...avatarRecorded,
   ...galleryRecorded,
+  ...webMcpRecorded,
+  ...analyticsWarehouseRecorded,
   ...mobileRecorded,
   ...adminAccessRecorded,
   ...adminEmailsRecorded,
+  ...adminCampaignsRecorded,
   ...adminPaymentsRecorded,
   ...adminCustomersRecorded,
+  ...adminReservationsRecorded,
   ...adminPassesRecorded,
   ...adminDiscountsRecorded,
+  ...adminInvoicesRecorded,
   ...checkoutRecorded,
   ...preparePayStateRecorded,
   ...reopenPaymentPageRecorded,
@@ -230,6 +271,8 @@ const errorFields = (error: { readonly _tag: string }) => {
     const { _tag, reason, linkReason } = error;
     return { _tag, reason, ...(linkReason && { linkReason }) };
   }
+  if (error instanceof DotyposCustomerExportBudgetSpent)
+    return { _tag: error._tag, retryAfterSeconds: error.retryAfterSeconds };
   if (error instanceof NexiWebhookRefused) {
     const { _tag, failure, eventId, orderId, analytics, publications } = error;
     return { _tag, failure, eventId, orderId, analytics, publications };
@@ -543,6 +586,11 @@ const accessCodeResult = {
   issuedAt: "2026-09-10T09:00:00.000Z",
 } as const;
 const avatarToken = "0b6c3f7e-2a59-4c1e-9d6b-1f0a4e3c2b10";
+const reusableEmailId = "019a7c1e-5b2d-7f3a-9c4e-2d8b6a1f0e37";
+const reusableEmailDraft = {
+  purpose: "marketing",
+  templateKey: "workspace",
+} as const;
 
 const statusTimes = {
   reservedFrom: "2026-06-10T08:00:00Z",
@@ -684,6 +732,229 @@ const adminReservation = {
   createdAt: "2026-09-01T09:00:00.000Z",
   latestPayment: adminPaymentAttempt,
   updatedAt: "2026-09-01T09:05:00.000Z",
+} as const;
+
+const adminReservationMetric = {
+  completed: 2,
+  unavailable: false,
+  value: 5,
+} as const;
+const adminReservationOverview = {
+  ranges: {
+    today: { from: "2026-09-10", to: "2026-09-10" },
+    upcoming: { from: "2026-09-11", to: "2026-10-10" },
+    lastSevenDays: { from: "2026-09-04", to: "2026-09-10" },
+  },
+  today: adminReservationMetric,
+  upcoming: { completed: 0, unavailable: true, value: 0 },
+  lastSevenDays: adminReservationMetric,
+} as const;
+const adminOverviewCustomerMetric = {
+  customers: [
+    { customer: adminCustomer, customerId: "customer-synthetic" },
+    { customer: null, customerId: "customer-other-synthetic" },
+  ],
+  unavailable: false,
+  value: 2,
+} as const;
+const adminBookingSummary = {
+  id: "booking-synthetic",
+  customerId: "customer-synthetic",
+  customer: adminCustomer,
+  startsAt: "2026-09-10T08:00:00.000Z",
+  endsAt: "2026-09-10T16:00:00.000Z",
+  seats: "4",
+  status: "CONFIRMED",
+  statusLabel: "Confirmed",
+  tableId: "table-synthetic",
+  tableName: "Desk 4",
+  tableLocation: "Main hall",
+  linkedReservation: {
+    id: "synthetic-reservation",
+    label: "Cowork Open-space",
+    product: { kind: "cowork", tier: "open-space" },
+  },
+  createdAt: "2026-09-01T09:00:00.000Z",
+  updatedAt: null,
+} as const;
+const adminBookingDetail = {
+  booking: adminBookingSummary,
+  references: {
+    bookingId: "booking-synthetic",
+    customerId: "customer-synthetic",
+    workspaceReservationId: "synthetic-reservation",
+  },
+} as const;
+const adminReservationDetail = {
+  author: {
+    kind: "account",
+    customerId: "customer-synthetic",
+    email: adminEmail,
+    displayName: "Synthetic Customer",
+    hasName: true,
+    lifecycle: "active",
+  },
+  canCancel: false,
+  withdrawal: {
+    refundAmount: adminMoney,
+    settlement: "in_progress",
+    submittedAt: "2026-09-02T09:00:00.000Z",
+    paidAmount: adminMoney,
+    refundBasis: { kind: "partial", unit: "day", unstarted: 2, total: 3 },
+    steps: [
+      {
+        step: "receipt",
+        status: "done",
+        doneAt: "2026-09-02T09:01:00.000Z",
+        attempts: 1,
+        failureCode: null,
+        retryAt: null,
+      },
+      {
+        step: "contract_cancellation",
+        status: "failed",
+        doneAt: null,
+        attempts: 3,
+        failureCode: "synthetic-failure",
+        retryAt: "2026-09-02T10:00:00.000Z",
+      },
+    ],
+  },
+  canRestore: true,
+  restoration: {
+    cancellationEmailRecorded: true,
+    issuesNewAccess: true,
+    issuesNewInvoice: true,
+    clearsRefundRequirement: false,
+    refundedPayment: { amount: adminMoney, coverage: "partial" },
+  },
+  invoice: {
+    id: "00000000-0000-4000-8000-000000000005",
+    invoiceNumber: "2026/0001",
+    state: "cancelled",
+    cancellationCause: "reservation_cancellation",
+    archived: false,
+    customerNotice: "owed",
+  },
+  reservation: adminReservation,
+  booking: adminBookingSummary,
+  lifecycle: {
+    currentStage: "paid",
+    condition: "payment_received",
+    label: "Payment received",
+    reachedStages: ["started", "held", "paid"],
+    tone: "positive",
+  },
+  operatorNotice: { kind: "payment_review", status: "warning" },
+  timeline: [
+    {
+      id: "timeline-reservation",
+      event: { source: "reservation", kind: "reservation_held" },
+      title: "Held",
+      description: "The reservation was held.",
+      occurredAt: "2026-09-01T09:00:00.000Z",
+      tone: "neutral",
+    },
+    {
+      id: "timeline-payment",
+      event: {
+        source: "payment",
+        kind: "operationReported",
+        outcome: "authorized",
+        operationType: "AUTHORIZATION",
+        operationResult: "EXECUTED",
+        channel: "synthetic-channel",
+      },
+      title: "Authorized",
+      description: "Nexi authorized the payment.",
+      occurredAt: "2026-09-01T09:03:00.000Z",
+      tone: "positive",
+      href: "#payment-synthetic",
+    },
+    {
+      id: "timeline-attempt",
+      event: {
+        source: "payment",
+        kind: "attemptStarted",
+        attemptId: "synthetic-payment-attempt",
+        provider: "nexi",
+      },
+      title: "Payment started",
+      description: "A payment attempt started.",
+      occurredAt: "2026-09-01T09:02:00.000Z",
+      tone: "neutral",
+    },
+    {
+      id: "timeline-ended",
+      event: {
+        source: "payment",
+        kind: "attemptEnded",
+        outcome: "unsuccessful",
+      },
+      title: "Payment ended",
+      description: "The attempt ended.",
+      occurredAt: "2026-09-01T09:04:00.000Z",
+      tone: "warning",
+    },
+    {
+      id: "timeline-order",
+      event: { source: "payment", kind: "orderCreated", estimated: true },
+      title: "Order created",
+      description: "Nexi created the order.",
+      occurredAt: "2026-09-01T09:02:30.000Z",
+      tone: "neutral",
+    },
+    {
+      id: "timeline-refund",
+      event: { source: "payment", kind: "refundRecorded" },
+      title: "Refunded",
+      description: "A refund was recorded.",
+      occurredAt: "2026-09-11T08:00:00.000Z",
+      tone: "positive",
+    },
+  ],
+  paymentAttempts: [adminPaymentAttempt],
+  orders: [staffOrder],
+  discounts: [
+    {
+      id: "discount-application-synthetic",
+      label: "Synthetic discount",
+      amount: adminMoney,
+    },
+  ],
+  accessGrant: {
+    id: "access-grant-synthetic",
+    state: "issued",
+    provider: "igloohome",
+    credentialType: "pin",
+    deviceId: "device-synthetic",
+    providerCredentialId: null,
+    accessName: "Synthetic access",
+    scheduledStartsAt: "2026-09-10T07:55:00.000Z",
+    startsAt: "2026-09-10T08:00:00.000Z",
+    endsAt: "2026-09-10T16:00:00.000Z",
+    provisioningStartedAt: "2026-09-10T07:50:00.000Z",
+    issuedAt: "2026-09-10T07:51:00.000Z",
+    failedAt: null,
+    failureCode: null,
+    createdAt: "2026-09-01T09:05:00.000Z",
+    updatedAt: "2026-09-10T07:51:00.000Z",
+  },
+  otherCustomerReservations: [adminReservation],
+  sameDateReservations: [],
+  references: {
+    workspaceReservationId: "synthetic-reservation",
+    dotyposReservationId: "dotypos-synthetic",
+    customerId: "customer-synthetic",
+  },
+} as const;
+const adminReservationPage = {
+  items: [adminReservation],
+  page: 2,
+  pageCount: 3,
+  total: 25,
+  dateFilterUnavailable: false,
+  dateSortUnavailable: true,
 } as const;
 
 const adminPassId = "00000000-0000-4000-8000-000000000003";
@@ -904,6 +1175,94 @@ const emptyCalendarSales = {
   to: "2026-10-01",
 } as const;
 
+const adminInvoiceId = "4f0c6a52-9d2e-4b7a-8c1e-2a3b4c5d6e7f";
+const adminInvoiceReplacementId = "5a1d7b63-0e3f-4c8b-9d2f-3b4c5d6e7f80";
+const adminInvoiceNotices = {
+  customer: "accepted",
+  internal: "not_owed",
+  needsAttention: false,
+} as const;
+const adminInvoiceCancellation = {
+  cancelledAt: "2026-09-12T09:00:00.000Z",
+  cause: "invoice_cancellation",
+  source: "admin-ui",
+  actor: adminEmail,
+  correctiveDocumentNumber: "WS-2099-900001",
+  correctiveDocumentIssuedAt: "2026-09-12T09:00:00.000Z",
+  correctiveDocumentPdfUrl:
+    "/admin/invoices/00000000-0000-4000-8000-000000000001/corrective-document",
+  notices: adminInvoiceNotices,
+} as const;
+const adminInvoiceListItem = {
+  id: adminInvoiceId,
+  invoiceNumber: "WS-2099-000001",
+  issuedAt: "2026-09-10T09:00:00.000Z",
+  customerId: "customer-synthetic",
+  customerName: "Synthetic Customer",
+  reservationId: "synthetic-reservation",
+  total: "1250.00",
+  currency: "CZK",
+  paymentStatus: "paid",
+  source: "admin-ui",
+  actor: adminEmail,
+  delivery: { customer: "accepted", internal: "processing" },
+  needsAttention: false,
+  cancellation: null,
+  archivedAt: null,
+  replacesInvoiceId: null,
+  replacedByInvoiceId: adminInvoiceReplacementId,
+} as const;
+const adminInvoiceAddress = {
+  line1: "Synthetic Street 1",
+  city: "Praha",
+  postalCode: "11000",
+  country: "CZ",
+} as const;
+const adminInvoiceCustomerDetails = {
+  kind: "person",
+  email: adminEmail,
+  address: adminInvoiceAddress,
+  firstName: "Synthetic",
+  lastName: "Customer",
+} as const;
+const adminInvoiceCreateInput = {
+  invoiceId: adminInvoiceId,
+  customer: {
+    kind: "existing",
+    customerId: "customer-synthetic",
+    details: adminInvoiceCustomerDetails,
+  },
+  locale: "cs-CZ",
+  serviceDate: "2026-09-10",
+  payment: { status: "due", date: "2026-09-24" },
+  currency: "CZK",
+  variableSymbol: "2099000001",
+  lines: [{ description: "Synthetic service", price: "1250.00" }],
+} as const;
+const adminInvoicePdf = {
+  fileName: "WS-2099-000001.pdf",
+  bytes: new TextEncoder().encode("%PDF-1.7 synthetic"),
+} as const;
+const adminInvoiceDetail = {
+  ...adminInvoiceListItem,
+  cancellationPlan: {
+    customerNotice: "owed",
+    reservation: "cancels_reservation",
+  },
+  locale: "cs-CZ",
+  serviceDate: "2026-09-10",
+  dueDate: "2026-09-24",
+  paidOn: "2026-09-11",
+  variableSymbol: "2099000001",
+  lines: [{ description: "Synthetic service", price: "1250.00" }],
+  buyer: {
+    kind: "person",
+    legalName: "Synthetic Customer",
+    address: adminInvoiceAddress,
+  },
+  pdfUrl: "/admin/invoices/00000000-0000-4000-8000-000000000001/pdf",
+} as const;
+
 const successValues = {
   "AdminDiscounts.dashboard": [
     { discounts: [], codes: [], vouchers: [], calendar: emptyCalendarSales },
@@ -1083,6 +1442,229 @@ const successValues = {
       },
     ],
   ],
+  "AdminInvoices.listInvoices": [
+    { items: [], total: 0, page: 1, pageSize: 25, pageCount: 1 },
+    {
+      items: [
+        { ...adminInvoiceListItem, actorName: "Synthetic Operator" },
+        {
+          ...adminInvoiceListItem,
+          id: adminInvoiceReplacementId,
+          reservationId: null,
+          paymentStatus: "overdue",
+          source: "legacy",
+          actor: null,
+          actorName: null,
+          cancellation: adminInvoiceCancellation,
+          archivedAt: "2026-09-13T09:00:00.000Z",
+          replacesInvoiceId: adminInvoiceId,
+          replacedByInvoiceId: null,
+        },
+        {
+          documentUnavailable: true,
+          id: adminInvoiceId,
+          invoiceNumber: "WS-2099-000002",
+          issuedAt: "2026-09-10T09:00:00.000Z",
+          cancelledAt: null,
+          archivedAt: null,
+          replacesInvoiceId: null,
+          replacedByInvoiceId: null,
+        },
+      ],
+      total: 53,
+      page: 2,
+      pageSize: 25,
+      pageCount: 3,
+    },
+  ],
+  "AdminInvoices.getInvoice": [
+    {
+      ...adminInvoiceDetail,
+      settlement: { _tag: "Paid", paidOn: "2026-09-11", variableSymbol: null },
+    },
+    {
+      ...adminInvoiceDetail,
+      cancellationPlan: null,
+      paidOn: null,
+      buyer: {
+        kind: "business",
+        legalName: "Synthetic Company s.r.o.",
+        companyId: "00000000",
+        vatId: "CZ00000000",
+        address: { ...adminInvoiceAddress, line2: "Floor 2" },
+      },
+      settlement: {
+        _tag: "PaymentRequested",
+        dueDate: "2026-09-24",
+        variableSymbol: "2099000001",
+      },
+    },
+    {
+      ...adminInvoiceDetail,
+      locale: "en-US",
+      settlement: { _tag: "NothingDue", statedDueDate: null },
+    },
+  ],
+  "AdminInvoices.getInvoicePdf": [adminInvoicePdf],
+  "AdminInvoices.getInvoiceCorrectiveDocumentPdf": [
+    { ...adminInvoicePdf, fileName: "WS-2099-900001.pdf" },
+  ],
+  "AdminInvoices.getInvoicePreviewPdf": [
+    { ...adminInvoicePdf, fileName: "preview.pdf" },
+  ],
+  "AdminInvoices.getInvoiceCreationDefaults": [
+    {
+      currencies: [
+        { code: "CZK", exponent: 2, name: "Czech koruna" },
+        { code: "EUR", exponent: 2, name: "Euro" },
+      ],
+      defaultCurrency: "CZK",
+      defaultServiceDate: "2026-09-10",
+      defaultDueDate: "2026-09-24",
+      suggestedVariableSymbol: "2099000001",
+    },
+  ],
+  "AdminInvoices.previewInvoice": [adminInvoicePdf.bytes],
+  "AdminInvoices.getInvoiceBreadcrumb": [
+    { invoiceNumber: "2026000001" },
+    { invoiceNumber: null },
+  ],
+  "AdminInvoices.createInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        invoiceNumber: "WS-2099-000001",
+        changed: true,
+        needsAttention: false,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.searchInvoiceCustomers": [
+    [],
+    [
+      {
+        id: "customer-synthetic",
+        displayName: "Synthetic Customer",
+        hasName: true,
+        lifecycle: "active",
+        email: adminEmail,
+        details: adminInvoiceCustomerDetails,
+      },
+      {
+        id: "customer-company",
+        displayName: "Synthetic Company",
+        hasName: false,
+        lifecycle: "expired",
+        email: null,
+        details: {
+          kind: "business",
+          email: adminEmail,
+          phone: "+420000000000",
+          address: adminInvoiceAddress,
+          companyName: "Synthetic Company s.r.o.",
+          companyId: "00000000",
+        },
+      },
+      {
+        id: "customer-incomplete",
+        displayName: "Unnamed customer",
+        hasName: false,
+        lifecycle: "active",
+        email: null,
+        details: {
+          kind: "person",
+          email: "",
+          firstName: "",
+          lastName: "",
+          address: {
+            line1: "",
+            city: "",
+            postalCode: "",
+            country: "CZ",
+          },
+        },
+      },
+    ],
+  ],
+  "AdminInvoices.resendInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        changed: true,
+        needsAttention: false,
+        notices: adminInvoiceNotices,
+        reservationId: "synthetic-reservation",
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        changed: false,
+        needsAttention: true,
+        notices: null,
+        reservationId: null,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.previewInvoiceCancellation": [
+    { state: "cancelled" },
+    {
+      state: "live",
+      invoiceNumber: "WS-2099-000001",
+      customerNotice: "not_owed",
+      reservation: null,
+    },
+    {
+      state: "live",
+      invoiceNumber: "WS-2099-000001",
+      customerNotice: "owed",
+      reservation: {
+        reservationId: "synthetic-reservation",
+        type: "cowork",
+        product: { kind: "cowork", tier: "open-space" },
+        date: "2026-09-10",
+        startsAt: "2026-09-10T08:00:00.000Z",
+        endsAt: "2026-09-10T16:00:00.000Z",
+      },
+    },
+  ],
+  "AdminInvoices.cancelInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        outcome: "cancelled",
+        cancellation: adminInvoiceCancellation,
+        reservation: {
+          reservationId: "synthetic-reservation",
+          outcome: "cancelled",
+          email: "sent",
+        },
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        outcome: "already_cancelled",
+        cancellation: adminInvoiceCancellation,
+        reservation: null,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.archiveInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        archivedAt: "2026-09-13T09:00:00.000Z",
+        changed: true,
+      },
+      invalidated: [],
+    },
+  ],
   "AdminCustomers.listCustomers": [
     {
       dateFilterUnavailable: true,
@@ -1158,6 +1740,124 @@ const successValues = {
     { items: [adminReservation], page: 1, pageCount: 1, total: 1 },
   ],
   "AdminCustomers.exportCustomers": [[], [adminCustomerSummary]],
+  "AdminReservations.getOverview": [
+    {
+      ...adminReservationOverview,
+      uniqueCustomers: adminOverviewCustomerMetric,
+      newCustomers: {
+        customers: [],
+        unavailable: true,
+        value: 0,
+      },
+    },
+  ],
+  "AdminReservations.getReservationOverview": [adminReservationOverview],
+  "AdminReservations.countReservationsNeedingRefund": [0, 4],
+  "AdminReservations.getReservationActivity": [
+    { from: "2025-09-11", to: "2026-09-10", dates: null },
+    {
+      from: "2025-09-11",
+      to: "2026-09-10",
+      dates: [{ date: "2026-09-10", count: 3 }],
+    },
+  ],
+  "AdminReservations.listReservations": [
+    {
+      items: [],
+      page: 1,
+      pageCount: 1,
+      total: 0,
+      dateFilterUnavailable: true,
+      dateSortUnavailable: false,
+    },
+    adminReservationPage,
+  ],
+  "AdminReservations.exportReservations": [[], [adminReservation]],
+  "AdminReservations.getReservation": [null, adminReservationDetail],
+  "AdminReservations.getReservationProduct": [
+    null,
+    { kind: "cowork", tier: "open-space" },
+    { kind: "meeting-room" },
+  ],
+  "AdminReservations.findReservationId": [null, "synthetic-reservation"],
+  "AdminReservations.listBookings": [
+    { items: [], page: 1, pageCount: 1, total: 0 },
+    { items: [adminBookingSummary], page: 2, pageCount: 3, total: 21 },
+  ],
+  "AdminReservations.getBooking": [null, adminBookingDetail],
+  "AdminReservations.getBookingBreadcrumb": [
+    null,
+    { startsAt: "2026-09-10T08:00:00.000Z", tableName: "Desk 4" },
+    { startsAt: "2026-09-10T08:00:00.000Z", tableName: null },
+  ],
+  "AdminReservations.cancelReservation": [
+    {
+      result: {
+        outcome: "already_cancelled",
+        email: "not_requested",
+        invoice: null,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: "cancelled",
+        email: "sent",
+        invoice: {
+          outcome: "cancelled",
+          invoiceId: "00000000-0000-4000-8000-000000000001",
+          invoiceNumber: "2026-0001",
+          correctiveDocumentNumber: "D2026-0001",
+          notices: {
+            customer: "processing",
+            internal: "accepted",
+            needsAttention: false,
+          },
+        },
+      },
+      invalidated: ["workspace-availability-reservations"],
+    },
+  ],
+  "AdminReservations.restoreReservation": [
+    {
+      result: {
+        outcome: "already_confirmed",
+        email: "not_available",
+        access: "not_needed",
+        invoice: null,
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        outcome: "restored",
+        email: "sent",
+        access: "issued",
+        invoice: {
+          outcome: "retrying",
+          invoiceId: null,
+          invoiceNumber: null,
+        },
+      },
+      invalidated: [
+        "workspace-availability-reservations",
+        "workspace-reservation-records",
+      ],
+    },
+  ],
+  "AdminReservations.settleWithdrawal": [
+    {
+      result: {
+        outcome: "failed",
+        withdrawal: adminReservationDetail.withdrawal,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminReservations.mutateAccess": [
+    { result: { grantState: "issued" }, invalidated: [] },
+    { result: { grantState: "failed" }, invalidated: [] },
+  ],
   "Avatar.prepareUpload": [
     {
       token: avatarToken,
@@ -2212,6 +2912,97 @@ const successValues = {
       publicId: `email-campaigns/preview/${avatarToken}`,
     },
   ],
+  "AdminEmails.listLibrary": [
+    [
+      {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        publishedVersion: 2,
+      },
+      {
+        emailId: avatarToken,
+        title: "Synthetic draft",
+        publishedVersion: null,
+      },
+    ],
+    [],
+  ],
+  "AdminEmails.getReusableEmail": [
+    {
+      kind: "found",
+      email: {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        draft: reusableEmailDraft,
+        publishedVersion: 2,
+        publishedImageSources: [
+          "https://res.cloudinary.com/synthetic-cloud/image/upload/email-campaigns/preview/synthetic",
+        ],
+        discounts: [{ id: avatarToken, label: "Synthetic discount" }],
+        imageCloudName: "synthetic-cloud",
+      },
+    },
+    {
+      kind: "found",
+      email: {
+        emailId: reusableEmailId,
+        title: "Synthetic draft",
+        draft: {},
+        publishedVersion: null,
+        publishedImageSources: [],
+        discounts: [],
+      },
+    },
+    { kind: "missing" },
+  ],
+  "AdminEmails.createReusableEmail": [
+    { result: { emailId: reusableEmailId }, invalidated: [] },
+  ],
+  "AdminEmails.writeReusableEmail": [
+    { result: { publishedVersion: 3 }, invalidated: [] },
+    { result: { publishedVersion: null }, invalidated: [] },
+  ],
+  "AdminEmails.previewDraft": [
+    { subject: "Synthetic subject", html: "<p>Synthetic body</p>" },
+  ],
+  "AdminCampaigns.listPublishedEmails": [
+    [
+      {
+        emailId: reusableEmailId,
+        title: "Synthetic newsletter",
+        locales: ["cs-CZ", "en-US"],
+        compatibleWithOnce: true,
+        compatibleWithAutomated: false,
+        requiredTriggers: ["reservation-booked"],
+      },
+    ],
+    [],
+  ],
+  "AdminCampaigns.listDiscountGroups": [
+    [
+      { id: "12", name: "Synthetic members" },
+      { id: "13", name: null },
+    ],
+    [],
+  ],
+  "AdminCampaigns.runOperation": [
+    {
+      _tag: "Success",
+      output: {
+        campaigns: [
+          { campaignId: reusableEmailId, name: "Synthetic campaign" },
+        ],
+      },
+    },
+    {
+      _tag: "Failure",
+      error: {
+        _tag: "OperationNotFound",
+        code: "campaign-not-found",
+        message: "The campaign doesn't exist.",
+      },
+    },
+  ],
   "AdminPayments.listOrders": [
     { items: [], providerAvailable: false, truncated: false },
     { items: [staffOrder], providerAvailable: true, truncated: true },
@@ -2375,6 +3166,34 @@ const successValues = {
     { result: "published", invalidated: [] },
     { result: "already-published", invalidated: [] },
   ],
+  "AnalyticsWarehouse.dotyposCustomers": [
+    { results: [], next_cursor: null },
+    {
+      results: [
+        {
+          id: "1001",
+          firstName: "Synthetic",
+          lastName: "Customer",
+          companyName: null,
+          email: null,
+          phone: null,
+          addressLine1: null,
+          addressLine2: null,
+          city: "Prague",
+          zip: null,
+          country: "CZ",
+          birthday: null,
+          _discountGroupId: null,
+          points: "0",
+          tags: ["member"],
+          created: "2026-01-02T03:04:05.000006Z",
+          versionDate: "2026-01-03T03:04:05.000006Z",
+          deleted: false,
+        },
+      ],
+      next_cursor: "synthetic-cursor",
+    },
+  ],
   "Gallery.images": [
     [],
     [
@@ -2391,6 +3210,30 @@ const successValues = {
         context: { custom: { "caption-cs-CZ": "Galerie" } },
       },
     ],
+  ],
+  "WebMcp.prepareQuote": [
+    {
+      _tag: "Quoted",
+      quote: {
+        family: "cowork",
+        total: { amount: 0, currency: "CZK" },
+        regular_price: { amount: 290, currency: "CZK" },
+        discount: { amount: 0, currency: "CZK" },
+        quoted_at: "2026-06-10T08:00:00Z",
+        note: "Synthetic quote note",
+        reservation_url:
+          "https://workspace.example.test/reservation?pass=synthetic",
+        advertised_price_token: "synthetic.iv.ciphertext.tag",
+      },
+    },
+    {
+      _tag: "Refused",
+      error: {
+        code: "invalid_input",
+        field: "date",
+        message: "Synthetic refusal",
+      },
+    },
   ],
   "Checkout.reissuePayState": [
     {
@@ -3110,6 +3953,51 @@ const getCallSample = (tag: string) => {
         request: { reservationIds: ["reservation-synthetic"] },
         rejected: new AdminPassesUnavailable(),
       };
+    case "AdminEmails.listLibrary":
+      return { request: undefined, rejected: new AdminEmailsUnavailable() };
+    case "AdminEmails.getReusableEmail":
+      return {
+        request: { emailId: reusableEmailId, locale: "cs-CZ" },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminEmails.createReusableEmail":
+      return {
+        request: { title: "Synthetic newsletter" },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminEmails.writeReusableEmail":
+      return {
+        request: {
+          emailId: reusableEmailId,
+          draft: reusableEmailDraft,
+          publish: true,
+        },
+        rejected: new AdminEmailNotFound(),
+      };
+    case "AdminEmails.previewDraft":
+      return {
+        request: {
+          draft: reusableEmailDraft,
+          locale: "en-US",
+          values: {
+            customer: { _tag: "Resolved", value: { firstName: "Synthetic" } },
+            discount: { _tag: "Fallback", text: "Synthetic fallback" },
+          },
+          omittedFields: ["customer.lastName"],
+        },
+        rejected: new AdminEmailsUnavailable(),
+      };
+    case "AdminCampaigns.listPublishedEmails":
+    case "AdminCampaigns.listDiscountGroups":
+      return { request: undefined, rejected: new AdminCampaignsUnavailable() };
+    case "AdminCampaigns.runOperation":
+      return {
+        request: {
+          operation: "getCampaign",
+          input: { campaignId: reusableEmailId },
+        },
+        rejected: new AdminCampaignsUnavailable(),
+      };
     case "AdminCustomers.listCustomers":
       return {
         request: {
@@ -3143,6 +4031,204 @@ const getCallSample = (tag: string) => {
       return {
         request: { sort: "activity", marketingConsent: "active" },
         rejected: new AdminCustomerExportUnavailable(),
+      };
+    case "AdminReservations.getOverview":
+    case "AdminReservations.getReservationOverview":
+    case "AdminReservations.countReservationsNeedingRefund":
+    case "AdminReservations.getReservationActivity":
+      return {
+        request: undefined,
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.listReservations":
+      return {
+        request: {
+          customerId: "customer-synthetic",
+          date: "2026-09-10",
+          direction: "desc",
+          from: "2026-09-01",
+          sort: "date",
+          status: "needs_attention",
+          to: "2026-09-30",
+          type: "meeting-room",
+          includePassDays: true,
+          page: 2,
+        },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.exportReservations":
+      return {
+        request: { sort: "created", status: "needs_refund", type: "cowork" },
+        rejected: new AdminReservationExportUnavailable(),
+      };
+    case "AdminReservations.getReservation":
+    case "AdminReservations.getReservationProduct":
+      return {
+        request: { reservationId: "synthetic-reservation" },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.findReservationId":
+      return {
+        request: { identifier: "synthetic" },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.listBookings":
+      return {
+        request: {
+          date: "2026-09-10",
+          direction: "asc",
+          page: 2,
+          sort: "status",
+        },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.getBooking":
+    case "AdminReservations.getBookingBreadcrumb":
+      return {
+        request: { bookingId: "booking-synthetic" },
+        rejected: new AdminReservationsUnavailable(),
+      };
+    case "AdminReservations.cancelReservation":
+      return {
+        request: {
+          reservationId: "synthetic-reservation",
+          sendCancellationEmail: true,
+          confirmedConsequences: { invoice: true, customerNotice: false },
+        },
+        rejected: new AdminReservationMutationRefused({
+          code: "not_cancellable",
+          reason: "pending_payment",
+        }),
+      };
+    case "AdminReservations.restoreReservation":
+      return {
+        request: {
+          reservationId: "synthetic-reservation",
+          acknowledgeRefundedPayment: false,
+          sendRestorationEmail: true,
+        },
+        rejected: new AdminReservationMutationRefused({
+          code: "not_restorable",
+          reason: "refund_acknowledgement_required",
+          refundedPayment: { amount: adminMoney, coverage: "full" },
+        }),
+      };
+    case "AdminReservations.settleWithdrawal":
+      return {
+        request: { reservationId: "synthetic-reservation" },
+        rejected: new AdminReservationWithdrawalNotFound(),
+      };
+    case "AdminReservations.mutateAccess":
+      return {
+        request: {
+          reservationId: "synthetic-reservation",
+          mutation: {
+            kind: "confirm-provider-credential-removed",
+            providerCredentialRemoved: true,
+          },
+        },
+        rejected: new AdminReservationAccessRefused({
+          reason: "recovery_failed",
+        }),
+      };
+    case "AdminInvoices.listInvoices":
+      return {
+        request: { sort: "issuedAt", direction: "desc", page: 2 },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.getInvoice":
+    case "AdminInvoices.getInvoiceCorrectiveDocumentPdf":
+    case "AdminInvoices.resendInvoice":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.getInvoicePdf":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.getInvoicePreviewPdf":
+      return {
+        request: { previewId: adminInvoiceReplacementId },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.getInvoiceCreationDefaults":
+      return {
+        request: undefined,
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.previewInvoice":
+      return {
+        request: adminInvoiceCreateInput,
+        rejected: new AdminInvoiceCustomerRejected({
+          reason: "customer-deleted",
+          message: "The customer was deleted.",
+        }),
+      };
+    case "AdminInvoices.getInvoiceBreadcrumb":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.createInvoice":
+      return {
+        request: {
+          ...adminInvoiceCreateInput,
+          customer: {
+            kind: "new",
+            details: {
+              kind: "business",
+              email: adminEmail,
+              phone: "+420000000000",
+              address: { ...adminInvoiceAddress, line2: "Floor 2" },
+              companyName: "Synthetic Company s.r.o.",
+              companyId: "00000000",
+              vatId: "CZ00000000",
+              firstName: "Synthetic",
+              lastName: "Contact",
+            },
+          },
+          payment: { status: "paid", date: "2026-09-10" },
+        },
+        rejected: new AdminInvoiceCustomerRejected({
+          reason: "customer-email-ambiguous",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.searchInvoiceCustomers":
+      return {
+        request: { query: "synthetic" },
+        rejected: new AdminInvoicesUnavailable(),
+      };
+    case "AdminInvoices.previewInvoiceCancellation":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceCancellationRejected({
+          code: "document_unavailable",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.cancelInvoice":
+      return {
+        request: {
+          invoiceId: adminInvoiceId,
+          confirmedCustomerNotice: true,
+          reservation: { sendCancellationEmail: false },
+        },
+        rejected: new AdminInvoiceReservationCancellationRejected({
+          code: "not_cancellable",
+          reason: "pending_payment",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.archiveInvoice":
+      return {
+        request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceArchiveRejected({
+          code: "not_cancelled",
+          message: "Synthetic rejection",
+        }),
       };
     case "AdminPayments.listOrders":
       return {
@@ -3269,6 +4355,17 @@ const getCallSample = (tag: string) => {
           publicMessage: "Conflicting publication",
         }),
       };
+    case "AnalyticsWarehouse.dotyposCustomers":
+      return {
+        request: {
+          authorization: Redacted.make("Bearer synthetic-wire-only"),
+          since: "2026-01-01T00:00:00.000Z",
+          cursor: "synthetic-cursor",
+        },
+        rejected: new DotyposCustomerExportBudgetSpent({
+          retryAfterSeconds: 42,
+        }),
+      };
     case "Gallery.images":
       return {
         request: {
@@ -3280,6 +4377,14 @@ const getCallSample = (tag: string) => {
           },
         },
         rejected: new GalleryUnavailable(),
+      };
+    case "WebMcp.prepareQuote":
+      return {
+        request: {
+          input: { family: "cowork", date: "2026-06-11", pass_id: "pass" },
+          release: { coworkPasses: true, overnight: false },
+        },
+        rejected: new WebMcpCustomerUnauthorized(),
       };
     case "ReservationAvailability.tables":
       return {
@@ -3783,20 +4888,30 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         sample.tag.startsWith("AdminCli.")
       ) {
         reader = readAdminAccessBaseline;
+      } else if (sample.tag.startsWith("AdminCampaigns.")) {
+        reader = readAdminCampaignsBaseline;
       } else if (sample.tag.startsWith("AdminEmails.")) {
         reader = readAdminEmailsBaseline;
       } else if (sample.tag.startsWith("AdminCustomers.")) {
         reader = readAdminCustomersBaseline;
+      } else if (sample.tag.startsWith("AdminReservations.")) {
+        reader = readAdminReservationsBaseline;
       } else if (sample.tag.startsWith("AdminPasses.")) {
         reader = readAdminPassesBaseline;
       } else if (sample.tag.startsWith("AdminDiscounts.")) {
         reader = readAdminDiscountsBaseline;
+      } else if (sample.tag.startsWith("AdminInvoices.")) {
+        reader = readAdminInvoicesBaseline;
       } else if (sample.tag.startsWith("AdminPayments.")) {
         reader = readAdminPaymentsBaseline;
       } else if (sample.tag.startsWith("Mobile.")) {
         reader = readMobileBaseline;
+      } else if (sample.tag.startsWith("AnalyticsWarehouse.")) {
+        reader = readAnalyticsWarehouseBaseline;
       } else if (sample.tag === "Gallery.images") {
         reader = readGalleryBaseline;
+      } else if (sample.tag.startsWith("WebMcp.")) {
+        reader = readWebMcpBaseline;
       } else if (sample.tag === "Checkout.preparePayState") {
         reader = readPreparePayStateBaseline;
       } else if (

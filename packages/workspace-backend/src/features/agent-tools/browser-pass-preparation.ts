@@ -1,0 +1,68 @@
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type AgentToolError,
+  getAgentToolErrorMessage,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { getRequestedAgentToolLocale } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-locale";
+import { Data, Effect, type Schema } from "effect";
+import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
+import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
+import { spendBrowserCallBudget } from "./agent-tool-call-budget";
+import { getBrowserPassPreparationQuote } from "./get-quote";
+
+/**
+ * Why the mounted WebMCP form may not prepare a quote: pass funding is
+ * closed, the caller has no active account, or the account can't be read.
+ */
+export class BrowserPassAccessDenied extends Data.TaggedError(
+  "BrowserPassAccessDenied"
+)<{
+  readonly reason: "passes-closed" | "unauthorized" | "unavailable";
+}> {}
+
+/** The active customer account behind the browser session. */
+export const requireBrowserPassCustomer = Effect.gen(function* () {
+  if (!(yield* CoworkPassesReleaseGate.isOpen)) {
+    return yield* new BrowserPassAccessDenied({ reason: "passes-closed" });
+  }
+  const account = yield* CurrentCustomerAccount;
+  return yield* account.requireActive.pipe(
+    Effect.map((session) => session.accountId),
+    Effect.catchTag("CustomerAccountAccessError", ({ reason }) =>
+      Effect.fail(
+        new BrowserPassAccessDenied({
+          reason: reason === "unavailable" ? "unavailable" : "unauthorized",
+        })
+      )
+    )
+  );
+});
+
+/**
+ * Spends the account's browser call budget and prepares the funded quote.
+ * A refused call answers the tool's error result in the requested locale;
+ * the quote tool never reports an administration failure.
+ */
+export const prepareBrowserPassQuote = Effect.fn(
+  "agentTools.prepareBrowserPassQuote"
+)((input: Schema.Json, accountId: CustomerAccountId) =>
+  spendBrowserCallBudget(accountId, { name: "get_quote" }).pipe(
+    Effect.andThen(getBrowserPassPreparationQuote(input)),
+    Effect.map((quote) => ({ _tag: "Quoted" as const, quote })),
+    Effect.catchTag("AgentToolError", (error: AgentToolError) => {
+      const { details } = error;
+      return details.code === "administration_failed"
+        ? Effect.die(error)
+        : Effect.succeed({
+            _tag: "Refused" as const,
+            error: {
+              ...details,
+              message: getAgentToolErrorMessage(
+                details,
+                getRequestedAgentToolLocale(input)
+              ),
+            },
+          });
+    })
+  )
+);

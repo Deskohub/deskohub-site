@@ -33,6 +33,7 @@ import type {
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
 import type { CreateStandaloneAccessCodeRequest } from "./admin-access/standalone-access-codes";
+import type { CampaignOperationRequest } from "./admin-campaigns";
 import type {
   AdminCustomerExportRequest,
   AdminCustomerListRequest,
@@ -46,6 +47,19 @@ import type {
   AdminDiscountMutationRequest,
   AdminVoucherRequest,
 } from "./admin-discounts";
+import type {
+  CreateReusableEmailRequest,
+  EmailDraftPreviewRequest,
+  ReusableEmailRequest,
+  WriteReusableEmailRequest,
+} from "./admin-emails";
+import type {
+  AdminInvoiceCancellationRequest,
+  AdminInvoiceCreateInput,
+  AdminInvoiceListRequest,
+  AdminInvoicePreviewRequest,
+  AdminInvoiceRequest,
+} from "./admin-invoices";
 import type {
   AdminCustomerPassesRequest,
   AdminPassListRequest,
@@ -61,6 +75,18 @@ import type {
   StaffOrderListRequest,
   StaffOrderRequest,
 } from "./admin-payments";
+import type {
+  AdminBookingListRequest,
+  AdminBookingRequest,
+  AdminReservationAccessMutationRequest,
+  AdminReservationCancellationRequest,
+  AdminReservationExportRequest,
+  AdminReservationListRequest,
+  AdminReservationLookupRequest,
+  AdminReservationRequest,
+  AdminReservationRestorationRequest,
+} from "./admin-reservations";
+import type { DotyposCustomerSourceRequest } from "./analytics-warehouse";
 import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
@@ -112,6 +138,7 @@ import type {
   ReservationPromotionPreview,
 } from "./reservation-pricing";
 import { WorkspaceRpcSerialization } from "./serialization";
+import type { WebMcpPrepareQuoteRequest } from "./web-mcp";
 import type {
   WithdrawalQuoteRequest,
   WithdrawalRecordRequest,
@@ -481,6 +508,26 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminEmails.authorizeImageUpload", undefined)
         ),
+      runCampaignOperation: (payload: typeof CampaignOperationRequest.Type) =>
+        withBackendFailures(client("AdminCampaigns.runOperation", payload)),
+      listPublishedCampaignEmails: () =>
+        withBackendFailures(
+          client("AdminCampaigns.listPublishedEmails", undefined)
+        ),
+      listAudienceDiscountGroups: () =>
+        withBackendFailures(
+          client("AdminCampaigns.listDiscountGroups", undefined)
+        ),
+      listReusableEmails: () =>
+        withBackendFailures(client("AdminEmails.listLibrary", undefined)),
+      getReusableEmail: (payload: typeof ReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.getReusableEmail", payload)),
+      createReusableEmail: (payload: typeof CreateReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.createReusableEmail", payload)),
+      writeReusableEmail: (payload: typeof WriteReusableEmailRequest.Type) =>
+        withBackendFailures(client("AdminEmails.writeReusableEmail", payload)),
+      previewEmailDraft: (payload: typeof EmailDraftPreviewRequest.Type) =>
+        withBackendFailures(client("AdminEmails.previewDraft", payload)),
       listStaffOrders: (payload: typeof StaffOrderListRequest.Type) =>
         withBackendFailures(client("AdminPayments.listOrders", payload)),
       loadStaffOrder: (payload: typeof StaffOrderRequest.Type) =>
@@ -534,6 +581,84 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerExportRequest.Type
       ) =>
         withBackendFailures(client("AdminCustomers.exportCustomers", payload)),
+      getAdministrationOverview: () =>
+        withBackendFailures(client("AdminReservations.getOverview", undefined)),
+      getAdministrationReservationOverview: () =>
+        withBackendFailures(
+          client("AdminReservations.getReservationOverview", undefined)
+        ),
+      countAdministrationReservationsNeedingRefund: () =>
+        withBackendFailures(
+          client("AdminReservations.countReservationsNeedingRefund", undefined)
+        ),
+      getAdministrationReservationActivity: () =>
+        withBackendFailures(
+          client("AdminReservations.getReservationActivity", undefined)
+        ),
+      listAdministrationReservations: (
+        payload: typeof AdminReservationListRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.listReservations", payload)
+        ),
+      exportAdministrationReservations: (
+        payload: typeof AdminReservationExportRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.exportReservations", payload)
+        ),
+      getAdministrationReservation: (
+        payload: typeof AdminReservationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.getReservation", payload)
+        ),
+      getAdministrationReservationProduct: (
+        payload: typeof AdminReservationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.getReservationProduct", payload)
+        ),
+      findAdministrationReservationId: (
+        payload: typeof AdminReservationLookupRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.findReservationId", payload)
+        ),
+      listAdministrationBookings: (
+        payload: typeof AdminBookingListRequest.Type
+      ) =>
+        withBackendFailures(client("AdminReservations.listBookings", payload)),
+      getAdministrationBooking: (payload: typeof AdminBookingRequest.Type) =>
+        withBackendFailures(client("AdminReservations.getBooking", payload)),
+      getAdministrationBookingBreadcrumb: (
+        payload: typeof AdminBookingRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.getBookingBreadcrumb", payload)
+        ),
+      cancelAdministrationReservation: (
+        payload: typeof AdminReservationCancellationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.cancelReservation", payload)
+        ),
+      restoreAdministrationReservation: (
+        payload: typeof AdminReservationRestorationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.restoreReservation", payload)
+        ),
+      settleAdministrationReservationWithdrawal: (
+        payload: typeof AdminReservationRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminReservations.settleWithdrawal", payload)
+        ),
+      mutateAdministrationReservationAccess: (
+        payload: typeof AdminReservationAccessMutationRequest.Type
+      ) =>
+        withBackendFailures(client("AdminReservations.mutateAccess", payload)),
       listAdministrationPasses: (payload: typeof AdminPassListRequest.Type) =>
         withBackendFailures(client("AdminPasses.listPasses", payload)),
       getAdministrationPass: (payload: typeof AdminPassRequest.Type) =>
@@ -580,6 +705,61 @@ export const makeWorkspaceRpcClient = () =>
       mutateAdministrationDiscounts: (
         payload: typeof AdminDiscountMutationRequest.Type
       ) => withBackendFailures(client("AdminDiscounts.mutate", payload)),
+      getAdministrationInvoiceCreationDefaults: () =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoiceCreationDefaults", undefined)
+        ),
+      listAdministrationInvoices: (
+        payload: typeof AdminInvoiceListRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.listInvoices", payload)),
+      getAdministrationInvoice: (payload: typeof AdminInvoiceRequest.Type) =>
+        withBackendFailures(client("AdminInvoices.getInvoice", payload)),
+      getAdministrationInvoiceBreadcrumb: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoiceBreadcrumb", payload)
+        ),
+      getAdministrationInvoicePdf: (payload: typeof AdminInvoiceRequest.Type) =>
+        withBackendFailures(client("AdminInvoices.getInvoicePdf", payload)),
+      getAdministrationInvoiceCorrectiveDocumentPdf: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoiceCorrectiveDocumentPdf", payload)
+        ),
+      getAdministrationInvoicePreviewPdf: (
+        payload: typeof AdminInvoicePreviewRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoicePreviewPdf", payload)
+        ),
+      previewAdministrationInvoice: (
+        payload: typeof AdminInvoiceCreateInput.Type
+      ) => withBackendFailures(client("AdminInvoices.previewInvoice", payload)),
+      createAdministrationInvoice: (
+        payload: typeof AdminInvoiceCreateInput.Type
+      ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
+      searchAdministrationInvoiceCustomers: (
+        payload: typeof AdminCustomerSearchQuery.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.searchInvoiceCustomers", payload)
+        ),
+      resendAdministrationInvoice: (payload: typeof AdminInvoiceRequest.Type) =>
+        withBackendFailures(client("AdminInvoices.resendInvoice", payload)),
+      previewAdministrationInvoiceCancellation: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.previewInvoiceCancellation", payload)
+        ),
+      cancelAdministrationInvoice: (
+        payload: typeof AdminInvoiceCancellationRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.cancelInvoice", payload)),
+      archiveAdministrationInvoice: (
+        payload: typeof AdminInvoiceRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.archiveInvoice", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
@@ -701,6 +881,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Mobile.publish", payload)),
       galleryImages: (payload: typeof GalleryImagesRequest.Type) =>
         withBackendFailures(client("Gallery.images", payload)),
+      webMcpPrepareQuote: (payload: typeof WebMcpPrepareQuoteRequest.Type) =>
+        withBackendFailures(client("WebMcp.prepareQuote", payload)),
+      dotyposCustomerSource: (
+        payload: typeof DotyposCustomerSourceRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AnalyticsWarehouse.dotyposCustomers", payload)
+        ),
       reservationTables: () =>
         withBackendFailures(
           client("ReservationAvailability.tables", undefined)

@@ -197,10 +197,12 @@ describe("Alchemy beta.87 surface", () => {
         Object.entries(dormant).map(([id, entry]) => [id, entry.Props.member])
       )
     ).toEqual({
+      WorkspaceEmailCampaignSendEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspaceEmailCampaignSendEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
       WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspacePaidFulfillmentEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspacePaidFulfillmentEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspacePaidFulfillmentEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
     });
@@ -243,7 +245,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants plus one enqueuer grant per queue producer.
-      "GCP.IAM.Member": 9,
+      "GCP.IAM.Member": 11,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -376,8 +378,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 3,
-      // Nine foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 15,
+      // Eleven foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 17,
     });
     for (const id of [
       "TasksWorkerInvoker",
@@ -864,11 +866,13 @@ describe("Alchemy beta.87 surface", () => {
       WORKSPACE_SCHEDULER_INVOKER_EMAIL:
         jobTarget.httpTarget?.oidcToken?.serviceAccountEmail,
     });
-    // The API service takes no Cloud Tasks or Scheduler invoker identity.
-    const api = apiServiceProps(sandboxConfig, record, now);
-    expect(
-      JSON.stringify(api?.template?.containers?.[0]).includes("INVOKER")
-    ).toBe(false);
+    // The API publishes paid fulfillment and campaign sends as the Cloud
+    // Tasks invoker and takes no Scheduler invoker identity.
+    const api = JSON.stringify(
+      apiServiceProps(sandboxConfig, record, now)?.template?.containers?.[0]
+    );
+    expect(api).toContain("WORKSPACE_TASKS_INVOKER_EMAIL");
+    expect(api).not.toContain("WORKSPACE_SCHEDULER_");
   });
 
   test("sets Info and exports OTLP only when configured in production", () => {
@@ -972,12 +976,12 @@ describe("Alchemy beta.87 surface", () => {
     }
   });
 
-  test("gives the API Cloud Tasks publishing settings only with cache invalidation", () => {
+  test("gives the API Cloud Tasks publishing settings for paid fulfillment and campaign sends", () => {
     const envOf = (config: typeof sandboxConfig) =>
       JSON.stringify(
         apiServiceProps(config, servingRecord(), now)?.template?.containers
       );
-    expect(envOf(sandboxConfig)).not.toContain("WORKSPACE_TASKS_");
+    expect(envOf(sandboxConfig)).toContain("WORKSPACE_TASKS_PROJECT_ID");
     expect(
       envOf({
         ...sandboxConfig,

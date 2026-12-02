@@ -983,7 +983,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
           ? {
               valid: officePeople,
               sealed: yield* sealOfficePeople(officePeople, peopleEndsAt).pipe(
-                Effect.provide(ReservationInviteeEmailKeys.Live)
+                Effect.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
               ),
             }
           : undefined;

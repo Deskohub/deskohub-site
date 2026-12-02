@@ -4,9 +4,12 @@ import {
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
-import { Data, Effect, Layer, Option, Schema } from "effect";
+import { Data, Effect, Exit, Layer, Option, Schema } from "effect";
 import { QueuePublisher } from "./backend/queue/queue-publisher";
-import { CacheInvalidation } from "./cache-invalidation";
+import {
+  CacheInvalidation,
+  collectCacheInvalidationExit,
+} from "./cache-invalidation";
 
 /**
  * Queue side of frontend cache invalidation. Backend code that runs away from
@@ -78,3 +81,30 @@ export const QueuedCacheInvalidation = Layer.effect(
       ),
   }))
 );
+
+/**
+ * Collects a mutation's cache tags for its RPC caller to expire. A failed
+ * mutation answers with an error, which carries no tags, so the writes it
+ * made before failing are queued for the frontend instead.
+ */
+export const collectCacheInvalidationQueuingFailures = <A, E, R>(
+  mutation: Effect.Effect<A, E, R>
+) =>
+  collectCacheInvalidationExit(mutation).pipe(
+    Effect.flatMap(({ exit, invalidated }) =>
+      Exit.match(exit, {
+        onSuccess: (result) => Effect.succeed({ result, invalidated }),
+        onFailure: (cause) =>
+          enqueueCacheInvalidation(invalidated, crypto.randomUUID()).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Cache invalidation enqueue failed", {
+                tags: invalidated,
+                cause: error,
+              })
+            ),
+            Effect.ignore,
+            Effect.andThen(Effect.failCause(cause))
+          ),
+      })
+    )
+  );

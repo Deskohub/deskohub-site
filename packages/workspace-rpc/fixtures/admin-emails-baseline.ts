@@ -5,14 +5,103 @@ import type { readBaseline } from "./baseline-reader";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 
-const schemas = {
-  request: Schema.Void,
-  success: Schema.Struct({
-    url: Schema.String,
-    fields: Schema.Record(Schema.String, Schema.String),
-    publicId: Schema.String,
-  }),
-  error: Schema.TaggedStruct("AdminEmailImageUploadUnavailable", {}),
+const tagged = (tag: string) => Schema.TaggedStruct(tag, {});
+const emailsUnavailable = tagged("AdminEmailsUnavailable");
+const Locale = Schema.String;
+const NullableVersion = Schema.NullOr(Schema.Number);
+/** The admin API's encoded email draft, carried as JSON. */
+const Draft = Schema.Json;
+const Mutation = <S extends Schema.Top>(result: S) =>
+  Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
+
+const schemasFor = (tag: string) => {
+  switch (tag) {
+    case "AdminEmails.authorizeImageUpload":
+      return {
+        request: Schema.Void,
+        success: Schema.Struct({
+          url: Schema.String,
+          fields: Schema.Record(Schema.String, Schema.String),
+          publicId: Schema.String,
+        }),
+        error: tagged("AdminEmailImageUploadUnavailable"),
+      };
+    case "AdminEmails.listLibrary":
+      return {
+        request: Schema.Void,
+        success: Schema.Array(
+          Schema.Struct({
+            emailId: Schema.String,
+            title: Schema.String,
+            publishedVersion: NullableVersion,
+          })
+        ),
+        error: emailsUnavailable,
+      };
+    case "AdminEmails.getReusableEmail":
+      return {
+        request: Schema.Struct({ emailId: Schema.String, locale: Locale }),
+        success: Schema.Union([
+          Schema.Struct({
+            kind: Schema.Literal("found"),
+            email: Schema.Struct({
+              emailId: Schema.String,
+              title: Schema.String,
+              draft: Draft,
+              publishedVersion: NullableVersion,
+              publishedImageSources: Schema.Array(Schema.String),
+              discounts: Schema.Array(
+                Schema.Struct({ id: Schema.String, label: Schema.String })
+              ),
+              imageCloudName: Schema.optionalKey(Schema.String),
+            }),
+          }),
+          Schema.Struct({ kind: Schema.Literal("missing") }),
+        ]),
+        error: emailsUnavailable,
+      };
+    case "AdminEmails.createReusableEmail":
+      return {
+        request: Schema.Struct({ title: Schema.String }),
+        success: Mutation(Schema.Struct({ emailId: Schema.String })),
+        error: emailsUnavailable,
+      };
+    case "AdminEmails.writeReusableEmail":
+      return {
+        request: Schema.Struct({
+          emailId: Schema.String,
+          draft: Draft,
+          publish: Schema.Boolean,
+        }),
+        success: Mutation(Schema.Struct({ publishedVersion: NullableVersion })),
+        error: Schema.Union([
+          tagged("AdminEmailNotFound"),
+          tagged("AdminEmailPublicationInvalid"),
+          emailsUnavailable,
+        ]),
+      };
+    case "AdminEmails.previewDraft":
+      return {
+        request: Schema.Struct({
+          draft: Draft,
+          locale: Locale,
+          values: Schema.optionalKey(
+            Schema.Record(
+              Schema.String,
+              Schema.Union([
+                Schema.TaggedStruct("Resolved", { value: Schema.Json }),
+                Schema.TaggedStruct("Fallback", { text: Schema.String }),
+              ])
+            )
+          ),
+          omittedFields: Schema.optionalKey(Schema.Array(Schema.String)),
+        }),
+        success: Schema.Struct({ subject: Schema.String, html: Schema.String }),
+        error: emailsUnavailable,
+      };
+    default:
+      throw new Error(`Unknown email administration RPC: ${tag}`);
+  }
 };
 
 /** Reads recorded email administration bytes with the published shapes. */
@@ -30,8 +119,7 @@ export const readAdminEmailsBaseline = Effect.runSync(
       kind: Parameters<typeof readBaseline>[1],
       bytes: Uint8Array
     ): unknown => {
-      if (tag !== "AdminEmails.authorizeImageUpload")
-        throw new Error(`Unknown email administration RPC: ${tag}`);
+      const schemas = schemasFor(tag);
       switch (kind) {
         case "request-payload":
           return decode(schemas.request)(bytes);

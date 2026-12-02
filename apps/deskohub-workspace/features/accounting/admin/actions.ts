@@ -6,19 +6,22 @@ import {
   AdministrationInvoiceId,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Match, Schema } from "effect";
-import { AdministrationService } from "@/features/administration/administration.service";
 import { administrationHref } from "@/features/administration/administration-href";
-import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { customerSearchQuerySchema } from "@/features/administration/customer-search-query";
 import { m } from "@/features/administration/i18n";
 import { getReservationCancellationErrorMessage } from "@/features/administration/reservation-error-messages";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
+import type { InvoiceAdministrationCancelResult } from "./invoice-administration.service";
 import {
-  type InvoiceAdministrationCancelResult,
-  InvoiceAdministrationService,
-} from "./invoice-administration.service";
-import { readInvoiceCancellationPreview } from "./invoice-cancellation-preview";
+  archiveAdministrationInvoice as archiveInvoice,
+  cancelAdministrationInvoice as cancelInvoice,
+  createAdministrationInvoice as createInvoice,
+  previewAdministrationInvoice as previewInvoice,
+  previewAdministrationInvoiceCancellation as previewInvoiceCancellation,
+  retryAdministrationInvoice as retryInvoice,
+  searchAdministrationInvoiceCustomers as searchInvoiceCustomers,
+} from "./invoice-administration-transport.server";
 import {
   getInvoiceArchiveErrorMessage,
   getInvoiceCancellationErrorMessage,
@@ -64,7 +67,7 @@ const createInvoiceAction = defineAdministrationAction(
     schema: invoiceCreateInputSchema,
     logInput: false,
     fallback: m.accountingInvoiceCreateFailed,
-    capabilities: InvoiceAdministrationService.Live,
+    capabilities: Layer.empty,
     // The service messages stay English: the administration API forwards
     // them to `dhw`.
     publicFailure: (cause, locale) =>
@@ -80,14 +83,7 @@ const createInvoiceAction = defineAdministrationAction(
     revalidates: (_input, { invoiceId }: { readonly invoiceId: string }) =>
       invoicePaths(invoiceId),
   },
-  Effect.fn(function* (input) {
-    const { actor, source } = yield* currentAdministrationProvenance;
-    const administration = yield* InvoiceAdministrationService;
-    return yield* administration.create(input, {
-      source,
-      administrator: actor,
-    });
-  })
+  (input, { locale }) => createInvoice(locale, input)
 );
 
 const previewInvoiceAction = defineAdministrationAction(
@@ -97,15 +93,10 @@ const previewInvoiceAction = defineAdministrationAction(
     schema: invoiceCreateInputSchema,
     logInput: false,
     fallback: m.accountingInvoiceFormPreviewError,
-    capabilities: InvoiceAdministrationService.Live,
+    capabilities: Layer.empty,
   },
-  Effect.fn(function* (input) {
-    const { actor, source } = yield* currentAdministrationProvenance;
-    const administration = yield* InvoiceAdministrationService;
-    const pdf = yield* administration.preview(input, {
-      source,
-      administrator: actor,
-    });
+  Effect.fn(function* (input, { locale }) {
+    const pdf = yield* previewInvoice(locale, input);
     return {
       dataUrl: `data:application/pdf;base64,${Buffer.from(pdf).toString("base64")}`,
     };
@@ -119,12 +110,9 @@ const searchCustomersAction = defineAdministrationAction(
     schema: customerSearchQuerySchema,
     logInput: false,
     fallback: m.accountingInvoiceCustomerSearchUnavailable,
-    capabilities: InvoiceAdministrationService.Live,
+    capabilities: Layer.empty,
   },
-  Effect.fn(function* (input) {
-    const administration = yield* InvoiceAdministrationService;
-    return yield* administration.searchCustomers(input.query);
-  })
+  (input, { locale }) => searchInvoiceCustomers(locale, input.query)
 );
 
 const retryInvoiceAction = defineAdministrationAction(
@@ -133,16 +121,13 @@ const retryInvoiceAction = defineAdministrationAction(
     failureCopy,
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceRetryDeliveryError,
-    capabilities: InvoiceAdministrationService.Live,
+    capabilities: Layer.empty,
     revalidates: (
       { invoiceId },
       { reservationId }: { readonly reservationId: string | null }
     ) => [...invoicePaths(invoiceId), ...reservationPaths(reservationId)],
   },
-  Effect.fn(function* (input) {
-    const administration = yield* InvoiceAdministrationService;
-    return yield* administration.retry(input.invoiceId);
-  })
+  (input, { locale }) => retryInvoice(locale, input.invoiceId)
 );
 
 const invoiceCancellationInputSchema = Schema.toStandardSchemaV1(
@@ -159,10 +144,7 @@ const previewInvoiceCancellationAction = defineAdministrationAction(
     failureCopy,
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceCancelPreviewFailed,
-    capabilities: Layer.mergeAll(
-      InvoiceAdministrationService.Live,
-      AdministrationService.Live
-    ),
+    capabilities: Layer.empty,
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceAdministrationNotFoundError", () =>
@@ -174,9 +156,7 @@ const previewInvoiceCancellationAction = defineAdministrationAction(
         Match.orElse(() => undefined)
       ),
   },
-  Effect.fn(function* ({ invoiceId }, { locale }) {
-    return yield* readInvoiceCancellationPreview(invoiceId, locale);
-  })
+  ({ invoiceId }, { locale }) => previewInvoiceCancellation(locale, invoiceId)
 );
 
 type CancelledReservation = NonNullable<
@@ -198,7 +178,7 @@ const cancelInvoiceAction = defineAdministrationAction(
     failureCopy,
     schema: invoiceCancellationInputSchema,
     fallback: m.accountingInvoiceCancelFailed,
-    capabilities: InvoiceAdministrationService.Live,
+    capabilities: Layer.empty,
     // The service messages stay English: the administration API forwards
     // them to `dhw`.
     publicFailure: (cause, locale) =>
@@ -219,14 +199,8 @@ const cancelInvoiceAction = defineAdministrationAction(
       { reservationId }: InvoiceCancellationActionResult
     ) => [...invoicePaths(invoiceId), ...reservationPaths(reservationId)],
   },
-  Effect.fn(function* ({ invoiceId, ...confirmation }) {
-    const { actor, source } = yield* currentAdministrationProvenance;
-    const administration = yield* InvoiceAdministrationService;
-    const result = yield* administration.cancel({
-      ...confirmation,
-      invoiceId,
-      actor: { source, administrator: actor },
-    });
+  Effect.fn(function* (input, { locale }) {
+    const result = yield* cancelInvoice(locale, input);
     const outcome: InvoiceCancellationActionResult = {
       outcome: result.outcome,
       correctiveDocumentNumber: result.cancellation.correctiveDocumentNumber,
@@ -243,7 +217,7 @@ const archiveInvoiceAction = defineAdministrationAction(
     failureCopy,
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceHideFailed,
-    capabilities: InvoiceAdministrationService.Live,
+    capabilities: Layer.empty,
     publicFailure: (cause, locale) =>
       Match.value(cause).pipe(
         Match.tag("InvoiceAdministrationNotFoundError", () =>
@@ -256,14 +230,7 @@ const archiveInvoiceAction = defineAdministrationAction(
       ),
     revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
   },
-  Effect.fn(function* ({ invoiceId }) {
-    const { actor, source } = yield* currentAdministrationProvenance;
-    const administration = yield* InvoiceAdministrationService;
-    return yield* administration.archive({
-      invoiceId,
-      actor: { source, administrator: actor },
-    });
-  })
+  ({ invoiceId }, { locale }) => archiveInvoice(locale, invoiceId)
 );
 
 export const createAdministrationInvoice: typeof createInvoiceAction = async (

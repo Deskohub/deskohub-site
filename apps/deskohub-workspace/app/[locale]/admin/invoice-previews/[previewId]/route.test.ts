@@ -23,8 +23,10 @@ mock.module("next/server", () => ({
   after: () => {},
   connection: () => Promise.resolve(),
 }));
+// Next refuses root params inside a Route Handler; the route reads its segment.
 mock.module("next/root-params", () => ({
-  locale: () => Promise.resolve("en-US"),
+  locale: () =>
+    Promise.reject(new Error("root params used inside a Route Handler")),
 }));
 
 const { InvoicePreviews } = await import(
@@ -59,7 +61,7 @@ const download = (previewId: string) =>
     new Request(
       `https://deskohub.test/en-US/admin/invoice-previews/${previewId}`
     ),
-    { params: Promise.resolve({ previewId }) }
+    { params: Promise.resolve({ locale: "en-US", previewId }) }
   );
 
 /** The digest of the signal Next's `notFound()` throws. */

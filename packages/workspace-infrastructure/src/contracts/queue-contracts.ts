@@ -70,7 +70,8 @@ const bounded = (maxRetryDuration: Duration.Duration) =>
 export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
     topic: "workspace-email-campaign-send",
-    producers: ["scheduler-worker"],
+    // The API sends and retries a campaign for an administrator.
+    producers: ["scheduler-worker", "api"],
     queueId: "workspace-email-campaign-send",
     handlerPath: "/api/queues/workspace/email-campaign-send",
     // 48 h transport lifetime; the 23 h replay window inside the provider's
@@ -105,7 +106,8 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-late-payment-recovery",
-    // The reservation-holds sweep on the scheduler worker publishes it too.
+    // The reservation-holds sweep on the scheduler worker and administrator
+    // restorations through the API publish it too.
     producers: ["tasks-worker", "scheduler-worker"],
     queueId: "workspace-late-payment-recovery",
     handlerPath: "/api/queues/workspace/late-payment-recovery",
@@ -116,8 +118,9 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-paid-fulfillment",
-    // The reservation-holds sweep on the scheduler worker publishes it too.
-    producers: ["tasks-worker", "scheduler-worker"],
+    // The reservation-holds sweep on the scheduler worker and administrator
+    // restorations through the API publish it too.
+    producers: ["tasks-worker", "scheduler-worker", "api"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),

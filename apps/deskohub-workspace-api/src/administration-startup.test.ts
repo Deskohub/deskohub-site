@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  AdminCampaignsRpcHandlers,
   AdminCustomersRpcHandlers,
   AdminDiscountsRpcHandlers,
+  AdminEmailsRpcHandlers,
   AdminPassesRpcHandlers,
+  AdminPaymentsRpcHandlers,
+  AdminReservationsRpcHandlers,
   WorkspaceBackendLive,
 } from "@deskohub/workspace-backend";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
@@ -42,5 +46,25 @@ test("pass administration starts without Dotypos configuration", async () => {
 
 test("discount administration starts without Dotypos configuration", async () => {
   const exit = await buildsWithoutDotypos(AdminDiscountsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("payment administration starts without Dotypos configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminPaymentsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("reservation administration, writes included, starts without Dotypos, PostHog or provider configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminReservationsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("email administration starts without Cloudinary or email configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminEmailsRpcHandlers);
+  expect(Exit.isSuccess(exit)).toBe(true);
+});
+
+test("campaign administration starts without Dotypos or email configuration", async () => {
+  const exit = await buildsWithoutDotypos(AdminCampaignsRpcHandlers);
   expect(Exit.isSuccess(exit)).toBe(true);
 });
