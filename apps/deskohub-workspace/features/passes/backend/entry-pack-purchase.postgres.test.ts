@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import {
   DotyposCustomerIdSchema,
   DotyposService,
@@ -20,6 +21,7 @@ import {
   NexiService,
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
@@ -28,7 +30,7 @@ import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { eq } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -1382,6 +1384,76 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(payment.providerOrders).toHaveLength(1);
     });
 
+    const approveMockWebhook = async (
+      db: WorkspacePostgresSuiteDatabase,
+      orderId: string,
+      dotypos?: typeof DotyposService.Service
+    ) => {
+      const paymentId = `mock-${crypto.randomUUID()}`;
+      const token = randomBytes(32).toString("hex");
+      const {
+        rows: [attempt],
+      } = await db.pool.query<{ amount_value: number; currency: string }>(
+        `update payment_attempts set provider = 'mock', provider_order_id = $1, security_token = $2
+         where order_id = $3 returning amount_value, currency`,
+        [paymentId, token, orderId]
+      );
+      assert(attempt);
+      await db.pool.query(
+        `insert into mock_payment_sessions
+          (payment_id, capability_hash, amount_minor, currency, return_url, outcome, decided_at)
+         values ($1, $2, $3, $4, 'https://checkout.example.test/return', 'approved', now())`,
+        [
+          paymentId,
+          createHash("sha256").update(token).digest("hex"),
+          attempt.amount_value,
+          attempt.currency,
+        ]
+      );
+      const result = await Effect.runPromise(
+        processMockPaymentWebhookRpc({
+          notification: { eventId: crypto.randomUUID(), paymentId, token },
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              db.layer,
+              WorkspaceDatabaseAdvisoryLock.makeLayer({
+                ...db.databasePool,
+                maxConnections: 2,
+              }),
+              dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty
+            )
+          ),
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromUnknown({
+              WORKSPACE_DEPLOYMENT_STAGE: "preview",
+              WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.vercel.app",
+              RESERVATION_ACCESS_TOKEN_SECRET:
+                "synthetic-preview-reservation-access-secret",
+              ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST:
+                "synthetic pass accounting key for PostgreSQL",
+            })
+          )
+        )
+      );
+      expect(result.result.result).toMatchObject({ status: "accepted" });
+      const { rows } = await db.pool.query(
+        "select payment_state, fulfillment_state from orders where id = $1",
+        [orderId]
+      );
+      expect(rows).toEqual([
+        { payment_state: "paid", fulfillment_state: "fulfilled" },
+      ]);
+    };
+
+    test("settles an approved entry pack through mock webhook RPC in preview without Dotypos", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000);
+      expect(await payment.pay()).toMatchObject({ status: "hosted" });
+      await approveMockWebhook(db, payment.orderId);
+    });
+
     test("reconciliation rotates past an inconclusive Nexi order at batch size one", async () => {
       const db = requireTestDatabase(database);
       const first = await integration(db, 2_000);
@@ -1848,6 +1920,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         { id: first.orderId, status: "void" },
         { id: draft.orderId, status: "pending_payment" },
       ]);
+      await approveMockWebhook(db, draft.orderId, dotypos.service);
+      const settled = await db.pool.query(
+        "select status from pass_purchases where id = $1",
+        [draft.orderId]
+      );
+      expect(settled.rows).toEqual([{ status: "active" }]);
+      expect(
+        [...dotypos.reservations.values()].filter(
+          ({ status }) => status === "CONFIRMED"
+        )
+      ).toHaveLength(unlimitedPassDays);
     });
 
     test("customer Pay verifies the buyer, current consent and price before opening Nexi", async () => {

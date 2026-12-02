@@ -5,18 +5,12 @@ import {
   type ResendWebhookRequest,
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Option, Redacted } from "effect";
-import { WorkspaceDatabase } from "./db/database.service";
-import { CampaignDeliveryStatusService } from "./features/email-campaigns/backend/campaign-delivery-status.service";
-import {
-  DeliveryReportError,
-  ingestDeliveryReport,
-} from "./shared/backend/email/delivery-reports";
+import { ingestDeliveryReport } from "./shared/backend/email/delivery-reports";
 import { ResendWebhookConfig } from "./shared/backend/email/resend-webhook.config";
 import { verifyStandardWebhookRequest } from "./shared/backend/webhooks/standard-webhook-signature";
 import { deploymentStageConfig } from "./shared/deployment/deployment-stage.config";
-import { workerDeliveryReportHandlers } from "./workers/email-delivery-report-handlers";
+import { standaloneDeliveryReportHandlers } from "./workers/email-delivery-report-handlers";
 import { WorkerPostHogEmailDeliveryPolling } from "./workers/posthog-email-delivery-polling";
-import { WorkerReservationFulfillmentLive } from "./workers/reservation-fulfillment-live";
 
 const signedRequest = (
   input: typeof ResendWebhookRequest.Type,
@@ -52,31 +46,10 @@ const resendConfig = Layer.effect(
   })
 );
 
-const deliveryHandlers = Layer.mergeAll(
-  WorkerReservationFulfillmentLive,
-  CampaignDeliveryStatusService.Default
-).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
-
 const receiveResend = (input: typeof ResendWebhookRequest.Type) =>
   ingestDeliveryReport(
     signedRequest(input, ["svix-id", "svix-timestamp", "svix-signature"]),
-    workerDeliveryReportHandlers.map((handler) => ({
-      category: handler.category,
-      receive: (report) =>
-        handler.receive(report).pipe(
-          Effect.provide(deliveryHandlers),
-          Effect.mapError((error) =>
-            error._tag === "DeliveryReportError" ||
-            error._tag === "DeliveryRequestError"
-              ? error
-              : new DeliveryReportError({
-                  errorCode: "resend_webhook_processing_failed",
-                  message: "Resend delivery handler dependencies failed.",
-                  eventId: report.eventId,
-                })
-          )
-        ),
-    }))
+    standaloneDeliveryReportHandlers
   ).pipe(
     Effect.tapError((error) =>
       Effect.logError("Resend webhook refused", {

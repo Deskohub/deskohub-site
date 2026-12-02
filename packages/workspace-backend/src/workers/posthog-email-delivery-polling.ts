@@ -1,8 +1,6 @@
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
-import type { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
-import { CampaignDeliveryStatusService } from "../features/email-campaigns/backend/campaign-delivery-status.service";
 import { dispatchDeliveryReport } from "../shared/backend/email/delivery-reports";
 import { postHogDeliveryReport } from "../shared/backend/email/posthog-delivery-report";
 import { PostHogEmailDeliveryRepository } from "../shared/backend/email/posthog-email-deliveries.repository";
@@ -13,8 +11,7 @@ import {
 } from "../shared/backend/email/posthog-email-delivery-poll";
 import { PostHogEmailStatusReader } from "../shared/backend/email/posthog-email-status-reader";
 import { deploymentStageConfig } from "../shared/deployment/deployment-stage.config";
-import { workerDeliveryReportHandlers } from "./email-delivery-report-handlers";
-import { WorkerReservationFulfillmentLive } from "./reservation-fulfillment-live";
+import { standaloneDeliveryReportHandlers } from "./email-delivery-report-handlers";
 
 /**
  * Reads PostHog's status of pending PostHog email deliveries and reports
@@ -48,11 +45,6 @@ export class WorkerPostHogEmailDeliveryPolling extends Context.Service<
         Effect.gen(function* () {
           const deploymentEnvironment = yield* deploymentStageConfig;
           const repository = yield* PostHogEmailDeliveryRepository;
-          const handlerContext = yield* Effect.context<
-            | WorkspaceDatabase
-            | CampaignDeliveryStatusService
-            | ReservationFulfillment
-          >();
           return {
             poll: (trigger: PostHogEmailDeliveryPollTrigger) =>
               pollPostHogEmailDeliveries({
@@ -64,8 +56,8 @@ export class WorkerPostHogEmailDeliveryPolling extends Context.Service<
                       ...delivery,
                       deploymentEnvironment,
                     }),
-                    workerDeliveryReportHandlers
-                  ).pipe(Effect.provideContext(handlerContext)),
+                    standaloneDeliveryReportHandlers
+                  ),
               }).pipe(
                 Effect.provideService(
                   PostHogEmailDeliveryRepository,
@@ -75,13 +67,7 @@ export class WorkerPostHogEmailDeliveryPolling extends Context.Service<
           };
         })
       ).pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            PostHogEmailDeliveryRepository.Default,
-            CampaignDeliveryStatusService.Default,
-            WorkerReservationFulfillmentLive
-          )
-        ),
+        Layer.provide(PostHogEmailDeliveryRepository.Default),
         Layer.provide(WorkspaceDatabase.Default)
       );
     })

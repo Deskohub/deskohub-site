@@ -391,6 +391,20 @@ const deploy = async (pilot: Pilot) => {
   const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
   const capabilitySigningVersion =
     process.env.PREVIEW_CAPABILITY_SIGNING_VERSION;
+  const dotyposVersions = {
+    DOTYPOS_API_URL: process.env.PREVIEW_DOTYPOS_API_URL_VERSION || undefined,
+    DOTYPOS_BRANCH_ID:
+      process.env.PREVIEW_DOTYPOS_BRANCH_ID_VERSION || undefined,
+    DOTYPOS_CLIENT_ID:
+      process.env.PREVIEW_DOTYPOS_CLIENT_ID_VERSION || undefined,
+    DOTYPOS_CLIENT_SECRET:
+      process.env.PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION || undefined,
+    DOTYPOS_CLOUD_ID: process.env.PREVIEW_DOTYPOS_CLOUD_ID_VERSION || undefined,
+    DOTYPOS_EMPLOYEE_ID:
+      process.env.PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION || undefined,
+    DOTYPOS_REFRESH_TOKEN:
+      process.env.PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION || undefined,
+  };
   const optionalSettings: {
     cacheInvalidation?: {
       frontendOrigin: string | undefined;
@@ -401,6 +415,11 @@ const deploy = async (pilot: Pilot) => {
     resendWebhookSecretVersion?: string;
     posthogEmailWebhookSigningSecretVersion?: string;
     emailApiKeyVersion?: string;
+    dotyposVersions?: typeof dotyposVersions;
+    accountingSnapshotKey?: {
+      keyId: string | undefined;
+      version: string | undefined;
+    };
   } = {};
   if (frontendOrigin || bypassVersion || invokerEmail) {
     optionalSettings.cacheInvalidation = {
@@ -423,6 +442,16 @@ const deploy = async (pilot: Pilot) => {
   if (process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION) {
     optionalSettings.posthogEmailWebhookSigningSecretVersion =
       process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION;
+  }
+  if (Object.values(dotyposVersions).some(Boolean)) {
+    optionalSettings.dotyposVersions = dotyposVersions;
+  }
+  const accountingSnapshotKey = {
+    keyId: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
+    version: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
+  };
+  if (accountingSnapshotKey.keyId || accountingSnapshotKey.version) {
+    optionalSettings.accountingSnapshotKey = accountingSnapshotKey;
   }
   const candidate = parse(
     PreviewCandidate,

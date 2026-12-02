@@ -6,6 +6,7 @@ import {
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
+import { Option } from "effect";
 import * as Schema from "effect/Schema";
 
 export const previewProject = "deskohub-workspace-sandbox";
@@ -46,6 +47,19 @@ const seedImage =
 const PreviewNumber = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,9}$/)
 );
+const PreviewDotyposVariable = Schema.Literals([
+  "DOTYPOS_API_URL",
+  "DOTYPOS_BRANCH_ID",
+  "DOTYPOS_CLIENT_ID",
+  "DOTYPOS_CLIENT_SECRET",
+  "DOTYPOS_CLOUD_ID",
+  "DOTYPOS_EMPLOYEE_ID",
+  "DOTYPOS_REFRESH_TOKEN",
+]);
+const PreviewDotyposVersions = Schema.Record(
+  PreviewDotyposVariable,
+  PreviewNumber
+);
 const PreviewImage = Schema.String.check(
   Schema.makeFilter((value) => {
     const [repository, digest, extra] = value.split("@");
@@ -57,6 +71,10 @@ const PreviewImage = Schema.String.check(
     );
   })
 );
+const PreviewAccountingSnapshotKey = Schema.Struct({
+  keyId: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{2,31}$/)),
+  version: PreviewNumber,
+});
 export const PreviewCandidate = Schema.Struct({
   pr: PreviewNumber,
   binding: PreviewRuntimeBinding,
@@ -72,6 +90,8 @@ export const PreviewCandidate = Schema.Struct({
   emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
   posthogEmailWebhookSigningSecretVersion: Schema.optionalKey(PreviewNumber),
   resendWebhookSecretVersion: Schema.optionalKey(PreviewNumber),
+  dotyposVersions: Schema.optionalKey(PreviewDotyposVersions),
+  accountingSnapshotKey: Schema.optionalKey(PreviewAccountingSnapshotKey),
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
   cacheInvalidation: Schema.optionalKey(
     Schema.Struct({
@@ -112,7 +132,8 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
         : []),
-      ...previewWebhookEnvironment(target),
+      ...previewApiSecretEnvironment(target),
+      ...previewAccountingKeyEnvironment(target),
     ])
   ).slice(0, 32);
 
@@ -133,7 +154,7 @@ const secretEnvironment = (name: string, secret: string, version: string) => ({
   valueSource: { secretKeyRef: { secret, version } },
 });
 
-export const previewWebhookSecrets = (
+const previewWebhookSecrets = (
   target: Pick<
     PreviewTarget,
     "resendWebhookSecretVersion" | "posthogEmailWebhookSigningSecretVersion"
@@ -152,8 +173,43 @@ export const previewWebhookSecrets = (
     ],
   ] as const;
 
-const previewWebhookEnvironment = (target: PreviewTarget) =>
-  previewWebhookSecrets(target).flatMap(([name, secret, version]) =>
+const previewAccountingKeySecret = (
+  key: typeof PreviewAccountingSnapshotKey.Type
+) =>
+  [
+    `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${key.keyId}`,
+    `workspace-backend-preview-accounting-snapshot-key-${key.keyId.toLowerCase().replaceAll("_", "-")}`,
+    key.version,
+  ] as const;
+
+const previewAccountingKeyEnvironment = (
+  target: Pick<PreviewTarget, "accountingSnapshotKey">
+) =>
+  target.accountingSnapshotKey
+    ? [
+        {
+          name: "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+          value: target.accountingSnapshotKey.keyId,
+        },
+      ]
+    : [];
+
+export const previewApiSecrets = (
+  target: Omit<PreviewTarget, "databaseVersion">
+) => [
+  ...previewWebhookSecrets(target),
+  ...Option.match(Option.fromUndefinedOr(target.accountingSnapshotKey), {
+    onNone: () => [],
+    onSome: (key) => [previewAccountingKeySecret(key)],
+  }),
+  ...PreviewDotyposVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [key, secret, target.dotyposVersions?.[key]] as const;
+  }),
+];
+
+const previewApiSecretEnvironment = (target: PreviewTarget) =>
+  previewApiSecrets(target).flatMap(([name, secret, version]) =>
     version ? [secretEnvironment(name, secret, version)] : []
   );
 
@@ -222,7 +278,8 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   ...(role === "api"
     ? [
         { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
-        ...previewWebhookEnvironment(target),
+        ...previewApiSecretEnvironment(target),
+        ...previewAccountingKeyEnvironment(target),
         ...(target.emailApiKeyVersion
           ? [
               secretEnvironment(

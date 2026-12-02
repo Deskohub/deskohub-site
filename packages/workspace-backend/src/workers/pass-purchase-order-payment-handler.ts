@@ -1,7 +1,9 @@
+import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
-import { Data, Effect, Layer } from "effect";
+import { Data, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
+import { CustomerAccountLinkRepository } from "../features/account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../features/account/backend/customer-authentication.service";
 import { AccountingStorage } from "../features/accounting/accounting-storage";
@@ -15,35 +17,52 @@ import { passPaymentTerms } from "../features/passes/backend/pass-payment-terms"
 import { makePassPurchaseFulfillment } from "../features/passes/backend/pass-purchase-fulfillment";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/workspace-server-analytics";
-import { WorkspaceDotyposLayer } from "../shared/backend/config/dotypos.config";
-import { WorkspaceEmailLayer } from "../shared/backend/config/email.config";
+import { WorkspaceEmailOverDatabase } from "../shared/backend/config/email.config";
 import {
   ContainerCalendarResources,
   ContainerGoogleCalendar,
 } from "../shared/container-calendar";
 
 const database = WorkspaceDatabase.Default;
-export const email = WorkspaceEmailLayer.pipe(
+const emailOverDatabase = WorkspaceEmailOverDatabase.pipe(
   Layer.provideMerge(WorkspaceServerAnalyticsLayer)
 );
-export const sections = CustomerAccountSections.ForProvidedAuthentication.pipe(
-  Layer.provide(CustomerAuthentication.NoSession)
+export const email = emailOverDatabase.pipe(Layer.provide(database));
+const sectionsOverDatabase = CustomerAccountSections.Default.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      CustomerAccountLinkRepository.Default,
+      CustomerAuthentication.NoSession
+    )
+  )
+);
+export const sections = sectionsOverDatabase.pipe(
+  Layer.provide(Layer.mergeAll(database, WorkspaceDatabaseAdvisoryLock.Default))
 );
 
-const invoiceEmailDependencies = Layer.merge(AccountingStorage.Live, email);
+const invoiceEmailDependencies = Layer.merge(
+  AccountingStorage.LiveOverDatabase,
+  emailOverDatabase
+);
 export const invoiceDeliveryLedger =
   InvoiceEmailDeliveryRepository.Default.pipe(Layer.provide(database));
-export const cancellationNotices = invoiceCancellationNoticesLayer.pipe(
+const cancellationNoticesOverDatabase = invoiceCancellationNoticesLayer.pipe(
   Layer.provide(invoiceEmailDependencies)
 );
-export const invoiceDelivery = InvoiceEmailDeliveryService.Default.pipe(
+export const cancellationNotices = cancellationNoticesOverDatabase.pipe(
+  Layer.provide(database)
+);
+const invoiceDeliveryOverDatabase = InvoiceEmailDeliveryService.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
       invoiceEmailDependencies,
-      invoiceDeliveryLedger,
-      cancellationNotices
+      InvoiceEmailDeliveryRepository.Default,
+      cancellationNoticesOverDatabase
     )
   )
+);
+export const invoiceDelivery = invoiceDeliveryOverDatabase.pipe(
+  Layer.provide(database)
 );
 const passTerms = passPaymentTerms(
   CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
@@ -52,12 +71,11 @@ const passTerms = passPaymentTerms(
 );
 
 const passFulfillmentDependencies = Layer.mergeAll(
-  email,
-  WorkspaceDotyposLayer,
-  sections,
+  emailOverDatabase,
+  sectionsOverDatabase,
   AccountingStorage.LiveOverDatabase,
-  invoiceDelivery,
-  invoiceDeliveryLedger
+  invoiceDeliveryOverDatabase,
+  InvoiceEmailDeliveryRepository.Default
 );
 
 class PassPurchaseFulfillmentError extends Data.TaggedError(
@@ -90,15 +108,21 @@ export const makeWorkerPassPurchaseOrderPaymentHandler = Effect.gen(
   function* () {
     const db = yield* WorkspaceDatabase;
     const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
-    return yield* makeEntryPackOrderPaymentHandler((orderId) =>
-      Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
-        fulfill(orderId)
-      ).pipe(
+    const dotypos = yield* Effect.serviceOption(DotyposService);
+    return yield* makeEntryPackOrderPaymentHandler((orderId) => {
+      const fulfillment = Effect.flatMap(
+        makePassPurchaseFulfillment,
+        (fulfill) => fulfill(orderId)
+      );
+      const configured = Option.isSome(dotypos)
+        ? fulfillment.pipe(Effect.provideService(DotyposService, dotypos.value))
+        : fulfillment;
+      return configured.pipe(
         Effect.provide(passFulfillmentDependencies),
         Effect.provideService(WorkspaceDatabase, db),
         Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
         Effect.mapError((cause) => new PassPurchaseFulfillmentError({ cause }))
-      )
-    ).pipe(Effect.provide(Layer.merge(passTerms, passRecoveryCalendar)));
+      );
+    }).pipe(Effect.provide(Layer.merge(passTerms, passRecoveryCalendar)));
   }
 );

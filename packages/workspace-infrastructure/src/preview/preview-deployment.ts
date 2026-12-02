@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   type PreviewRole,
   type PreviewTarget,
+  previewApiSecrets,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -15,7 +16,6 @@ import {
   previewServiceOrigin,
   previewTargetGeneration,
   previewTrafficTag,
-  previewWebhookSecrets,
   previewWorkerTag,
 } from "./preview-services";
 
@@ -135,7 +135,9 @@ const matchesPreviewAuth = (
       ? reference?.secret === previewEmailSecret &&
         reference.version === target.emailApiKeyVersion
       : email === undefined) &&
-    previewWebhookSecrets(target).every(([name, secret, version]) => {
+    environmentOf(service).get("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID") ===
+      target.accountingSnapshotKey?.keyId &&
+    previewApiSecrets(target).every(([name, secret, version]) => {
       const entry = environment?.find((item) => item.name === name);
       const binding = entry?.valueSource?.secretKeyRef;
       return version

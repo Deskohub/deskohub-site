@@ -14,6 +14,7 @@ import {
   versionFromAppliedCandidate,
 } from "./preview-deployment";
 import {
+  PreviewCandidate,
   type PreviewRole,
   type PreviewTarget,
   previewImageRepository,
@@ -131,6 +132,111 @@ test("pins email webhook secrets to the API preview revision", () => {
       resendWebhookSecretVersion: "15",
     })
   ).toThrow("different backend candidate");
+});
+
+const dotyposVersions = {
+  DOTYPOS_API_URL: "13",
+  DOTYPOS_BRANCH_ID: "14",
+  DOTYPOS_CLIENT_ID: "15",
+  DOTYPOS_CLIENT_SECRET: "16",
+  DOTYPOS_CLOUD_ID: "17",
+  DOTYPOS_EMPLOYEE_ID: "18",
+  DOTYPOS_REFRESH_TOKEN: "19",
+};
+
+test("requires all preview Dotypos versions when configured", () => {
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid(a)).toBe(true);
+  expect(valid({ ...a, dotyposVersions })).toBe(true);
+  expect(valid({ ...a, dotyposVersions: { DOTYPOS_API_URL: "13" } })).toBe(
+    false
+  );
+  expect(
+    valid({
+      ...a,
+      dotyposVersions: { ...dotyposVersions, DOTYPOS_REFRESH_TOKEN: "latest" },
+    })
+  ).toBe(false);
+});
+
+test("pins Dotypos secrets only on the API and rejects a different version on retry", () => {
+  const target = { ...a, dotyposVersions };
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      name.startsWith("DOTYPOS_")
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? Object.entries(dotyposVersions).map(([name, version]) => ({
+            name,
+            valueSource: {
+              secretKeyRef: {
+                secret: `workspace-backend-preview-${name.toLowerCase().replaceAll("_", "-")}`,
+                version,
+              },
+            },
+          }))
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(versionFromAppliedCandidate(snapshot(target), target)).toBe(
+    target.databaseVersion
+  );
+  const rotated = {
+    ...target,
+    dotyposVersions: { ...dotyposVersions, DOTYPOS_REFRESH_TOKEN: "20" },
+  };
+  expect(previewRevision("api", rotated)).not.toBe(
+    previewRevision("api", target)
+  );
+  expect(() => versionFromAppliedCandidate(snapshot(target), rotated)).toThrow(
+    "different backend candidate"
+  );
+});
+
+test("pins the preview accounting key on the API and changes revision on rotation", () => {
+  const target = {
+    ...a,
+    accountingSnapshotKey: { keyId: "PASS_TEST", version: "23" },
+  };
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      name.startsWith("ACCOUNTING_DOCUMENT_SNAPSHOT_")
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? [
+            {
+              name: "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST",
+              valueSource: {
+                secretKeyRef: {
+                  secret:
+                    "workspace-backend-preview-accounting-snapshot-key-pass-test",
+                  version: "23",
+                },
+              },
+            },
+            {
+              name: "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+              value: "PASS_TEST",
+            },
+          ]
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(versionFromAppliedCandidate(snapshot(target), target)).toBe(
+    target.databaseVersion
+  );
+  expect(
+    previewRevision("api", {
+      ...target,
+      accountingSnapshotKey: { keyId: "PASS_TEST", version: "24" },
+    })
+  ).not.toBe(previewRevision("api", target));
 });
 
 test("updates the branch tag from A to B without moving untagged traffic", () => {
