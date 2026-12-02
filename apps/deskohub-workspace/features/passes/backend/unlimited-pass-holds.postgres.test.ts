@@ -16,6 +16,7 @@ import {
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import { BrowserAgentAccount } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-call-budget";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -51,7 +52,6 @@ import {
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { BrowserAgentAccount } from "@/features/agent-tools/agent-tool-call-budget";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
@@ -117,7 +117,7 @@ mock.module("./customer-pass-purchase-layers", () => ({
   customerPassPurchaseLayers: { agentStart: Layer.empty },
 }));
 const { startBrowserPassPurchaseTool: browserPurchaseTool } = await import(
-  "@/features/agent-tools/agent-pass-tools"
+  "@deskohub/workspace-backend/features/agent-tools/agent-pass-tools"
 );
 const browserPassPurchaseTestLayer = Layer.mergeAll(
   CustomerPasses.Default,

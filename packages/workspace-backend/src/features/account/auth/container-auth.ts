@@ -23,6 +23,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-loc
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { CustomerAgentTokenAuthority } from "../backend/auth/customer-agent-authorization.service";
 import { containerAccountDeletion } from "../backend/container-account-deletion";
 import { CustomerAccountDeletionService } from "../backend/customer-account-deletion";
 import {
@@ -217,6 +218,18 @@ export const ContainerAuthLive = Layer.effectContext(
       isTrustedOrigin: async (origin) =>
         (await auth.$context).isTrustedOrigin(origin),
     }).pipe(
+      Context.add(CustomerAgentTokenAuthority, {
+        resource: mcp.resource,
+        validateAccessToken: (token) =>
+          auth.api.verifyCustomerAgentAccessToken({
+            body: { token },
+            // Direct calls resolve the dynamic base URL from a host; the MCP
+            // resource's host is trusted and needs no request store.
+            headers: new Headers({ host: new URL(mcp.resource).host }),
+          }),
+        findUser: async (accountId) =>
+          (await auth.$context).internalAdapter.findUserById(accountId),
+      }),
       Context.add(WorkspaceSessionAuthority, {
         getSession: (input) => auth.api.getSession(input),
       }),

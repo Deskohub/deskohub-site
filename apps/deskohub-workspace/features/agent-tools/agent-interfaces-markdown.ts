@@ -1,3 +1,5 @@
+import type { DescribedAgentTool } from "@deskohub/workspace-backend/features/agent-tools/agent-tool";
+import { registersAsSiteTool } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-metadata";
 import type { ListItem } from "mdast";
 import {
   customerAgentDiscoveryPaths,
@@ -14,19 +16,10 @@ import {
   markdownParagraph,
 } from "@/shared/markdown/markdown";
 import { getWorkspaceCanonicalUrl } from "@/shared/utils/site-constants";
-import type { AgentTool, AgentToolAuthorization } from "./agent-tool";
-import { registersAsSiteTool } from "./agent-tool-metadata";
 import {
   prepareReservationToolDescription,
   prepareReservationToolName,
 } from "./webmcp/prepare-reservation-site-tool-description";
-
-/** A tool as the MCP server publishes it: its copy, access and view. */
-export type DescribedAgentTool = Pick<
-  AgentTool<never>,
-  "name" | "title" | "description" | "view"
-> &
-  AgentToolAuthorization;
 
 /** The agent interfaces the site offers, as `llms.txt` describes them. */
 export interface AgentInterfaces {

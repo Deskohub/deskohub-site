@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { agentInterfacesHeading } from "@/features/agent-tools/agent-interfaces-markdown";
-import { customerAgentCatalog } from "@/features/agent-tools/customer-agent-catalog";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { locales, m } from "@/features/i18n";
 import type { TeamTablePrice } from "@/features/pricing/team-table-price";

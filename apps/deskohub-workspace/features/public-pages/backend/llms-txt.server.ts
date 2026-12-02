@@ -1,7 +1,7 @@
 import "server-only";
 
+import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { Effect } from "effect";
-import { customerAgentCatalog } from "@/features/agent-tools/customer-agent-catalog";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { llmsTxtLocale, llmsTxtMarkdown } from "../llms-txt";
 import {

@@ -6,6 +6,7 @@ import {
   AdminCustomersRpcHandlers,
   AdminEmailsRpcHandlers,
   AdminPaymentsRpcHandlers,
+  AgentToolsGatewayContainer,
   AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
@@ -50,6 +51,7 @@ import {
 import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Config, Effect, Layer, Schema } from "effect";
 import { RpcServer } from "effect/rpc";
+import { BundledAgentToolViewDocuments } from "./agent-tool-view-documents";
 import { runWorkspaceServer, WorkspaceHttpServer } from "./http-server";
 import { rejectPreviewGeneration } from "./routes";
 import { privateRpcResponses, workspaceRpcOptions } from "./rpc-options";
@@ -111,8 +113,10 @@ const rpcRoutes = RpcServer.layerHttp({
   ),
   Layer.provide(
     Layer.merge(
-      CustomerApiGatewayContainer.pipe(
-        Layer.provideMerge(WorkspaceBackendLive)
+      Layer.merge(CustomerApiGatewayContainer, AgentToolsGatewayContainer).pipe(
+        Layer.provideMerge(
+          Layer.merge(WorkspaceBackendLive, BundledAgentToolViewDocuments)
+        )
       ),
       rejectPreviewGeneration
     )

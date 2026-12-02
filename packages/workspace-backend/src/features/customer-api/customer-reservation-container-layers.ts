@@ -145,7 +145,8 @@ const accessWith = <E>(
   );
 
 /** Order statuses alone, keeping the status wiring's other services private. */
-const checkoutStatus = Layer.effect(
+/** The checkout status of a reservation, as the container reads it. */
+export const ContainerCheckoutStatusService = Layer.effect(
   CheckoutStatusService,
   Effect.service(CheckoutStatusService)
 ).pipe(Layer.provide(withFlagSources(ContainerCheckoutStatus)));
@@ -373,7 +374,7 @@ const containerLayers = (
         )
       )
     ),
-    checkoutStatus: over(checkoutStatus),
+    checkoutStatus: over(ContainerCheckoutStatusService),
     paymentPage: (authorization) => over(paymentPageWith(authorization)),
     paymentRetry: (authorization) =>
       over(withFlagSources(paymentRetryWith(authorization))),

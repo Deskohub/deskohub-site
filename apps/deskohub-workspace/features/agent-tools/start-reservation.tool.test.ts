@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { prepareAgentPayState as PrepareAgentPayState } from "@deskohub/workspace-backend/features/reservation/backend/agent-booking";
 import { Data, Effect, Layer, Option, type Schema } from "effect";
 import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import {
@@ -10,7 +11,6 @@ import {
   customerAgentClientIdSchema,
 } from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import type { prepareAgentPayState as PrepareAgentPayState } from "@/features/reservation/backend/agent-booking";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 
@@ -27,29 +27,34 @@ const { AgentBookingPaymentInProgressError } = await import(
   "@/features/reservation/backend/booking-agent"
 );
 const agentBookingModule = await import(
-  "@/features/reservation/backend/agent-booking"
+  "@deskohub/workspace-backend/features/reservation/backend/agent-booking"
 );
-mock.module("@/features/reservation/backend/agent-booking", () => ({
-  ...agentBookingModule,
-  prepareAgentPayState: (request: Parameters<typeof PrepareAgentPayState>[0]) =>
-    Effect.sync(() => requests.push(request)).pipe(
-      Effect.flatMap(() =>
-        "fail" in prepared
-          ? Effect.fail(prepared.fail)
-          : Effect.succeed(
-              prepared.status === "error"
-                ? { status: "error" as const, message: "Conflict" }
-                : {
-                    status: prepared.status,
-                    orderId: "order-1",
-                    redirectUrl: `/${request.locale}/checkout/pay?payState=sealed&orderId=order-1`,
-                    expiresAt: "2099-01-01T10:10:00.000Z",
-                    affectedProductKeys: [],
-                  }
-            )
-      )
-    ),
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/reservation/backend/agent-booking",
+  () => ({
+    ...agentBookingModule,
+    prepareAgentPayState: (
+      request: Parameters<typeof PrepareAgentPayState>[0]
+    ) =>
+      Effect.sync(() => requests.push(request)).pipe(
+        Effect.flatMap(() =>
+          "fail" in prepared
+            ? Effect.fail(prepared.fail)
+            : Effect.succeed(
+                prepared.status === "error"
+                  ? { status: "error" as const, message: "Conflict" }
+                  : {
+                      status: prepared.status,
+                      orderId: "order-1",
+                      redirectUrl: `/${request.locale}/checkout/pay?payState=sealed&orderId=order-1`,
+                      expiresAt: "2099-01-01T10:10:00.000Z",
+                      affectedProductKeys: [],
+                    }
+              )
+        )
+      ),
+  })
+);
 
 type Contact = {
   readonly name: string;
@@ -63,7 +68,9 @@ const {
   makeAgentToolTestServices,
   workspaceDateFromToday,
 } = await import("./agent-tools.test-utils");
-const { startReservationTool } = await import("./start-reservation.tool");
+const { startReservationTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/start-reservation.tool"
+);
 
 const callerServices = inMemoryCustomerAgentCallServices(({ accountId }) => ({
   contact: {

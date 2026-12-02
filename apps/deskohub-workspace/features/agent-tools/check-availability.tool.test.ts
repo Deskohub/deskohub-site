@@ -18,7 +18,9 @@ const {
   workspaceDateFromToday,
   workspaceInstantToday,
 } = await import("./agent-tools.test-utils");
-const { checkAvailabilityTool } = await import("./check-availability.tool");
+const { checkAvailabilityTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/check-availability.tool"
+);
 
 const checkAvailability = (
   args: Schema.Json,

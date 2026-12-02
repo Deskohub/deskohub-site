@@ -12,6 +12,16 @@ import {
   CliSessionUnauthorized,
   type CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
+import { AdministrationAgentDocuments } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
+import {
+  administrationOperationTools,
+  makeAdministrationAgentTools,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
+import {
+  AdministrationApiClient,
+  AdministrationApiTransport,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
+import type { CustomerAgentCaller } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
@@ -60,20 +70,10 @@ import type { AdministratorAccountActor } from "@/features/administrators/accoun
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "@/features/administrators/backend/administrator-assistant-connections.service";
-import type { CustomerAgentCaller } from "@/features/agent-tools/customer-agent-caller";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import { AdministrationAgentDocuments } from "./administration-agent-documents";
-import {
-  administrationOperationTools,
-  makeAdministrationAgentTools,
-} from "./administration-agent-tools";
-import {
-  AdministrationApiClient,
-  AdministrationApiTransport,
-} from "./administration-api-client";
 import { makeAdministrationAssistantApiLayer } from "./administration-assistant-api.server";
 
 const administrator: AdministratorAccountActor = {

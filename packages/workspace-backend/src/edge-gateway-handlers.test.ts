@@ -9,6 +9,7 @@ import { Cause, Context, Effect, Exit, Layer, Option, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 import { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
+import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
 import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
@@ -32,13 +33,16 @@ const gateways = ({
     isTrustedOrigin: async () => true,
   },
   customerApi = null,
+  agentTools = null,
 }: {
   readonly auth?: Context.Service.Shape<typeof ContainerAuthGateway>;
   readonly customerApi?: Handler | null;
+  readonly agentTools?: Handler | null;
 }) =>
   Layer.succeedContext(
     Context.make(ContainerAuthGateway, auth).pipe(
-      Context.add(CustomerApiGateway, customerApi)
+      Context.add(CustomerApiGateway, customerApi),
+      Context.add(AgentToolsGateway, agentTools)
     )
   );
 
@@ -207,13 +211,72 @@ test.each([
   expect(Exit.isSuccess(exit) && exit.value.status).toBe(503);
 });
 
-test.each(["admin-api", "agent-tools"] as const)(
-  "rejects unary %s exchanges until the surface moves",
-  async (surface) => {
+test("rejects unary admin-api exchanges until the surface moves", async () => {
+  const exit = await forward(
+    {
+      surface: "admin-api",
+      method: "GET",
+      pathAndQuery: "/api/admin",
+      headers: [],
+    },
+    gateways({})
+  );
+  expect(failureTag(exit)).toBe("GatewaySurfaceRejected");
+});
+
+test("forwards an MCP request to the agent tools at its public URL", async () => {
+  const received: Request[] = [];
+  const exit = await forward(
+    {
+      surface: "agent-tools",
+      method: "POST",
+      pathAndQuery: "/api/mcp",
+      headers: [
+        ["content-type", "application/json"],
+        ["mcp-protocol-version", "2026-01-26"],
+        ["cookie", "better-auth.session_token=synthetic"],
+      ],
+      body: new TextEncoder().encode(
+        '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+      ),
+    },
+    gateways({
+      agentTools: async (request) => {
+        received.push(request);
+        return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } });
+      },
+    })
+  );
+  expect(Exit.isSuccess(exit) && exit.value.status).toBe(200);
+  expect(received.map((request) => request.url)).toEqual([
+    `${publicOrigin}/api/mcp`,
+  ]);
+  expect(received[0]?.headers.get("mcp-protocol-version")).toBe("2026-01-26");
+  expect(received[0]?.headers.get("cookie")).toBeNull();
+});
+
+test.each(["/api/mcp/web", "/api/mcpx", "/api/customer/account"])(
+  "rejects the agent tools path %s",
+  async (pathAndQuery) => {
     const exit = await forward(
-      { surface, method: "GET", pathAndQuery: "/api/mcp", headers: [] },
-      gateways({})
+      { surface: "agent-tools", method: "POST", pathAndQuery, headers: [] },
+      gateways({
+        agentTools: async () => new Response(null, { status: 200 }),
+      })
     );
     expect(failureTag(exit)).toBe("GatewaySurfaceRejected");
   }
 );
+
+test("answers 503 for the agent tools when the API does not serve them", async () => {
+  const exit = await forward(
+    {
+      surface: "agent-tools",
+      method: "POST",
+      pathAndQuery: "/api/mcp",
+      headers: [],
+    },
+    gateways({})
+  );
+  expect(Exit.isSuccess(exit) && exit.value.status).toBe(503);
+});

@@ -15,8 +15,10 @@ WORKDIR /repo
 
 FROM build-tools AS prune
 COPY . .
+# The Workspace app builds the agent tools' booking view the API bundles.
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun x turbo@2.11.4 prune deskohub-workspace-api --docker --out-dir /pruned
+    bun x turbo@2.11.4 prune deskohub-workspace-api deskohub-workspace \
+      --docker --out-dir /pruned
 
 FROM build-tools AS dependencies
 COPY --from=prune /pruned/json/ ./

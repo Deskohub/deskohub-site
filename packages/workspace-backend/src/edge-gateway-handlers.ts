@@ -8,6 +8,7 @@ import {
 import { Effect, Stream } from "effect";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { forwardBetterAuth } from "./features/account/auth/forward-better-auth";
+import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
 import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
 import { forwardExchange } from "./shared/edge-gateway/forward-exchange";
 
@@ -24,11 +25,21 @@ const customerApiRoutes = [
   },
 ];
 
+const agentToolsRoutes = [
+  {
+    pathname: "/api/mcp",
+    methods: new Set<HttpExchangeMethod>(
+      httpExchangePolicies["agent-tools"].methods
+    ),
+  },
+];
+
 /** Forwards each edge exchange to the handler of the surface it names. */
 export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
     const customerApi = yield* CustomerApiGateway;
+    const agentTools = yield* AgentToolsGateway;
     const publicOrigin = auth?.publicOrigin ?? unconfiguredOrigin;
     return EdgeGatewayRpcs.of({
       "EdgeGateway.forward": (exchange) =>
@@ -50,6 +61,15 @@ export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
                   auth === null || customerApi === null
                     ? unavailable
                     : customerApi,
+                clientAddress,
+                userAgent,
+              });
+            case "agent-tools":
+              return forwardExchange(exchange, {
+                surface: "agent-tools",
+                routes: agentToolsRoutes,
+                publicOrigin,
+                handler: agentTools ?? unavailable,
                 clientAddress,
                 userAgent,
               });

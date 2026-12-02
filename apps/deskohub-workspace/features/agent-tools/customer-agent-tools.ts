@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { CheckoutStatusService } from "@/features/checkout/backend/checkout/checkout-status.service";
+import { CustomerPassLayers } from "@/features/customer-api/customer-pass-layers";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CustomerPasses } from "@/features/passes/backend/customer-passes.service";
@@ -47,5 +48,6 @@ export const CustomerAgentToolsLive = Layer.mergeAll(
   CustomerReservationHistoryService.withRecords(SharedReservationRecordsLive),
   ReviewSandbox.Live,
   ReservationInvitees.Default,
-  SealedStateKeys.Default
+  SealedStateKeys.Default,
+  CustomerPassLayers.Live
 ).pipe(Layer.provide(VercelQueuePublisher));

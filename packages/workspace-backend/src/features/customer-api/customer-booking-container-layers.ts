@@ -431,3 +431,36 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
     );
   })
 );
+
+/**
+ * The booking services themselves, for a surface that calls them directly,
+ * such as the agent tools: availability, prices without a remembered
+ * referral, the booking of a selection, and the release gates they read.
+ * Providers build when a request first uses them.
+ */
+export const CustomerBookingContainerServices = Layer.unwrap(
+  Effect.gen(function* () {
+    const backend = Layer.succeedContext(
+      yield* Effect.context<
+        WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock | ReviewAccounts
+      >()
+    );
+    return Layer.mergeAll(
+      availabilityService,
+      reservationBooking,
+      anonymousPricing,
+      inventory
+    ).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          releases.coworkPasses,
+          releases.office,
+          releases.overnightStay,
+          releases.referral,
+          releases.teamTable
+        )
+      ),
+      Layer.provide(backend)
+    );
+  })
+);
