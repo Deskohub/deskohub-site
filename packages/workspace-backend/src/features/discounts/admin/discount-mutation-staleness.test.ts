@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discountMutationChangesCalendarSource } from "./calendar-discount-source-maintenance.server";
+import { discountMutationChangesCalendarSource } from "./discount-mutation-staleness";
 
 test.each([
   [{ kind: "create-discount" }, true],

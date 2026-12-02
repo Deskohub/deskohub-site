@@ -1,41 +1,21 @@
 import "server-only";
 
+import { discountMutationStalePages } from "@deskohub/workspace-backend/features/discounts/admin/discount-mutation-staleness";
 import {
   DiscountMutationSettlement as BackendDiscountMutationSettlement,
   DiscountOperations as BackendDiscountOperations,
   type DiscountOperationRegistry,
 } from "@deskohub/workspace-backend/features/discounts/admin/discount-operations.service";
 import { Layer } from "effect";
-import { administrationHref } from "@/features/administration/administration-href";
 import {
   type OperationSettlements,
   startOperationSettlement,
 } from "@/features/administration/administration-operation-settlement";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { startCalendarDiscountSourceRefresh } from "./calendar-discount-source-maintenance.server";
-import type { DiscountAdminMutation } from "./contracts";
 import { DiscountAdministration } from "./discount-administration.service";
 
 export { DiscountRequestLedger } from "@deskohub/workspace-backend/features/discounts/admin/discount-operations.service";
-
-/** The customer pages a mutation adds a customer's own code or voucher to. */
-const mutatedCustomerPages = (input: DiscountAdminMutation) => {
-  if (input.kind === "create-customer-code") {
-    return [
-      administrationHref("/[locale]/admin/customers/[customerId]", {
-        customerId: input.customerId,
-      }),
-    ];
-  }
-  if (input.kind === "create-customer-voucher") {
-    return [
-      administrationHref("/[locale]/admin/customers/[customerId]", {
-        customerId: input.voucher.customerId,
-      }),
-    ];
-  }
-  return [];
-};
 
 /**
  * What a successful discount mutation made stale: the calendar's discount
@@ -45,7 +25,7 @@ const mutatedCustomerPages = (input: DiscountAdminMutation) => {
 export const discountOperationSettlements = {
   mutateDiscounts: {
     refreshes: startCalendarDiscountSourceRefresh,
-    revalidates: mutatedCustomerPages,
+    revalidates: discountMutationStalePages,
   },
 } satisfies OperationSettlements<DiscountOperationRegistry>;
 
