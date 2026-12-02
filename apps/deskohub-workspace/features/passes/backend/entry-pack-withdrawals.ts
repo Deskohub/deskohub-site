@@ -1,29 +1,23 @@
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
-import { and, asc, eq, lte, ne } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
-import {
-  WorkspaceDatabase,
-  type WorkspaceDatabaseClient,
-} from "@/db/database.service";
+import { WorkspaceDatabase } from "@/db/database.service";
 import {
   contractWithdrawals,
   passEntryClaims,
   passPurchases,
   paymentAttempts,
-  reservationAccessGrants,
   workspaceReservations,
 } from "@/db/schema";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import type { OrderId } from "@/features/order";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import {
   ContractCancellationError,
   type WithdrawableContractFamily,
-  type WithdrawalBookingInterval,
 } from "@/features/withdrawal/withdrawable-contract";
-import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { isEntryPackClaimCancelledByWithdrawal } from "./entry-pack-redemption";
 import {
   decodePassWithdrawalOrderId,
@@ -34,45 +28,6 @@ import {
 const kind = "entry-pack" as const;
 const workspaceDay = (instant: Temporal.Instant) =>
   plainDateStringSchema.make(getWorkspaceDate(instant).toString());
-
-const readConsumedEntries = (
-  db: WorkspaceDatabaseClient,
-  passId: OrderId,
-  through?: PlainDate
-) =>
-  db
-    .select({
-      reservationId: passEntryClaims.reservationId,
-      dotyposReservationId: workspaceReservations.dotyposReservationId,
-      date: passEntryClaims.date,
-      cancelledAt: workspaceReservations.reservationCancelledAt,
-      startsAt: reservationAccessGrants.scheduledAccessStartsAt,
-      endsAt: reservationAccessGrants.accessEndsAt,
-    })
-    .from(passEntryClaims)
-    .innerJoin(
-      workspaceReservations,
-      eq(workspaceReservations.id, passEntryClaims.reservationId)
-    )
-    .leftJoin(
-      reservationAccessGrants,
-      eq(
-        reservationAccessGrants.workspaceReservationId,
-        passEntryClaims.reservationId
-      )
-    )
-    .where(
-      and(
-        eq(passEntryClaims.passId, passId),
-        eq(passEntryClaims.status, "consumed"),
-        through && lte(passEntryClaims.date, through)
-      )
-    );
-
-type ConsumedEntry = Effect.Success<
-  ReturnType<typeof readConsumedEntries>
->[number];
-type BookingInterval = WithdrawalBookingInterval["interval"];
 
 export class EntryPackWithdrawals extends Context.Service<
   EntryPackWithdrawals,

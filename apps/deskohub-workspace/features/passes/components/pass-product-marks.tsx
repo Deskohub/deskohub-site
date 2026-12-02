@@ -55,7 +55,7 @@ export function PassProductMarks({
         <path d={ticketStub} fill={ticket.stub} />
         <path
           d="M18 3.2V13.8"
-          stroke="#aa643c"
+          stroke="var(--color-pass-entry-mark-seam)"
           strokeWidth="1"
           strokeDasharray="1.6 1.2"
         />
@@ -75,8 +75,8 @@ export function PassProductMarks({
           width="25"
           height="16"
           rx="2.5"
-          fill="#761730"
-          stroke="#b06c7d"
+          fill="var(--color-pass-unlimited-base)"
+          stroke="var(--color-pass-unlimited-border)"
         />
         <rect
           x="3.4"
@@ -84,12 +84,30 @@ export function PassProductMarks({
           width="6.2"
           height="6.8"
           rx="1"
-          fill="#f3b8c8"
+          fill="var(--color-pass-unlimited-photo)"
           fillOpacity=".44"
         />
-        <rect x="14.2" y="3" width="3" height="1.4" fill="#ffc2cc" />
-        <rect x="17.2" y="3" width="3" height="1.4" fill="#d999bf" />
-        <rect x="20.2" y="3" width="2.6" height="1.4" fill="#f3d9c6" />
+        <rect
+          x="14.2"
+          y="3"
+          width="3"
+          height="1.4"
+          fill="var(--color-pass-foil-start)"
+        />
+        <rect
+          x="17.2"
+          y="3"
+          width="3"
+          height="1.4"
+          fill="var(--color-pass-foil-mid)"
+        />
+        <rect
+          x="20.2"
+          y="3"
+          width="2.6"
+          height="1.4"
+          fill="var(--color-pass-foil-end)"
+        />
       </svg>
     </span>
   );

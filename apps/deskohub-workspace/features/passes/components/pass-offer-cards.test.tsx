@@ -43,9 +43,9 @@ test("the Entry pack ticket is one link with its stub and both watermark halves"
   );
   const body = link.querySelector<HTMLElement>('[data-watermark="body"]');
   const stub = link.querySelector<HTMLElement>('[data-watermark="stub"]');
-  expect(body?.style.mixBlendMode).toBe("darken");
-  expect(body?.style.opacity).toBe("0.78");
-  expect(stub?.style.mixBlendMode).toBe("soft-light");
+  expect(body?.classList).toContain("mix-blend-darken");
+  expect(body?.classList).toContain("opacity-78");
+  expect(stub?.classList).toContain("mix-blend-soft-light");
   expect(body?.closest('[aria-hidden="true"]')).not.toBeNull();
 });
 
