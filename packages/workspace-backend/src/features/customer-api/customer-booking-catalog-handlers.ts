@@ -21,8 +21,8 @@ import {
   canCoworkTierHaveOvernightStay,
   getOvernightStayTimes,
 } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
-import { getCoworkDayHours } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
+import { getCoworkDayHours } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { coworkReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
 import {

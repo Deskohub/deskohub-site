@@ -5,8 +5,8 @@ import {
 
 export type { DiscountReleaseGates } from "@deskohub/workspace-backend/features/discounts/discount-release-gate.service";
 
-import { cached } from "@deskohub/workspace-backend/shared/cached";
 import { decideDiscountReleaseGates } from "@deskohub/workspace-backend/features/discounts/discount-release-decision";
+import { cached } from "@deskohub/workspace-backend/shared/cached";
 import { Effect, Layer } from "effect";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { shareWithinRequest } from "@/shared/backend/share-within-request";

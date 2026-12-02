@@ -60,7 +60,7 @@ import { PaymentRefundService } from "../checkout/backend/payment/payment-refund
 import { PaymentRefundRepository } from "../checkout/backend/repositories/payment-refund.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { DiscountAdministration } from "../discounts/admin/discount-administration.service";
-import { DiscountMutationSettlement } from "../discounts/admin/discount-operations.service";
+import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount-cache-invalidation-settlement";
 import { CampaignOperations } from "../email-campaigns/backend/campaign-operations.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
@@ -98,14 +98,10 @@ export type AdminApiProcessServices =
   | WorkspaceDatabaseAdvisoryLock
   | ReviewAccounts;
 
-/**
- * Placeholder until integration swaps in `DiscountCacheInvalidationSettlement`
- * (features/discounts/admin/discount-cache-invalidation-settlement.ts), which
- * enqueues the cache invalidation each discount mutation needs.
- */
-const discountSettlement = Layer.succeed(DiscountMutationSettlement, {
-  start: () => Effect.void,
-});
+/** Enqueues the cache invalidation each discount mutation needs. */
+const discountSettlement = DiscountCacheInvalidationSettlement.pipe(
+  Layer.provide(ConfiguredCloudTasksPublisher)
+);
 
 const email = WorkspaceEmailLayer.pipe(
   Layer.provide(WorkspaceServerAnalyticsLayer)
