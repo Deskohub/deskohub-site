@@ -99,6 +99,4 @@ export const routeAgentTools = (
     boundary: "route",
     // A client that disconnects interrupts the exchange in either mode.
     signal: request.signal,
-  })(
-    forwardAgentTools(request, local)
-  );
+  })(forwardAgentTools(request, local));
