@@ -546,7 +546,7 @@ const assertTableUrlState = (
       selection: {
         date: table.date,
         endTime: table.endTime,
-        seats: String(table.seats),
+        seats: String(1 + table.checkoutInvitees.length),
         startTime: table.startTime,
       },
     };
