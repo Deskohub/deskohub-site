@@ -904,7 +904,7 @@ describe("Alchemy beta.87 surface", () => {
     expect(JSON.stringify(unconfigured?.template)).not.toContain("POSTHOG_");
   });
 
-  test("wires configured plain backend settings in production only, fio flag to its readers", () => {
+  test("wires configured plain backend settings in production only, to every backend workload", () => {
     const config = Effect.runSync(
       decodeWorkspaceStackConfig({
         ...productionConfig,
@@ -941,7 +941,11 @@ describe("Alchemy beta.87 surface", () => {
     ]);
     expect(
       plain(envOf(workerServiceProps(config, "scheduler-worker", digest)))
-    ).toEqual(["DOTYPOS_BRANCH_ID", "NEXI_API_ORIGIN"]);
+    ).toEqual([
+      "DOTYPOS_BRANCH_ID",
+      "FIO_QR_PAYMENTS_ENABLED",
+      "NEXI_API_ORIGIN",
+    ]);
     expect(
       envOf(workerServiceProps(config, "tasks-worker", digest))
     ).toContainEqual({

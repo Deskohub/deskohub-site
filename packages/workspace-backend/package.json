@@ -35,6 +35,7 @@
     "./emails/workspace-campaign": "./src/emails/workspace-campaign.tsx",
     "./emails/workspace-email-detail": "./src/emails/workspace-email-detail.ts",
     "./features/accounting/backend/accounting-document-pdf": "./src/features/accounting/backend/accounting-document-pdf.tsx",
+    "./features/accounting/backend/accounting-document-pdf-probe": "./src/features/accounting/backend/accounting-document-pdf-probe.tsx",
     "./features/accounting/backend/corrective-document-pdf": "./src/features/accounting/backend/corrective-document-pdf.tsx",
     "./features/accounting/backend/invoice-cancellation-notice-email": "./src/features/accounting/backend/invoice-cancellation-notice-email.tsx",
     "./features/accounting/backend/invoice-delivery-email": "./src/features/accounting/backend/invoice-delivery-email.tsx",
