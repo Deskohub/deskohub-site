@@ -240,7 +240,10 @@ const assertTablePayPage = (
     const table = yield* getTableSlot(data);
     const expectedTexts = [
       m.reservationTableBookingLine({}, { locale: data.locale }),
-      formatMoney(getTableBaseAmount(table.seats), data.locale),
+      formatMoney(
+        getTableBaseAmount(1 + table.checkoutInvitees.length),
+        data.locale
+      ),
     ].map((text) => normalizeBrowserText(text));
 
     yield* waitForPageText({
