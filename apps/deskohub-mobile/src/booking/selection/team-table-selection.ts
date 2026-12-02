@@ -90,7 +90,7 @@ export const teamTableSelection = (
         )
       : [];
   const attendees = officePeopleCount(people);
-  const hasAttendee = attendees > 0;
+  const hasAttendee = attendees >= 2;
   const withinCapacity = attendees <= seats;
   const selection: CustomerTeamTableSelection | undefined =
     date !== undefined &&
@@ -99,7 +99,7 @@ export const teamTableSelection = (
     ends.includes(endTime) &&
     withinCapacity &&
     hasAttendee
-      ? { family: "table", seats, date, startTime, endTime }
+      ? { family: "table", seats: attendees, date, startTime, endTime }
       : undefined;
   return {
     dates,

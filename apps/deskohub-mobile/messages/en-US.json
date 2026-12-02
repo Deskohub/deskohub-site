@@ -83,7 +83,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} day",
         "countPlural=other": "{formattedCount} days"
@@ -98,7 +100,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} person",
         "countPlural=other": "{formattedCount} people"
@@ -429,8 +433,13 @@
   "passes_days_gone": "Days gone: {count}",
   "passes_days_remaining": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} day left, including today",
         "countPlural=other": "{count} days left, including today"
@@ -443,8 +452,13 @@
   "passes_ended": "Ended",
   "passes_ends_in": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "ends in {count} day",
         "countPlural=other": "ends in {count} days"
@@ -461,8 +475,13 @@
   "passes_gifted_by": "Bought for you by {name}",
   "passes_in_days": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "in {count} day",
         "countPlural=other": "in {count} days"
@@ -494,8 +513,13 @@
   "passes_to_book": "{count} to book",
   "passes_today_included": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "day left, including today",
         "countPlural=other": "days left, including today"
@@ -916,14 +940,16 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "The office's only seat is taken. Remove someone to add another person.",
         "countPlural=other": "All {formattedCount} seats are taken. Remove someone to add another person."
       }
     }
   ],
-  "booking_office_people_pin_note": "Everyone gets the door PIN by email.",
+  "booking_office_people_pin_note": "Everyone gets their access code by email.",
   "booking_office_people_who_is_coming": "Who is coming",
   "booking_office_person_you": "You",
   "booking_office_person_remove": "Remove {email}",
@@ -1036,7 +1062,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} person joined with your code",
         "countPlural=other": "{formattedCount} people joined with your code"
@@ -1050,7 +1078,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} counts toward your discount",
         "countPlural=other": "{formattedCount} count toward your discount"
@@ -1105,8 +1135,13 @@
   "booking_team_table_short_booking_line": "Team Table · {duration}",
   "booking_team_table_duration_hours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} hr",
         "countPlural=other": "{count} hrs"
@@ -1132,5 +1167,8 @@
   "booking_team_table_attendee_required": "Add at least one attendee.",
   "booking_cowork_team_table_heading": "Need a whole table?",
   "booking_cowork_team_table_from_price": "from {price}",
-  "booking_cowork_team_table_seats_label": "Seats: {seats}"
+  "booking_cowork_team_table_seats_label": "Seats: {seats}",
+  "booking_team_table_min_people": "Add at least 2 people to book a Team Table.",
+  "booking_team_table_access_code_modal_title": "Access codes will be emailed",
+  "booking_team_table_access_code_modal_body": "Every participant will obtain their access code via email once the reservation is confirmed."
 }

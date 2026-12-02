@@ -83,7 +83,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} день",
         "countPlural=few": "{formattedCount} дні",
@@ -100,7 +102,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} особа",
         "countPlural=few": "{formattedCount} особи",
@@ -433,8 +437,13 @@
   "passes_days_gone": "Днів минуло: {count}",
   "passes_days_remaining": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Залишився {count} день разом із сьогоднішнім",
         "countPlural=few": "Залишилося {count} дні разом із сьогоднішнім",
@@ -449,8 +458,13 @@
   "passes_ended": "Завершено",
   "passes_ends_in": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "закінчиться через {count} день",
         "countPlural=few": "закінчиться через {count} дні",
@@ -469,8 +483,13 @@
   "passes_gifted_by": "Подарунок від {name}",
   "passes_in_days": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "через {count} день",
         "countPlural=few": "через {count} дні",
@@ -504,8 +523,13 @@
   "passes_to_book": "Доступно для бронювання: {count}",
   "passes_today_included": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "день залишився, включно із сьогоднішнім",
         "countPlural=few": "дні залишилися, включно із сьогоднішнім",
@@ -928,7 +952,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Єдине місце зайняте. Щоб додати ще когось, спершу когось видаліть.",
         "countPlural=few": "Усі {formattedCount} місця зайняті. Щоб додати ще когось, спершу когось видаліть.",
@@ -937,7 +963,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Кожен отримає PIN-код від дверей електронною поштою.",
+  "booking_office_people_pin_note": "Кожен отримає свій код доступу на електронну пошту.",
   "booking_office_people_who_is_coming": "Хто прийде",
   "booking_office_person_you": "Ви",
   "booking_office_person_remove": "Видалити {email}",
@@ -1050,7 +1076,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "За вашим кодом приєдналася {formattedCount} людина",
         "countPlural=few": "За вашим кодом приєдналися {formattedCount} людини",
@@ -1066,7 +1094,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} враховується у вашій знижці",
         "countPlural=few": "{formattedCount} враховуються у вашій знижці",
@@ -1123,8 +1153,13 @@
   "booking_team_table_short_booking_line": "Командний стіл · {duration}",
   "booking_team_table_duration_hours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} год",
         "countPlural=few": "{count} год",
@@ -1152,5 +1187,8 @@
   "booking_team_table_attendee_required": "Додайте щонайменше одну людину.",
   "booking_cowork_team_table_heading": "Потрібен цілий стіл?",
   "booking_cowork_team_table_from_price": "від {price}",
-  "booking_cowork_team_table_seats_label": "Місць: {seats}"
+  "booking_cowork_team_table_seats_label": "Місць: {seats}",
+  "booking_team_table_min_people": "Додайте щонайменше 2 людей, щоб забронювати командний стіл.",
+  "booking_team_table_access_code_modal_title": "Коди доступу надійдуть на пошту",
+  "booking_team_table_access_code_modal_body": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання."
 }

@@ -236,11 +236,12 @@ export const planTeamTable = ({
   });
   const bookingsByTable = Map.groupBy(bookings, (booking) => booking.tableId);
   const ranked = candidates.success
-    .filter(({ seatCapacity }) => seats === seatCapacity)
-    .map(({ table }) => {
+    .filter(({ seatCapacity }) => seatCapacity >= seats)
+    .map(({ table, seatCapacity }) => {
       const holds = bookingsByTable.get(table.id) ?? [];
       return {
         tableId: table.id,
+        seatCapacity,
         blockers: holds.filter((hold) => bookingOverlaps(hold, window)),
         alreadyBooked: holds.some(
           (hold) =>
@@ -251,6 +252,7 @@ export const planTeamTable = ({
     })
     .sort(
       (left, right) =>
+        left.seatCapacity - right.seatCapacity ||
         left.blockers.length - right.blockers.length ||
         Number(right.alreadyBooked) - Number(left.alreadyBooked) ||
         left.tableId.localeCompare(right.tableId)

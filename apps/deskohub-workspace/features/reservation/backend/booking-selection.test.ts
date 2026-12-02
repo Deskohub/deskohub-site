@@ -128,7 +128,10 @@ describe("resolveBookingQuoteSelection Team Table", () => {
       endTime: "15:30",
     });
     await expect(
-      rejectQuote({ ...selection, seats: 5 }, services)
+      rejectQuote({ ...selection, seats: 1 }, services)
+    ).resolves.toEqual({ kind: "invalid-field", field: "seats" });
+    await expect(
+      rejectQuote({ ...selection, seats: 7 }, services)
     ).resolves.toEqual({ kind: "invalid-field", field: "seats" });
   });
 

@@ -57,6 +57,9 @@ test("requires an exact size and picks the already-booked table at the exclusive
   ).toEqual(Result.succeed({ tableId: booked.id, moves: [] }));
   expect(
     planTeamTable({ tables: [larger], bookings: [], window, now, seats: 4 })
+  ).toEqual(Result.succeed({ tableId: larger.id, moves: [] }));
+  expect(
+    planTeamTable({ tables: [clean], bookings: [], window, now, seats: 6 })
   ).toEqual(Result.succeed(undefined));
   expect(
     planTeamTable({

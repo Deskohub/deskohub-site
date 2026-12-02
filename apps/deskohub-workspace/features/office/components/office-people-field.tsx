@@ -40,6 +40,7 @@ type OfficePeopleFieldProps = {
   readonly labelId: string;
   readonly locale: Locale;
   readonly seatCapacity: number;
+  readonly showNote?: boolean;
 };
 
 /**
@@ -56,6 +57,7 @@ export function OfficePeopleField({
   labelId,
   locale,
   seatCapacity,
+  showNote = true,
 }: OfficePeopleFieldProps) {
   const [candidate, setCandidate] = useState("");
   const [rejection, setRejection] = useState<OfficeInviteeAdditionRejection>();
@@ -269,10 +271,12 @@ export function OfficePeopleField({
           {error}
         </p>
       )}
-      <p className="flex items-start gap-2 text-navy-blue/72">
-        <Mail aria-hidden="true" className="mt-1 size-4 shrink-0" />
-        {m.officePeopleNote({}, { locale })}
-      </p>
+      {showNote && (
+        <p className="flex items-start gap-2 text-navy-blue/72">
+          <Mail aria-hidden="true" className="mt-1 size-4 shrink-0" />
+          {m.officePeopleNote({}, { locale })}
+        </p>
+      )}
     </div>
   );
 }

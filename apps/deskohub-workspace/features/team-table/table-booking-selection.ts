@@ -1,3 +1,4 @@
+import { tableMinimumSeats } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import {
   getTableReservationInterval,
   isTableReservationBookable,
@@ -18,15 +19,22 @@ type TableBookingWindow = {
   readonly now?: Temporal.Instant;
 };
 
+export const getMaximumTeamTableCapacity = (capacities: readonly number[]) =>
+  capacities.reduce((max, capacity) => Math.max(max, capacity), 0);
+
 export const getTableBookingSelection = (
   linked: Partial<TableBookingSelection>,
   { today, capacities, now = Temporal.Now.instant() }: TableBookingWindow
 ): TableBookingSelection => {
   const { from, to } = getWorkspaceAvailabilityRange(today);
+  const maxCapacity = getMaximumTeamTableCapacity(capacities);
+  const defaultSeats = maxCapacity >= tableMinimumSeats ? tableMinimumSeats : 0;
   const seats =
-    linked.seats !== undefined && capacities.includes(linked.seats)
+    linked.seats !== undefined &&
+    linked.seats >= tableMinimumSeats &&
+    linked.seats <= maxCapacity
       ? linked.seats
-      : (capacities[0] ?? 0);
+      : defaultSeats;
   const date =
     linked.date && linked.date >= from && linked.date <= to
       ? linked.date

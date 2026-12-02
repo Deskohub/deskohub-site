@@ -83,7 +83,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} deň",
         "countPlural=few": "{formattedCount} dni",
@@ -100,7 +102,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} osoba",
         "countPlural=few": "{formattedCount} osoby",
@@ -433,8 +437,13 @@
   "passes_days_gone": "Uplynuté dni: {count}",
   "passes_days_remaining": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Zostáva {count} deň vrátane dneška",
         "countPlural=few": "Zostávajú {count} dni vrátane dneška",
@@ -449,8 +458,13 @@
   "passes_ended": "Ukončené",
   "passes_ends_in": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "skončí o {count} deň",
         "countPlural=few": "skončí o {count} dni",
@@ -469,8 +483,13 @@
   "passes_gifted_by": "Darček od {name}",
   "passes_in_days": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "o {count} deň",
         "countPlural=few": "o {count} dni",
@@ -504,8 +523,13 @@
   "passes_to_book": "Na rezerváciu: {count}",
   "passes_today_included": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "deň zostáva vrátane dneška",
         "countPlural=few": "dni zostávajú vrátane dneška",
@@ -928,7 +952,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Jediné miesto je obsadené. Ak chceš pridať ďalšieho človeka, niekoho odober.",
         "countPlural=few": "Všetky {formattedCount} miesta sú obsadené. Ak chceš pridať ďalšieho človeka, niekoho odober.",
@@ -937,7 +963,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "PIN ku dverám dostane každý e-mailom.",
+  "booking_office_people_pin_note": "Každý dostane svoj prístupový kód e-mailom.",
   "booking_office_people_who_is_coming": "Kto príde",
   "booking_office_person_you": "Ty",
   "booking_office_person_remove": "Odobrať {email}",
@@ -1050,7 +1076,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "S tvojím kódom sa pripojil {formattedCount} človek",
         "countPlural=few": "S tvojím kódom sa pripojili {formattedCount} ľudia",
@@ -1066,7 +1094,9 @@
         "local countPlural = count: plural",
         "local formattedCount = count: number"
       ],
-      "selectors": ["countPlural"],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{formattedCount} sa počíta do tvojej zľavy",
         "countPlural=few": "{formattedCount} sa počítajú do tvojej zľavy",
@@ -1123,8 +1153,13 @@
   "booking_team_table_short_booking_line": "Tímový stôl · {duration}",
   "booking_team_table_duration_hours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} h",
         "countPlural=few": "{count} h",
@@ -1152,5 +1187,8 @@
   "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu.",
   "booking_cowork_team_table_heading": "Potrebuješ celý stôl?",
   "booking_cowork_team_table_from_price": "od {price}",
-  "booking_cowork_team_table_seats_label": "Počet miest: {seats}"
+  "booking_cowork_team_table_seats_label": "Počet miest: {seats}",
+  "booking_team_table_min_people": "Pre rezerváciu tímového stola pridajte aspoň 2 ľudí.",
+  "booking_team_table_access_code_modal_title": "Prístupové kódy pošleme e-mailom",
+  "booking_team_table_access_code_modal_body": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie."
 }

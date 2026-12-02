@@ -35,8 +35,13 @@
   "accountReferralsHowCompound": "Für jede eingeladene Person, die uns innerhalb der letzten {duration} besucht hat, bekommst du weitere {discount} Rabatt. Die Rabatte werden kombiniert!",
   "accountReferralsHowBenchmark": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Das heißt: Schon {count} Empfehlung reicht für über {benchmark} Rabatt!",
         "countPlural=other": "Das heißt: Schon {count} Empfehlungen reichen für über {benchmark} Rabatt!"
@@ -579,7 +584,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "Privatbüro – {dayCount} Tag",
         "dayCountPlural=other": "Privatbüro – {dayCount} Tage"
@@ -596,8 +603,13 @@
   "reservationOfficeSeatCountLabel": "Wie viele Plätze brauchst du im Büro?",
   "reservationOfficeSeatCountOption": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} Platz",
         "countPlural=other": "{count} Plätze"
@@ -693,8 +705,13 @@
   "reservationTableShortBookingLine": "Teamtisch · {duration}",
   "reservationTableDurationHours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} Std.",
         "countPlural=other": "{count} Std."
@@ -714,8 +731,8 @@
   "reservationTableRestoredPastDate": "Das ursprüngliche Buchungsdatum ist vorbei. Wähle ein neues Datum und eine neue Uhrzeit.",
   "reservationTableRestoredSizeUnavailable": "Die ursprüngliche Tischgröße wird nicht mehr angeboten. Wähle eine andere Größe.",
   "reservationTablePeopleOverCapacity": "Am Tisch sind zu wenige Plätze. Entferne jemanden, um fortzufahren.",
-  "reservationTableMetadataDescription": "Buche einen Teamtisch für deine Gruppe im Deskohub Workspace in Prag. Wähle die Tischgröße und buche in 15-Minuten-Schritten.",
-  "landingOfferingTeamTableText": "Buche einen ganzen Tisch im Open Space für deine Gruppe. Wähle die Tischgröße und buche in 15-Minuten-Schritten.",
+  "reservationTableMetadataDescription": "Reserviere einen Team-Tisch für 2 oder mehr Personen im Deskohub Workspace in Prag. Zahle pro Platz und buche in 15-Minuten-Schritten.",
+  "landingOfferingTeamTableText": "Reserviere einen Tisch im Open Space für 2 oder mehr Personen. Du zahlst pro Platz und buchst in 15-Minuten-Schritten.",
   "landingOfferingTeamTableBookingLink": "Teamtisch buchen",
   "pricingTeamTableBillingNote": "Der Preis richtet sich nach der Tischgröße und bleibt bei jeder Buchungsdauer gleich.",
   "pricingTeamTableSale": "Heute buchst du für {price} (regulär {regularPrice}).",
@@ -802,7 +819,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "{dayCount} Tag",
         "dayCountPlural=other": "{dayCount} Tage"
@@ -1095,8 +1114,13 @@
   "reservationValidationOfficeMaximumEnd": "Der letzte Tag der Reservierung darf höchstens einen Monat nach heute liegen.",
   "reservationValidationOfficeMaximumDuration": [
     {
-      "declarations": ["input hours", "local hoursPlural = hours: plural"],
-      "selectors": ["hoursPlural"],
+      "declarations": [
+        "input hours",
+        "local hoursPlural = hours: plural"
+      ],
+      "selectors": [
+        "hoursPlural"
+      ],
       "match": {
         "hoursPlural=one": "Eine Büroreservierung darf {hours} Stunde nicht überschreiten.",
         "hoursPlural=other": "Eine Büroreservierung darf {hours} Stunden nicht überschreiten."
@@ -1110,8 +1134,13 @@
   "reservationSecurityInvalidOrigin": "Die Reservierungsanfrage konnte nicht geprüft werden. Lade die Seite neu und versuch es bitte noch einmal.",
   "contactValidationNameMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Der Name muss mindestens {min} Zeichen haben.",
         "minPlural=other": "Der Name muss mindestens {min} Zeichen haben."
@@ -1120,8 +1149,13 @@
   ],
   "contactValidationNameMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Der Name darf höchstens {max} Zeichen haben.",
         "maxPlural=other": "Der Name darf höchstens {max} Zeichen haben."
@@ -1132,8 +1166,13 @@
   "contactValidationEmailInvalid": "Gib eine gültige E-Mail-Adresse ein.",
   "contactValidationEmailMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Die E-Mail-Adresse darf höchstens {max} Zeichen haben.",
         "maxPlural=other": "Die E-Mail-Adresse darf höchstens {max} Zeichen haben."
@@ -1146,8 +1185,13 @@
   "contactValidationPhoneInvalid": "Gib eine gültige Telefonnummer ein. Eine Nummer im internationalen Format mit + am Anfang wird immer akzeptiert.",
   "contactValidationPhoneMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Die Telefonnummer darf höchstens {max} Zeichen haben.",
         "maxPlural=other": "Die Telefonnummer darf höchstens {max} Zeichen haben."
@@ -1157,8 +1201,13 @@
   "contactValidationPhoneRequired": "Die Telefonnummer ist erforderlich.",
   "contactValidationMessageMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Die Nachricht muss mindestens {min} Zeichen haben.",
         "minPlural=other": "Die Nachricht muss mindestens {min} Zeichen haben."
@@ -1167,8 +1216,13 @@
   ],
   "contactValidationMessageMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Die Nachricht darf höchstens {max} Zeichen haben.",
         "maxPlural=other": "Die Nachricht darf höchstens {max} Zeichen haben."
@@ -1362,8 +1416,13 @@
   "accountReservationOtherProduct": "Reservierung im Workspace",
   "accountReservationSeats": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} Platz",
         "countPlural=other": "{count} Plätze"
@@ -1597,8 +1656,13 @@
   "bookingWidgetTableSizeRequired": "Wähle eine verfügbare Tischgröße.",
   "bookingWidgetDayCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Wähle 1 Tag.",
         "maxPlural=other": "Wähle 1 bis {max} Tage."
@@ -1607,8 +1671,13 @@
   ],
   "bookingWidgetSeatCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Wähle 1 Platz.",
         "maxPlural=other": "Wähle 1 bis {max} Plätze."
@@ -1712,8 +1781,13 @@
   "emailContentOfferValidUntil": "Gültig bis {date}",
   "emailContentOfferUses": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} Einlösung",
         "countPlural=other": "{count} Einlösungen"
@@ -1723,8 +1797,13 @@
   "emailPassOfferEntryPackBenefit": "Weniger pro Besuch zahlen",
   "emailPassOfferUnlimitedBenefit": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Unbegrenzter Zugang für {count} Tag",
         "countPlural=other": "Unbegrenzter Zugang für {count} Tage"
@@ -1793,14 +1872,16 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "Der einzige Platz ist belegt. Entferne jemanden, um eine weitere Person hinzuzufügen.",
         "maximumPlural=other": "Alle {maximum} Plätze sind belegt. Entferne jemanden, um eine weitere Person hinzuzufügen."
       }
     }
   ],
-  "officePeopleNote": "Jede Person bekommt die PIN für die Tür per E-Mail.",
+  "officePeopleNote": "Alle erhalten ihren Zugangscode per E-Mail.",
   "officePeopleNoPeople": "Füge mindestens eine Person hinzu.",
   "officePeopleOverCapacity": [
     {
@@ -1808,7 +1889,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "Dieses Büro hat {maximum} Platz. Entferne jemanden, um fortzufahren.",
         "maximumPlural=other": "Dieses Büro hat {maximum} Plätze. Entferne jemanden, um fortzufahren."
@@ -1818,8 +1901,13 @@
   "officePeoplePriceLabel": "Preis",
   "officePeoplePriceSeatLine": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} Person × {seatPrice}",
         "countPlural=other": "{count} Personen × {seatPrice}"
@@ -1970,8 +2058,13 @@
   "accountUnlimitedAutoRenewalUnavailable": "Der Status der automatischen Verlängerung konnte nicht geladen werden. Wenn du sie stoppen möchtest, schreib an <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Noch {count} Tag einschließlich heute",
         "countPlural=other": "Noch {count} Tage einschließlich heute"
@@ -2118,5 +2211,10 @@
   "unlimitedAutoRenewalCancelledEmailSubject": "Automatische Verlängerung der Unlimited-Mitgliedschaft gekündigt",
   "unlimitedAutoRenewalCancelledEmailBody": "Hiermit bestätigen wir, dass die automatische Verlängerung deiner Unlimited-Mitgliedschaft beendet wurde. Es werden keine weiteren Verlängerungszahlungen abgebucht und dein Zugang bleibt bis zum Ende des bezahlten Zeitraums bestehen.",
   "unlimitedAutoRenewalCancelledAtLabel": "Beendet am",
-  "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs"
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs",
+  "reservationTableMinPeople": "Füge mindestens 2 Personen hinzu, um einen Team-Tisch zu buchen.",
+  "reservationTableAccessCodeModalTitle": "Zugangscodes werden per E-Mail gesendet",
+  "reservationTableAccessCodeModalBody": "Jede teilnehmende Person erhält ihren Zugangscode nach Bestätigung der Buchung per E-Mail.",
+  "reservationTableAccessCodeModalBack": "Zurück",
+  "reservationTableAccessCodeModalContinue": "Weiter"
 }
