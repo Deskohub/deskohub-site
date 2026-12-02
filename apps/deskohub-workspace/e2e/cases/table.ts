@@ -1,15 +1,9 @@
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
-import {
-  getTableBaseAmount,
-  getTableUsageAmount,
-} from "@/features/checkout/table-product-catalog";
+import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { m } from "@/features/i18n";
 import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
-import { getTableReservationDurationMinutes } from "@/features/reservation/table-reservation-time";
-import { formatTeamTableDuration } from "@/features/team-table/team-table-duration";
-import { getTableHourlyBreakdown } from "@/features/team-table/team-table-hourly-price";
-import { formatMoney, moneyWithValue } from "@/shared/money/money";
+import { formatMoney } from "@/shared/money/money";
 import type { WorkspaceE2EDateAllocation } from "../allocation";
 import {
   activateElement,
@@ -244,54 +238,9 @@ const assertTablePayPage = (
 ): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
     const table = yield* getTableSlot(data);
-    const durationMinutes = getTableReservationDurationMinutes(table);
-    const baseAmount = getTableBaseAmount(table.seats);
-    const usageAmount = getTableUsageAmount(table.seats, durationMinutes);
-    const totalAmount = moneyWithValue(
-      baseAmount.value + usageAmount.value,
-      baseAmount
-    );
-    const breakdown = getTableHourlyBreakdown({
-      baseAmount,
-      usageAmount,
-      durationMinutes,
-    });
-    const locale = { locale: data.locale };
-    const breakdownTexts =
-      breakdown.kind === "under-hour"
-        ? [
-            m.reservationTableShortBookingLine(
-              {
-                duration: formatTeamTableDuration(
-                  breakdown.minutes,
-                  data.locale
-                ),
-              },
-              locale
-            ),
-            formatMoney(breakdown.amount, data.locale),
-          ]
-        : [
-            m.reservationTableFirstHourLine({}, locale),
-            formatMoney(breakdown.firstHour, data.locale),
-            ...(breakdown.additional
-              ? [
-                  m.reservationTableAdditionalTimeLine(
-                    {
-                      duration: formatTeamTableDuration(
-                        breakdown.additional.minutes,
-                        data.locale
-                      ),
-                    },
-                    locale
-                  ),
-                  formatMoney(breakdown.additional.amount, data.locale),
-                ]
-              : []),
-          ];
     const expectedTexts = [
-      ...breakdownTexts,
-      formatMoney(totalAmount, data.locale),
+      m.reservationTableBookingLine({}, { locale: data.locale }),
+      formatMoney(getTableBaseAmount(table.seats), data.locale),
     ].map((text) => normalizeBrowserText(text));
 
     yield* waitForPageText({

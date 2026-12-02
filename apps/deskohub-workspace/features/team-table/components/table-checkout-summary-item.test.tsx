@@ -13,6 +13,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { formatTeamTableDuration } from "../team-table-duration";
+import { TableCheckoutSummaryItem } from "./table-checkout-summary-item";
 
 registerWorkspaceComponentTestEnv();
 afterEach(cleanup);
@@ -78,23 +79,32 @@ const amountBeside = (
 const czk = (value: number) => formatMoney(currencyCZK(value), locale);
 
 describe("Team Table checkout summary", () => {
-  test("shows a one-hour booking as the first hour only", () => {
-    const view = renderSummary(60);
-    expect(
-      amountBeside(view, m.reservationTableFirstHourLine({}, { locale }))
-    ).toBe(czk(32_000));
-    expect(
-      view.queryByText(
-        m.reservationTableAdditionalTimeLine(
-          { duration: formatTeamTableDuration(0, locale) },
-          { locale }
-        )
-      )
-    ).toBeNull();
-  });
+  test.each([45, 60, 90])(
+    "shows the same booking charge for %i minutes",
+    (minutes) => {
+      const view = renderSummary(minutes);
+      expect(
+        amountBeside(view, m.reservationTableBookingLine({}, { locale }))
+      ).toBe(czk(40_000));
+      expect(
+        view.queryByText(m.reservationTableFirstHourLine({}, { locale }))
+      ).toBeNull();
+    }
+  );
 
-  test("adds the time after the first hour as its own line", () => {
-    const view = renderSummary(90);
+  test("keeps the first hour and additional time for a historical booking", () => {
+    const view = render(
+      <TableCheckoutSummaryItem
+        item={{
+          key: "historical-table",
+          product: { kind: "table", seats: 4, durationMinutes: 90 },
+          amount: currencyCZK(36_000),
+          baseAmount: currencyCZK(24_000),
+          usageAmount: currencyCZK(12_000),
+        }}
+        locale={locale}
+      />
+    );
     expect(
       amountBeside(view, m.reservationTableFirstHourLine({}, { locale }))
     ).toBe(czk(32_000));
@@ -109,61 +119,13 @@ describe("Team Table checkout summary", () => {
     ).toBe(czk(4_000));
   });
 
-  test("shows a booking under an hour as one exact line with a note", () => {
-    const view = renderSummary(45);
-    expect(
-      amountBeside(
-        view,
-        m.reservationTableShortBookingLine(
-          { duration: formatTeamTableDuration(45, locale) },
-          { locale }
-        )
-      )
-    ).toBe(czk(30_000));
-    expect(
-      view.getByText(m.reservationTableShortBookingNote({}, { locale }))
-    ).toBeDefined();
-    expect(
-      view.queryByText(m.reservationTableFirstHourLine({}, { locale }))
-    ).toBeNull();
-  });
-
-  test("spells additional time in hours, with minutes only for a remainder", () => {
-    const hours = (count: number) =>
-      m.reservationTableDurationHours({ count }, { locale });
-    const minutes = (count: number) =>
-      m.reservationTableDurationMinutes({ count }, { locale });
-    for (const [booked, duration] of [
-      [120, hours(1)],
-      [150, `${hours(1)} ${minutes(30)}`],
-      [180, hours(2)],
-    ] as const) {
-      const view = renderSummary(booked);
-      expect(
-        view.getByText(
-          m.reservationTableAdditionalTimeLine({ duration }, { locale })
-        )
-      ).toBeDefined();
-      cleanup();
-    }
-  });
-
-  test("keeps the regular lines and subtracts the discount", () => {
+  test("shows the booking charge and subtracts the discount", () => {
     const view = renderSummary(120, { percent: 50 });
     expect(
-      amountBeside(view, m.reservationTableFirstHourLine({}, { locale }))
-    ).toBe(czk(32_000));
-    expect(
-      amountBeside(
-        view,
-        m.reservationTableAdditionalTimeLine(
-          { duration: formatTeamTableDuration(60, locale) },
-          { locale }
-        )
-      )
-    ).toBe(czk(8_000));
+      amountBeside(view, m.reservationTableBookingLine({}, { locale }))
+    ).toBe(czk(40_000));
     expect(
       amountBeside(view, m.checkoutSummaryItemCustomerDiscount({}, { locale }))
-    ).toBe(formatMoney(currencyCZK(-20_000), locale));
+    ).toBe(czk(-20_000));
   });
 });

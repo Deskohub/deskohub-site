@@ -180,14 +180,14 @@ describe("PricingPage", () => {
     teamTablePrices = [
       {
         seats: 4,
-        base: currencyCZK(24_000),
-        hourly: currencyCZK(8_000),
+        base: currencyCZK(40_000),
+
         advertisedPrice: {
-          price: currencyCZK(25_600),
-          discount: currencyCZK(6_400),
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
         },
       },
-      { seats: 6, base: currencyCZK(36_000), hourly: currencyCZK(12_000) },
+      { seats: 6, base: currencyCZK(60_000) },
     ];
     const html = await renderPage("en-US");
     const text = visibleText(html).replace(/\s+/g, " ");
@@ -197,51 +197,24 @@ describe("PricingPage", () => {
       (script) => JSON.parse(script.textContent ?? "null")
     ).find((data) => data.name === "Team Table");
 
-    const firstHourLabel = Array.from(document.querySelectorAll("span")).find(
+    const bookingLabel = Array.from(document.querySelectorAll("span")).find(
       (span) =>
         span.textContent ===
-        m.reservationTableFirstHourLabel({}, { locale: "en-US" })
+        m.reservationTableBookingLabel({}, { locale: "en-US" })
     );
-    expect(firstHourLabel?.previousElementSibling?.textContent).toBe(
-      formatMoney(currencyCZK(32_000), "en-US")
-    );
-    expect(firstHourLabel?.parentElement?.nextElementSibling?.textContent).toBe(
-      m.reservationTableFollowingHourPrice(
-        { price: formatMoney(currencyCZK(8_000), "en-US") },
-        { locale: "en-US" }
-      )
+    expect(bookingLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(40_000), "en-US")
     );
     expect(text).toContain(
-      m.reservationTableFollowingHourPrice(
-        { price: "CZK 80" },
-        { locale: "en-US" }
-      )
+      `CZK 600${m.reservationTableBookingLabel({}, { locale: "en-US" })}`
     );
-    expect(text).toContain(
-      `CZK 480${m.reservationTableFirstHourLabel({}, { locale: "en-US" })}`
-    );
-    expect(text).toContain(
-      m.reservationTableFollowingHourPrice(
-        { price: "CZK 120" },
-        { locale: "en-US" }
-      )
-    );
-    expect(text).toContain("CZK 256 (regular price CZK 320)");
+    expect(text).toContain("CZK 320 (regular price CZK 400)");
     expect(visibleLinks(html)).toContain("/en-US/reservation/table");
     expect(schema?.offers).toMatchObject([
       {
-        price: 256,
-        priceSpecification: [
-          { price: 320, referenceQuantity: { value: 1, unitCode: "HUR" } },
-          { price: 80, unitCode: "HUR" },
-        ],
+        price: 320,
       },
-      {
-        priceSpecification: [
-          { price: 480, referenceQuantity: { value: 1, unitCode: "HUR" } },
-          { price: 120, unitCode: "HUR" },
-        ],
-      },
+      { price: 600 },
     ]);
   });
 
@@ -257,11 +230,11 @@ describe("PricingPage", () => {
     visitorTeamTablePrices = [
       {
         seats: 4,
-        base: currencyCZK(24_000),
-        hourly: currencyCZK(8_000),
+        base: currencyCZK(40_000),
+
         advertisedPrice: {
-          price: currencyCZK(25_600),
-          discount: currencyCZK(6_400),
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
         },
       },
     ];
@@ -273,39 +246,20 @@ describe("PricingPage", () => {
     ).filter((data) => data.name === "Team Table");
 
     const text = (document.body.textContent ?? "").replace(/\s+/g, " ");
-    const firstHourLabel = Array.from(document.querySelectorAll("span")).find(
+    const bookingLabel = Array.from(document.querySelectorAll("span")).find(
       (span) =>
         span.textContent ===
-        m.reservationTableFirstHourLabel({}, { locale: "en-US" })
+        m.reservationTableBookingLabel({}, { locale: "en-US" })
     );
-    expect(firstHourLabel?.previousElementSibling?.textContent).toBe(
-      formatMoney(currencyCZK(32_000), "en-US")
+    expect(bookingLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(40_000), "en-US")
     );
-    expect(firstHourLabel?.parentElement?.nextElementSibling?.textContent).toBe(
-      m.reservationTableFollowingHourPrice(
-        { price: formatMoney(currencyCZK(8_000), "en-US") },
-        { locale: "en-US" }
-      )
-    );
-    expect(text).toContain(
-      m.reservationTableFollowingHourPrice(
-        { price: "CZK 80" },
-        { locale: "en-US" }
-      )
-    );
-    expect(text).toContain("CZK 256 (regular price CZK 320)");
+    expect(text).toContain("CZK 320 (regular price CZK 400)");
     expect(services).toMatchObject([
       {
         offers: [
           {
-            price: 256,
-            priceSpecification: [
-              {
-                price: 320,
-                referenceQuantity: { value: 1, unitCode: "HUR" },
-              },
-              { price: 80, unitCode: "HUR" },
-            ],
+            price: 320,
           },
         ],
       },

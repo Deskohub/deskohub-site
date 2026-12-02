@@ -1,10 +1,7 @@
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { Effect } from "effect";
-import {
-  getTableBaseAmount,
-  getTableUsageAmount,
-} from "@/features/checkout/table-product-catalog";
+import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { TeamTableOffersStructuredData } from "@/features/pricing/components/team-table-offers-structured-data";
 import {
   createReservationPage,
@@ -107,7 +104,6 @@ export const tableReservationPage = createReservationPage({
           prices={pageData.map((seats) => ({
             seats,
             base: getTableBaseAmount(seats),
-            hourly: getTableUsageAmount(seats, 60),
           }))}
         />
         <TableReservationForm

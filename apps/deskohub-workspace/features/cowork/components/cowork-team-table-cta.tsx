@@ -1,9 +1,9 @@
 import { formatDisjunctiveList } from "@deskohub/i18n";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import { getReservationStartPath } from "@/features/reservation/routes";
-import { getTableFirstHourAmount } from "@/features/team-table/team-table-hourly-price";
 import { formatMoney, type Money } from "@/shared/money/money";
 
 function PhysicalTableIcon({ className }: { readonly className?: string }) {
@@ -50,7 +50,7 @@ function ChairIcon({ className }: { readonly className?: string }) {
 
 export type CoworkTeamTableOffer = {
   readonly seatCounts: ReadonlyArray<number>;
-  readonly minFirstHourAmount: Money;
+  readonly minBookingAmount: Money;
 };
 
 export const buildCoworkTeamTableOffer = (
@@ -63,22 +63,22 @@ export const buildCoworkTeamTableOffer = (
   ].sort((a, b) => a - b);
   if (seatCounts.length === 0) return undefined;
 
-  let minFirstHourAmount: Money | undefined;
+  let minBookingAmount: Money | undefined;
   for (const seats of seatCounts) {
-    const amount = getTableFirstHourAmount(seats);
+    const amount = getTableBaseAmount(seats);
     if (amount.value <= 0) continue;
     if (
-      minFirstHourAmount === undefined ||
-      amount.value < minFirstHourAmount.value
+      minBookingAmount === undefined ||
+      amount.value < minBookingAmount.value
     ) {
-      minFirstHourAmount = amount;
+      minBookingAmount = amount;
     }
   }
-  if (minFirstHourAmount === undefined) return undefined;
+  if (minBookingAmount === undefined) return undefined;
 
   return {
     seatCounts,
-    minFirstHourAmount,
+    minBookingAmount,
   };
 };
 
@@ -92,7 +92,7 @@ export function CoworkTeamTableCta({
   readonly selectedDate?: string;
 }) {
   const seatList = formatDisjunctiveList(offer.seatCounts.map(String), locale);
-  const fromPrice = formatMoney(offer.minFirstHourAmount, locale);
+  const fromPrice = formatMoney(offer.minBookingAmount, locale);
   const searchParams = selectedDate
     ? new URLSearchParams({ date: selectedDate })
     : undefined;

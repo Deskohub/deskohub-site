@@ -55,38 +55,26 @@ test("prints Team Table rates and a booking link alongside Unlimited membership"
     teamTablePrices: [
       {
         seats: 4,
-        base: currencyCZK(24_000),
-        hourly: currencyCZK(8_000),
+        base: currencyCZK(40_000),
+
         advertisedPrice: {
-          price: currencyCZK(25_600),
-          discount: currencyCZK(6_400),
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
         },
       },
-      { seats: 6, base: currencyCZK(36_000), hourly: currencyCZK(12_000) },
+      { seats: 6, base: currencyCZK(60_000) },
     ],
   });
   const text = markdownPlainText(markdown);
 
   expect(headings(markdown, 2)).toContain(m.passUnlimited({}, { locale }));
   expect(text).toContain(
-    `${m.reservationTableFirstHourPrice({ price: "CZK 320" }, { locale: "en-US" })}`
+    `${m.reservationTableBookingPrice({ price: "CZK 400" }, { locale: "en-US" })}`
   );
   expect(text).toContain(
-    m.reservationTableFollowingHourPrice(
-      { price: "CZK 80" },
-      { locale: "en-US" }
-    )
+    `${m.reservationTableBookingPrice({ price: "CZK 600" }, { locale: "en-US" })}`
   );
-  expect(text).toContain(
-    `${m.reservationTableFirstHourPrice({ price: "CZK 480" }, { locale: "en-US" })}`
-  );
-  expect(text).toContain(
-    m.reservationTableFollowingHourPrice(
-      { price: "CZK 120" },
-      { locale: "en-US" }
-    )
-  );
-  expect(text).toContain("CZK 256 (regular price CZK 320)");
+  expect(text).toContain("CZK 320 (regular price CZK 400)");
   expect(markdown).toContain("https://workspace.deskohub.cz/reservation/table");
   expect(await renderPricingPage(locale, offerings)).not.toContain(
     "Team Table"
