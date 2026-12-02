@@ -59,7 +59,7 @@ export const color = {
   disabledInk: "#6F7484",
   /** A disabled field's fill. */
   disabledField: "#F4F2EE",
-  /** A pressed row or text button on a white surface. */
+  /** A pressed row on a white surface. */
   pressed: "#F6F3EE",
   /** Skeleton blocks. */
   skeleton: "#ECE7DE",
