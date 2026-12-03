@@ -195,6 +195,7 @@
         "@better-auth/passkey": "1.7.2",
         "@deskohub/analytics-posthog": "workspace:*",
         "@deskohub/ares": "workspace:*",
+        "@deskohub/brand-motion": "workspace:*",
         "@deskohub/brand-tokens": "workspace:*",
         "@deskohub/cloudinary": "workspace:*",
         "@deskohub/cloudinary-image": "workspace:*",

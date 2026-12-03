@@ -17,6 +17,36 @@ import {
   SheetTrigger,
 } from "./sheet";
 
+function SlottedButtonFixture() {
+  const [loading, setLoading] = useState(false);
+  return (
+    <section>
+      <button type="button" onClick={() => setLoading(!loading)}>
+        Toggle slotted controls
+      </button>
+      <details>
+        <summary>Show extra content</summary>
+        <div className="h-6" />
+      </details>
+      <Button asChild loading={loading}>
+        <a data-test-id="loading-anchor" href="/contact">
+          Contact
+        </a>
+      </Button>
+      <div className="flex w-100">
+        <Button asChild className="flex-1" loading={loading}>
+          <input type="button" value="Fill flex row" />
+        </Button>
+      </div>
+      <div className="flex w-100">
+        <Button asChild fullWidth className="sm:w-auto" loading={loading}>
+          <input type="button" value="Responsive width" />
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function LoadingFocusFixture() {
   const [loading, setLoading] = useState(false);
   return (
@@ -81,6 +111,7 @@ createRoot(root).render(
       <p>Access details</p>
     </details>
     <LoadingFocusFixture />
+    <SlottedButtonFixture />
     <div className="@container/field relative w-44">
       <div className="h-10" />
       <FieldControlButton aria-label="Calendar" loading>

@@ -160,22 +160,37 @@ test.skipIf(!chromiumAvailable)(
       expect(loadingBox?.width).toBe(idleBox?.width);
       expect(loadingBox?.height).toBe(idleBox?.height);
 
-      const visualState = await loading.evaluate((button) => {
-        const spinner = getComputedStyle(button, "::after");
-        return {
-          textColor: getComputedStyle(button).webkitTextFillColor,
-          spinner: spinner.maskImage,
-          top: Number.parseFloat(spinner.top),
-          left: Number.parseFloat(spinner.left),
-          translate: spinner.translate,
-        };
+      const enabledAppearance = await idle.evaluate((button) => {
+        const { backgroundColor, backgroundImage, boxShadow, color } =
+          getComputedStyle(button);
+        return { backgroundColor, backgroundImage, boxShadow, color };
       });
-      expect(visualState.textColor).toBe("rgba(0, 0, 0, 0)");
-      expect(visualState.spinner).not.toBe("none");
+      const busyAppearance = await loading.evaluate((button) => {
+        const { backgroundColor, backgroundImage, boxShadow, color } =
+          getComputedStyle(button);
+        return { backgroundColor, backgroundImage, boxShadow, color };
+      });
+      expect(busyAppearance).toEqual(enabledAppearance);
+      await expectInBrowser(loading).toHaveCSS("opacity", "1");
+      await expectInBrowser(loading).toHaveCSS("pointer-events", "none");
+      await expectInBrowser(loading).toHaveCSS(
+        "-webkit-text-fill-color",
+        "rgba(0, 0, 0, 0)"
+      );
       await expectInBrowser(loading.locator("span")).toHaveCSS("opacity", "0");
-      expect(visualState.top).toBeCloseTo((loadingBox?.height ?? 0) / 2, 1);
-      expect(visualState.left).toBeCloseTo((loadingBox?.width ?? 0) / 2, 1);
-      expect(visualState.translate).toBe("-50% -50%");
+
+      const die = loading.locator("svg[data-button-loading-die]");
+      await expectInBrowser(die).toBeVisible();
+      const dieBox = await die.boundingBox();
+      if (!(dieBox && loadingBox)) throw new Error("Missing loading indicator");
+      expect(dieBox.x + dieBox.width / 2).toBeCloseTo(
+        loadingBox.x + loadingBox.width / 2,
+        1
+      );
+      expect(dieBox.y + dieBox.height / 2).toBeCloseTo(
+        loadingBox.y + loadingBox.height / 2,
+        1
+      );
 
       await page
         .locator("details > summary[data-button-loading]")
@@ -211,21 +226,118 @@ test.skipIf(!chromiumAvailable)(
 );
 
 test.skipIf(!chromiumAvailable)(
-  "the spinner stays centered on the field button at the compact breakpoint",
+  "the die stays centered on the field button at the compact breakpoint",
   async () => {
     await withPage(async (page) => {
       const control = page.getByRole("button", { name: "Calendar" });
       await expectInBrowser(control).toHaveCSS("width", "176px");
       const geometry = await control.evaluate((button) => {
-        const spinner = getComputedStyle(button, "::after");
+        const die = button.querySelector("[data-button-loading-die]");
+        if (!die) throw new Error("Missing loading indicator");
         return {
           position: getComputedStyle(button).position,
-          centerY: Number.parseFloat(spinner.top),
+          centerY: Number.parseFloat(getComputedStyle(die).top),
           height: button.clientHeight,
         };
       });
       expect(geometry.position).toBe("relative");
       expect(geometry.centerY).toBe(geometry.height / 2);
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "slotted inputs keep their width and center the die when loading",
+  async () => {
+    for (const width of [375, 1280]) {
+      await withPage(async (page) => {
+        await page.setViewportSize({ width, height: 900 });
+        const inputs = page.locator('input[type="button"]');
+        await expectInBrowser(inputs).toHaveCount(2);
+        const idle = await inputs.evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().width)
+        );
+        expect(idle[0]).toBe(400);
+        if (width === 375) {
+          expect(idle[1]).toBe(400);
+        } else {
+          expect(idle[1]).toBeLessThan(400);
+        }
+        await page
+          .getByRole("button", { name: "Toggle slotted controls" })
+          .click();
+        const dies = page.locator("[data-button-loading-input] svg");
+        const expectCenteredDies = async () => {
+          for (const [index, idleWidth] of idle.entries()) {
+            await expectInBrowser(inputs.nth(index)).toBeDisabled();
+            await expectInBrowser(dies.nth(index)).toBeVisible();
+            await expectInBrowser
+              .poll(async () => {
+                const control = await inputs.nth(index).boundingBox();
+                const die = await dies.nth(index).boundingBox();
+                if (!(control && die))
+                  throw new Error("Missing input or loading die");
+                expect(control.width).toBeCloseTo(idleWidth, 1);
+                return Math.hypot(
+                  die.x + die.width / 2 - control.x - control.width / 2,
+                  die.y + die.height / 2 - control.y - control.height / 2
+                );
+              })
+              .toBeLessThan(1);
+          }
+        };
+        await expectCenteredDies();
+        const firstInput = await inputs.first().boundingBox();
+        await page.locator("section details > summary").click();
+        const movedInput = await inputs.first().boundingBox();
+        expect(movedInput?.y).toBeGreaterThan(firstInput?.y ?? 0);
+        await expectCenteredDies();
+      });
+    }
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a slotted plain link stays mounted across loading transitions",
+  async () => {
+    await withPage(async (page) => {
+      const link = page.locator("[data-test-id=loading-anchor]");
+      const original = await link.elementHandle();
+      if (!original) throw new Error("Missing slotted link");
+      const toggle = page.getByRole("button", {
+        name: "Toggle slotted controls",
+      });
+
+      await toggle.click();
+      await expectInBrowser(link).not.toHaveAttribute("href");
+      await expectInBrowser(link).toHaveAttribute("aria-disabled", "true");
+      expect(await original.evaluate((anchor) => anchor.isConnected)).toBe(
+        true
+      );
+      await toggle.click();
+      await expectInBrowser(link).toHaveAttribute("href", "/contact");
+      expect(await original.evaluate((anchor) => anchor.isConnected)).toBe(
+        true
+      );
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a loading die stays still with reduced motion and animates when allowed",
+  async () => {
+    await withPage(async (page) => {
+      const die = page.locator(
+        "[data-test-id=loading-trigger] [data-button-loading-die]"
+      );
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expectInBrowser(die.locator(":scope > path")).toBeVisible();
+
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const face = die.locator("g path").first();
+      await expectInBrowser(face).toBeVisible();
+      const firstFrame = await face.getAttribute("d");
+      await expectInBrowser(face).not.toHaveAttribute("d", firstFrame ?? "");
     });
   }
 );

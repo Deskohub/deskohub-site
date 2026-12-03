@@ -4,7 +4,7 @@
  * keys, hold keys keep their value until the next key.
  */
 
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import type { Point } from "./geometry";
 
 /** A closed path: vertices with in and out tangents relative to them. */

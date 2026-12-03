@@ -44,14 +44,19 @@ test("loading hides the contents while preserving the name and preventing activa
   };
   const label = "Save";
   const { getByRole } = render(
-    <Button loading onClick={onClick}>
+    <Button disabled loading onClick={onClick}>
       <svg aria-hidden="true" />
       {label}
     </Button>
   );
   const button = getByRole("button", { name: label });
-  expect(button.textContent).toBe(label);
-  expect(button.querySelector("svg")).not.toBeNull();
+  expect(
+    button.querySelector(
+      'svg[data-button-loading-die][aria-hidden="true"] path'
+    )
+  ).not.toBeNull();
+  expect(button.classList.contains("button-disabled:opacity-50")).toBe(true);
+  expect(button.classList.contains("disabled:opacity-50")).toBe(false);
   expect(button.hasAttribute("data-button-loading")).toBe(true);
   expect(button).toHaveProperty("disabled", true);
   expect(button.getAttribute("aria-busy")).toBe("true");
@@ -183,4 +188,43 @@ test("preserves toggle state and blocks navigation from a slotted toggle", () =>
 test("only a native Button accepts a pending prop", () => {
   expectTypeOf<ButtonProps<true>["pending"]>().toEqualTypeOf<undefined>();
   expectTypeOf<ButtonProps["pending"]>().toEqualTypeOf<boolean | undefined>();
+});
+
+test("keeps a nested slotted link inert and places the die inside it", () => {
+  const { getByRole } = render(
+    <Dialog>
+      <DialogTrigger asChild loading>
+        <Button asChild>
+          <a
+            href="/contact"
+            onClick={() => {
+              throw new Error("Link activated");
+            }}
+          >
+            Contact
+          </a>
+        </Button>
+      </DialogTrigger>
+    </Dialog>
+  );
+
+  const link = getByRole("link");
+  expect(link.hasAttribute("href")).toBe(false);
+  expect(link.getAttribute("aria-disabled")).toBe("true");
+  expect(link.querySelector("[data-button-loading-die]")).not.toBeNull();
+  fireEvent.click(link);
+});
+
+test("disables a slotted input and renders the die beside it", () => {
+  const { getByRole } = render(
+    <Button asChild loading>
+      <input type="button" value="Save" />
+    </Button>
+  );
+
+  const input = getByRole("button", { name: "Save" });
+  expect(input.hasAttribute("disabled")).toBe(true);
+  expect(
+    input.parentElement?.querySelector("[data-button-loading-die]")
+  ).not.toBeNull();
 });

@@ -137,6 +137,7 @@
         "@deskohub/agent-skills#test",
         "@deskohub/analytics-posthog#test",
         "@deskohub/ares#test",
+        "@deskohub/brand-motion#test",
         "@deskohub/brand-tokens#test",
         "@deskohub/cloudinary#test",
         "@deskohub/cloudinary-image#test",

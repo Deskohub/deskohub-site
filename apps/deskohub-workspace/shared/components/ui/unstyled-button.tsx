@@ -27,7 +27,7 @@ function UnstyledButton({
   return (
     <NativeButton
       className={cn(
-        "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burned-orange disabled:cursor-not-allowed",
+        "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burned-orange button-disabled:cursor-not-allowed",
         shape === "round" && "rounded-full",
         focusTone === "light" && "focus-visible:outline-white",
         className
