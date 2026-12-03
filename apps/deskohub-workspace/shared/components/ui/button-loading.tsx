@@ -102,18 +102,15 @@ export function LoadingSlottedButton({
 export function withButtonLoading<Props extends SlottedButtonProps>(
   Primitive: React.ComponentType<Props>
 ) {
-  return function LoadingButton({
-    loading,
-    ...props
-  }: Props & ButtonLoadingProps) {
-    const primitiveProps = props as Props;
-    if (!loading) return <Primitive {...primitiveProps} />;
+  return function LoadingButton(props: Props & ButtonLoadingProps) {
+    if (!props.loading) return <Primitive {...props} loading={undefined} />;
     if (props.asChild)
       return <LoadingSlottedButton {...props} fallbackRole="button" />;
     return (
       <Primitive
-        {...primitiveProps}
-        {...buttonLoadingProps({ ...props, loading })}
+        {...props}
+        {...buttonLoadingProps(props)}
+        loading={undefined}
       />
     );
   };
