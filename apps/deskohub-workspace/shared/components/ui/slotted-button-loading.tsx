@@ -28,7 +28,10 @@ function blockKeyboardActivation(event: React.KeyboardEvent) {
 type SlotChildProps = SlottedButtonProps &
   ButtonLoadingProps & { readonly href?: string };
 
-function loadingSlotChild(children: React.ReactNode): {
+function loadingSlotChild(
+  children: React.ReactNode,
+  tabIndex?: number
+): {
   child: React.ReactNode;
   externalDie: boolean;
 } {
@@ -45,7 +48,7 @@ function loadingSlotChild(children: React.ReactNode): {
   // biome-ignore lint/plugin: React uses string element types for DOM tags.
   const customComponent = typeof children.type !== "string";
   const content = child.asChild
-    ? loadingSlotChild(child.children)
+    ? loadingSlotChild(child.children, child.tabIndex ?? tabIndex)
     : {
         child:
           input || child.loading
@@ -73,7 +76,7 @@ function loadingSlotChild(children: React.ReactNode): {
       onClickCapture: blockActivation,
       onKeyDownCapture: blockKeyboardActivation,
       onPointerDownCapture: blockActivation,
-      tabIndex: link ? (child.tabIndex ?? 0) : -1,
+      tabIndex: link ? (child.tabIndex ?? tabIndex ?? 0) : -1,
     }),
   };
 }
@@ -95,7 +98,7 @@ export function LoadingSlot({
   ...props
 }: React.ComponentProps<typeof Slot> & ButtonLoadingProps) {
   if (!loading) return <Slot {...props}>{children}</Slot>;
-  const state = loadingSlotChild(children);
+  const state = loadingSlotChild(children, props.tabIndex);
   return withExternalDie(
     <Slot {...props} data-button-loading="">
       {state.child}
@@ -110,7 +113,9 @@ export function withButtonLoading<Props extends SlottedButtonProps>(
   return function LoadingButton(props: Props & ButtonLoadingProps) {
     if (!props.loading) return <Primitive {...props} loading={undefined} />;
     const state = buttonLoadingProps(props);
-    const slot = props.asChild ? loadingSlotChild(props.children) : undefined;
+    const slot = props.asChild
+      ? loadingSlotChild(props.children, props.tabIndex)
+      : undefined;
     return withExternalDie(
       <Primitive
         {...props}

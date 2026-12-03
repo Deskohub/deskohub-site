@@ -126,6 +126,31 @@ test("keeps the router link mounted and blocks activation while loading", () => 
   expect(view.getByRole("link", { name })).toBe(busy);
 });
 
+test("preserves the outer button's explicit link tab order while loading", () => {
+  for (const link of [
+    <a href="/contact" key="anchor">
+      Contact
+    </a>,
+    <Link href="/contact" key="router">
+      Contact
+    </Link>,
+  ]) {
+    const renderButton = (loading: boolean) => (
+      <Button asChild loading={loading} tabIndex={-1}>
+        {link}
+      </Button>
+    );
+    const view = render(renderButton(false));
+    const anchor = view.getByRole("link");
+    expect(anchor.tabIndex).toBe(-1);
+    view.rerender(renderButton(true));
+    expect(anchor.tabIndex).toBe(-1);
+    view.rerender(renderButton(false));
+    expect(anchor.tabIndex).toBe(-1);
+    view.unmount();
+  }
+});
+
 test("preserves native disabling when a button is slotted", () => {
   const view = render(
     <Button asChild disabled>

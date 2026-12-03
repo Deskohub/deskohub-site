@@ -280,6 +280,8 @@ test.skipIf(!chromiumAvailable)(
                 if (!(control && die))
                   throw new Error("Missing input or loading die");
                 expect(control.width).toBeCloseTo(idleWidth, 1);
+                expect(die.width).toBeCloseTo(22, 1);
+                expect(die.height).toBeCloseTo(22, 1);
                 return Math.hypot(
                   die.x + die.width / 2 - control.x - control.width / 2,
                   die.y + die.height / 2 - control.y - control.height / 2
