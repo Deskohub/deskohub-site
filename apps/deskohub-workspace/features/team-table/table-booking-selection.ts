@@ -19,6 +19,24 @@ type TableBookingWindow = {
   readonly now?: Temporal.Instant;
 };
 
+export const allTableSlotTimes: readonly string[] = Array.from(
+  { length: 24 * 4 },
+  (_, index) => {
+    const hours = String(Math.floor(index / 4)).padStart(2, "0");
+    const minutes = String((index % 4) * 15).padStart(2, "0");
+    return `${hours}:${minutes}`;
+  }
+);
+
+export const getTableEndTimeOptions = (startTime: string): readonly string[] => {
+  const startIndex = allTableSlotTimes.indexOf(startTime);
+  if (startIndex < 0) return [];
+  return [
+    ...allTableSlotTimes.slice(startIndex + 1),
+    ...allTableSlotTimes.slice(0, startIndex + 1),
+  ];
+};
+
 export const getMaximumTeamTableCapacity = (capacities: readonly number[]) =>
   capacities.reduce((max, capacity) => Math.max(max, capacity), 0);
 

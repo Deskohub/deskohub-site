@@ -160,9 +160,18 @@ test("offers live starts and only the ends for the selected start, and reprices 
 
   const start = screen.getByRole("combobox", { name: "Start time" });
   const end = screen.getByRole("combobox", { name: "End time" });
-  await within(start).findByRole("option", { name: "9:15 AM" });
-  expect(within(end).getByRole("option", { name: "9:15 AM" })).toBeDefined();
-  expect(within(end).queryByRole("option", { name: "9:45 AM" })).toBeNull();
+  await waitFor(() => {
+    expect(
+      within(end)
+        .getByRole("option", { name: "9:15 AM" })
+        .hasAttribute("disabled")
+    ).toBe(false);
+    expect(
+      within(end)
+        .getByRole("option", { name: "9:45 AM" })
+        .hasAttribute("disabled")
+    ).toBe(true);
+  });
   const usage = await screen.findByText(
     m.officePeoplePriceTotal({}, { locale })
   );
@@ -171,8 +180,11 @@ test("offers live starts and only the ends for the selected start, and reprices 
   );
 
   fireEvent.change(start, { target: { value: "09:15" } });
-  expect(within(end).queryByRole("option", { name: "9:15 AM" })).toBeNull();
-  expect(within(end).getByRole("option", { name: "9:45 AM" })).toBeDefined();
+  expect(
+    within(end)
+      .getByRole("option", { name: "9:45 AM" })
+      .hasAttribute("disabled")
+  ).toBe(false);
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
     m.officePeoplePriceTotal({}, { locale })
@@ -189,10 +201,16 @@ test("offers live starts and only the ends for the selected start, and reprices 
   });
   fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   await waitFor(() => {
-    expect(within(start).queryByRole("option", { name: "9:15 AM" })).toBeNull();
     expect(
-      within(start).getByRole("option", { name: "11:00 AM" })
-    ).toBeDefined();
+      within(start)
+        .getByRole("option", { name: "9:15 AM" })
+        .hasAttribute("disabled")
+    ).toBe(true);
+    expect(
+      within(start)
+        .getByRole("option", { name: "11:00 AM" })
+        .hasAttribute("disabled")
+    ).toBe(false);
     expect(end.hasAttribute("disabled")).toBe(true);
   });
 

@@ -63,9 +63,11 @@ import {
   tableBookingFormSchema,
 } from "../table-booking-form-values";
 import {
+  allTableSlotTimes,
   getMaximumTeamTableCapacity,
   getTableBookingSelection,
   getTableBookingTimes,
+  getTableEndTimeOptions,
 } from "../table-booking-selection";
 
 type TableReservationFormProps = Omit<
@@ -87,6 +89,7 @@ const tableAdvertisedPrice = {
 
 function TableBookingTimeSelect({
   disabled,
+  disabledOptions,
   field,
   label,
   locale,
@@ -94,6 +97,7 @@ function TableBookingTimeSelect({
   options,
 }: {
   readonly disabled?: boolean;
+  readonly disabledOptions?: ReadonlySet<string>;
   readonly field: {
     readonly name: string;
     readonly value: string;
@@ -135,7 +139,11 @@ function TableBookingTimeSelect({
             </option>
           )}
           {options.map((time) => (
-            <option key={time} value={time}>
+            <option
+              disabled={disabledOptions?.has(time)}
+              key={time}
+              value={time}
+            >
               {getTimeLabel(time)}
             </option>
           ))}
@@ -210,6 +218,16 @@ export function TableReservationForm({
     slotAvailability,
     effectiveSelection
   );
+  const hasSlotAvailability = Boolean(slotAvailability);
+  const availableStartSet = new Set(startTimes);
+  const availableEndSet = new Set(endTimes);
+  const endTimeOptions = getTableEndTimeOptions(startTime);
+  const disabledStartOptions = hasSlotAvailability
+    ? new Set(allTableSlotTimes.filter((time) => !availableStartSet.has(time)))
+    : undefined;
+  const disabledEndOptions = hasSlotAvailability
+    ? new Set(endTimeOptions.filter((time) => !availableEndSet.has(time)))
+    : undefined;
   const slotUnavailable =
     Boolean(slotAvailability) &&
     (startTimes.length === 0 ||
@@ -383,7 +401,8 @@ export function TableReservationForm({
             name="startTime"
             render={({ field }) => (
               <TableBookingTimeSelect
-                disabled={startTimes.length === 0}
+                disabled={!hasCapacity || dateUnavailable}
+                disabledOptions={disabledStartOptions}
                 field={{
                   ...field,
                   onChange: (value) => {
@@ -393,7 +412,7 @@ export function TableReservationForm({
                 }}
                 label={m.reservationTableChooseStart({}, { locale })}
                 locale={locale}
-                options={startTimes}
+                options={allTableSlotTimes}
               />
             )}
           />
@@ -402,12 +421,13 @@ export function TableReservationForm({
             name="endTime"
             render={({ field }) => (
               <TableBookingTimeSelect
-                disabled={endTimes.length === 0}
+                disabled={!hasCapacity || dateUnavailable || !startTime}
+                disabledOptions={disabledEndOptions}
                 field={field}
                 label={m.reservationTableChooseEnd({}, { locale })}
                 locale={locale}
                 nextDayFrom={startTime}
-                options={endTimes}
+                options={endTimeOptions}
               />
             )}
           />
