@@ -315,6 +315,18 @@ const assertTeamTablePostFulfillment = ({
   readonly runStep: WorkspaceE2EStepRunner;
 }): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
+    const bookedSeats = 1 + checkoutInvitees.length;
+    const paidSeats =
+      data.expectedReservationDetails.kind === "table"
+        ? data.expectedReservationDetails.seats
+        : bookedSeats;
+    if (bookedSeats >= paidSeats) {
+      log(
+        "Team Table paid seats are already filled at checkout; skipping post-confirmation invitee addition"
+      );
+      return;
+    }
+
     const expectedInviteesAfterAdd = [...checkoutInvitees, addedInvitee];
     const expectedCountAfterAdd = 1 + expectedInviteesAfterAdd.length;
 
