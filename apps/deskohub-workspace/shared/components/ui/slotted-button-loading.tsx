@@ -28,7 +28,10 @@ function blockKeyboardActivation(event: React.KeyboardEvent) {
 type SlotChildProps = SlottedButtonProps &
   ButtonLoadingProps & { readonly href?: string };
 
-function loadingSlotChild(children: React.ReactNode): {
+function loadingSlotChild(
+  children: React.ReactNode,
+  tabIndex?: number
+): {
   child: React.ReactNode;
   externalDie: boolean;
 } {
@@ -37,44 +40,15 @@ function loadingSlotChild(children: React.ReactNode): {
   }
 
   const child = children.props;
-  if (children.type !== "a" && child.href !== undefined) {
-    // Router links require an href. Keep their anchor presentation during
-    // loading without mounting a navigable link.
-    return {
-      externalDie: false,
-      child: (
-        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: The loading anchor keeps the original interactive link role and label.
-        // biome-ignore lint/a11y/useValidAnchor: The loading link intentionally has no destination.
-        <a
-          aria-busy="true"
-          aria-current={child["aria-current"]}
-          aria-describedby={child["aria-describedby"]}
-          aria-disabled="true"
-          aria-label={child["aria-label"]}
-          aria-labelledby={child["aria-labelledby"]}
-          className={child.className}
-          id={child.id}
-          key={children.key}
-          role={child.role ?? "link"}
-          style={child.style}
-          tabIndex={-1}
-          title={child.title}
-          onAuxClickCapture={blockActivation}
-          onClickCapture={blockActivation}
-          onKeyDownCapture={blockKeyboardActivation}
-          onPointerDownCapture={blockActivation}
-        >
-          {buttonLoadingContents(child.children)}
-        </a>
-      ),
-    };
-  }
-
+  const anchor = children.type === "a";
+  // Router links keep their destination prop and mounted anchor. The
+  // capture handlers below cancel activation before it reaches the router.
+  const link = anchor || child.href !== undefined;
   const input = children.type === "input";
   // biome-ignore lint/plugin: React uses string element types for DOM tags.
   const customComponent = typeof children.type !== "string";
   const content = child.asChild
-    ? loadingSlotChild(child.children)
+    ? loadingSlotChild(child.children, child.tabIndex ?? tabIndex)
     : {
         child:
           input || child.loading
@@ -89,10 +63,12 @@ function loadingSlotChild(children: React.ReactNode): {
       children: content.child,
       "aria-busy": true,
       "aria-disabled": true,
-      ...((children.type === "button" || input || customComponent) && {
+      ...((children.type === "button" ||
+        input ||
+        (customComponent && !link)) && {
         disabled: true,
       }),
-      ...(children.type === "a" && {
+      ...(anchor && {
         href: undefined,
         role: children.props.role ?? "link",
       }),
@@ -100,7 +76,7 @@ function loadingSlotChild(children: React.ReactNode): {
       onClickCapture: blockActivation,
       onKeyDownCapture: blockKeyboardActivation,
       onPointerDownCapture: blockActivation,
-      tabIndex: -1,
+      tabIndex: link ? (child.tabIndex ?? tabIndex ?? 0) : -1,
     }),
   };
 }
@@ -122,7 +98,7 @@ export function LoadingSlot({
   ...props
 }: React.ComponentProps<typeof Slot> & ButtonLoadingProps) {
   if (!loading) return <Slot {...props}>{children}</Slot>;
-  const state = loadingSlotChild(children);
+  const state = loadingSlotChild(children, props.tabIndex);
   return withExternalDie(
     <Slot {...props} data-button-loading="">
       {state.child}
@@ -137,7 +113,9 @@ export function withButtonLoading<Props extends SlottedButtonProps>(
   return function LoadingButton(props: Props & ButtonLoadingProps) {
     if (!props.loading) return <Primitive {...props} loading={undefined} />;
     const state = buttonLoadingProps(props);
-    const slot = props.asChild ? loadingSlotChild(props.children) : undefined;
+    const slot = props.asChild
+      ? loadingSlotChild(props.children, props.tabIndex)
+      : undefined;
     return withExternalDie(
       <Primitive
         {...props}

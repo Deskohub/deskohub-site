@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "./button";
@@ -32,6 +33,11 @@ function SlottedButtonFixture() {
         <a data-test-id="loading-anchor" href="/contact">
           Contact
         </a>
+      </Button>
+      <Button asChild loading={loading} variant="link">
+        <Link data-test-id="loading-router-link" href="#destination">
+          Contact
+        </Link>
       </Button>
       <div className="flex w-100">
         <Button asChild className="flex-1" loading={loading}>
