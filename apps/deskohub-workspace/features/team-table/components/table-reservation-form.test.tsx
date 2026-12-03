@@ -214,7 +214,7 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBeDefined();
 });
 
-test("waits for at least 2 people before requesting calendar and slot availability", async () => {
+test("loads minimum party availability immediately so date and time stay interactive with 1 person", async () => {
   const requests: { mode: string | null; seats: string | null }[] = [];
   globalThis.fetch = stubFetch(async (input) => {
     const { searchParams } = new URL(
@@ -232,26 +232,11 @@ test("waits for at least 2 people before requesting calendar and slot availabili
   });
 
   renderForm({ date, seats: 2, startTime: "", endTime: "" });
-  await act(async () => {});
-  expect(requests).toEqual([]);
-
-  const emailInput = screen.getByPlaceholderText(
-    m.officePeopleEmailLabel({}, { locale })
-  );
-  fireEvent.change(emailInput, {
-    target: { value: testEmailAddress("table-anna") },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   const start = screen.getByRole("combobox", { name: "Start time" });
   await within(start).findByRole("option", { name: "11:00 AM" });
-  expect(requests).toHaveLength(2);
+  expect(start.hasAttribute("disabled")).toBe(false);
   expect(requests).toContainEqual({ mode: null, seats: "2" });
   expect(requests).toContainEqual({ mode: "table-slots", seats: "2" });
-  expect(
-    screen.queryByText(
-      m.reservationTableRestoredSizeUnavailable({}, { locale })
-    )
-  ).toBeNull();
 });
 
 test("shows the appropriate degraded state without booking fields", () => {
