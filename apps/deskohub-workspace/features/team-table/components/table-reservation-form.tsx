@@ -182,12 +182,15 @@ export function TableReservationForm({
   const { date, startTime, endTime } = selection;
   const maxCapacity = getMaximumTeamTableCapacity(capacities);
   const seats = getOfficePeopleSeats(people);
-  const effectiveSelection = { ...selection, seats };
+  const hasCapacity = maxCapacity >= tableMinimumSeats;
+  const querySeats = hasCapacity
+    ? Math.max(tableMinimumSeats, Math.min(seats, maxCapacity))
+    : 0;
+  const effectiveSelection = { ...selection, seats: querySeats };
   useReservationSelectionUrl(tableSelectionLink, effectiveSelection);
 
-  const hasValidPartySize = seats >= tableMinimumSeats && seats <= maxCapacity;
-  const calendarQuery = hasValidPartySize
-    ? getTableAvailabilityQuery({ today, seats })
+  const calendarQuery = hasCapacity
+    ? getTableAvailabilityQuery({ today, seats: querySeats })
     : undefined;
   const calendar = useReservationAvailability(calendarQuery, {
     initialAvailability,
@@ -196,7 +199,7 @@ export function TableReservationForm({
   const unavailableDates = new Set(calendar.availability?.unavailableDates);
   const dateUnavailable = unavailableDates.has(date);
   const slotsQuery =
-    !hasValidPartySize || dateUnavailable
+    !hasCapacity || dateUnavailable
       ? undefined
       : Option.getOrUndefined(getTableSlotsQuery(effectiveSelection));
   const slots = useQuery(
@@ -227,7 +230,7 @@ export function TableReservationForm({
       : undefined,
   });
 
-  const request = hasValidPartySize
+  const request = hasCapacity
     ? getTableBookingPriceRequest(effectiveSelection, {
         locale,
         submittedCode,
@@ -356,7 +359,7 @@ export function TableReservationForm({
                 </ReservationFormLabel>
                 <ReservationFormDateInput
                   {...field}
-                  disabled={!hasValidPartySize}
+                  disabled={!hasCapacity}
                   label={m.reservationDateLabel({}, { locale })}
                   locale={locale}
                   maximum={
