@@ -164,7 +164,7 @@ test("offers live starts and only the ends for the selected start, and reprices 
     );
     expect(submit?.disabled).toBe(true);
     expect(submit?.getAttribute("aria-busy")).toBe("true");
-    expect(submit?.querySelector("span[aria-hidden] svg")).toBeTruthy();
+    expect(submit?.hasAttribute("data-button-loading")).toBe(true);
   });
 
   const start = screen.getByRole("combobox", { name: "Start time" });

@@ -3,7 +3,8 @@
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
-import { type ButtonLoadingProps, withButtonLoading } from "./button-loading";
+import type { ButtonLoadingProps } from "./button-loading";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const Tabs = TabsPrimitive.Root;
 const TabButton = withButtonLoading(TabsPrimitive.Trigger);

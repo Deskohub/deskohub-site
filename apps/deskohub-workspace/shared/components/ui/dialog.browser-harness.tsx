@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { Button } from "./button";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +27,26 @@ createRoot(root).render(
         <DialogDescription>Choose a reservation option.</DialogDescription>
       </DialogContent>
     </Dialog>
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button data-test-id="idle-trigger" size="sm">
+          Rename
+        </Button>
+      </DialogTrigger>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger asChild loading>
+        <Button data-test-id="loading-trigger" size="sm">
+          Rename
+        </Button>
+      </DialogTrigger>
+    </Dialog>
+    <details>
+      <Button asChild loading size="sm">
+        <summary>Reconcile access</summary>
+      </Button>
+      <p>Access details</p>
+    </details>
     <Sheet>
       <SheetTrigger>Open sheet</SheetTrigger>
       <SheetContent locale="en-US">

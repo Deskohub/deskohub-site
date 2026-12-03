@@ -144,3 +144,42 @@ test.skipIf(!chromiumAvailable)(
     });
   }
 );
+
+test.skipIf(!chromiumAvailable)(
+  "a busy composed trigger keeps its size and a busy summary stays closed",
+  async () => {
+    await withPage(async (page) => {
+      const idle = page.locator("[data-test-id=idle-trigger]");
+      const loading = page.locator("[data-test-id=loading-trigger]");
+      await expectInBrowser(loading).toBeDisabled();
+      await expectInBrowser(loading).toHaveAttribute("aria-haspopup", "dialog");
+      const idleBox = await idle.boundingBox();
+      const loadingBox = await loading.boundingBox();
+      expect(idleBox).not.toBeNull();
+      expect(loadingBox).not.toBeNull();
+      expect(loadingBox?.width).toBe(idleBox?.width);
+      expect(loadingBox?.height).toBe(idleBox?.height);
+
+      const visualState = await loading.evaluate((button) => {
+        const spinner = getComputedStyle(button, "::after");
+        return {
+          textColor: getComputedStyle(button).webkitTextFillColor,
+          spinner: spinner.maskImage,
+          top: Number.parseFloat(spinner.top),
+          left: Number.parseFloat(spinner.left),
+          translate: spinner.translate,
+        };
+      });
+      expect(visualState.textColor).toBe("rgba(0, 0, 0, 0)");
+      expect(visualState.spinner).not.toBe("none");
+      expect(visualState.top).toBeCloseTo((loadingBox?.height ?? 0) / 2, 1);
+      expect(visualState.left).toBeCloseTo((loadingBox?.width ?? 0) / 2, 1);
+      expect(visualState.translate).toBe("-50% -50%");
+
+      await page.locator("summary[data-button-loading]").click({ force: true });
+      await expectInBrowser(page.locator("details")).not.toHaveAttribute(
+        "open"
+      );
+    });
+  }
+);

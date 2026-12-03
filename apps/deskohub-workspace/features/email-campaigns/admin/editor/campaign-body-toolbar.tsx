@@ -491,12 +491,14 @@ function ToolbarToggle({
   children,
   disabled,
   label,
+  loading,
   onPressedChange,
   pressed,
 }: {
   readonly children: ReactNode;
   readonly disabled: boolean;
   readonly label: string;
+  readonly loading?: boolean;
   readonly onPressedChange: () => void;
   readonly pressed: boolean;
 }) {
@@ -505,6 +507,7 @@ function ToolbarToggle({
       <Toggle
         aria-label={label}
         disabled={disabled}
+        loading={loading}
         onPressedChange={onPressedChange}
         pressed={pressed}
       >

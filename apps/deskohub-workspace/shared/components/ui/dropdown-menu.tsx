@@ -4,11 +4,8 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check } from "lucide-react";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
-import {
-  type ButtonLoadingProps,
-  NativeButton,
-  withButtonLoading,
-} from "./button-loading";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
 const DropdownMenuTrigger = withButtonLoading(DropdownMenuPrimitive.Trigger);

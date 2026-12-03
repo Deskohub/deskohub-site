@@ -3,7 +3,7 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
-import { withButtonLoading } from "./button-loading";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const Popover = PopoverPrimitive.Root;
 const PopoverTrigger = withButtonLoading(PopoverPrimitive.Trigger);

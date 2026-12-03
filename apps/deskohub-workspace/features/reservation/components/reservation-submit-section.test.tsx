@@ -113,7 +113,7 @@ describe("ReservationSubmitSection", () => {
     expect(messages()).toEqual([{ live: "polite", role: null, text: "Taken" }]);
     expect(button.disabled).toBe(true);
     expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(button.querySelector("span[aria-hidden] svg")).not.toBeNull();
+    expect(button.hasAttribute("data-button-loading")).toBe(true);
   });
 
   test("offers a retry for a failed price", () => {

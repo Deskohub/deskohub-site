@@ -1,13 +1,9 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
 import type * as React from "react";
-import { isValidElement } from "react";
 import { cn } from "@/shared/utils";
-import {
-  type ButtonLoadingProps,
-  LoadingSlottedButton,
-  NativeButton,
-} from "./button-loading";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
+import { LoadingSlot } from "./slotted-button-loading";
 
 /**
  * Colours each variant accepts. A primary tone sets the fill, its hover and
@@ -392,32 +388,17 @@ function Button<AsChild extends boolean = false>({
   });
 
   if (asChild) {
-    if (loading) {
-      return (
-        <LoadingSlottedButton
-          {...props}
-          className={cn(styles, className)}
-          fallbackRole={
-            isValidElement(children) &&
-            (children.type === "summary" || children.type === "button")
-              ? "button"
-              : "link"
-          }
-        >
-          {children}
-        </LoadingSlottedButton>
-      );
-    }
-
+    const SlottedButton = loading ? LoadingSlot : Slot;
     return (
-      <Slot
+      <SlottedButton
         aria-busy={ariaBusy}
         className={cn(styles, className)}
         ref={ref}
+        {...{ disabled }}
         {...props}
       >
         {children}
-      </Slot>
+      </SlottedButton>
     );
   }
 

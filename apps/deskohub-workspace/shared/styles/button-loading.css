@@ -1,0 +1,36 @@
+@layer components {
+  [data-button-loading] {
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+  }
+
+  [data-button-loading] > * {
+    opacity: 0;
+  }
+
+  [data-button-loading]::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 1rem;
+    height: 1rem;
+    translate: -50% -50%;
+    background: currentColor;
+    /* Lucide LoaderCircle, masked so it follows the button's foreground color. */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21 12a9 9 0 1 1-6.219-8.56' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    pointer-events: none;
+    content: "";
+  }
+
+  @keyframes button-loading-spin {
+    to {
+      rotate: 360deg;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-button-loading]::after {
+      animation: button-loading-spin 1s linear infinite;
+    }
+  }
+}

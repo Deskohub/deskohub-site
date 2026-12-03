@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import type * as React from "react";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
-import { withButtonLoading } from "./button-loading";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = withButtonLoading(DialogPrimitive.Trigger);
