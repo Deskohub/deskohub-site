@@ -647,7 +647,6 @@
   "reservationPrivacyNote": "Chúng tôi dùng thông tin của bạn để xử lý đặt chỗ, gửi xác nhận và phòng chống lạm dụng. Xem thêm trong <privacyPolicy>Chính sách bảo vệ dữ liệu cá nhân</privacyPolicy>.",
   "reservationMarketingConsent": "Gửi cho tôi email về tin tức, sự kiện và ưu đãi của Deskohub Workspace. Có thể hủy đăng ký bất cứ lúc nào. Xem chi tiết trong tài liệu <marketingConsent>Đồng ý nhận thông tin tiếp thị</marketingConsent>.",
   "reservationSuccessMessage": "Yêu cầu đặt chỗ đã được gửi. Chúng tôi sẽ sớm xác nhận bước tiếp theo.",
-  "reservationAdvertisedPriceLoading": "Đang cập nhật giá cho lựa chọn của bạn...",
   "reservationAdvertisedPriceError": "Không thể tải giá hiện tại. Hãy thử lại trước khi tiếp tục.",
   "reservationAdvertisedPriceRetry": "Thử lại",
   "reservationAlreadyPaidMessage": "Đã có một đặt chỗ được thanh toán với thông tin này. Hãy thay đổi thông tin đặt chỗ hoặc liên hệ với chúng tôi.",

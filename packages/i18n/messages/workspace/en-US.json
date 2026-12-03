@@ -650,7 +650,6 @@
   "reservationPrivacyNote": "We use your details to process your reservation, send confirmation, and prevent abuse. Learn more in our <privacyPolicy>Privacy Policy</privacyPolicy>.",
   "reservationMarketingConsent": "Email me news, events and offers from Deskohub Workspace. Unsubscribe anytime. Read the <marketingConsent>Marketing Communications Consent</marketingConsent>.",
   "reservationSuccessMessage": "Your reservation request has been sent. We will confirm the next step soon.",
-  "reservationAdvertisedPriceLoading": "Updating the price for your selection...",
   "reservationAdvertisedPriceError": "The current price could not be loaded. Try again before continuing.",
   "reservationAdvertisedPriceRetry": "Try again",
   "reservationAlreadyPaidMessage": "A paid reservation already exists for these details. Change the reservation details or contact us if you need help.",

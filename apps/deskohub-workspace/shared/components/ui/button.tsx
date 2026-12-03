@@ -1,5 +1,6 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
+import { Loader2 } from "lucide-react";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
 
@@ -322,8 +323,7 @@ function buttonClassNames({
 
 /**
  * `AsChild` is `true` when the Button styles its child element (usually a
- * link). `pending` relies on the native `disabled` state, which links don't
- * have, so only a rendered `<button>` can be pending.
+ * link). Loading and pending states rely on the native button’s disabled state.
  */
 type ButtonProps<AsChild extends boolean = false> = Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
@@ -332,6 +332,8 @@ type ButtonProps<AsChild extends boolean = false> = Omit<
   ButtonStyleOptions & {
     /** Renders the child element (usually a link) with the Button's styling. */
     readonly asChild?: AsChild;
+    /** Disables the button and replaces its visible contents with a spinner. */
+    readonly loading?: [AsChild] extends [false] ? boolean : never;
     /**
      * Marks an action in progress: disables the button and sets `aria-busy`.
      * Callers keep their own pending label.
@@ -360,9 +362,11 @@ type ButtonProps<AsChild extends boolean = false> = Omit<
 function Button<AsChild extends boolean = false>({
   asChild,
   caps,
+  children,
   className,
   disabled,
   fullWidth,
+  loading,
   pending,
   ref,
   shape,
@@ -370,21 +374,40 @@ function Button<AsChild extends boolean = false>({
   tone,
   variant,
   wrap,
+  "aria-busy": ariaBusy,
   ...props
 }: ButtonProps<AsChild>) {
   const Comp = asChild ? Slot : "button";
+  const busy = loading || pending;
 
   return (
     <Comp
-      aria-busy={pending || undefined}
+      aria-busy={busy || ariaBusy}
       className={cn(
         buttonClassNames({ caps, fullWidth, shape, size, tone, variant, wrap }),
+        loading && "relative",
         className
       )}
-      disabled={disabled || pending}
+      disabled={disabled || busy}
       ref={ref}
       {...props}
-    />
+    >
+      {loading ? (
+        <>
+          <span className="flex min-w-0 [align-items:inherit] [flex-direction:inherit] [gap:inherit] [justify-content:inherit] opacity-0">
+            {children}
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 grid place-items-center"
+          >
+            <Loader2 className="size-4 motion-safe:animate-spin" />
+          </span>
+        </>
+      ) : (
+        children
+      )}
+    </Comp>
   );
 }
 

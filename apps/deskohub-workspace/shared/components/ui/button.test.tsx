@@ -35,6 +35,28 @@ test("prevents another activation until the pending action finishes", () => {
   expect(activations).toBe(1);
 });
 
+test("loading hides the contents while preserving the name and preventing activation", () => {
+  const onClick = () => {
+    throw new Error("A loading button must not receive clicks");
+  };
+  const label = "Save";
+  const { getByRole } = render(
+    <Button loading onClick={onClick}>
+      <svg aria-hidden="true" />
+      {label}
+    </Button>
+  );
+  const button = getByRole("button", { name: label });
+  const contents = button.querySelector(".opacity-0");
+
+  expect(contents?.textContent).toBe(label);
+  expect(contents?.querySelector("svg")).not.toBeNull();
+  expect(button.querySelector("span[aria-hidden] svg")).not.toBeNull();
+  expect(button).toHaveProperty("disabled", true);
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  fireEvent.click(button);
+});
+
 test("asChild keeps the link's destination and native semantics", () => {
   const view = render(
     <Button asChild variant="secondary">

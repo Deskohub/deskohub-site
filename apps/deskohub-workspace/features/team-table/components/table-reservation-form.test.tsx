@@ -158,6 +158,15 @@ test("offers live starts and only the ends for the selected start, and reprices 
     testEmailAddress("table-c"),
   ]);
 
+  await waitFor(() => {
+    const submit = document.querySelector<HTMLButtonElement>(
+      "[data-reservation-price-loading='true']"
+    );
+    expect(submit?.disabled).toBe(true);
+    expect(submit?.getAttribute("aria-busy")).toBe("true");
+    expect(submit?.querySelector("span[aria-hidden] svg")).toBeTruthy();
+  });
+
   const start = screen.getByRole("combobox", { name: "Start time" });
   const end = screen.getByRole("combobox", { name: "End time" });
   await waitFor(() => {

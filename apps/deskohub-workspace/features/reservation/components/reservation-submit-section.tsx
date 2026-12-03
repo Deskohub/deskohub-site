@@ -45,6 +45,7 @@ export function ReservationSubmitSection({
         data-reservation-unavailable={Boolean(unavailableMessage)}
         disabled={disabled}
         id={continues ? "reservation-continue" : "reservation-submit"}
+        loading={isPriceLoading && !submissionError}
         pending={pending}
         type="submit"
       >
@@ -53,7 +54,6 @@ export function ReservationSubmitSection({
       </Button>
 
       <ReservationSubmitStatus
-        isPriceLoading={isPriceLoading}
         locale={locale}
         onRetryPrice={onRetryPrice}
         priceError={priceError}
@@ -70,7 +70,6 @@ export function ReservationSubmitSection({
  * replaces the availability and price states.
  */
 function ReservationSubmitStatus({
-  isPriceLoading,
   locale,
   onRetryPrice,
   priceError,
@@ -79,7 +78,11 @@ function ReservationSubmitStatus({
   unavailableMessage,
 }: Omit<
   ReservationSubmitSectionProps,
-  "continues" | "disabled" | "isAvailabilityLoading" | "pending"
+  | "continues"
+  | "disabled"
+  | "isAvailabilityLoading"
+  | "isPriceLoading"
+  | "pending"
 >) {
   if (submissionError) {
     return <ReservationError role="alert">{submissionError}</ReservationError>;
@@ -89,11 +92,6 @@ function ReservationSubmitStatus({
     <>
       {unavailableMessage && (
         <ReservationError>{unavailableMessage}</ReservationError>
-      )}
-      {isPriceLoading && (
-        <ReservationLoadingMessage>
-          {m.reservationAdvertisedPriceLoading({}, { locale })}
-        </ReservationLoadingMessage>
       )}
       {priceError && (
         <div
@@ -139,18 +137,6 @@ function ReservationError({
         className="mt-0.5 size-4 shrink-0 text-burned-orange"
       />
       <span>{children}</span>
-    </p>
-  );
-}
-
-function ReservationLoadingMessage({
-  children,
-}: {
-  readonly children: string;
-}) {
-  return (
-    <p aria-live="polite" className="text-sm leading-6 text-navy-blue/62">
-      {children}
     </p>
   );
 }

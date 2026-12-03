@@ -103,21 +103,17 @@ describe("ReservationSubmitSection", () => {
     });
   });
 
-  test("announces the unavailable selection and price loading without showing availability loading copy", () => {
-    const { messages } = renderSection({
+  test("shows price loading inside the button and preserves the unavailable message", () => {
+    const { button, messages } = renderSection({
       isAvailabilityLoading: true,
       isPriceLoading: true,
       unavailableMessage: "Taken",
     });
 
-    expect(messages()).toEqual([
-      { live: "polite", role: null, text: "Taken" },
-      {
-        live: "polite",
-        role: null,
-        text: m.reservationAdvertisedPriceLoading({}, en),
-      },
-    ]);
+    expect(messages()).toEqual([{ live: "polite", role: null, text: "Taken" }]);
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.querySelector("span[aria-hidden] svg")).not.toBeNull();
   });
 
   test("offers a retry for a failed price", () => {

@@ -656,7 +656,6 @@
   "reservationPrivacyNote": "Ваші дані ми використаємо, щоб обробити бронювання, надіслати підтвердження й захистити від зловживань. Докладніше — у <privacyPolicy>Політиці конфіденційності</privacyPolicy>.",
   "reservationMarketingConsent": "Надсилайте мені електронною поштою новини, події та пропозиції Deskohub Workspace. Відписатися можна будь-коли. Докладніше — у документі <marketingConsent>Згода на маркетингові повідомлення</marketingConsent>.",
   "reservationSuccessMessage": "Запит на бронювання надіслано. Невдовзі ми підтвердимо наступний крок.",
-  "reservationAdvertisedPriceLoading": "Оновлюємо ціну для вашого вибору…",
   "reservationAdvertisedPriceError": "Не вдалося завантажити актуальну ціну. Спробуйте ще раз, перш ніж продовжити.",
   "reservationAdvertisedPriceRetry": "Спробувати ще раз",
   "reservationAlreadyPaidMessage": "Для цих даних уже існує оплачене бронювання. Змініть дані бронювання або звʼяжіться з нами.",

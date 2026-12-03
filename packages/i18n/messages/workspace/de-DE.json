@@ -650,7 +650,6 @@
   "reservationPrivacyNote": "Deine Daten verwenden wir, um die Reservierung abzuwickeln, dir die Bestätigung zu schicken und Missbrauch zu verhindern. Mehr dazu findest du in der <privacyPolicy>Datenschutzerklärung</privacyPolicy>.",
   "reservationMarketingConsent": "Schickt mir Neuigkeiten, Veranstaltungen und Angebote von Deskohub Workspace per E-Mail. Abmelden kann ich mich jederzeit. Details findest du im Dokument <marketingConsent>Einwilligung in Marketingkommunikation</marketingConsent>.",
   "reservationSuccessMessage": "Deine Reservierungsanfrage wurde gesendet. Den nächsten Schritt bestätigen wir dir bald.",
-  "reservationAdvertisedPriceLoading": "Wir aktualisieren den Preis für deine Auswahl …",
   "reservationAdvertisedPriceError": "Der aktuelle Preis konnte nicht geladen werden. Versuch es noch einmal, bevor du fortfährst.",
   "reservationAdvertisedPriceRetry": "Erneut versuchen",
   "reservationAlreadyPaidMessage": "Für diese Angaben gibt es schon eine bezahlte Reservierung. Ändere bitte die Reservierungsdaten oder kontaktiere uns.",
