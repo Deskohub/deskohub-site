@@ -20,6 +20,7 @@ beforeAll(async () => {
     Bun.build({
       entrypoints: [join(import.meta.dir, "dialog.browser-harness.tsx")],
       target: "browser",
+      define: { "process.env": JSON.stringify({ NODE_ENV: "production" }) },
     }),
     compileWorkspaceAppStyles(),
   ]);
@@ -183,6 +184,7 @@ test.skipIf(!chromiumAvailable)(
       await expectInBrowser(die).toBeVisible();
       const dieBox = await die.boundingBox();
       if (!(dieBox && loadingBox)) throw new Error("Missing loading indicator");
+      expect(dieBox.height).toBeCloseTo(loadingBox.height * 0.7, 1);
       expect(dieBox.x + dieBox.width / 2).toBeCloseTo(
         loadingBox.x + loadingBox.width / 2,
         1
@@ -298,30 +300,51 @@ test.skipIf(!chromiumAvailable)(
 );
 
 test.skipIf(!chromiumAvailable)(
-  "a slotted plain link stays mounted across loading transitions",
+  "focused slotted links stay mounted and block activation while loading",
   async () => {
-    await withPage(async (page) => {
-      const link = page.locator("[data-test-id=loading-anchor]");
-      const original = await link.elementHandle();
-      if (!original) throw new Error("Missing slotted link");
-      const toggle = page.getByRole("button", {
-        name: "Toggle slotted controls",
+    for (const id of ["loading-anchor", "loading-router-link"]) {
+      await withPage(async (page) => {
+        const link = page.locator(`[data-test-id=${id}]`);
+        const toggle = page.getByRole("button", {
+          name: "Toggle slotted controls",
+        });
+        await link.focus();
+        const original = await link.elementHandle();
+        if (!original) throw new Error("Missing slotted link");
+        // Resolve loading without moving focus to the fixture toggle.
+        await toggle.evaluate((button) => button.click());
+        await expectInBrowser(link).toHaveAttribute("aria-disabled", "true");
+        await expectInBrowser(link).toHaveAttribute("aria-busy", "true");
+        await expectInBrowser(link).toBeFocused();
+        await page.keyboard.press("Enter");
+        for (const event of [
+          newEvent("click"),
+          newEvent("click", { ctrlKey: true }),
+          newEvent("auxclick", { button: 1 }),
+        ]) {
+          expect(
+            await link.evaluate(
+              (anchor, { type, init }) =>
+                anchor.dispatchEvent(new MouseEvent(type, init)),
+              event
+            )
+          ).toBe(false);
+        }
+        expect(page.url()).toBe("about:blank");
+        await toggle.evaluate((button) => button.click());
+        await expectInBrowser(link).not.toHaveAttribute("aria-busy");
+        await expectInBrowser(link).toBeFocused();
+        expect(
+          await original.evaluate((anchor) => anchor === document.activeElement)
+        ).toBe(true);
       });
-
-      await toggle.click();
-      await expectInBrowser(link).not.toHaveAttribute("href");
-      await expectInBrowser(link).toHaveAttribute("aria-disabled", "true");
-      expect(await original.evaluate((anchor) => anchor.isConnected)).toBe(
-        true
-      );
-      await toggle.click();
-      await expectInBrowser(link).toHaveAttribute("href", "/contact");
-      expect(await original.evaluate((anchor) => anchor.isConnected)).toBe(
-        true
-      );
-    });
+    }
   }
 );
+
+function newEvent(type: string, init?: MouseEventInit) {
+  return { type, init: { bubbles: true, cancelable: true, ...init } };
+}
 
 test.skipIf(!chromiumAvailable)(
   "a loading die stays still with reduced motion and animates when allowed",

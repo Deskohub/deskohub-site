@@ -99,7 +99,7 @@ test("loading prevents navigation while keeping the styled link's name", () => {
   );
 });
 
-test("removes a router link destination while loading and restores it when idle", () => {
+test("keeps the router link mounted and blocks activation while loading", () => {
   const href = "/en-US/contact";
   const name = "Contact";
   const renderButton = (loading: boolean) => (
@@ -109,14 +109,21 @@ test("removes a router link destination while loading and restores it when idle"
   );
   const view = render(renderButton(true));
   const busy = view.getByRole("link", { name });
-  expect(busy.hasAttribute("href")).toBe(false);
+  expect(busy.getAttribute("href")).toBe(href);
+  expect(fireEvent.click(busy, { ctrlKey: true })).toBe(false);
+  expect(
+    fireEvent(
+      busy,
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })
+    )
+  ).toBe(false);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(fireEvent.keyDown(busy, { key: "Tab" })).toBe(true);
   expect(fireEvent.keyDown(busy, { key: "Tab", shiftKey: true })).toBe(true);
   expect(fireEvent.keyDown(busy, { key: "Enter" })).toBe(false);
 
   view.rerender(renderButton(false));
-  expect(view.getByRole("link", { name }).getAttribute("href")).toBe(href);
+  expect(view.getByRole("link", { name })).toBe(busy);
 });
 
 test("preserves native disabling when a button is slotted", () => {
