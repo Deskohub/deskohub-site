@@ -1,5 +1,6 @@
 @layer components {
   [data-button-loading] {
+    position: relative;
     -webkit-text-fill-color: transparent;
     text-shadow: none;
   }

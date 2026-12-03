@@ -1,5 +1,4 @@
 import type * as React from "react";
-import { cn } from "@/shared/utils";
 
 export type ButtonLoadingProps = { readonly loading?: boolean };
 
@@ -16,7 +15,7 @@ export function buttonLoadingProps({
   >) {
   return {
     "aria-busy": loading || busy,
-    className: loading ? cn("relative", className) : className,
+    className,
     disabled: loading || disabled,
     ...(loading && { "data-button-loading": "" }),
     children,
