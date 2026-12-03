@@ -189,3 +189,42 @@ test("only a native Button accepts a pending prop", () => {
   expectTypeOf<ButtonProps<true>["pending"]>().toEqualTypeOf<undefined>();
   expectTypeOf<ButtonProps["pending"]>().toEqualTypeOf<boolean | undefined>();
 });
+
+test("keeps a nested slotted link inert and places the die inside it", () => {
+  const { getByRole } = render(
+    <Dialog>
+      <DialogTrigger asChild loading>
+        <Button asChild>
+          <a
+            href="/contact"
+            onClick={() => {
+              throw new Error("Link activated");
+            }}
+          >
+            Contact
+          </a>
+        </Button>
+      </DialogTrigger>
+    </Dialog>
+  );
+
+  const link = getByRole("link");
+  expect(link.hasAttribute("href")).toBe(false);
+  expect(link.getAttribute("aria-disabled")).toBe("true");
+  expect(link.querySelector("[data-button-loading-die]")).not.toBeNull();
+  fireEvent.click(link);
+});
+
+test("disables a slotted input and renders the die beside it", () => {
+  const { getByRole } = render(
+    <Button asChild loading>
+      <input type="button" value="Save" />
+    </Button>
+  );
+
+  const input = getByRole("button", { name: "Save" });
+  expect(input.hasAttribute("disabled")).toBe(true);
+  expect(
+    input.parentElement?.querySelector("[data-button-loading-die]")
+  ).not.toBeNull();
+});
