@@ -37,4 +37,21 @@
     pointer-events: none;
     visibility: hidden;
   }
+
+  @supports (anchor-scope: --loading-input) and (position-area: center) {
+    [data-button-loading-input] {
+      anchor-scope: --loading-input;
+    }
+
+    [data-button-loading-input] > input {
+      anchor-name: --loading-input;
+    }
+
+    [data-button-loading-input] > [data-button-loading-die] {
+      inset: auto;
+      position-anchor: --loading-input;
+      position-area: center;
+      place-self: center;
+    }
+  }
 }

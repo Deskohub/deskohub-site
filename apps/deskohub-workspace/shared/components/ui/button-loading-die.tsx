@@ -47,6 +47,9 @@ function useLoadingDieMotion() {
 
 function alignInputOverlay(input: Element, die: SVGSVGElement) {
   // The input remains the flex or grid item. Only the decorative SVG moves.
+  const anchored =
+    CSS.supports("anchor-scope", "--loading-input") &&
+    CSS.supports("position-area", "center");
   let x = 0;
   let y = 0;
   const align = () => {
@@ -57,13 +60,15 @@ function alignInputOverlay(input: Element, die: SVGSVGElement) {
       return;
     }
 
-    const metrics = getComputedStyle(die);
-    const scaleX = icon.width / Number.parseFloat(metrics.width);
-    const scaleY = icon.height / Number.parseFloat(metrics.height);
-    x += (field.x - icon.x + (field.width - icon.width) / 2) / scaleX;
-    y += (field.y - icon.y + (field.height - icon.height) / 2) / scaleY;
+    if (!anchored) {
+      const metrics = getComputedStyle(die);
+      const scaleX = icon.width / Number.parseFloat(metrics.width);
+      const scaleY = icon.height / Number.parseFloat(metrics.height);
+      x += (field.x - icon.x + (field.width - icon.width) / 2) / scaleX;
+      y += (field.y - icon.y + (field.height - icon.height) / 2) / scaleY;
+      die.style.translate = `${x}px ${y}px`;
+    }
     const style = getComputedStyle(input);
-    die.style.translate = `${x}px ${y}px`;
     die.style.color = style.color;
     die.style.zIndex = style.zIndex === "auto" ? "0" : style.zIndex;
     die.style.visibility = "visible";
@@ -74,11 +79,32 @@ function alignInputOverlay(input: Element, die: SVGSVGElement) {
   if (input.parentElement?.parentElement) {
     observer.observe(input.parentElement.parentElement);
   }
+  // Legacy browsers need a realignment when content moves the input
+  // without changing its size, such as a disclosure opening above it.
+  const layoutObserver = anchored
+    ? undefined
+    : new MutationObserver((records) => {
+        if (
+          records.some(
+            ({ target }) =>
+              target instanceof Element &&
+              !target.closest("[data-button-loading-die]")
+          )
+        ) {
+          align();
+        }
+      });
+  layoutObserver?.observe(document.body, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+  });
   window.addEventListener("resize", align);
   window.addEventListener("scroll", align, true);
   align();
   return () => {
     observer.disconnect();
+    layoutObserver?.disconnect();
     window.removeEventListener("resize", align);
     window.removeEventListener("scroll", align, true);
   };

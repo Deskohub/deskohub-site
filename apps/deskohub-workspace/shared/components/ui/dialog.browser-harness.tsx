@@ -24,6 +24,10 @@ function SlottedButtonFixture() {
       <button type="button" onClick={() => setLoading(!loading)}>
         Toggle slotted controls
       </button>
+      <details>
+        <summary>Show extra content</summary>
+        <div className="h-6" />
+      </details>
       <Button asChild loading={loading}>
         <a data-test-id="loading-anchor" href="/contact">
           Contact

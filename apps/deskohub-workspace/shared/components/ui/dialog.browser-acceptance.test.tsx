@@ -267,23 +267,31 @@ test.skipIf(!chromiumAvailable)(
           .getByRole("button", { name: "Toggle slotted controls" })
           .click();
         const dies = page.locator("[data-button-loading-input] svg");
-        for (const [index, idleWidth] of idle.entries()) {
-          await expectInBrowser(inputs.nth(index)).toBeDisabled();
-          await expectInBrowser(dies.nth(index)).toBeVisible();
-          const control = await inputs.nth(index).boundingBox();
-          const die = await dies.nth(index).boundingBox();
-          if (!(control && die))
-            throw new Error("Missing input or loading die");
-          expect(control.width).toBeCloseTo(idleWidth, 1);
-          expect(die.x + die.width / 2).toBeCloseTo(
-            control.x + control.width / 2,
-            1
-          );
-          expect(die.y + die.height / 2).toBeCloseTo(
-            control.y + control.height / 2,
-            1
-          );
-        }
+        const expectCenteredDies = async () => {
+          for (const [index, idleWidth] of idle.entries()) {
+            await expectInBrowser(inputs.nth(index)).toBeDisabled();
+            await expectInBrowser(dies.nth(index)).toBeVisible();
+            await expectInBrowser
+              .poll(async () => {
+                const control = await inputs.nth(index).boundingBox();
+                const die = await dies.nth(index).boundingBox();
+                if (!(control && die))
+                  throw new Error("Missing input or loading die");
+                expect(control.width).toBeCloseTo(idleWidth, 1);
+                return Math.hypot(
+                  die.x + die.width / 2 - control.x - control.width / 2,
+                  die.y + die.height / 2 - control.y - control.height / 2
+                );
+              })
+              .toBeLessThan(1);
+          }
+        };
+        await expectCenteredDies();
+        const firstInput = await inputs.first().boundingBox();
+        await page.locator("section details > summary").click();
+        const movedInput = await inputs.first().boundingBox();
+        expect(movedInput?.y).toBeGreaterThan(firstInput?.y ?? 0);
+        await expectCenteredDies();
       });
     }
   }
