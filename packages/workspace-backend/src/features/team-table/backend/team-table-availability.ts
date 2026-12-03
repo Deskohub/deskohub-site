@@ -50,10 +50,14 @@ const slotTime = (minutes: number) => {
   return localTimeSchema.make(`${hours}:${mins}`);
 };
 
-const daySlotTimes: readonly LocalTime[] = Array.from(
-  { length: slotsPerDay },
-  (_, index) => slotTime(index * tableReservationSlotMinutes)
-);
+let cachedDaySlotTimes: readonly LocalTime[] | undefined;
+
+const getDaySlotTimes = (): readonly LocalTime[] => {
+  cachedDaySlotTimes ??= Array.from({ length: slotsPerDay }, (_, index) =>
+    slotTime(index * tableReservationSlotMinutes)
+  );
+  return cachedDaySlotTimes;
+};
 
 const resolveDaySlots = (date: Temporal.PlainDate) =>
   Array.from({ length: slotsPerDay }, (_, index) => {
@@ -151,6 +155,7 @@ export const evaluateTeamTableDay = (
     ? cutoff.hour * 60 + cutoff.minute
     : dayMinutes;
   const lastSlotIndex = Math.floor(lastMinute / tableReservationSlotMinutes);
+  const daySlotTimes = getDaySlotTimes();
   const dateSlots = resolveDaySlots(date);
   const nextDateSlots = usableUntil ? undefined : resolveDaySlots(nextDate);
   const nextDateOccupied = inventory.fullyOccupiedDates.has(
