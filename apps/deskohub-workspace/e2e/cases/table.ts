@@ -120,9 +120,17 @@ export const prepareTableE2E = (
       "assign Team Table checkout slots",
       () => {
         assert(slot && urlStateSlot, "Team Table checkout slots missing");
+        const fittingTableCount = Object.entries(
+          inventory.tableCountBySeats
+        ).reduce(
+          (sum, [capacity, count]) =>
+            Number(capacity) >= workspaceE2ETableMinimumSeats
+              ? sum + count
+              : sum,
+          0
+        );
         return {
-          exclusiveForSingleTable:
-            (inventory.tableCountBySeats[seats] ?? 0) === 1,
+          exclusiveForSingleTable: fittingTableCount === 1,
           slot,
           urlStateSlot,
         };
@@ -240,7 +248,10 @@ const assertTablePayPage = (
     const table = yield* getTableSlot(data);
     const expectedTexts = [
       m.reservationTableBookingLine({}, { locale: data.locale }),
-      formatMoney(getTableBaseAmount(table.seats), data.locale),
+      formatMoney(
+        getTableBaseAmount(1 + table.checkoutInvitees.length),
+        data.locale
+      ),
     ].map((text) => normalizeBrowserText(text));
 
     yield* waitForPageText({
@@ -262,7 +273,11 @@ const assertHeldTableSlotUnavailable = (
   Effect.gen(function* () {
     const table = yield* getTableSlot(data);
     yield* pollUntil(
-      loadTableSlots(config, table.date, table.seats).pipe(
+      loadTableSlots(
+        config,
+        table.date,
+        1 + table.checkoutInvitees.length
+      ).pipe(
         Effect.map((availability) => {
           const entry = availability.availableEndsByStart.find(
             (candidate) => candidate.startTime === table.startTime
@@ -300,6 +315,18 @@ const assertTeamTablePostFulfillment = ({
   readonly runStep: WorkspaceE2EStepRunner;
 }): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
+    const bookedSeats = 1 + checkoutInvitees.length;
+    const paidSeats =
+      data.expectedReservationDetails.kind === "table"
+        ? (data.expectedReservationDetails.seats ?? bookedSeats)
+        : bookedSeats;
+    if (bookedSeats >= paidSeats) {
+      log(
+        "Team Table paid seats are already filled at checkout; skipping post-confirmation invitee addition"
+      );
+      return;
+    }
+
     const expectedInviteesAfterAdd = [...checkoutInvitees, addedInvitee];
     const expectedCountAfterAdd = 1 + expectedInviteesAfterAdd.length;
 

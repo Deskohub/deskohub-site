@@ -521,7 +521,7 @@ test("selects disjoint Team Table slots across allocation shards and prefers 10:
   expect(checkout.expectedReservationDetails).toEqual({
     durationMinutes: 120,
     kind: "table",
-    seats: 4,
+    seats: 2,
   });
   expect(checkout.table?.checkoutInvitees).toHaveLength(1);
 });

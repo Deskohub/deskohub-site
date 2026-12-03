@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
@@ -106,7 +107,8 @@ const availableSlots = (
 
 const renderForm = (
   selection: TableBookingSelection,
-  priorDateUnavailable = false
+  priorDateUnavailable = false,
+  invitees: readonly string[] = []
 ) =>
   render(
     <QueryClientProvider client={queries}>
@@ -115,7 +117,7 @@ const renderForm = (
         checkoutCustomer={{ status: "signed-out" }}
         initialValues={{
           ...selection,
-          people: { contactAttends: true, invitees: [] },
+          people: { contactAttends: true, invitees },
           name: "",
           email: "",
           phone: "",
@@ -150,7 +152,11 @@ test("offers live starts and only the ends for the selected start, and reprices 
     return availableCalendar();
   });
 
-  renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 4 }, true);
+  renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 4 }, true, [
+    testEmailAddress("table-a"),
+    testEmailAddress("table-b"),
+    testEmailAddress("table-c"),
+  ]);
 
   const start = screen.getByRole("combobox", { name: "Start time" });
   const end = screen.getByRole("combobox", { name: "End time" });
@@ -175,7 +181,13 @@ test("offers live starts and only the ends for the selected start, and reprices 
     formatMoney(currencyCZK(40_000), locale)
   );
 
-  fireEvent.click(screen.getByRole("radio", { name: /Table for 6/ }));
+  const emailInput = screen.getByPlaceholderText(
+    m.officePeopleEmailLabel({}, { locale })
+  );
+  fireEvent.change(emailInput, {
+    target: { value: testEmailAddress("table-d") },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   await waitFor(() => {
     expect(within(start).queryByRole("option", { name: "9:15 AM" })).toBeNull();
     expect(
@@ -202,7 +214,7 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBeDefined();
 });
 
-test("waits for a replacement table size before requesting calendar and slot availability", async () => {
+test("waits for at least 2 people before requesting calendar and slot availability", async () => {
   const requests: { mode: string | null; seats: string | null }[] = [];
   globalThis.fetch = stubFetch(async (input) => {
     const { searchParams } = new URL(
@@ -219,24 +231,22 @@ test("waits for a replacement table size before requesting calendar and slot ava
       : availableCalendar();
   });
 
-  renderForm({ date, seats: 0, startTime: "", endTime: "" });
+  renderForm({ date, seats: 2, startTime: "", endTime: "" });
   await act(async () => {});
   expect(requests).toEqual([]);
-  expect(
-    screen.getByText(m.reservationTableRestoredSizeUnavailable({}, { locale }))
-  ).toBeDefined();
-  expect(
-    screen
-      .getAllByRole("radio", { name: /Table for/ })
-      .every((radio) => radio instanceof HTMLInputElement && !radio.checked)
-  ).toBe(true);
 
-  fireEvent.click(screen.getByRole("radio", { name: /Table for 6/ }));
+  const emailInput = screen.getByPlaceholderText(
+    m.officePeopleEmailLabel({}, { locale })
+  );
+  fireEvent.change(emailInput, {
+    target: { value: testEmailAddress("table-anna") },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   const start = screen.getByRole("combobox", { name: "Start time" });
   await within(start).findByRole("option", { name: "11:00 AM" });
   expect(requests).toHaveLength(2);
-  expect(requests).toContainEqual({ mode: null, seats: "6" });
-  expect(requests).toContainEqual({ mode: "table-slots", seats: "6" });
+  expect(requests).toContainEqual({ mode: null, seats: "2" });
+  expect(requests).toContainEqual({ mode: "table-slots", seats: "2" });
   expect(
     screen.queryByText(
       m.reservationTableRestoredSizeUnavailable({}, { locale })

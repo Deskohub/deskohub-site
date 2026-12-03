@@ -937,7 +937,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Кожен отримає PIN-код від дверей електронною поштою.",
+  "booking_office_people_pin_note": "Кожен отримає свій код доступу на електронну пошту.",
   "booking_office_people_who_is_coming": "Хто прийде",
   "booking_office_person_you": "Ви",
   "booking_office_person_remove": "Видалити {email}",
@@ -1152,5 +1152,8 @@
   "booking_team_table_attendee_required": "Додайте щонайменше одну людину.",
   "booking_cowork_team_table_heading": "Потрібен цілий стіл?",
   "booking_cowork_team_table_from_price": "від {price}",
-  "booking_cowork_team_table_seats_label": "Місць: {seats}"
+  "booking_cowork_team_table_seats_label": "Місць: {seats}",
+  "booking_team_table_min_people": "Додайте щонайменше 2 людей, щоб забронювати командний стіл.",
+  "booking_team_table_access_code_modal_title": "Коди доступу надійдуть на пошту",
+  "booking_team_table_access_code_modal_body": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання."
 }

@@ -916,7 +916,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Mọi người đều nhận mã PIN cửa qua email.",
+  "booking_office_people_pin_note": "Mọi người sẽ nhận được mã truy cập qua email.",
   "booking_office_people_who_is_coming": "Ai sẽ đến",
   "booking_office_person_you": "Bạn",
   "booking_office_person_remove": "Xóa {email}",
@@ -1122,5 +1122,8 @@
   "booking_team_table_attendee_required": "Hãy thêm ít nhất một người tham dự.",
   "booking_cowork_team_table_heading": "Cần cả một bàn?",
   "booking_cowork_team_table_from_price": "từ {price}",
-  "booking_cowork_team_table_seats_label": "Số chỗ: {seats}"
+  "booking_cowork_team_table_seats_label": "Số chỗ: {seats}",
+  "booking_team_table_min_people": "Hãy thêm ít nhất 2 người để đặt Bàn nhóm.",
+  "booking_team_table_access_code_modal_title": "Mã truy cập sẽ được gửi qua email",
+  "booking_team_table_access_code_modal_body": "Mỗi người tham gia sẽ nhận được mã truy cập qua email sau khi đặt chỗ được xác nhận."
 }

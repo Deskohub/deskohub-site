@@ -98,6 +98,7 @@ type ReservationCheckoutFormProps<
   readonly getOfficeSelection?: (data: Data) => CheckoutOfficeSelection;
   readonly getReservation: (data: Data) => ReservationOrderIssuanceData;
   readonly locale: Locale;
+  readonly confirmSelection?: () => Promise<boolean>;
   readonly onEntryPackUnavailable?: () => void;
   /** The space picked at the first step, summarized at the contact step. */
   readonly selectionSummary: CheckoutStatusSummaryPresentation;
@@ -472,6 +473,7 @@ export function ReservationCheckoutForm<
   getReservation,
   heldOfficePrice,
   locale,
+  confirmSelection,
   onEntryPackUnavailable,
   selectionSummary,
   selection,
@@ -559,7 +561,15 @@ export function ReservationCheckoutForm<
               void submit({ event }).finally(finish);
               return;
             }
-            void continueReservationToContact(submission).finally(finish);
+            void (async () => {
+              if (confirmSelection) {
+                const valid = await form.trigger(fields.selection);
+                if (!valid) return;
+                const confirmed = await confirmSelection();
+                if (!confirmed) return;
+              }
+              await continueReservationToContact(submission);
+            })().finally(finish);
           }}
           ref={formRef}
         >

@@ -923,7 +923,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "सभी को दरवाज़े का PIN ईमेल से मिलेगा।",
+  "booking_office_people_pin_note": "सभी को अपना एक्सेस कोड ईमेल से मिलेगा।",
   "booking_office_people_who_is_coming": "कौन आ रहा है",
   "booking_office_person_you": "आप",
   "booking_office_person_remove": "{email} को हटाएँ",
@@ -1132,5 +1132,8 @@
   "booking_team_table_attendee_required": "कम से कम एक व्यक्ति जोड़ें।",
   "booking_cowork_team_table_heading": "क्या आपको पूरी टेबल चाहिए?",
   "booking_cowork_team_table_from_price": "{price} से",
-  "booking_cowork_team_table_seats_label": "सीटें: {seats}"
+  "booking_cowork_team_table_seats_label": "सीटें: {seats}",
+  "booking_team_table_min_people": "टीम टेबल बुक करने के लिए कम से कम 2 लोगों को जोड़ें।",
+  "booking_team_table_access_code_modal_title": "एक्सेस कोड ईमेल से भेजे जाएंगे",
+  "booking_team_table_access_code_modal_body": "बुकिंग की पुष्टि होने के बाद हर प्रतिभागी को अपना एक्सेस कोड ईमेल से मिलेगा।"
 }

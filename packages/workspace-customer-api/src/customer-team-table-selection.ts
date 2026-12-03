@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { CustomerPlainDate } from "./customer-booking-selection";
 
 export const CustomerTeamTableSeats = Schema.Int.check(
-  Schema.isGreaterThanOrEqualTo(1)
+  Schema.isGreaterThanOrEqualTo(2)
 );
 
 const durationMinutes = Schema.Int.check(

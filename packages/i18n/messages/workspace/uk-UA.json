@@ -722,8 +722,8 @@
   "reservationTableRestoredPastDate": "Попередня дата бронювання вже минула. Виберіть нову дату і час.",
   "reservationTableRestoredSizeUnavailable": "Попереднього розміру стола більше немає в пропозиції. Виберіть інший розмір.",
   "reservationTablePeopleOverCapacity": "За столом бракує місць. Видаліть когось зі списку, щоб продовжити.",
-  "reservationTableMetadataDescription": "Забронюйте командний стіл для своєї групи в Deskohub Workspace у Празі. Виберіть розмір стола й час із кроком 15 хвилин.",
-  "landingOfferingTeamTableText": "Забронюйте цілий стіл у відкритому просторі для своєї групи. Виберіть розмір стола й час із кроком 15 хвилин.",
+  "reservationTableMetadataDescription": "Забронюйте командний стіл для 2 і більше людей у Deskohub Workspace у Празі. Оплата за кількість місць із кроком у 15 хвилин.",
+  "landingOfferingTeamTableText": "Забронюйте стіл в Open Space для 2 і більше людей. Оплата за кількість місць із кроком у 15 хвилин.",
   "landingOfferingTeamTableBookingLink": "Забронювати командний стіл",
   "pricingTeamTableBillingNote": "Ціна залежить від розміру столу й не змінюється залежно від тривалості бронювання.",
   "pricingTeamTableSale": "Сьогодні бронювання коштує {price} за акцією (звичайна ціна {regularPrice}).",
@@ -1836,7 +1836,7 @@
       }
     }
   ],
-  "officePeopleNote": "Кожен отримає PIN-код від дверей електронною поштою.",
+  "officePeopleNote": "Кожен отримає свій код доступу на електронну пошту.",
   "officePeopleNoPeople": "Додайте хоча б одну людину.",
   "officePeopleOverCapacity": [
     {
@@ -2160,5 +2160,10 @@
   "unlimitedAutoRenewalCancelledEmailSubject": "Автоматичне продовження членства Unlimited скасовано",
   "unlimitedAutoRenewalCancelledEmailBody": "Підтверджуємо, що автоматичне продовження вашого членства Unlimited скасовано. Жодних подальших списань за продовження не буде, а доступ зберігається до кінця оплаченого періоду.",
   "unlimitedAutoRenewalCancelledAtLabel": "Скасовано",
-  "unlimitedAutoRenewalCancelledLastDayLabel": "Останній день оплаченого доступу"
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Останній день оплаченого доступу",
+  "reservationTableMinPeople": "Додайте щонайменше 2 людей, щоб забронювати командний стіл.",
+  "reservationTableAccessCodeModalTitle": "Коди доступу надійдуть на пошту",
+  "reservationTableAccessCodeModalBody": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання.",
+  "reservationTableAccessCodeModalBack": "Назад",
+  "reservationTableAccessCodeModalContinue": "Продовжити"
 }

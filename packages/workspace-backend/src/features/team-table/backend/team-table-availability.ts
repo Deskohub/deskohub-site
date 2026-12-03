@@ -102,7 +102,7 @@ export const evaluateTeamTableDay = (
 
   const candidates = decodeTeamTableCandidates(inventory.tables);
   if (Result.isFailure(candidates)) return Result.fail(candidates.failure);
-  if (!candidates.success.some(({ seatCapacity }) => seatCapacity === seats))
+  if (!candidates.success.some(({ seatCapacity }) => seatCapacity >= seats))
     return Result.succeed(response);
 
   const { startsAt, endsAt } = plainDateSpanToInstants({

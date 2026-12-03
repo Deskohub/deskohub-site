@@ -714,8 +714,8 @@
   "reservationTableRestoredPastDate": "Das ursprüngliche Buchungsdatum ist vorbei. Wähle ein neues Datum und eine neue Uhrzeit.",
   "reservationTableRestoredSizeUnavailable": "Die ursprüngliche Tischgröße wird nicht mehr angeboten. Wähle eine andere Größe.",
   "reservationTablePeopleOverCapacity": "Am Tisch sind zu wenige Plätze. Entferne jemanden, um fortzufahren.",
-  "reservationTableMetadataDescription": "Buche einen Teamtisch für deine Gruppe im Deskohub Workspace in Prag. Wähle die Tischgröße und buche in 15-Minuten-Schritten.",
-  "landingOfferingTeamTableText": "Buche einen ganzen Tisch im Open Space für deine Gruppe. Wähle die Tischgröße und buche in 15-Minuten-Schritten.",
+  "reservationTableMetadataDescription": "Reserviere einen Team-Tisch für 2 oder mehr Personen im Deskohub Workspace in Prag. Zahle pro Platz und buche in 15-Minuten-Schritten.",
+  "landingOfferingTeamTableText": "Reserviere einen Tisch im Open Space für 2 oder mehr Personen. Du zahlst pro Platz und buchst in 15-Minuten-Schritten.",
   "landingOfferingTeamTableBookingLink": "Teamtisch buchen",
   "pricingTeamTableBillingNote": "Der Preis richtet sich nach der Tischgröße und bleibt bei jeder Buchungsdauer gleich.",
   "pricingTeamTableSale": "Heute buchst du für {price} (regulär {regularPrice}).",
@@ -1800,7 +1800,7 @@
       }
     }
   ],
-  "officePeopleNote": "Jede Person bekommt die PIN für die Tür per E-Mail.",
+  "officePeopleNote": "Alle erhalten ihren Zugangscode per E-Mail.",
   "officePeopleNoPeople": "Füge mindestens eine Person hinzu.",
   "officePeopleOverCapacity": [
     {
@@ -2118,5 +2118,10 @@
   "unlimitedAutoRenewalCancelledEmailSubject": "Automatische Verlängerung der Unlimited-Mitgliedschaft gekündigt",
   "unlimitedAutoRenewalCancelledEmailBody": "Hiermit bestätigen wir, dass die automatische Verlängerung deiner Unlimited-Mitgliedschaft beendet wurde. Es werden keine weiteren Verlängerungszahlungen abgebucht und dein Zugang bleibt bis zum Ende des bezahlten Zeitraums bestehen.",
   "unlimitedAutoRenewalCancelledAtLabel": "Beendet am",
-  "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs"
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs",
+  "reservationTableMinPeople": "Füge mindestens 2 Personen hinzu, um einen Team-Tisch zu buchen.",
+  "reservationTableAccessCodeModalTitle": "Zugangscodes werden per E-Mail gesendet",
+  "reservationTableAccessCodeModalBody": "Jede teilnehmende Person erhält ihren Zugangscode nach Bestätigung der Buchung per E-Mail.",
+  "reservationTableAccessCodeModalBack": "Zurück",
+  "reservationTableAccessCodeModalContinue": "Weiter"
 }

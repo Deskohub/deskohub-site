@@ -678,7 +678,7 @@ describe("Team Table reservation preparation in Chromium", () => {
         date: "2099-09-02",
         endTime: "12:00",
         people: [...data.table.checkoutInvitees],
-        seats: "4",
+        seats: "2",
         startTime: "10:00",
       });
     }

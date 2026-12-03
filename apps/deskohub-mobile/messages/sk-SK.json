@@ -937,7 +937,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "PIN ku dverám dostane každý e-mailom.",
+  "booking_office_people_pin_note": "Každý dostane svoj prístupový kód e-mailom.",
   "booking_office_people_who_is_coming": "Kto príde",
   "booking_office_person_you": "Ty",
   "booking_office_person_remove": "Odobrať {email}",
@@ -1152,5 +1152,8 @@
   "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu.",
   "booking_cowork_team_table_heading": "Potrebuješ celý stôl?",
   "booking_cowork_team_table_from_price": "od {price}",
-  "booking_cowork_team_table_seats_label": "Počet miest: {seats}"
+  "booking_cowork_team_table_seats_label": "Počet miest: {seats}",
+  "booking_team_table_min_people": "Pre rezerváciu tímového stola pridajte aspoň 2 ľudí.",
+  "booking_team_table_access_code_modal_title": "Prístupové kódy pošleme e-mailom",
+  "booking_team_table_access_code_modal_body": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie."
 }

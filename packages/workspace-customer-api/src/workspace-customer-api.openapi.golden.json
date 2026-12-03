@@ -5894,6 +5894,27 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "CustomerTeamTableInvitationRejectedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerTeamTableInvitationRejected"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not-confirmed",
+              "ended",
+              "invalid-email",
+              "duplicate",
+              "capacity"
+            ]
+          }
+        },
+        "required": ["_tag", "reason"],
+        "additionalProperties": false
+      },
       "CustomerServiceUnavailableEncoded": {
         "type": "object",
         "properties": {
@@ -5903,6 +5924,1147 @@
           }
         },
         "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerReservationNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerReservationNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerReservationOrderId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Opaque identifier of an order booked on the website."
+      },
+      "CustomerLocale": {
+        "type": "string",
+        "enum": ["en-US", "cs-CZ", "de-DE", "uk-UA", "sk-SK", "vi-VN", "hi-IN"]
+      },
+      "CustomerTeamTableStatus": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "$ref": "#/components/schemas/CustomerReservationOrderId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["table"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerOrderStatus"
+          },
+          "paymentStatus": {
+            "$ref": "#/components/schemas/CustomerOrderPaymentStatus"
+          },
+          "fulfillmentStatus": {
+            "$ref": "#/components/schemas/CustomerOrderFulfillmentStatus"
+          },
+          "reservationCancelled": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewSandbox": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentPageReopenable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startsAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endsAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setupStartsAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "submittedAt": {
+                    "type": "string",
+                    "description": "ISO 8601 instant."
+                  },
+                  "refundAmount": {
+                    "$ref": "#/components/schemas/Money"
+                  }
+                },
+                "required": ["submittedAt", "refundAmount"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "people": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerReservationPeople"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product": {
+            "$ref": "#/components/schemas/CustomerTeamTableProduct"
+          },
+          "tableName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId",
+          "kind",
+          "status",
+          "paymentStatus",
+          "fulfillmentStatus"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableProduct": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["table"]
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 1440,
+            "multipleOf": 15
+          }
+        },
+        "required": ["kind", "seats", "durationMinutes"],
+        "additionalProperties": false
+      },
+      "CustomerReservationPeople": {
+        "type": "object",
+        "properties": {
+          "contactAttends": {
+            "type": "boolean"
+          },
+          "resendable": {
+            "type": "boolean"
+          },
+          "invitees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerReservationInvitee"
+            }
+          }
+        },
+        "required": ["contactAttends", "invitees"],
+        "additionalProperties": false
+      },
+      "CustomerReservationInvitee": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CustomerReservationInviteeId"
+          },
+          "email": {
+            "type": "string"
+          },
+          "invitationSentAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resendAvailableAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "email", "invitationSentAt"],
+        "additionalProperties": false
+      },
+      "CustomerReservationInviteeId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Opaque identifier of a person invited to an order."
+      },
+      "Money": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exponent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": ["value", "exponent", "currency"],
+        "additionalProperties": false
+      },
+      "CustomerOrderFulfillmentStatus": {
+        "type": "string",
+        "enum": [
+          "not_started",
+          "processing",
+          "awaiting_delivery",
+          "fulfilled",
+          "failed"
+        ]
+      },
+      "CustomerOrderPaymentStatus": {
+        "type": "string",
+        "enum": [
+          "not_started",
+          "pending",
+          "paid",
+          "failed",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "CustomerOrderStatus": {
+        "type": "string",
+        "enum": [
+          "created",
+          "pending",
+          "payment_pending_delayed",
+          "paid_waiting_fulfillment",
+          "paid_fulfillment_delayed",
+          "paid_awaiting_delivery",
+          "paid_delivery_delayed",
+          "fulfilled",
+          "fulfillment_failed",
+          "payment_failed",
+          "cancelled",
+          "expired",
+          "late_payment_checking",
+          "late_payment_refund",
+          "late_payment_review"
+        ]
+      },
+      "CustomerAccountLinkRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerAccountLinkRequired"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["profile-missing", "support-required", "deletion-pending"]
+          }
+        },
+        "required": ["_tag", "reason"],
+        "additionalProperties": false
+      },
+      "CustomerQuoteExpiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerQuoteExpired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerSelectionUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerSelectionUnavailable"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["availability_changed", "checkout_conflict"]
+          }
+        },
+        "required": ["_tag", "reason"],
+        "additionalProperties": false
+      },
+      "CustomerBookingDateOutOfRangeEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerBookingDateOutOfRange"]
+          },
+          "earliest": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          }
+        },
+        "required": ["_tag", "earliest", "latest"],
+        "additionalProperties": false
+      },
+      "CustomerPlainDate": {
+        "type": "string",
+        "description": "Prague calendar date in YYYY-MM-DD format."
+      },
+      "CustomerCheckoutDetailsInvalidEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerCheckoutDetailsInvalid"]
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerBookingSelectionInvalidEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerBookingSelectionInvalid"]
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerTeamTableUnavailable"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerCheckoutStart": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CustomerCheckout"
+          },
+          {
+            "$ref": "#/components/schemas/CustomerCheckoutPaymentDisabled"
+          }
+        ]
+      },
+      "CustomerCheckoutPaymentDisabled": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["payment_disabled"]
+          },
+          "orderId": {
+            "type": "string"
+          }
+        },
+        "required": ["status", "orderId"],
+        "additionalProperties": false
+      },
+      "CustomerCheckout": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["ready", "price_review"]
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "payStateToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "ISO 8601 instant."
+          },
+          "holdExpiresAt": {
+            "type": "string",
+            "description": "ISO 8601 instant."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CustomerCheckoutSummary"
+          },
+          "appliedDiscountCode": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "discountId": {
+                "type": "string"
+              }
+            },
+            "required": ["code", "discountId"],
+            "additionalProperties": false
+          },
+          "priceReview": {
+            "type": "object",
+            "properties": {
+              "changedKeys": {
+                "$ref": "#/components/schemas/CustomerCheckoutChangedKeys"
+              }
+            },
+            "required": ["changedKeys"],
+            "additionalProperties": false
+          },
+          "earlyPerformanceConsent": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "type": "boolean"
+              },
+              "requiredFrom": {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              }
+            },
+            "required": ["required", "requiredFrom"],
+            "additionalProperties": false
+          },
+          "referralApplied": {
+            "type": "boolean",
+            "enum": [true]
+          },
+          "rememberedReferralCodeUsed": {
+            "type": "boolean",
+            "enum": [true]
+          },
+          "rememberReferralCode": {
+            "$ref": "#/components/schemas/ReferralCode"
+          },
+          "people": {
+            "$ref": "#/components/schemas/CustomerOfficePeople"
+          }
+        },
+        "required": [
+          "status",
+          "orderId",
+          "payStateToken",
+          "expiresAt",
+          "holdExpiresAt",
+          "summary",
+          "earlyPerformanceConsent"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerOfficePeople": {
+        "type": "object",
+        "properties": {
+          "contactAttends": {
+            "type": "boolean"
+          },
+          "invitees": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        },
+        "required": ["contactAttends", "invitees"],
+        "additionalProperties": false
+      },
+      "ReferralCode": {
+        "type": "string",
+        "description": "Uppercase ASCII referral code in the shared promotion namespace."
+      },
+      "CustomerCheckoutChangedKeys": {
+        "type": "object",
+        "properties": {
+          "sectionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "itemKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["sectionKeys", "itemKeys"],
+        "additionalProperties": false
+      },
+      "CustomerCheckoutSummary": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": ["order", "total"]
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerCheckoutSummaryItem"
+                  }
+                },
+                "total": {
+                  "$ref": "#/components/schemas/Money"
+                }
+              },
+              "required": ["key", "items", "total"],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "vatStatus": {
+            "$ref": "#/components/schemas/CustomerVatStatus"
+          }
+        },
+        "required": ["sections", "total", "vatStatus"],
+        "additionalProperties": false
+      },
+      "CustomerVatStatus": {
+        "type": "string",
+        "enum": ["not-vat-payer", "vat-payer"],
+        "description": "Whether the seller is registered for VAT: a VAT payer's totals carry a tax note."
+      },
+      "CustomerCheckoutSummaryItem": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "originalAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "discounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerCheckoutSummaryDiscount"
+            }
+          },
+          "dayCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "baseAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "usageAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "accessAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "seatAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "seatsAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "dailyAccessRate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "dailySeatRate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "earlySetup": {
+            "type": "object",
+            "properties": {
+              "startsAt": {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              }
+            },
+            "required": ["startsAt", "amount"],
+            "additionalProperties": false
+          },
+          "monitorOption": {
+            "$ref": "#/components/schemas/CustomerMonitorOption"
+          }
+        },
+        "required": ["key", "amount"],
+        "additionalProperties": false
+      },
+      "CustomerMonitorOption": {
+        "type": "string",
+        "enum": ["2x27-qhd", "2x32-qhd", "2x27-4k", "2x32-4k"]
+      },
+      "CustomerCheckoutSummaryDiscount": {
+        "type": "object",
+        "properties": {
+          "discount": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "adjustment": {
+                "$ref": "#/components/schemas/CustomerDiscountAdjustment"
+              },
+              "expiresAt": {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              "countdownStartsAt": {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              }
+            },
+            "required": ["id", "label", "adjustment"],
+            "additionalProperties": false
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": ["discount", "amount"],
+        "additionalProperties": false
+      },
+      "CustomerDiscountAdjustment": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["percentage"]
+              },
+              "basisPoints": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["kind", "basisPoints"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["fixed"]
+              },
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              }
+            },
+            "required": ["kind", "amount"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "CreateCustomerTeamTableCheckout": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "$ref": "#/components/schemas/CustomerLocale"
+          },
+          "checkoutSessionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checkoutAttemptId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "advertisedPriceToken": {
+            "type": "string",
+            "minLength": 1
+          },
+          "selection": {
+            "$ref": "#/components/schemas/CustomerTeamTableSelection"
+          },
+          "bookingFor": {
+            "type": "string",
+            "enum": ["self", "someone-else"]
+          },
+          "contact": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 32
+              }
+            },
+            "required": ["name", "email", "phone"],
+            "additionalProperties": false
+          },
+          "billing": {
+            "$ref": "#/components/schemas/CustomerCheckoutBilling"
+          },
+          "marketingConsent": {
+            "type": "boolean"
+          },
+          "people": {
+            "$ref": "#/components/schemas/CustomerOfficePeople"
+          }
+        },
+        "required": [
+          "locale",
+          "checkoutSessionId",
+          "checkoutAttemptId",
+          "advertisedPriceToken",
+          "selection",
+          "bookingFor",
+          "contact",
+          "billing"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerCheckoutBilling": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "purpose": {
+                "type": "string",
+                "enum": ["personal"]
+              },
+              "invoice": {
+                "type": "string",
+                "enum": ["none"]
+              }
+            },
+            "required": ["purpose", "invoice"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "purpose": {
+                "type": "string",
+                "enum": ["personal"]
+              },
+              "invoice": {
+                "type": "string",
+                "enum": ["requested"]
+              },
+              "address": {
+                "$ref": "#/components/schemas/CustomerInvoiceAddress"
+              }
+            },
+            "required": ["purpose", "invoice", "address"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "purpose": {
+                "type": "string",
+                "enum": ["business"]
+              },
+              "invoice": {
+                "type": "string",
+                "enum": ["required"]
+              },
+              "buyer": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["business"]
+                  },
+                  "legalName": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "companyId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "vatId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "address": {
+                    "$ref": "#/components/schemas/CustomerInvoiceAddress"
+                  }
+                },
+                "required": ["kind", "legalName", "companyId", "address"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["purpose", "invoice", "buyer"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "CustomerInvoiceAddress": {
+        "type": "object",
+        "properties": {
+          "line1": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "line2": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "postalCode": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "country": {
+            "type": "string"
+          }
+        },
+        "required": ["line1", "city", "postalCode", "country"],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableSelection": {
+        "type": "object",
+        "properties": {
+          "family": {
+            "type": "string",
+            "enum": ["table"]
+          },
+          "date": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "startTime": {
+            "$ref": "#/components/schemas/CustomerTeamTableTime"
+          },
+          "endTime": {
+            "$ref": "#/components/schemas/CustomerTeamTableTime"
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["family", "date", "startTime", "endTime", "seats"],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableTime": {
+        "type": "string"
+      },
+      "CustomerTeamTableQuote": {
+        "type": "object",
+        "properties": {
+          "family": {
+            "type": "string",
+            "enum": ["table"]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "regularPrice": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "discount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "quotedAt": {
+            "type": "string",
+            "description": "ISO 8601 instant."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CustomerCheckoutSummary"
+          },
+          "advertisedPriceToken": {
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/CustomerTeamTableProduct"
+          }
+        },
+        "required": [
+          "family",
+          "total",
+          "regularPrice",
+          "discount",
+          "quotedAt",
+          "summary",
+          "advertisedPriceToken",
+          "product"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableSlots": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "slotMinutes": {
+            "type": "number",
+            "enum": [15]
+          },
+          "usableFrom": {
+            "$ref": "#/components/schemas/CustomerTeamTableTime"
+          },
+          "usableUntil": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerTeamTableTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availableStarts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerTeamTableTime"
+            }
+          },
+          "availableEndsByStart": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "startTime": {
+                  "$ref": "#/components/schemas/CustomerTeamTableTime"
+                },
+                "endTimes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerTeamTableTime"
+                  }
+                }
+              },
+              "required": ["startTime", "endTimes"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "date",
+          "seats",
+          "slotMinutes",
+          "usableFrom",
+          "usableUntil",
+          "availableStarts",
+          "availableEndsByStart"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableCalendar": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "to": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "unavailableDates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPlainDate"
+            }
+          }
+        },
+        "required": ["from", "to", "seats", "unavailableDates"],
+        "additionalProperties": false
+      },
+      "CustomerTeamTableOfferings": {
+        "type": "object",
+        "properties": {
+          "advertisedOn": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "bookableDates": {
+            "$ref": "#/components/schemas/CustomerBookableDates"
+          },
+          "offerings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product": {
+                  "$ref": "#/components/schemas/CustomerTeamTableProduct"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "price": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "advertisedPrice": {
+                  "$ref": "#/components/schemas/CustomerAdvertisedPrice"
+                },
+                "followingHourPrice": {
+                  "$ref": "#/components/schemas/Money"
+                }
+              },
+              "required": ["product", "name", "price", "advertisedPrice"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["advertisedOn", "bookableDates", "offerings"],
+        "additionalProperties": false
+      },
+      "CustomerAdvertisedPrice": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "discount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "saleLastDay": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "discounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerCheckoutSummaryDiscount"
+            }
+          }
+        },
+        "required": ["price", "discount"],
+        "additionalProperties": false
+      },
+      "CustomerBookableDates": {
+        "type": "object",
+        "properties": {
+          "earliest": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          }
+        },
+        "required": ["earliest", "latest"],
         "additionalProperties": false
       },
       "CustomerPassPurchaseRefusedEncoded": {
@@ -5944,25 +7106,6 @@
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
         "format": "uuid",
         "description": "Opaque identifier of a pass purchase order."
-      },
-      "CustomerPlainDate": {
-        "type": "string",
-        "description": "Prague calendar date in YYYY-MM-DD format."
-      },
-      "CustomerAccountLinkRequiredEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerAccountLinkRequired"]
-          },
-          "reason": {
-            "type": "string",
-            "enum": ["profile-missing", "support-required", "deletion-pending"]
-          }
-        },
-        "required": ["_tag", "reason"],
-        "additionalProperties": false
       },
       "CustomerPassesUnavailableEncoded": {
         "type": "object",
@@ -6043,26 +7186,6 @@
           }
         },
         "required": ["fingerprint", "subtotal", "total", "discounts"],
-        "additionalProperties": false
-      },
-      "Money": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "exponent": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "currency": {
-            "type": "string"
-          }
-        },
-        "required": ["value", "exponent", "currency"],
         "additionalProperties": false
       },
       "UpdateCustomerPassPurchasePrice": {
@@ -6250,110 +7373,6 @@
         "type": "string",
         "enum": ["native-app", "web-app"]
       },
-      "CustomerCheckoutBilling": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "purpose": {
-                "type": "string",
-                "enum": ["personal"]
-              },
-              "invoice": {
-                "type": "string",
-                "enum": ["none"]
-              }
-            },
-            "required": ["purpose", "invoice"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "purpose": {
-                "type": "string",
-                "enum": ["personal"]
-              },
-              "invoice": {
-                "type": "string",
-                "enum": ["requested"]
-              },
-              "address": {
-                "$ref": "#/components/schemas/CustomerInvoiceAddress"
-              }
-            },
-            "required": ["purpose", "invoice", "address"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "purpose": {
-                "type": "string",
-                "enum": ["business"]
-              },
-              "invoice": {
-                "type": "string",
-                "enum": ["required"]
-              },
-              "buyer": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": ["business"]
-                  },
-                  "legalName": {
-                    "type": "string",
-                    "maxLength": 180
-                  },
-                  "companyId": {
-                    "type": "string",
-                    "maxLength": 64
-                  },
-                  "vatId": {
-                    "type": "string",
-                    "maxLength": 64
-                  },
-                  "address": {
-                    "$ref": "#/components/schemas/CustomerInvoiceAddress"
-                  }
-                },
-                "required": ["kind", "legalName", "companyId", "address"],
-                "additionalProperties": false
-              }
-            },
-            "required": ["purpose", "invoice", "buyer"],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "CustomerInvoiceAddress": {
-        "type": "object",
-        "properties": {
-          "line1": {
-            "type": "string",
-            "maxLength": 180
-          },
-          "line2": {
-            "type": "string",
-            "maxLength": 180
-          },
-          "city": {
-            "type": "string",
-            "maxLength": 255
-          },
-          "postalCode": {
-            "type": "string",
-            "maxLength": 20
-          },
-          "country": {
-            "type": "string"
-          }
-        },
-        "required": ["line1", "city", "postalCode", "country"],
-        "additionalProperties": false
-      },
       "CustomerPassPurchaseStatus": {
         "type": "object",
         "properties": {
@@ -6426,10 +7445,6 @@
       "CustomerPassTier": {
         "type": "string",
         "enum": ["open-space", "reserved-desk", "reserved-desk-workstation"]
-      },
-      "CustomerLocale": {
-        "type": "string",
-        "enum": ["en-US", "cs-CZ", "de-DE", "uk-UA", "sk-SK", "vi-VN", "hi-IN"]
       },
       "CustomerPassPurchase": {
         "type": "object",
@@ -6543,10 +7558,6 @@
             "additionalProperties": false
           }
         ]
-      },
-      "CustomerMonitorOption": {
-        "type": "string",
-        "enum": ["2x27-qhd", "2x32-qhd", "2x27-4k", "2x32-4k"]
       },
       "CustomerEntryPackProduct": {
         "type": "object",
@@ -6850,11 +7861,6 @@
         "required": ["today", "lastStartDate", "starts"],
         "additionalProperties": false
       },
-      "CustomerReservationOrderId": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Opaque identifier of an order booked on the website."
-      },
       "CustomerUnlimitedAccess": {
         "anyOf": [
           {
@@ -6988,20 +7994,6 @@
             "additionalProperties": false
           }
         ]
-      },
-      "CustomerBookingSelectionInvalidEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerBookingSelectionInvalid"]
-          },
-          "field": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false
       },
       "CustomerPassBookingOptions": {
         "type": "object",
@@ -7570,21 +8562,6 @@
         ],
         "description": "expired: the hold or its token ended, start a new checkout. payment_in_progress: a payment for the order has started. price_review_pending: accept the changed price first. not_payable: the order's payment is in progress or it can no longer be paid, open its status screen. reservation_ended: the booked time has passed. offer_replaced: the cowork offer booked is no longer sold."
       },
-      "CustomerSelectionUnavailableEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerSelectionUnavailable"]
-          },
-          "reason": {
-            "type": "string",
-            "enum": ["availability_changed", "checkout_conflict"]
-          }
-        },
-        "required": ["_tag", "reason"],
-        "additionalProperties": false
-      },
       "CustomerLegalDocumentsChangedEncoded": {
         "type": "object",
         "properties": {
@@ -7656,312 +8633,6 @@
           },
           {
             "$ref": "#/components/schemas/CustomerCheckout"
-          }
-        ]
-      },
-      "CustomerCheckout": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": ["ready", "price_review"]
-          },
-          "orderId": {
-            "type": "string"
-          },
-          "payStateToken": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "description": "ISO 8601 instant."
-          },
-          "holdExpiresAt": {
-            "type": "string",
-            "description": "ISO 8601 instant."
-          },
-          "summary": {
-            "$ref": "#/components/schemas/CustomerCheckoutSummary"
-          },
-          "appliedDiscountCode": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "discountId": {
-                "type": "string"
-              }
-            },
-            "required": ["code", "discountId"],
-            "additionalProperties": false
-          },
-          "priceReview": {
-            "type": "object",
-            "properties": {
-              "changedKeys": {
-                "$ref": "#/components/schemas/CustomerCheckoutChangedKeys"
-              }
-            },
-            "required": ["changedKeys"],
-            "additionalProperties": false
-          },
-          "earlyPerformanceConsent": {
-            "type": "object",
-            "properties": {
-              "required": {
-                "type": "boolean"
-              },
-              "requiredFrom": {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              }
-            },
-            "required": ["required", "requiredFrom"],
-            "additionalProperties": false
-          },
-          "referralApplied": {
-            "type": "boolean",
-            "enum": [true]
-          },
-          "rememberedReferralCodeUsed": {
-            "type": "boolean",
-            "enum": [true]
-          },
-          "rememberReferralCode": {
-            "$ref": "#/components/schemas/ReferralCode"
-          },
-          "people": {
-            "$ref": "#/components/schemas/CustomerOfficePeople"
-          }
-        },
-        "required": [
-          "status",
-          "orderId",
-          "payStateToken",
-          "expiresAt",
-          "holdExpiresAt",
-          "summary",
-          "earlyPerformanceConsent"
-        ],
-        "additionalProperties": false
-      },
-      "CustomerOfficePeople": {
-        "type": "object",
-        "properties": {
-          "contactAttends": {
-            "type": "boolean"
-          },
-          "invitees": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 255
-            }
-          }
-        },
-        "required": ["contactAttends", "invitees"],
-        "additionalProperties": false
-      },
-      "ReferralCode": {
-        "type": "string",
-        "description": "Uppercase ASCII referral code in the shared promotion namespace."
-      },
-      "CustomerCheckoutChangedKeys": {
-        "type": "object",
-        "properties": {
-          "sectionKeys": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "itemKeys": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": ["sectionKeys", "itemKeys"],
-        "additionalProperties": false
-      },
-      "CustomerCheckoutSummary": {
-        "type": "object",
-        "properties": {
-          "sections": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "enum": ["order", "total"]
-                },
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CustomerCheckoutSummaryItem"
-                  }
-                },
-                "total": {
-                  "$ref": "#/components/schemas/Money"
-                }
-              },
-              "required": ["key", "items", "total"],
-              "additionalProperties": false
-            }
-          },
-          "total": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "vatStatus": {
-            "$ref": "#/components/schemas/CustomerVatStatus"
-          }
-        },
-        "required": ["sections", "total", "vatStatus"],
-        "additionalProperties": false
-      },
-      "CustomerVatStatus": {
-        "type": "string",
-        "enum": ["not-vat-payer", "vat-payer"],
-        "description": "Whether the seller is registered for VAT: a VAT payer's totals carry a tax note."
-      },
-      "CustomerCheckoutSummaryItem": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "amount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "originalAmount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "discounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CustomerCheckoutSummaryDiscount"
-            }
-          },
-          "dayCount": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "seats": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "accessAmount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "seatAmount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "seatsAmount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "dailyAccessRate": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "dailySeatRate": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "earlySetup": {
-            "type": "object",
-            "properties": {
-              "startsAt": {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              "amount": {
-                "$ref": "#/components/schemas/Money"
-              }
-            },
-            "required": ["startsAt", "amount"],
-            "additionalProperties": false
-          },
-          "monitorOption": {
-            "$ref": "#/components/schemas/CustomerMonitorOption"
-          },
-          "baseAmount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "usageAmount": {
-            "$ref": "#/components/schemas/Money"
-          }
-        },
-        "required": ["key", "amount"],
-        "additionalProperties": false
-      },
-      "CustomerCheckoutSummaryDiscount": {
-        "type": "object",
-        "properties": {
-          "discount": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "adjustment": {
-                "$ref": "#/components/schemas/CustomerDiscountAdjustment"
-              },
-              "expiresAt": {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              "countdownStartsAt": {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              }
-            },
-            "required": ["id", "label", "adjustment"],
-            "additionalProperties": false
-          },
-          "amount": {
-            "$ref": "#/components/schemas/Money"
-          }
-        },
-        "required": ["discount", "amount"],
-        "additionalProperties": false
-      },
-      "CustomerDiscountAdjustment": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": ["percentage"]
-              },
-              "basisPoints": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": ["kind", "basisPoints"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": ["fixed"]
-              },
-              "amount": {
-                "$ref": "#/components/schemas/Money"
-              }
-            },
-            "required": ["kind", "amount"],
-            "additionalProperties": false
           }
         ]
       },
@@ -8173,17 +8844,6 @@
         "required": ["locale", "payStateToken", "code"],
         "additionalProperties": false
       },
-      "CustomerQuoteExpiredEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerQuoteExpired"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false
-      },
       "CustomerOfferingUnavailableEncoded": {
         "type": "object",
         "properties": {
@@ -8197,61 +8857,6 @@
           }
         },
         "required": ["_tag", "family"],
-        "additionalProperties": false
-      },
-      "CustomerBookingDateOutOfRangeEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerBookingDateOutOfRange"]
-          },
-          "earliest": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "latest": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          }
-        },
-        "required": ["_tag", "earliest", "latest"],
-        "additionalProperties": false
-      },
-      "CustomerCheckoutDetailsInvalidEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerCheckoutDetailsInvalid"]
-          },
-          "field": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false
-      },
-      "CustomerCheckoutStart": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/CustomerCheckout"
-          },
-          {
-            "$ref": "#/components/schemas/CustomerCheckoutPaymentDisabled"
-          }
-        ]
-      },
-      "CustomerCheckoutPaymentDisabled": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": ["payment_disabled"]
-          },
-          "orderId": {
-            "type": "string"
-          }
-        },
-        "required": ["status", "orderId"],
         "additionalProperties": false
       },
       "CreateCustomerCheckout": {
@@ -8685,6 +9290,9 @@
                   "$ref": "#/components/schemas/CustomerOfferingAddOn"
                 }
               },
+              "dayHours": {
+                "$ref": "#/components/schemas/CustomerCoworkDayHours"
+              },
               "overnightStay": {
                 "type": "object",
                 "properties": {
@@ -8697,9 +9305,6 @@
                 },
                 "required": ["startTime", "endTime"],
                 "additionalProperties": false
-              },
-              "dayHours": {
-                "$ref": "#/components/schemas/CustomerCoworkDayHours"
               }
             },
             "required": [
@@ -8821,41 +9426,6 @@
           }
         ]
       },
-      "CustomerBookableDates": {
-        "type": "object",
-        "properties": {
-          "earliest": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "latest": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          }
-        },
-        "required": ["earliest", "latest"],
-        "additionalProperties": false
-      },
-      "CustomerAdvertisedPrice": {
-        "type": "object",
-        "properties": {
-          "price": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "discount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "saleLastDay": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "discounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CustomerCheckoutSummaryDiscount"
-            }
-          }
-        },
-        "required": ["price", "discount"],
-        "additionalProperties": false
-      },
       "CustomerOfferingFact": {
         "type": "object",
         "properties": {
@@ -8868,6 +9438,28 @@
           }
         },
         "required": ["kind", "text"],
+        "additionalProperties": false
+      },
+      "CustomerCoworkDayHours": {
+        "type": "object",
+        "properties": {
+          "endsAt": {
+            "$ref": "#/components/schemas/CustomerStartTime"
+          },
+          "upcoming": {
+            "type": "object",
+            "properties": {
+              "effectiveFrom": {
+                "$ref": "#/components/schemas/CustomerPlainDate"
+              },
+              "endsAt": {
+                "$ref": "#/components/schemas/CustomerStartTime"
+              }
+            },
+            "required": ["effectiveFrom"],
+            "additionalProperties": false
+          }
+        },
         "additionalProperties": false
       },
       "CustomerOfferingAddOn": {
@@ -8917,17 +9509,6 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
-      "CustomerReservationNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerReservationNotFound"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false
-      },
       "CustomerInvitationResendRefusedEncoded": {
         "type": "object",
         "properties": {
@@ -8971,11 +9552,6 @@
         },
         "required": ["invitationSentAt", "resendAvailableAt"],
         "additionalProperties": false
-      },
-      "CustomerReservationInviteeId": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Opaque identifier of a person invited to an order."
       },
       "CustomerAccessCodeUnavailableEncoded": {
         "type": "object",
@@ -9638,60 +10214,6 @@
         ],
         "additionalProperties": false
       },
-      "CustomerReservationPeople": {
-        "type": "object",
-        "properties": {
-          "contactAttends": {
-            "type": "boolean"
-          },
-          "resendable": {
-            "type": "boolean"
-          },
-          "invitees": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CustomerReservationInvitee"
-            }
-          }
-        },
-        "required": ["contactAttends", "invitees"],
-        "additionalProperties": false
-      },
-      "CustomerReservationInvitee": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/CustomerReservationInviteeId"
-          },
-          "email": {
-            "type": "string"
-          },
-          "invitationSentAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resendAvailableAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["id", "email", "invitationSentAt"],
-        "additionalProperties": false
-      },
       "CustomerBookedSelection": {
         "type": "object",
         "properties": {
@@ -9743,47 +10265,6 @@
         },
         "required": ["family", "date"],
         "additionalProperties": false
-      },
-      "CustomerOrderFulfillmentStatus": {
-        "type": "string",
-        "enum": [
-          "not_started",
-          "processing",
-          "awaiting_delivery",
-          "fulfilled",
-          "failed"
-        ]
-      },
-      "CustomerOrderPaymentStatus": {
-        "type": "string",
-        "enum": [
-          "not_started",
-          "pending",
-          "paid",
-          "failed",
-          "cancelled",
-          "expired"
-        ]
-      },
-      "CustomerOrderStatus": {
-        "type": "string",
-        "enum": [
-          "created",
-          "pending",
-          "payment_pending_delayed",
-          "paid_waiting_fulfillment",
-          "paid_fulfillment_delayed",
-          "paid_awaiting_delivery",
-          "paid_delivery_delayed",
-          "fulfilled",
-          "fulfillment_failed",
-          "payment_failed",
-          "cancelled",
-          "expired",
-          "late_payment_checking",
-          "late_payment_refund",
-          "late_payment_review"
-        ]
       },
       "CustomerReservationKind": {
         "type": "string",
@@ -10025,12 +10506,12 @@
                 "type": "string",
                 "enum": ["other"]
               },
-              "teamTable": {
-                "$ref": "#/components/schemas/CustomerTeamTableProduct"
-              },
               "family": {
                 "type": "string",
                 "enum": ["table"]
+              },
+              "teamTable": {
+                "$ref": "#/components/schemas/CustomerTeamTableProduct"
               }
             },
             "required": ["kind"],
@@ -11898,487 +12379,6 @@
           "companyId",
           "vatId"
         ],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableInvitationRejectedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerTeamTableInvitationRejected"]
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "not-confirmed",
-              "ended",
-              "invalid-email",
-              "duplicate",
-              "capacity"
-            ]
-          }
-        },
-        "required": ["_tag", "reason"],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableStatus": {
-        "type": "object",
-        "properties": {
-          "orderId": {
-            "$ref": "#/components/schemas/CustomerReservationOrderId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["table"]
-          },
-          "status": {
-            "$ref": "#/components/schemas/CustomerOrderStatus"
-          },
-          "paymentStatus": {
-            "$ref": "#/components/schemas/CustomerOrderPaymentStatus"
-          },
-          "fulfillmentStatus": {
-            "$ref": "#/components/schemas/CustomerOrderFulfillmentStatus"
-          },
-          "reservationCancelled": {
-            "anyOf": [
-              {
-                "type": "boolean",
-                "enum": [true]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reviewSandbox": {
-            "anyOf": [
-              {
-                "type": "boolean",
-                "enum": [true]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "paymentPageReopenable": {
-            "anyOf": [
-              {
-                "type": "boolean",
-                "enum": [true]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "startsAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "endsAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "setupStartsAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "ISO 8601 instant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "total": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Money"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "withdrawal": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "submittedAt": {
-                    "type": "string",
-                    "description": "ISO 8601 instant."
-                  },
-                  "refundAmount": {
-                    "$ref": "#/components/schemas/Money"
-                  }
-                },
-                "required": ["submittedAt", "refundAmount"],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "people": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CustomerReservationPeople"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "product": {
-            "$ref": "#/components/schemas/CustomerTeamTableProduct"
-          },
-          "tableName": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "orderId",
-          "kind",
-          "status",
-          "paymentStatus",
-          "fulfillmentStatus"
-        ],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableProduct": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["table"]
-          },
-          "seats": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "durationMinutes": {
-            "type": "integer",
-            "minimum": 15,
-            "maximum": 1440,
-            "multipleOf": 15
-          }
-        },
-        "required": ["kind", "seats", "durationMinutes"],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableUnavailableEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["CustomerTeamTableUnavailable"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false
-      },
-      "CreateCustomerTeamTableCheckout": {
-        "type": "object",
-        "properties": {
-          "locale": {
-            "$ref": "#/components/schemas/CustomerLocale"
-          },
-          "checkoutSessionId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "checkoutAttemptId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "advertisedPriceToken": {
-            "type": "string",
-            "minLength": 1
-          },
-          "selection": {
-            "$ref": "#/components/schemas/CustomerTeamTableSelection"
-          },
-          "bookingFor": {
-            "type": "string",
-            "enum": ["self", "someone-else"]
-          },
-          "contact": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "maxLength": 255
-              },
-              "email": {
-                "type": "string",
-                "maxLength": 255
-              },
-              "phone": {
-                "type": "string",
-                "maxLength": 32
-              }
-            },
-            "required": ["name", "email", "phone"],
-            "additionalProperties": false
-          },
-          "billing": {
-            "$ref": "#/components/schemas/CustomerCheckoutBilling"
-          },
-          "marketingConsent": {
-            "type": "boolean"
-          },
-          "people": {
-            "$ref": "#/components/schemas/CustomerOfficePeople"
-          }
-        },
-        "required": [
-          "locale",
-          "checkoutSessionId",
-          "checkoutAttemptId",
-          "advertisedPriceToken",
-          "selection",
-          "bookingFor",
-          "contact",
-          "billing"
-        ],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableSelection": {
-        "type": "object",
-        "properties": {
-          "family": {
-            "type": "string",
-            "enum": ["table"]
-          },
-          "date": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "startTime": {
-            "$ref": "#/components/schemas/CustomerTeamTableTime"
-          },
-          "endTime": {
-            "$ref": "#/components/schemas/CustomerTeamTableTime"
-          },
-          "seats": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": ["family", "date", "startTime", "endTime", "seats"],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableTime": {
-        "type": "string"
-      },
-      "CustomerTeamTableQuote": {
-        "type": "object",
-        "properties": {
-          "family": {
-            "type": "string",
-            "enum": ["table"]
-          },
-          "total": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "regularPrice": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "discount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "quotedAt": {
-            "type": "string",
-            "description": "ISO 8601 instant."
-          },
-          "summary": {
-            "$ref": "#/components/schemas/CustomerCheckoutSummary"
-          },
-          "advertisedPriceToken": {
-            "type": "string"
-          },
-          "product": {
-            "$ref": "#/components/schemas/CustomerTeamTableProduct"
-          }
-        },
-        "required": [
-          "family",
-          "total",
-          "regularPrice",
-          "discount",
-          "quotedAt",
-          "summary",
-          "advertisedPriceToken",
-          "product"
-        ],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableSlots": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "seats": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "slotMinutes": {
-            "type": "number",
-            "enum": [15]
-          },
-          "usableFrom": {
-            "$ref": "#/components/schemas/CustomerTeamTableTime"
-          },
-          "usableUntil": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CustomerTeamTableTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "availableStarts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CustomerTeamTableTime"
-            }
-          },
-          "availableEndsByStart": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "startTime": {
-                  "$ref": "#/components/schemas/CustomerTeamTableTime"
-                },
-                "endTimes": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CustomerTeamTableTime"
-                  }
-                }
-              },
-              "required": ["startTime", "endTimes"],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "date",
-          "seats",
-          "slotMinutes",
-          "usableFrom",
-          "usableUntil",
-          "availableStarts",
-          "availableEndsByStart"
-        ],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableCalendar": {
-        "type": "object",
-        "properties": {
-          "from": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "to": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "seats": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "unavailableDates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CustomerPlainDate"
-            }
-          }
-        },
-        "required": ["from", "to", "seats", "unavailableDates"],
-        "additionalProperties": false
-      },
-      "CustomerTeamTableOfferings": {
-        "type": "object",
-        "properties": {
-          "advertisedOn": {
-            "$ref": "#/components/schemas/CustomerPlainDate"
-          },
-          "bookableDates": {
-            "$ref": "#/components/schemas/CustomerBookableDates"
-          },
-          "offerings": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "product": {
-                  "$ref": "#/components/schemas/CustomerTeamTableProduct"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "price": {
-                  "$ref": "#/components/schemas/Money"
-                },
-                "advertisedPrice": {
-                  "$ref": "#/components/schemas/CustomerAdvertisedPrice"
-                },
-                "followingHourPrice": {
-                  "$ref": "#/components/schemas/Money"
-                }
-              },
-              "required": ["product", "name", "price", "advertisedPrice"],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": ["advertisedOn", "bookableDates", "offerings"],
-        "additionalProperties": false
-      },
-      "CustomerCoworkDayHours": {
-        "type": "object",
-        "properties": {
-          "endsAt": {
-            "$ref": "#/components/schemas/CustomerStartTime"
-          },
-          "upcoming": {
-            "type": "object",
-            "properties": {
-              "effectiveFrom": {
-                "$ref": "#/components/schemas/CustomerPlainDate"
-              },
-              "endsAt": {
-                "$ref": "#/components/schemas/CustomerStartTime"
-              }
-            },
-            "required": ["effectiveFrom"],
-            "additionalProperties": false
-          }
-        },
         "additionalProperties": false
       }
     },

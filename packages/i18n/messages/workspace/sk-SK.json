@@ -722,8 +722,8 @@
   "reservationTableRestoredPastDate": "Pôvodný dátum rezervácie už uplynul. Vyber nový dátum a čas.",
   "reservationTableRestoredSizeUnavailable": "Pôvodná veľkosť stola už nie je v ponuke. Vyber inú veľkosť.",
   "reservationTablePeopleOverCapacity": "Pri stole nie je miesto pre všetkých. Pred pokračovaním niekoho odober.",
-  "reservationTableMetadataDescription": "Rezervuj si v Deskohub Workspace v Prahe celý stôl pre svoju skupinu. Vyber si veľkosť stola a čas po 15 minútach.",
-  "landingOfferingTeamTableText": "Rezervuj celý stôl v otvorenom priestore pre svoju skupinu. Vyber veľkosť stola a čas po 15 minútach.",
+  "reservationTableMetadataDescription": "Rezervujte si tímový stôl pre 2 a viac ľudí v Deskohub Workspace v Prahe. Platíte za obsadené miesta v 15-minútových krokoch.",
+  "landingOfferingTeamTableText": "Rezervujte si stôl v Open Space pre 2 a viac ľudí. Platíte za obsadené miesta v 15-minútových krokoch.",
   "landingOfferingTeamTableBookingLink": "Rezervovať tímový stôl",
   "pricingTeamTableBillingNote": "Cena závisí od veľkosti stola a nemení sa podľa dĺžky rezervácie.",
   "pricingTeamTableSale": "Dnes v akcii za {price} (bežne {regularPrice}).",
@@ -1836,7 +1836,7 @@
       }
     }
   ],
-  "officePeopleNote": "PIN kód od dverí dostane každý e-mailom.",
+  "officePeopleNote": "Každý dostane svoj prístupový kód e-mailom.",
   "officePeopleNoPeople": "Pridaj aspoň jedného človeka.",
   "officePeopleOverCapacity": [
     {
@@ -2160,5 +2160,10 @@
   "unlimitedAutoRenewalCancelledEmailSubject": "Automatické predlžovanie členstva Unlimited bolo zrušené",
   "unlimitedAutoRenewalCancelledEmailBody": "Potvrdzujeme, že automatické predlžovanie vášho členstva Unlimited bolo zrušené. Žiadne ďalšie platby za predĺženie už neprebehnú a prístup vám zostáva zachovaný do konca uhradeného obdobia.",
   "unlimitedAutoRenewalCancelledAtLabel": "Zrušené",
-  "unlimitedAutoRenewalCancelledLastDayLabel": "Posledný deň uhradeného prístupu"
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Posledný deň uhradeného prístupu",
+  "reservationTableMinPeople": "Pre rezerváciu tímového stola pridajte aspoň 2 ľudí.",
+  "reservationTableAccessCodeModalTitle": "Prístupové kódy pošleme e-mailom",
+  "reservationTableAccessCodeModalBody": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie.",
+  "reservationTableAccessCodeModalBack": "Späť",
+  "reservationTableAccessCodeModalContinue": "Pokračovať"
 }

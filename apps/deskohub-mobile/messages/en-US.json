@@ -923,7 +923,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Everyone gets the door PIN by email.",
+  "booking_office_people_pin_note": "Everyone gets their access code by email.",
   "booking_office_people_who_is_coming": "Who is coming",
   "booking_office_person_you": "You",
   "booking_office_person_remove": "Remove {email}",
@@ -1132,5 +1132,8 @@
   "booking_team_table_attendee_required": "Add at least one attendee.",
   "booking_cowork_team_table_heading": "Need a whole table?",
   "booking_cowork_team_table_from_price": "from {price}",
-  "booking_cowork_team_table_seats_label": "Seats: {seats}"
+  "booking_cowork_team_table_seats_label": "Seats: {seats}",
+  "booking_team_table_min_people": "Add at least 2 people to book a Team Table.",
+  "booking_team_table_access_code_modal_title": "Access codes will be emailed",
+  "booking_team_table_access_code_modal_body": "Every participant will obtain their access code via email once the reservation is confirmed."
 }

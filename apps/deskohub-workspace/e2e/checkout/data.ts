@@ -273,6 +273,7 @@ export const makeTableCheckoutData = (
 ): CheckoutData => {
   const contact = makeCheckoutContact(flowId);
   const locale: CheckoutData["locale"] = "en-US";
+  const checkoutInvitees = getWorkspaceE2ETableCheckoutInvitees(slot.seats);
 
   return {
     checkoutUrl: `${checkoutBaseUrl}/${locale}/reservation/table?${someoneElseCustomerQuery}`,
@@ -280,7 +281,7 @@ export const makeTableCheckoutData = (
     email: contact.email,
     expectedReservationDetails: {
       kind: "table",
-      seats: slot.seats,
+      seats: 1 + checkoutInvitees.length,
       durationMinutes: getTableReservationDurationMinutes(slot),
     },
     locale,
@@ -289,7 +290,7 @@ export const makeTableCheckoutData = (
     phone: contact.phone,
     table: {
       ...slot,
-      checkoutInvitees: getWorkspaceE2ETableCheckoutInvitees(slot.seats),
+      checkoutInvitees,
     },
   };
 };

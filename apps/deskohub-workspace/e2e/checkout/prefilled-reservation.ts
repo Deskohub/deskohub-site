@@ -272,8 +272,6 @@ export const isPrefilledReservation = (
         );
       case "table":
         return (
-          checkedValue('input[name="seats"]:checked') ===
-            String(expected.seats) &&
           value('input[name="date"]') === expected.date &&
           value('select[name="startTime"]') === expected.startTime &&
           value('select[name="endTime"]') === expected.endTime &&

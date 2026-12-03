@@ -340,6 +340,25 @@ export const continueToReservationContactStep = ({
     yield* activateHydratedElement(session, reservationContinueSelector, {
       timeoutMs: timeouts.browserAction,
     });
+    const hasAccessCodeConfirm = yield* session
+      .evaluate(
+        "check Team Table access code confirmation modal",
+        hasElement,
+        "[data-table-access-code-confirm]",
+        { timeoutMs: timeouts.browserAction }
+      )
+      .pipe(
+        withoutWorkspaceE2ETimeout(
+          "check Team Table access code confirmation modal"
+        )
+      );
+    if (hasAccessCodeConfirm) {
+      yield* activateHydratedElement(
+        session,
+        "[data-table-access-code-confirm]",
+        { timeoutMs: timeouts.browserAction }
+      );
+    }
     yield* waitForReactHydration(session, reservationSubmitSelector, {
       timeoutMs: timeouts.browserAction,
     });

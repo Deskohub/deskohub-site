@@ -710,8 +710,8 @@
   "reservationTableRestoredPastDate": "Ngày đặt bàn ban đầu đã qua. Hãy chọn ngày và giờ mới.",
   "reservationTableRestoredSizeUnavailable": "Kích cỡ bàn ban đầu không còn trong danh sách. Hãy chọn kích cỡ khác.",
   "reservationTablePeopleOverCapacity": "Bàn không đủ chỗ cho cả nhóm. Hãy bỏ bớt người để tiếp tục.",
-  "reservationTableMetadataDescription": "Đặt bàn nhóm tại Deskohub Workspace ở Praha. Chọn kích cỡ bàn và đặt theo từng khoảng 15 phút.",
-  "landingOfferingTeamTableText": "Đặt nguyên một bàn trong không gian mở cho nhóm của bạn. Chọn kích cỡ bàn và đặt theo từng khoảng 15 phút.",
+  "reservationTableMetadataDescription": "Đặt Bàn nhóm cho từ 2 người trở lên tại Deskohub Workspace ở Prague. Thanh toán theo số chỗ ngồi và đặt theo khung 15 phút.",
+  "landingOfferingTeamTableText": "Đặt bàn tại Open Space cho từ 2 người trở lên. Thanh toán theo số chỗ ngồi và đặt theo khung 15 phút.",
   "landingOfferingTeamTableBookingLink": "Đặt bàn nhóm",
   "pricingTeamTableBillingNote": "Giá phụ thuộc vào kích cỡ bàn và giữ nguyên dù bạn đặt trong bao lâu.",
   "pricingTeamTableSale": "Đặt hôm nay với giá ưu đãi {price} (giá thường {regularPrice}).",
@@ -1782,7 +1782,7 @@
       }
     }
   ],
-  "officePeopleNote": "Mọi người đều nhận mã PIN ra vào qua email.",
+  "officePeopleNote": "Mọi người sẽ nhận được mã truy cập qua email.",
   "officePeopleNoPeople": "Thêm ít nhất một người.",
   "officePeopleOverCapacity": [
     {
@@ -2097,5 +2097,10 @@
   "unlimitedAutoRenewalCancelledEmailSubject": "Đã hủy tự động gia hạn gói thành viên Unlimited",
   "unlimitedAutoRenewalCancelledEmailBody": "Chúng tôi xác nhận rằng tính năng tự động gia hạn cho gói thành viên Unlimited của bạn đã được dừng. Sẽ không có thêm khoản phí gia hạn nào được thu và quyền truy cập của bạn vẫn tiếp tục đến hết kỳ đã thanh toán.",
   "unlimitedAutoRenewalCancelledAtLabel": "Thời điểm hủy",
-  "unlimitedAutoRenewalCancelledLastDayLabel": "Ngày cuối cùng có quyền truy cập đã thanh toán"
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Ngày cuối cùng có quyền truy cập đã thanh toán",
+  "reservationTableMinPeople": "Hãy thêm ít nhất 2 người để đặt Bàn nhóm.",
+  "reservationTableAccessCodeModalTitle": "Mã truy cập sẽ được gửi qua email",
+  "reservationTableAccessCodeModalBody": "Mỗi người tham gia sẽ nhận được mã truy cập qua email sau khi đặt chỗ được xác nhận.",
+  "reservationTableAccessCodeModalBack": "Quay lại",
+  "reservationTableAccessCodeModalContinue": "Tiếp tục"
 }

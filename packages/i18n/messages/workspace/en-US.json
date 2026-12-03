@@ -714,8 +714,8 @@
   "reservationTableRestoredPastDate": "The original booking date has passed. Choose a new date and time.",
   "reservationTableRestoredSizeUnavailable": "The original table size is no longer offered. Choose another size.",
   "reservationTablePeopleOverCapacity": "There aren't enough seats for everyone. Remove someone to continue.",
-  "reservationTableMetadataDescription": "Reserve a Team Table for your group at Deskohub Workspace in Prague. Choose a table size and book in 15-minute increments.",
-  "landingOfferingTeamTableText": "Reserve a whole table in Open Space for your group. Choose a table size and book in 15-minute increments.",
+  "reservationTableMetadataDescription": "Reserve a Team Table for 2 or more people at Deskohub Workspace in Prague. Pay per seat and book in 15-minute increments.",
+  "landingOfferingTeamTableText": "Reserve a table in Open Space for 2 or more people. Pay per seat and book in 15-minute increments.",
   "landingOfferingTeamTableBookingLink": "Book a Team Table",
   "pricingTeamTableBillingNote": "The price depends on table size and stays the same for any booking length.",
   "pricingTeamTableSale": "Book today for {price} (regular price {regularPrice}).",
@@ -1800,7 +1800,7 @@
       }
     }
   ],
-  "officePeopleNote": "Everyone gets the door PIN by email.",
+  "officePeopleNote": "Everyone gets their access code by email.",
   "officePeopleNoPeople": "Add at least one person.",
   "officePeopleOverCapacity": [
     {
@@ -2118,5 +2118,10 @@
   "unlimitedAutoRenewalCancelledEmailSubject": "Unlimited membership automatic renewal cancelled",
   "unlimitedAutoRenewalCancelledEmailBody": "This confirms that automatic renewal for your Unlimited membership has been stopped. No further renewal charges will be initiated, and your access continues through the end of the paid period.",
   "unlimitedAutoRenewalCancelledAtLabel": "Cancelled at",
-  "unlimitedAutoRenewalCancelledLastDayLabel": "Final day of paid access"
+  "unlimitedAutoRenewalCancelledLastDayLabel": "Final day of paid access",
+  "reservationTableMinPeople": "Add at least 2 people to book a Team Table.",
+  "reservationTableAccessCodeModalTitle": "Access codes will be emailed",
+  "reservationTableAccessCodeModalBody": "Every participant will obtain their access code via email once the reservation is confirmed.",
+  "reservationTableAccessCodeModalBack": "Back",
+  "reservationTableAccessCodeModalContinue": "Continue"
 }

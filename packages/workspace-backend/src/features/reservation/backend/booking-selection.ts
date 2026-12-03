@@ -622,7 +622,7 @@ const getTableQuoteSelection = Effect.fn(
     );
   }
   const capacities = yield* loadAdvisoryTeamTableSeatCapacities;
-  if (!capacities.includes(seats))
+  if (seats < 2 || !capacities.some((capacity) => capacity >= seats))
     return yield* BookingSelectionRejected.invalidField("seats");
 
   const reservation: TableReservationDetails = {

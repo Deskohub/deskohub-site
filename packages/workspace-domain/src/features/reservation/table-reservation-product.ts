@@ -12,7 +12,11 @@ export const tableDurationMinutesSchema = Schema.Int.check(
   Schema.isMultipleOf(tableReservationSlotMinutes)
 );
 
-export const tableSeatsSchema = Schema.Int.check(Schema.isGreaterThan(0));
+export const tableMinimumSeats = 2;
+export const tableSeatsSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(tableMinimumSeats)
+);
+const storedTableSeatsSchema = Schema.Int.check(Schema.isGreaterThan(0));
 
 export const workspaceTableProductIdentitySchema = Schema.Struct({
   kind: Schema.Literal(tableReservationKind),
@@ -42,7 +46,7 @@ export const getWorkspaceTableProductKey = (
 
 export const storedTableReservationDetailsSchema = Schema.Struct({
   kind: workspaceTableProductIdentitySchema.fields.kind,
-  seats: Schema.optionalKey(tableSeatsSchema),
+  seats: Schema.optionalKey(storedTableSeatsSchema),
   durationMinutes: Schema.optionalKey(tableDurationMinutesSchema),
 });
 
