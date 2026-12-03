@@ -45,11 +45,9 @@ const resolveLocalInstant = Option.liftThrowable(
 
 const slotTime = (minutes: number) => {
   const withinDay = minutes % dayMinutes;
-  const time = new Temporal.PlainTime(
-    Math.floor(withinDay / 60),
-    withinDay % 60
-  );
-  return localTimeSchema.make(time.toString({ smallestUnit: "minute" }));
+  const hours = String(Math.floor(withinDay / 60)).padStart(2, "0");
+  const mins = String(withinDay % 60).padStart(2, "0");
+  return localTimeSchema.make(`${hours}:${mins}`);
 };
 
 const daySlotTimes: readonly LocalTime[] = Array.from(
