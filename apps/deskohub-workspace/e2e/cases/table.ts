@@ -318,7 +318,7 @@ const assertTeamTablePostFulfillment = ({
     const bookedSeats = 1 + checkoutInvitees.length;
     const paidSeats =
       data.expectedReservationDetails.kind === "table"
-        ? data.expectedReservationDetails.seats
+        ? (data.expectedReservationDetails.seats ?? bookedSeats)
         : bookedSeats;
     if (bookedSeats >= paidSeats) {
       log(
