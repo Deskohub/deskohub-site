@@ -28,7 +28,9 @@ export const allTableSlotTimes: readonly string[] = Array.from(
   }
 );
 
-export const getTableEndTimeOptions = (startTime: string): readonly string[] => {
+export const getTableEndTimeOptions = (
+  startTime: string
+): readonly string[] => {
   const startIndex = allTableSlotTimes.indexOf(startTime);
   if (startIndex < 0) return [];
   return [
