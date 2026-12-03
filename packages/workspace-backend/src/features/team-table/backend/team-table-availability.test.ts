@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { type DotyposTable, DotyposTableIdSchema } from "@deskohub/dotypos";
+import {
+  DotyposCloudIdSchema,
+  type DotyposTable,
+  DotyposTableIdSchema,
+} from "@deskohub/dotypos";
 import {
   workspaceCoworkOpenSpaceTableTag,
   workspaceTableReservationTableTag,
@@ -16,7 +20,7 @@ import type { TeamTableBooking } from "./team-table-plan";
 const tableId = (value: string) => DotyposTableIdSchema.make(value);
 
 const makeTable = (index: number, seats: number): DotyposTable => ({
-  _cloudId: "cloud",
+  _cloudId: DotyposCloudIdSchema.make("cloud"),
   id: tableId(`table-${index}`),
   name: `Table ${index}`,
   seats: String(seats),
