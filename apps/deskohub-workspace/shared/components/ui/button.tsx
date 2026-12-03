@@ -1,4 +1,3 @@
-import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
@@ -388,9 +387,9 @@ function Button<AsChild extends boolean = false>({
   });
 
   if (asChild) {
-    const SlottedButton = loading ? LoadingSlot : Slot;
     return (
-      <SlottedButton
+      <LoadingSlot
+        loading={loading}
         aria-busy={ariaBusy}
         className={cn(styles, className)}
         ref={ref}
@@ -398,7 +397,7 @@ function Button<AsChild extends boolean = false>({
         {...props}
       >
         {children}
-      </SlottedButton>
+      </LoadingSlot>
     );
   }
 

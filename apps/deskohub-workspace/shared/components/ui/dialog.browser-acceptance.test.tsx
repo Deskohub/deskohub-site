@@ -263,7 +263,9 @@ test.skipIf(!chromiumAvailable)(
         } else {
           expect(idle[1]).toBeLessThan(400);
         }
-        await page.getByRole("button", { name: "Load slotted inputs" }).click();
+        await page
+          .getByRole("button", { name: "Toggle slotted controls" })
+          .click();
         const dies = page.locator("[data-button-loading-input] svg");
         for (const [index, idleWidth] of idle.entries()) {
           await expectInBrowser(inputs.nth(index)).toBeDisabled();
@@ -284,5 +286,50 @@ test.skipIf(!chromiumAvailable)(
         }
       });
     }
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a slotted plain link stays mounted across loading transitions",
+  async () => {
+    await withPage(async (page) => {
+      const link = page.locator("[data-test-id=loading-anchor]");
+      const original = await link.elementHandle();
+      if (!original) throw new Error("Missing slotted link");
+      const toggle = page.getByRole("button", {
+        name: "Toggle slotted controls",
+      });
+
+      await toggle.click();
+      await expectInBrowser(link).not.toHaveAttribute("href");
+      await expectInBrowser(link).toHaveAttribute("aria-disabled", "true");
+      expect(await original.evaluate((anchor) => anchor.isConnected)).toBe(
+        true
+      );
+      await toggle.click();
+      await expectInBrowser(link).toHaveAttribute("href", "/contact");
+      expect(await original.evaluate((anchor) => anchor.isConnected)).toBe(
+        true
+      );
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a loading die stays still with reduced motion and animates when allowed",
+  async () => {
+    await withPage(async (page) => {
+      const die = page.locator(
+        "[data-test-id=loading-trigger] [data-button-loading-die]"
+      );
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expectInBrowser(die.locator(":scope > path")).toBeVisible();
+
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const face = die.locator("g path").first();
+      await expectInBrowser(face).toBeVisible();
+      const firstFrame = await face.getAttribute("d");
+      await expectInBrowser(face).not.toHaveAttribute("d", firstFrame ?? "");
+    });
   }
 );

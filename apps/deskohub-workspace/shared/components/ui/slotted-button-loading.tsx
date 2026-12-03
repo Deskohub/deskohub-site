@@ -25,7 +25,8 @@ function blockKeyboardActivation(event: React.KeyboardEvent) {
   }
 }
 
-type SlotChildProps = SlottedButtonProps & { readonly href?: string };
+type SlotChildProps = SlottedButtonProps &
+  ButtonLoadingProps & { readonly href?: string };
 
 function loadingSlotChild(children: React.ReactNode): {
   child: React.ReactNode;
@@ -75,7 +76,10 @@ function loadingSlotChild(children: React.ReactNode): {
   const content = child.asChild
     ? loadingSlotChild(child.children)
     : {
-        child: input ? undefined : buttonLoadingContents(child.children),
+        child:
+          input || child.loading
+            ? child.children
+            : buttonLoadingContents(child.children),
         externalDie: input,
       };
 
@@ -114,12 +118,13 @@ function withExternalDie(control: React.ReactElement, externalDie: boolean) {
 
 export function LoadingSlot({
   children,
-  className,
+  loading,
   ...props
-}: React.ComponentProps<typeof Slot>) {
+}: React.ComponentProps<typeof Slot> & ButtonLoadingProps) {
+  if (!loading) return <Slot {...props}>{children}</Slot>;
   const state = loadingSlotChild(children);
   return withExternalDie(
-    <Slot {...props} className={className} data-button-loading="">
+    <Slot {...props} data-button-loading="">
       {state.child}
     </Slot>,
     state.externalDie
