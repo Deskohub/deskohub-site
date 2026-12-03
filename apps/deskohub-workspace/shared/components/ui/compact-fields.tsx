@@ -7,6 +7,11 @@ import type * as React from "react";
 import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
 import { Input } from "@/shared/components/ui/input";
 import { cn } from "@/shared/utils";
+import {
+  type ButtonLoadingProps,
+  buttonLoadingProps,
+  NativeButton,
+} from "./button-loading";
 
 /**
  * Class names for a dense field trigger that sits inline in a sentence of
@@ -53,12 +58,16 @@ function compactFieldTriggerClassName({
 
 interface CompactSelectTriggerProps
   extends React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>,
-    CompactFieldTriggerVariants {
+    CompactFieldTriggerVariants,
+    ButtonLoadingProps {
   ref?: React.Ref<React.ComponentRef<typeof SelectPrimitive.Trigger>>;
 }
 
 /** A `SelectTrigger` at inline-control density. */
 function CompactSelectTrigger({
+  "aria-busy": busy,
+  disabled,
+  loading,
   className,
   children,
   variant,
@@ -71,24 +80,34 @@ function CompactSelectTrigger({
     <SelectPrimitive.Trigger
       ref={ref}
       data-slot="select-trigger"
-      className={cn(
-        compactFieldTriggerClassName({ variant, tone, radius }),
-        "justify-between [&>span]:min-w-0 [&>span]:truncate",
-        className
-      )}
       {...props}
-    >
-      {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDown className="size-4 shrink-0 text-navy-blue/60" />
-      </SelectPrimitive.Icon>
-    </SelectPrimitive.Trigger>
+      {...buttonLoadingProps({
+        "aria-busy": busy,
+        disabled,
+        loading,
+        className: cn(
+          compactFieldTriggerClassName({ variant, tone, radius }),
+          "justify-between [&>span]:min-w-0 [&>span]:truncate",
+          className
+        ),
+        children: (
+          <>
+            {children}
+            <SelectPrimitive.Icon asChild>
+              <ChevronDown className="size-4 shrink-0 text-navy-blue/60" />
+            </SelectPrimitive.Icon>
+          </>
+        ),
+      })}
+    />
   );
 }
 
 interface CompactPickerTriggerProps
   extends React.ComponentPropsWithRef<"button">,
-    CompactFieldTriggerVariants {}
+    ButtonLoadingProps,
+    CompactFieldTriggerVariants,
+    ButtonLoadingProps {}
 
 /** A button that opens a searchable picker, at inline-control density. */
 function CompactPickerTrigger({
@@ -100,7 +119,7 @@ function CompactPickerTrigger({
   ...props
 }: CompactPickerTriggerProps) {
   return (
-    <button
+    <NativeButton
       type={type}
       className={cn(
         compactFieldTriggerClassName({ variant, tone, radius }),

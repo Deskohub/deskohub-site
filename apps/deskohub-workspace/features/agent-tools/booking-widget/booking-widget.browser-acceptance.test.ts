@@ -76,6 +76,39 @@ afterAll(async () => {
   }
 });
 
+test.skipIf(!chromiumAvailable)(
+  "the standalone widget stylesheet renders the shared button spinner",
+  async () => {
+    if (!browser) throw new Error("The widget browser has not launched.");
+    const page = await browser.newPage();
+    try {
+      await page.setContent(widgetHtml);
+
+      const visualState = await page.evaluate(() => {
+        const button = document.createElement("button");
+        button.dataset.buttonLoading = "";
+        button.disabled = true;
+        button.textContent = "Continue";
+        document.body.append(button);
+        const spinner = getComputedStyle(button, "::after");
+        const style = getComputedStyle(button);
+        return {
+          positioned: style.position === "relative",
+          labelHidden: style.webkitTextFillColor === "rgba(0, 0, 0, 0)",
+          spinnerVisible: spinner.maskImage !== "none",
+        };
+      });
+      expect(visualState).toEqual({
+        positioned: true,
+        labelHidden: true,
+        spinnerVisible: true,
+      });
+    } finally {
+      await page.close();
+    }
+  }
+);
+
 type ToolCall = { readonly name: string; readonly args: Schema.JsonObject };
 
 const toolResult = (

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, expectTypeOf, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import Link from "next/link";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -9,6 +10,8 @@ import type { ButtonProps } from "./button";
 registerWorkspaceComponentTestEnv();
 
 const { Button } = await import("./button");
+const { Dialog, DialogTrigger } = await import("./dialog");
+const { Toggle } = await import("./toggle");
 
 afterEach(cleanup);
 afterAll(unregisterWorkspaceComponentTestEnv);
@@ -35,6 +38,26 @@ test("prevents another activation until the pending action finishes", () => {
   expect(activations).toBe(1);
 });
 
+test("loading hides the contents while preserving the name and preventing activation", () => {
+  const onClick = () => {
+    throw new Error("A loading button must not receive clicks");
+  };
+  const label = "Save";
+  const { getByRole } = render(
+    <Button loading onClick={onClick}>
+      <svg aria-hidden="true" />
+      {label}
+    </Button>
+  );
+  const button = getByRole("button", { name: label });
+  expect(button.textContent).toBe(label);
+  expect(button.querySelector("svg")).not.toBeNull();
+  expect(button.hasAttribute("data-button-loading")).toBe(true);
+  expect(button).toHaveProperty("disabled", true);
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  fireEvent.click(button);
+});
+
 test("asChild keeps the link's destination and native semantics", () => {
   const view = render(
     <Button asChild variant="secondary">
@@ -45,6 +68,116 @@ test("asChild keeps the link's destination and native semantics", () => {
 
   expect(link.getAttribute("href")).toBe("/en-US/contact");
   expect(view.queryByRole("button")).toBeNull();
+});
+
+test("loading prevents navigation while keeping the styled link's name", () => {
+  const name = "Contact";
+  const { getByRole, rerender } = render(
+    <Button asChild loading>
+      <a href="/en-US/contact">{name}</a>
+    </Button>
+  );
+  const link = getByRole("link", { name });
+
+  expect(link.hasAttribute("href")).toBe(false);
+  expect(link.getAttribute("aria-disabled")).toBe("true");
+  expect(link.getAttribute("aria-busy")).toBe("true");
+  expect(link.hasAttribute("data-button-loading")).toBe(true);
+
+  rerender(
+    <Button asChild>
+      <a href="/en-US/contact">{name}</a>
+    </Button>
+  );
+  expect(getByRole("link", { name }).getAttribute("href")).toBe(
+    "/en-US/contact"
+  );
+});
+
+test("removes a router link destination while loading and restores it when idle", () => {
+  const href = "/en-US/contact";
+  const name = "Contact";
+  const renderButton = (loading: boolean) => (
+    <Button asChild loading={loading}>
+      <Link href={href}>{name}</Link>
+    </Button>
+  );
+  const view = render(renderButton(true));
+  const busy = view.getByRole("link", { name });
+  expect(busy.hasAttribute("href")).toBe(false);
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  expect(fireEvent.keyDown(busy, { key: "Tab" })).toBe(true);
+  expect(fireEvent.keyDown(busy, { key: "Tab", shiftKey: true })).toBe(true);
+  expect(fireEvent.keyDown(busy, { key: "Enter" })).toBe(false);
+
+  view.rerender(renderButton(false));
+  expect(view.getByRole("link", { name }).getAttribute("href")).toBe(href);
+});
+
+test("preserves native disabling when a button is slotted", () => {
+  const view = render(
+    <Button asChild disabled>
+      <button
+        onClick={() => {
+          throw new Error("disabled button activated");
+        }}
+        type="button"
+      >
+        Action
+      </button>
+    </Button>
+  );
+  const button = view.getByRole("button");
+  expect(button).toHaveProperty("disabled", true);
+  fireEvent.click(button);
+});
+
+test("keeps the styled child and dialog trigger semantics while loading", () => {
+  const view = render(
+    <Dialog>
+      <DialogTrigger asChild loading>
+        <Button aria-label="Rename" size="sm">
+          <svg aria-hidden />
+        </Button>
+      </DialogTrigger>
+    </Dialog>
+  );
+
+  const trigger = view.getByRole("button", { name: "Rename" });
+  expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(trigger.hasAttribute("data-button-loading")).toBe(true);
+  expect(trigger).toHaveProperty("disabled", true);
+});
+
+test("keeps the summary and cancels its native click while loading", () => {
+  const { container } = render(
+    <details>
+      <Button asChild loading>
+        <summary>Disclosure</summary>
+      </Button>
+      <p>Content</p>
+    </details>
+  );
+
+  const summary = container.querySelector("summary");
+  if (!summary) throw new Error("Missing disclosure control");
+  expect(summary.getAttribute("aria-busy")).toBe("true");
+  expect(fireEvent.click(summary)).toBe(false);
+  expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+});
+
+test("preserves toggle state and blocks navigation from a slotted toggle", () => {
+  const view = render(
+    <Toggle asChild loading pressed>
+      <a href="/en-US/contact">Contact</a>
+    </Toggle>
+  );
+
+  const toggle = view.getByRole("link");
+  expect(toggle.hasAttribute("href")).toBe(false);
+  expect(toggle.getAttribute("aria-busy")).toBe("true");
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(fireEvent.click(toggle)).toBe(false);
 });
 
 test("only a native Button accepts a pending prop", () => {

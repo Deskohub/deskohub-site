@@ -1084,12 +1084,14 @@ function MutationForm<Input extends FieldValues, Values = Input>({
 }
 
 function DeleteButton({
+  loading,
   confirmation,
   iconOnly = false,
   label,
   mutation,
   onDeleted,
 }: {
+  readonly loading?: boolean;
   readonly confirmation: string;
   readonly iconOnly?: boolean;
   readonly label: string;
@@ -1118,6 +1120,7 @@ function DeleteButton({
   return (
     <>
       <Button
+        loading={loading}
         aria-label={label}
         disabled={isExecuting}
         onClick={() => {

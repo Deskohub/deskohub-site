@@ -6,6 +6,7 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type * as React from "react";
 import { fieldTriggerVariants } from "@/shared/components/ui/field-trigger";
 import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, buttonLoadingProps } from "./button-loading";
 
 const Select = SelectPrimitive.Root;
 
@@ -13,11 +14,15 @@ const SelectValue = SelectPrimitive.Value;
 
 interface SelectTriggerProps
   extends React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>,
-    VariantProps<typeof fieldTriggerVariants> {
+    VariantProps<typeof fieldTriggerVariants>,
+    ButtonLoadingProps {
   ref?: React.Ref<React.ComponentRef<typeof SelectPrimitive.Trigger>>;
 }
 
 function SelectTrigger({
+  "aria-busy": busy,
+  disabled,
+  loading,
   className,
   children,
   variant,
@@ -28,18 +33,26 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       ref={ref}
       data-slot="select-trigger"
-      className={cn(
-        fieldTriggerVariants({ variant }),
-        "justify-between [&>span]:min-w-0 [&>span]:truncate",
-        className
-      )}
       {...props}
-    >
-      {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDown className="size-4 shrink-0 text-navy-blue/60" />
-      </SelectPrimitive.Icon>
-    </SelectPrimitive.Trigger>
+      {...buttonLoadingProps({
+        "aria-busy": busy,
+        disabled,
+        loading,
+        className: cn(
+          fieldTriggerVariants({ variant }),
+          "justify-between [&>span]:min-w-0 [&>span]:truncate",
+          className
+        ),
+        children: (
+          <>
+            {children}
+            <SelectPrimitive.Icon asChild>
+              <ChevronDown className="size-4 shrink-0 text-navy-blue/60" />
+            </SelectPrimitive.Icon>
+          </>
+        ),
+      })}
+    />
   );
 }
 SelectTrigger.displayName = SelectPrimitive.Trigger.displayName;

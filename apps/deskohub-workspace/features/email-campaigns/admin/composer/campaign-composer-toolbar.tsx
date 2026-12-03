@@ -60,12 +60,14 @@ const saveButtonLabel = (
  * campaign's page opens.
  */
 export function ComposerSaveButton({
+  loading,
   campaign,
   created,
   locale,
   saving,
   unsavedChanges,
 }: {
+  readonly loading?: boolean;
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly created: boolean;
   readonly locale: Locale;
@@ -77,6 +79,7 @@ export function ComposerSaveButton({
   }
   return (
     <Button
+      loading={loading}
       disabled={
         saving || created || (campaign !== undefined && !unsavedChanges)
       }

@@ -2,6 +2,8 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
+import { LoadingSlot } from "./slotted-button-loading";
 
 /**
  * Colours each variant accepts. A primary tone sets the fill, its hover and
@@ -322,14 +324,14 @@ function buttonClassNames({
 
 /**
  * `AsChild` is `true` when the Button styles its child element (usually a
- * link). `pending` relies on the native `disabled` state, which links don't
- * have, so only a rendered `<button>` can be pending.
+ * link). Pending relies on the native button’s disabled state.
  */
 type ButtonProps<AsChild extends boolean = false> = Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
   "className"
 > &
-  ButtonStyleOptions & {
+  ButtonStyleOptions &
+  ButtonLoadingProps & {
     /** Renders the child element (usually a link) with the Button's styling. */
     readonly asChild?: AsChild;
     /**
@@ -360,9 +362,11 @@ type ButtonProps<AsChild extends boolean = false> = Omit<
 function Button<AsChild extends boolean = false>({
   asChild,
   caps,
+  children,
   className,
   disabled,
   fullWidth,
+  loading,
   pending,
   ref,
   shape,
@@ -370,21 +374,45 @@ function Button<AsChild extends boolean = false>({
   tone,
   variant,
   wrap,
+  "aria-busy": ariaBusy,
   ...props
 }: ButtonProps<AsChild>) {
-  const Comp = asChild ? Slot : "button";
+  const styles = buttonClassNames({
+    caps,
+    fullWidth,
+    shape,
+    size,
+    tone,
+    variant,
+    wrap,
+  });
+
+  if (asChild) {
+    const SlottedButton = loading ? LoadingSlot : Slot;
+    return (
+      <SlottedButton
+        aria-busy={ariaBusy}
+        className={cn(styles, className)}
+        ref={ref}
+        {...{ disabled }}
+        {...props}
+      >
+        {children}
+      </SlottedButton>
+    );
+  }
 
   return (
-    <Comp
-      aria-busy={pending || undefined}
-      className={cn(
-        buttonClassNames({ caps, fullWidth, shape, size, tone, variant, wrap }),
-        className
-      )}
-      disabled={disabled || pending}
-      ref={ref}
+    <NativeButton
       {...props}
-    />
+      aria-busy={pending || ariaBusy}
+      className={cn(styles, className)}
+      disabled={disabled || pending}
+      loading={loading}
+      ref={ref}
+    >
+      {children}
+    </NativeButton>
   );
 }
 

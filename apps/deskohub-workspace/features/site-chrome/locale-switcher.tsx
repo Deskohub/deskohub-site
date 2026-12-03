@@ -115,6 +115,7 @@ type LanguageMenuProps = {
    */
   readonly sharesBarWithNavigation?: boolean;
   readonly localePreference?: LocalePreferenceSaving;
+  readonly loading?: boolean;
 };
 
 function LanguageMenuTrigger({

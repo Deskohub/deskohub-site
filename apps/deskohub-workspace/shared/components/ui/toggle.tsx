@@ -4,6 +4,7 @@ import * as TogglePrimitive from "@radix-ui/react-toggle";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
 import { buttonVariants } from "./button";
+import { withButtonLoading } from "./slotted-button-loading";
 
 /**
  * An on/off control, such as Bold in a text editor toolbar. It looks like a
@@ -11,18 +12,20 @@ import { buttonVariants } from "./button";
  * because a wrapping trigger, such as a tooltip's, replaces Radix's
  * `data-state`.
  */
+const ToggleButton = withButtonLoading(TogglePrimitive.Root);
+
 function Toggle({
   className,
   ...props
-}: React.ComponentProps<typeof TogglePrimitive.Root>) {
+}: React.ComponentProps<typeof ToggleButton>) {
   return (
-    <TogglePrimitive.Root
+    <ToggleButton
+      {...props}
       className={cn(
         buttonVariants({ size: "icon-sm", tone: "muted", variant: "ghost" }),
         "aria-pressed:bg-navy-blue/12 aria-pressed:text-navy-blue",
         className
       )}
-      {...props}
     />
   );
 }

@@ -230,11 +230,13 @@ export function CustomerDiscountGroupForm({
 }
 
 export function AdminMutationButton({
+  loading,
   children,
   confirmation,
   mutation,
   variant = "secondary",
 }: {
+  readonly loading?: boolean;
   readonly children: ReactNode;
   readonly confirmation?: string;
   readonly mutation: DiscountAdminMutation;
@@ -256,6 +258,7 @@ export function AdminMutationButton({
   return (
     <>
       <Button
+        loading={loading}
         disabled={isExecuting}
         onClick={() => {
           setError(null);

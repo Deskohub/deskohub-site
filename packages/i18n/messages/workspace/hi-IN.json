@@ -650,7 +650,6 @@
   "reservationPrivacyNote": "हम आपके विवरण का इस्तेमाल बुकिंग पूरी करने, पुष्टि भेजने और दुरुपयोग से बचाव के लिए करते हैं। ज़्यादा जानकारी <privacyPolicy>गोपनीयता नीति</privacyPolicy> में मिलेगी।",
   "reservationMarketingConsent": "मुझे Deskohub Workspace की ख़बरें, इवेंट और ऑफ़र ईमेल पर भेजें। कभी भी अनसब्सक्राइब कर सकते हैं। विवरण <marketingConsent>मार्केटिंग संदेशों के लिए सहमति</marketingConsent> दस्तावेज़ में मिलेगा।",
   "reservationSuccessMessage": "बुकिंग की पूछताछ भेज दी गई है। अगले कदम की पुष्टि हम जल्द करेंगे।",
-  "reservationAdvertisedPriceLoading": "आपके चुनाव के लिए कीमत अपडेट हो रही है…",
   "reservationAdvertisedPriceError": "मौजूदा कीमत लोड नहीं हो सकी। आगे बढ़ने से पहले फिर से कोशिश करें।",
   "reservationAdvertisedPriceRetry": "फिर से कोशिश करें",
   "reservationAlreadyPaidMessage": "इन विवरणों के लिए भुगतान की गई बुकिंग पहले से मौजूद है। कृपया बुकिंग का विवरण बदलें या हमसे संपर्क करें।",

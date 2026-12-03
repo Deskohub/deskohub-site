@@ -653,7 +653,6 @@
   "reservationPrivacyNote": "Tvé údaje použijeme k vyřízení rezervace, zaslání potvrzení a ochraně před zneužitím. Více najdeš v <privacyPolicy>zásadách ochrany osobních údajů</privacyPolicy>.",
   "reservationMarketingConsent": "Posílejte mi e-mailem novinky, akce a nabídky Deskohub Workspace. Odhlásit se můžu kdykoli. Podrobnosti najdeš v dokumentu <marketingConsent>Souhlas s marketingovou komunikací</marketingConsent>.",
   "reservationSuccessMessage": "Rezervační poptávka je odeslaná. Brzy potvrdíme další krok.",
-  "reservationAdvertisedPriceLoading": "Aktualizujeme cenu pro tvůj výběr...",
   "reservationAdvertisedPriceError": "Aktuální cenu se nepodařilo načíst. Před pokračováním to zkus znovu.",
   "reservationAdvertisedPriceRetry": "Zkusit znovu",
   "reservationAlreadyPaidMessage": "Pro tyto údaje už existuje zaplacená rezervace. Změň prosím údaje rezervace nebo nás kontaktuj.",

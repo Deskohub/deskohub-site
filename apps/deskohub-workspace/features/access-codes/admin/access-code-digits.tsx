@@ -35,9 +35,11 @@ export function AccessCodeDigits({ code, className }: AccessCodeDigitsProps) {
 }
 
 export function AccessCodeCopyButton({
+  loading,
   code,
   locale,
 }: {
+  readonly loading?: boolean;
   readonly code: string;
   readonly locale: Locale;
 }) {
@@ -51,6 +53,7 @@ export function AccessCodeCopyButton({
 
   return (
     <Button
+      loading={loading}
       onClick={() => {
         void navigator.clipboard
           ?.writeText(code)

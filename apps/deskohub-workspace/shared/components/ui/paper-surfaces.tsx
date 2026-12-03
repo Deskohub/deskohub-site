@@ -5,6 +5,7 @@ import type * as React from "react";
 import { DialogContent, DialogTitle } from "@/shared/components/ui/dialog";
 import { SheetContent } from "@/shared/components/ui/sheet";
 import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
 
 const paperDialogVariants = cva(
   "rounded-paper-dialog border-white/20 bg-admin-paper p-7"
@@ -62,9 +63,9 @@ function GlassPillButton({
   className,
   type = "button",
   ...props
-}: React.ComponentProps<"button">) {
+}: React.ComponentProps<"button"> & ButtonLoadingProps) {
   return (
-    <button
+    <NativeButton
       className={cn(
         "group inline-flex max-w-full cursor-pointer items-center gap-2.5 rounded-3xl bg-white/8 px-3.5 py-1.5 text-left text-(length:--text-body-compact) text-white ring-1 ring-white/18 ring-inset transition-colors hover:bg-white/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange sm:px-4 sm:py-2 sm:text-body-relaxed",
         className

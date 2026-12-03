@@ -4,9 +4,11 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check } from "lucide-react";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
-const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
+const DropdownMenuTrigger = withButtonLoading(DropdownMenuPrimitive.Trigger);
 
 type DropdownMenuTone = "default" | "header";
 
@@ -28,9 +30,10 @@ function DropdownMenuHeaderTrigger({
   className,
   type = "button",
   ...props
-}: React.ComponentProps<"button"> & { readonly active?: boolean }) {
+}: React.ComponentProps<"button"> &
+  ButtonLoadingProps & { readonly active?: boolean }) {
   return (
-    <button
+    <NativeButton
       className={cn(
         "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-sm uppercase tracking-[0.08em] transition-colors hover:text-sunset-yellow focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sunset-yellow xl:max-2xl:text-xs xl:max-2xl:normal-case xl:max-2xl:tracking-normal",
         active ? "text-sunset-yellow" : "text-white/76",
