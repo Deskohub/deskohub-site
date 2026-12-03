@@ -15,18 +15,10 @@
   }
 
   [data-button-loading-input] {
-    display: inline-grid;
-    position: relative;
-    pointer-events: none;
+    display: contents;
   }
 
-  [data-button-loading-input]:has(> .w-full) {
-    display: grid;
-    width: 100%;
-  }
-
-  [data-button-loading] > [data-button-loading-die],
-  [data-button-loading-input] > [data-button-loading-die] {
+  [data-button-loading] > [data-button-loading-die] {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -35,5 +27,14 @@
     max-width: 100%;
     max-height: 100%;
     translate: -50% -50%;
+  }
+  [data-button-loading-input] > [data-button-loading-die] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1rem;
+    height: 1rem;
+    pointer-events: none;
+    visibility: hidden;
   }
 }

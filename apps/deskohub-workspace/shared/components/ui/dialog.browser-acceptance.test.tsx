@@ -245,3 +245,44 @@ test.skipIf(!chromiumAvailable)(
     });
   }
 );
+
+test.skipIf(!chromiumAvailable)(
+  "slotted inputs keep their width and center the die when loading",
+  async () => {
+    for (const width of [375, 1280]) {
+      await withPage(async (page) => {
+        await page.setViewportSize({ width, height: 900 });
+        const inputs = page.locator('input[type="button"]');
+        await expectInBrowser(inputs).toHaveCount(2);
+        const idle = await inputs.evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().width)
+        );
+        expect(idle[0]).toBe(400);
+        if (width === 375) {
+          expect(idle[1]).toBe(400);
+        } else {
+          expect(idle[1]).toBeLessThan(400);
+        }
+        await page.getByRole("button", { name: "Load slotted inputs" }).click();
+        const dies = page.locator("[data-button-loading-input] svg");
+        for (const [index, idleWidth] of idle.entries()) {
+          await expectInBrowser(inputs.nth(index)).toBeDisabled();
+          await expectInBrowser(dies.nth(index)).toBeVisible();
+          const control = await inputs.nth(index).boundingBox();
+          const die = await dies.nth(index).boundingBox();
+          if (!(control && die))
+            throw new Error("Missing input or loading die");
+          expect(control.width).toBeCloseTo(idleWidth, 1);
+          expect(die.x + die.width / 2).toBeCloseTo(
+            control.x + control.width / 2,
+            1
+          );
+          expect(die.y + die.height / 2).toBeCloseTo(
+            control.y + control.height / 2,
+            1
+          );
+        }
+      });
+    }
+  }
+);

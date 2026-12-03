@@ -105,7 +105,7 @@ function withExternalDie(control: React.ReactElement, externalDie: boolean) {
   return externalDie ? (
     <span data-button-loading-input="">
       {control}
-      <ButtonLoadingDie />
+      <ButtonLoadingDie inputOverlay />
     </span>
   ) : (
     control
