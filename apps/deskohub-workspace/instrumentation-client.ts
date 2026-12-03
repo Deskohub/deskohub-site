@@ -35,6 +35,10 @@ initializeWorkspaceBotId(getClientEnv().NEXT_PUBLIC_VERCEL_ENV, () => {
         method: "POST",
       },
       {
+        path: "/*/reservation/table",
+        method: "POST",
+      },
+      {
         path: "/*/checkout/pay",
         method: "POST",
       },
