@@ -153,18 +153,23 @@ test("allows exact-page and hash-only links without confirmation", () => {
   expect(confirmMock).not.toHaveBeenCalled();
 });
 
-test("a guarded link button has no navigation destination while loading", () => {
-  const name = "Next";
-  const href = "/next";
-  const markup = (loading: boolean) => (
-    <Button asChild loading={loading}>
-      <GuardedLink href={href}>{name}</GuardedLink>
-    </Button>
-  );
-  const view = render(markup(true));
-  const link = view.getByRole("link", { name });
-  expect(link.hasAttribute("href")).toBe(false);
+test("a guarded link stays mounted and defers the navigation guard while loading", () => {
+  const markup = (loading: boolean) =>
+    withProvider(
+      <Button asChild loading={loading}>
+        <GuardedLink href="/next">Next</GuardedLink>
+      </Button>
+    );
+  const view = render(markup(false));
+  const link = view.getByRole("link");
+  view.rerender(markup(true));
+  expect(view.getByRole("link")).toBe(link);
   expect(link.getAttribute("aria-disabled")).toBe("true");
+  expect(invokeNavigate().prevented).toBe(true);
+  expect(confirmMock).not.toHaveBeenCalled();
+
   view.rerender(markup(false));
-  expect(view.getByRole("link", { name }).getAttribute("href")).toBe(href);
+  expect(view.getByRole("link")).toBe(link);
+  expect(invokeNavigate().prevented).toBe(true);
+  expect(confirmMock).toHaveBeenCalledTimes(1);
 });
