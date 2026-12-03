@@ -37,7 +37,7 @@ beforeAll(async () => {
   buildDirectory = await mkdtemp(join(tmpdir(), "account-shell-browser-"));
   const build = await Bun.build({
     entrypoints: [join(import.meta.dir, "account-shell.browser-harness.tsx")],
-    format: "iife",
+    format: "esm",
     minify: true,
     naming: "account-shell-harness.js",
     outdir: buildDirectory,
@@ -69,7 +69,7 @@ const openAccountShell = async (viewport: {
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="account-shell-test-root"></div></body></html>'
   );
   await page.addStyleTag({ content: appStyles });
-  await page.addScriptTag({ path: browserBundlePath });
+  await page.addScriptTag({ path: browserBundlePath, type: "module" });
   await page.getByRole("navigation", { name: navigationLabel }).waitFor();
   return page;
 };

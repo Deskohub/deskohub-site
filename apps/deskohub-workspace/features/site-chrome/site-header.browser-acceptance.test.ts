@@ -140,7 +140,7 @@ beforeAll(async () => {
   buildDirectory = await mkdtemp(join(tmpdir(), "site-header-browser-"));
   const build = await Bun.build({
     entrypoints: [join(import.meta.dir, "site-header.browser-harness.tsx")],
-    format: "iife",
+    format: "esm",
     minify: true,
     naming: "site-header-harness.js",
     outdir: buildDirectory,
@@ -225,7 +225,7 @@ const openSiteHeader = async (
   if (scrollbar) {
     await page.addStyleTag({ content: "html { overflow-y: scroll; }" });
   }
-  await page.addScriptTag({ path: browserBundlePath });
+  await page.addScriptTag({ path: browserBundlePath, type: "module" });
   await page.getByRole("banner").waitFor();
   if (administrator) {
     // The mobile layouts hide both admin links until the menu opens.

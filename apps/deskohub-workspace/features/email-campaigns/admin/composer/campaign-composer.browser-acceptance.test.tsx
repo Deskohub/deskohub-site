@@ -74,7 +74,7 @@ beforeAll(async () => {
     entrypoints: [
       join(import.meta.dir, "campaign-composer.browser-harness.tsx"),
     ],
-    format: "iife",
+    format: "esm",
     minify: true,
     naming: "campaign-composer-harness.js",
     outdir: buildDirectory,
@@ -115,7 +115,7 @@ const openCampaignComposer = async (
   );
   await page.goto(`${harnessOrigin}/${locale}/admin/email-campaigns/new`);
   await page.addStyleTag({ content: appStyles });
-  await page.addScriptTag({ path: browserBundlePath });
+  await page.addScriptTag({ path: browserBundlePath, type: "module" });
   await page
     .locator('button[form="campaign-composer"]')
     .waitFor({ state: "visible" });

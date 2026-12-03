@@ -54,7 +54,7 @@ beforeAll(async () => {
   buildDirectory = await mkdtemp(join(tmpdir(), "admin-shell-browser-"));
   const build = await Bun.build({
     entrypoints: [join(import.meta.dir, "admin-shell.browser-harness.tsx")],
-    format: "iife",
+    format: "esm",
     minify: true,
     naming: "admin-shell-harness.js",
     outdir: buildDirectory,
@@ -93,7 +93,7 @@ const openAdminShell = async (
   );
   await page.goto(`${harnessOrigin}/${locale}/admin`);
   await page.addStyleTag({ content: appStyles });
-  await page.addScriptTag({ path: browserBundlePath });
+  await page.addScriptTag({ path: browserBundlePath, type: "module" });
   await page.getByRole("link", { name: "Deskohub" }).first().waitFor();
   return page;
 };
