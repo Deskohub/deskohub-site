@@ -160,22 +160,37 @@ test.skipIf(!chromiumAvailable)(
       expect(loadingBox?.width).toBe(idleBox?.width);
       expect(loadingBox?.height).toBe(idleBox?.height);
 
-      const visualState = await loading.evaluate((button) => {
-        const spinner = getComputedStyle(button, "::after");
-        return {
-          textColor: getComputedStyle(button).webkitTextFillColor,
-          spinner: spinner.maskImage,
-          top: Number.parseFloat(spinner.top),
-          left: Number.parseFloat(spinner.left),
-          translate: spinner.translate,
-        };
+      const enabledAppearance = await idle.evaluate((button) => {
+        const { backgroundColor, backgroundImage, boxShadow, color } =
+          getComputedStyle(button);
+        return { backgroundColor, backgroundImage, boxShadow, color };
       });
-      expect(visualState.textColor).toBe("rgba(0, 0, 0, 0)");
-      expect(visualState.spinner).not.toBe("none");
+      const busyAppearance = await loading.evaluate((button) => {
+        const { backgroundColor, backgroundImage, boxShadow, color } =
+          getComputedStyle(button);
+        return { backgroundColor, backgroundImage, boxShadow, color };
+      });
+      expect(busyAppearance).toEqual(enabledAppearance);
+      await expectInBrowser(loading).toHaveCSS("opacity", "1");
+      await expectInBrowser(loading).toHaveCSS("pointer-events", "none");
+      await expectInBrowser(loading).toHaveCSS(
+        "-webkit-text-fill-color",
+        "rgba(0, 0, 0, 0)"
+      );
       await expectInBrowser(loading.locator("span")).toHaveCSS("opacity", "0");
-      expect(visualState.top).toBeCloseTo((loadingBox?.height ?? 0) / 2, 1);
-      expect(visualState.left).toBeCloseTo((loadingBox?.width ?? 0) / 2, 1);
-      expect(visualState.translate).toBe("-50% -50%");
+
+      const die = loading.locator("svg[data-button-loading-die]");
+      await expectInBrowser(die).toBeVisible();
+      const dieBox = await die.boundingBox();
+      if (!(dieBox && loadingBox)) throw new Error("Missing loading indicator");
+      expect(dieBox.x + dieBox.width / 2).toBeCloseTo(
+        loadingBox.x + loadingBox.width / 2,
+        1
+      );
+      expect(dieBox.y + dieBox.height / 2).toBeCloseTo(
+        loadingBox.y + loadingBox.height / 2,
+        1
+      );
 
       await page
         .locator("details > summary[data-button-loading]")
@@ -211,16 +226,17 @@ test.skipIf(!chromiumAvailable)(
 );
 
 test.skipIf(!chromiumAvailable)(
-  "the spinner stays centered on the field button at the compact breakpoint",
+  "the die stays centered on the field button at the compact breakpoint",
   async () => {
     await withPage(async (page) => {
       const control = page.getByRole("button", { name: "Calendar" });
       await expectInBrowser(control).toHaveCSS("width", "176px");
       const geometry = await control.evaluate((button) => {
-        const spinner = getComputedStyle(button, "::after");
+        const die = button.querySelector("[data-button-loading-die]");
+        if (!die) throw new Error("Missing loading indicator");
         return {
           position: getComputedStyle(button).position,
-          centerY: Number.parseFloat(spinner.top),
+          centerY: Number.parseFloat(getComputedStyle(die).top),
           height: button.clientHeight,
         };
       });
