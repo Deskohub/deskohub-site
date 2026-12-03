@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
 import { buttonVariants } from "./button";
+import { DialogClose } from "./dialog";
 
 /**
  * Dialog content for a full page shown in place, such as reservation details:
@@ -32,7 +33,7 @@ function WideDialogContent({
         {...props}
       >
         {children}
-        <DialogPrimitive.Close
+        <DialogClose
           className={cn(
             buttonVariants({
               size: "icon-sm",
@@ -44,7 +45,7 @@ function WideDialogContent({
         >
           <X aria-hidden className="size-4" />
           <span className="sr-only">{closeLabel}</span>
-        </DialogPrimitive.Close>
+        </DialogClose>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

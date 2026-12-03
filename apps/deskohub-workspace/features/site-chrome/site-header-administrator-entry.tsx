@@ -7,6 +7,7 @@ import { GuardedLink as Link } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";
 
 type AdministratorEntryProps = {
+  readonly loading?: boolean;
   readonly entry: SiteHeaderAdministratorEntry;
   readonly onNavigate?: () => void;
 };
@@ -39,12 +40,14 @@ function AdministratorOnly(props: {
  * menu button, so the navigation labels stay on one line.
  */
 export function AdministratorEntryButton({
+  loading,
   entry,
   onNavigate,
 }: AdministratorEntryProps) {
   return (
     <AdministratorOnly entry={entry}>
       <Button
+        loading={loading}
         asChild
         variant="primary"
         tone="chilean-fire"
@@ -65,12 +68,14 @@ export function AdministratorEntryButton({
 
 /** The full-width Admin button at the top of the mobile menu. */
 export function AdministratorEntryMenuButton({
+  loading,
   entry,
   onNavigate,
 }: AdministratorEntryProps) {
   return (
     <AdministratorOnly entry={entry}>
       <Button
+        loading={loading}
         asChild
         variant="primary"
         tone="chilean-fire"

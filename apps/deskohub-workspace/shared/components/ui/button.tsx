@@ -1,8 +1,13 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
-import { Loader2 } from "lucide-react";
 import type * as React from "react";
+import { isValidElement } from "react";
 import { cn } from "@/shared/utils";
+import {
+  type ButtonLoadingProps,
+  LoadingSlottedButton,
+  NativeButton,
+} from "./button-loading";
 
 /**
  * Colours each variant accepts. A primary tone sets the fill, its hover and
@@ -323,17 +328,16 @@ function buttonClassNames({
 
 /**
  * `AsChild` is `true` when the Button styles its child element (usually a
- * link). Loading and pending states rely on the native button’s disabled state.
+ * link). Pending relies on the native button’s disabled state.
  */
 type ButtonProps<AsChild extends boolean = false> = Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
   "className"
 > &
-  ButtonStyleOptions & {
+  ButtonStyleOptions &
+  ButtonLoadingProps & {
     /** Renders the child element (usually a link) with the Button's styling. */
     readonly asChild?: AsChild;
-    /** Disables the button and replaces its visible contents with a spinner. */
-    readonly loading?: [AsChild] extends [false] ? boolean : never;
     /**
      * Marks an action in progress: disables the button and sets `aria-busy`.
      * Callers keep their own pending label.
@@ -377,37 +381,57 @@ function Button<AsChild extends boolean = false>({
   "aria-busy": ariaBusy,
   ...props
 }: ButtonProps<AsChild>) {
-  const Comp = asChild ? Slot : "button";
-  const busy = loading || pending;
+  const styles = buttonClassNames({
+    caps,
+    fullWidth,
+    shape,
+    size,
+    tone,
+    variant,
+    wrap,
+  });
+
+  if (asChild) {
+    if (loading) {
+      return (
+        <LoadingSlottedButton
+          {...props}
+          className={cn(styles, className)}
+          fallbackRole={
+            isValidElement(children) &&
+            (children.type === "summary" || children.type === "button")
+              ? "button"
+              : "link"
+          }
+        >
+          {children}
+        </LoadingSlottedButton>
+      );
+    }
+
+    return (
+      <Slot
+        aria-busy={ariaBusy}
+        className={cn(styles, className)}
+        ref={ref}
+        {...props}
+      >
+        {children}
+      </Slot>
+    );
+  }
 
   return (
-    <Comp
-      aria-busy={busy || ariaBusy}
-      className={cn(
-        buttonClassNames({ caps, fullWidth, shape, size, tone, variant, wrap }),
-        loading && "relative",
-        className
-      )}
-      disabled={disabled || busy}
-      ref={ref}
+    <NativeButton
       {...props}
+      aria-busy={pending || ariaBusy}
+      className={cn(styles, className)}
+      disabled={disabled || pending}
+      loading={loading}
+      ref={ref}
     >
-      {loading ? (
-        <>
-          <span className="flex min-w-0 [align-items:inherit] [flex-direction:inherit] [gap:inherit] [justify-content:inherit] opacity-0">
-            {children}
-          </span>
-          <span
-            aria-hidden="true"
-            className="absolute inset-0 grid place-items-center"
-          >
-            <Loader2 className="size-4 motion-safe:animate-spin" />
-          </span>
-        </>
-      ) : (
-        children
-      )}
-    </Comp>
+      {children}
+    </NativeButton>
   );
 }
 

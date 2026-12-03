@@ -481,11 +481,21 @@ function Field({
 }
 
 function SubmitButton({
+  loading,
   locale,
   pending,
-}: Pick<ContactFormClientProps, "locale"> & { pending: boolean }) {
+}: Pick<ContactFormClientProps, "locale"> & { pending: boolean } & {
+  readonly loading?: boolean;
+}) {
   return (
-    <Button type="submit" size="xl" caps fullWidth pending={pending}>
+    <Button
+      loading={loading}
+      type="submit"
+      size="xl"
+      caps
+      fullWidth
+      pending={pending}
+    >
       {pending ? (
         m.contactSubmitPending({}, { locale })
       ) : (

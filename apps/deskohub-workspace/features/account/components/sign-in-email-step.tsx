@@ -210,16 +210,19 @@ export function SignInEmailStep({
 }
 
 function SignInSubmitButton({
+  loading,
   locale,
   pending,
   ready,
 }: {
+  readonly loading?: boolean;
   readonly locale: Locale;
   readonly pending: boolean;
   readonly ready: boolean;
 }) {
   return (
     <Button
+      loading={loading}
       id="account-sign-in-submit"
       className="sm:w-auto sm:shrink-0"
       fullWidth

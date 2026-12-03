@@ -547,14 +547,17 @@ function LeafPicker({
 }
 
 function RemoveButton({
+  loading,
   label,
   onClick,
 }: {
+  readonly loading?: boolean;
   readonly label: string;
   readonly onClick: () => void;
 }) {
   return (
     <Button
+      loading={loading}
       type="button"
       variant="ghost"
       tone="muted"

@@ -35,9 +35,11 @@ const previewHref = (
  * tab can still show it if it fails or the working copy changes under it.
  */
 export function AutomationDryRunButton({
+  loading,
   campaignId,
   again,
 }: {
+  readonly loading?: boolean;
   readonly campaignId: AdministrationCampaignId;
   readonly again: boolean;
 }) {
@@ -58,6 +60,7 @@ export function AutomationDryRunButton({
   return (
     <div className="space-y-2">
       <Button
+        loading={loading}
         onClick={() => execute({ campaignId })}
         pending={isExecuting}
         size="sm"
@@ -82,10 +85,12 @@ export function AutomationDryRunButton({
  * port still decides.
  */
 export function AutomationActivateButton({
+  loading,
   campaignId,
   previewId,
   publishesChanges,
 }: {
+  readonly loading?: boolean;
   readonly campaignId: AdministrationCampaignId;
   readonly previewId: AutomationPreviewId | undefined;
   readonly publishesChanges: boolean;
@@ -109,6 +114,7 @@ export function AutomationActivateButton({
   return (
     <div className="space-y-2">
       <Button
+        loading={loading}
         disabled={previewId === undefined}
         onClick={() => previewId && execute({ campaignId, previewId })}
         pending={isExecuting}

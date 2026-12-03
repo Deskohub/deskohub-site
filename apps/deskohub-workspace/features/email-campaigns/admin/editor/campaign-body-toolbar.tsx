@@ -515,11 +515,13 @@ function ToolbarToggle({
 }
 
 function ToolbarButton({
+  loading,
   children,
   disabled,
   label,
   onClick,
 }: {
+  readonly loading?: boolean;
   readonly children: ReactNode;
   readonly disabled: boolean;
   readonly label: string;
@@ -528,6 +530,7 @@ function ToolbarButton({
   return (
     <ToolbarHint label={label}>
       <Button
+        loading={loading}
         aria-label={label}
         disabled={disabled}
         onClick={onClick}

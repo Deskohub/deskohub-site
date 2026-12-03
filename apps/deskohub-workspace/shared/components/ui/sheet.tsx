@@ -9,10 +9,11 @@ import { X } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
+import { withButtonLoading } from "./button-loading";
 
 const Sheet = SheetPrimitive.Root;
-const SheetTrigger = SheetPrimitive.Trigger;
-const SheetClose = SheetPrimitive.Close;
+const SheetTrigger = withButtonLoading(SheetPrimitive.Trigger);
+const SheetClose = withButtonLoading(SheetPrimitive.Close);
 const SheetPortal = SheetPrimitive.Portal;
 
 interface SheetOverlayProps

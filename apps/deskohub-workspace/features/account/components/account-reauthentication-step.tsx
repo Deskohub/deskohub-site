@@ -414,12 +414,14 @@ function ReauthenticationOptions({
 }
 
 function ReauthenticationPasskeyButton({
+  loading,
   disabled,
   id,
   locale,
   onClick,
   pending,
 }: {
+  readonly loading?: boolean;
   readonly disabled: boolean;
   readonly id: string;
   readonly locale: Locale;
@@ -427,7 +429,14 @@ function ReauthenticationPasskeyButton({
   readonly pending: boolean;
 }) {
   return (
-    <Button id={id} wrap type="button" disabled={disabled} onClick={onClick}>
+    <Button
+      loading={loading}
+      id={id}
+      wrap
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+    >
       {pending ? (
         <Loader2 aria-hidden className="size-4 animate-spin" />
       ) : (

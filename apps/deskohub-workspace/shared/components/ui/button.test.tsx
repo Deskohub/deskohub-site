@@ -69,6 +69,30 @@ test("asChild keeps the link's destination and native semantics", () => {
   expect(view.queryByRole("button")).toBeNull();
 });
 
+test("loading prevents navigation while keeping the styled link's name", () => {
+  const name = "Contact";
+  const { getByRole, rerender } = render(
+    <Button asChild loading>
+      <a href="/en-US/contact">{name}</a>
+    </Button>
+  );
+  const link = getByRole("link", { name });
+
+  expect(link.hasAttribute("href")).toBe(false);
+  expect(link.getAttribute("aria-disabled")).toBe("true");
+  expect(link.getAttribute("aria-busy")).toBe("true");
+  expect(link.querySelector("span[aria-hidden] svg")).not.toBeNull();
+
+  rerender(
+    <Button asChild>
+      <a href="/en-US/contact">{name}</a>
+    </Button>
+  );
+  expect(getByRole("link", { name }).getAttribute("href")).toBe(
+    "/en-US/contact"
+  );
+});
+
 test("only a native Button accepts a pending prop", () => {
   expectTypeOf<ButtonProps<true>["pending"]>().toEqualTypeOf<undefined>();
   expectTypeOf<ButtonProps["pending"]>().toEqualTypeOf<boolean | undefined>();

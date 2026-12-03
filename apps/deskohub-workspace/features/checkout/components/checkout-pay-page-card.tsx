@@ -171,6 +171,7 @@ const payLabelNamesAmount = (locale: Locale) =>
     .includes(payLabelAmountMarker);
 
 export function CheckoutPaySubmitButton({
+  loading,
   disabled,
   freeOrderLabel,
   locale,
@@ -179,6 +180,7 @@ export function CheckoutPaySubmitButton({
   total,
   variant,
 }: {
+  readonly loading?: boolean;
   readonly disabled?: boolean;
   readonly freeOrderLabel?: string;
   readonly locale: Locale;
@@ -212,6 +214,7 @@ export function CheckoutPaySubmitButton({
         </div>
       )}
       <CheckoutPayButton
+        loading={loading}
         describedBy={separateTotal ? separateTotalId : undefined}
         disabled={disabled}
         label={orderLabel}
@@ -226,11 +229,13 @@ export function CheckoutPaySubmitButton({
 
 export function CheckoutPayMethodButtons({
   disabled,
+  loading,
   locale,
   pendingMethod,
   total,
 }: {
   readonly disabled?: boolean;
+  readonly loading?: boolean;
   readonly locale: Locale;
   readonly pendingMethod?: CheckoutPaymentMethod;
   readonly total: Money;
@@ -260,6 +265,7 @@ export function CheckoutPayMethodButtons({
         )}
       >
         <CheckoutPayButton
+          loading={loading}
           describedBy={totalId}
           disabled={disabled}
           label={m.checkoutPayByQr({}, { locale })}
@@ -269,6 +275,7 @@ export function CheckoutPayMethodButtons({
           sharedColumns
         />
         <CheckoutPayButton
+          loading={loading}
           describedBy={`${totalId} ${cardHandoffId}`}
           disabled={disabled}
           label={m.checkoutPayByCard({}, { locale })}
@@ -284,6 +291,7 @@ export function CheckoutPayMethodButtons({
 }
 
 function CheckoutPayButton({
+  loading,
   describedBy,
   disabled,
   label,
@@ -293,6 +301,7 @@ function CheckoutPayButton({
   pending,
   sharedColumns = false,
 }: {
+  readonly loading?: boolean;
   readonly describedBy?: string;
   readonly disabled?: boolean;
   readonly label: string;
@@ -324,6 +333,7 @@ function CheckoutPayButton({
       }[payment];
   return (
     <Button
+      loading={loading}
       aria-describedby={describedBy}
       caps
       className={sharedColumns ? "col-span-full" : undefined}

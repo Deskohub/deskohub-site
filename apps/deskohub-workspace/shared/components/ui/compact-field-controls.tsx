@@ -4,6 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { Label } from "@/shared/components/ui/label";
 import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
 
 const compactLabelVariants = cva("", {
   variants: {
@@ -41,9 +42,10 @@ function CompactCheckbox({ className, ...props }: CompactCheckboxProps) {
   );
 }
 
-type LinkRowButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  readonly ref?: React.Ref<HTMLButtonElement>;
-};
+type LinkRowButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> &
+  ButtonLoadingProps & {
+    readonly ref?: React.Ref<HTMLButtonElement>;
+  };
 
 /** A full-width row in a list of links, such as a list of problems to visit. */
 function LinkRowButton({
@@ -52,7 +54,7 @@ function LinkRowButton({
   ...props
 }: LinkRowButtonProps) {
   return (
-    <button
+    <NativeButton
       className={cn(
         "w-full rounded px-2 py-1 text-left text-burned-orange-ink text-sm underline-offset-2 hover:bg-burned-orange/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:no-underline",
         className
