@@ -36,7 +36,7 @@ beforeAll(async () => {
     entrypoints: [
       join(import.meta.dir, "campaign-body-editor.browser-harness.tsx"),
     ],
-    format: "esm",
+    format: "iife",
     // The standalone harness supplies the environment Next.js normally inlines.
     define: { "process.env": JSON.stringify({ NODE_ENV: "production" }) },
     minify: true,
@@ -146,7 +146,7 @@ for (const { locale, initialWidth } of [
         await page.goto(origin);
         await setEditorBody(page, doc);
         await page.addStyleTag({ content: styles });
-        await page.addScriptTag({ path: bundle, type: "module" });
+        await page.addScriptTag({ path: bundle });
         const editorImage = page.locator(".ProseMirror img");
         try {
           await editorImage.waitFor();
@@ -299,7 +299,7 @@ test.skipIf(!chromiumAvailable)(
       await page.goto(origin);
       await setEditorBody(page, doc);
       await page.addStyleTag({ content: styles });
-      await page.addScriptTag({ path: bundle, type: "module" });
+      await page.addScriptTag({ path: bundle });
       const card = page.locator("[data-pass-offer] [data-drag-handle]");
       try {
         await card.waitFor();

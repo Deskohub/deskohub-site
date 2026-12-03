@@ -1,48 +1,61 @@
 "use client";
 
 import { brandLogoMark } from "@deskohub/brand-tokens";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { usePrefersReducedMotion } from "@/shared/browser/use-prefers-reduced-motion";
 
-type LoadingDieMotion = typeof import("@deskohub/brand-motion/loading-die");
+const svgNamespace = "http://www.w3.org/2000/svg";
+// Crop the resting mark to match the animation's painted size.
+const restingViewBox = "46 60 197 209";
 
-function useLoadingDieMotion() {
-  const reducedMotion = usePrefersReducedMotion();
-  const [motion, setMotion] = useState<LoadingDieMotion>();
-  const [frameNumber, setFrameNumber] = useState(0);
+function animateLoadingDie(svg: SVGSVGElement) {
+  let active = true;
+  let request = 0;
+  let animatedFaces: SVGGElement | undefined;
+  const restingMark = svg.firstElementChild;
 
-  useEffect(() => {
-    if (reducedMotion) return;
-    let active = true;
-    let request = 0;
+  import("@deskohub/brand-motion/loading-die").then(
+    (animation) => {
+      if (!active) return;
+      const { width, height } = animation.loadingDieBox("inPlace");
+      const { framesPerSecond } = animation.loadingDieTiming;
+      const group = svg.ownerDocument.createElementNS(svgNamespace, "g");
+      const paths = Array.from({ length: 20 }, () =>
+        svg.ownerDocument.createElementNS(svgNamespace, "path")
+      );
+      group.append(...paths);
+      svg.append(group);
+      animatedFaces = group;
+      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      restingMark?.setAttribute("display", "none");
 
-    import("@deskohub/brand-motion/loading-die").then(
-      (animation) => {
-        if (!active) return;
-        setMotion(animation);
-        let start: number | undefined;
-        function advance(now: number) {
-          start ??= now;
-          const { framesPerSecond, frameCount } = animation.loadingDieTiming;
-          setFrameNumber(
-            (((now - start) / 1000) * framesPerSecond) % frameCount
-          );
-          request = requestAnimationFrame(advance);
+      let start: number | undefined;
+      function advance(now: number) {
+        start ??= now;
+        const frame = animation.loadingDieFrame(
+          "inPlace",
+          ((now - start) / 1000) * framesPerSecond
+        );
+        group.setAttribute("transform", frame.transform);
+        for (const [index, path] of paths.entries()) {
+          path.setAttribute("d", frame.faces[index] ?? "");
         }
         request = requestAnimationFrame(advance);
-      },
-      () => {
-        // The resting logo remains visible if the animation chunk cannot load.
       }
-    );
+      advance(performance.now());
+    },
+    () => {
+      // The resting logo remains visible if the animation chunk cannot load.
+    }
+  );
 
-    return () => {
-      active = false;
-      cancelAnimationFrame(request);
-    };
-  }, [reducedMotion]);
-
-  return reducedMotion ? undefined : { motion, frameNumber };
+  return () => {
+    active = false;
+    cancelAnimationFrame(request);
+    animatedFaces?.remove();
+    restingMark?.removeAttribute("display");
+    svg.setAttribute("viewBox", restingViewBox);
+  };
 }
 
 function alignInputOverlay(input: Element, die: SVGSVGElement) {
@@ -116,7 +129,10 @@ export function ButtonLoadingDie({
   readonly inputOverlay?: boolean;
 }) {
   const die = useRef<SVGSVGElement>(null);
-  const animation = useLoadingDieMotion();
+  const reducedMotion = usePrefersReducedMotion();
+  useEffect(() => {
+    if (!reducedMotion && die.current) return animateLoadingDie(die.current);
+  }, [reducedMotion]);
 
   useEffect(() => {
     const svg = die.current;
@@ -124,31 +140,15 @@ export function ButtonLoadingDie({
     if (inputOverlay && svg && input) return alignInputOverlay(input, svg);
   }, [inputOverlay]);
 
-  const motion = animation?.motion;
-  const box = motion?.loadingDieBox("inPlace");
-  const frame = animation?.motion?.loadingDieFrame(
-    "inPlace",
-    animation.frameNumber
-  );
-
   return (
     <svg
       aria-hidden="true"
       data-button-loading-die=""
+      fill="currentColor"
       ref={die}
-      // Crop the resting mark to match the animation's painted size.
-      viewBox={box ? `0 0 ${box.width} ${box.height}` : "46 60 197 209"}
+      viewBox={restingViewBox}
     >
-      {frame ? (
-        <g fill="currentColor" transform={frame.transform}>
-          {frame.faces.map((face, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: The paths are ordered drawing slots.
-            <path key={index} d={face} />
-          ))}
-        </g>
-      ) : (
-        <path d={brandLogoMark.path} fill="currentColor" />
-      )}
+      <path d={brandLogoMark.path} />
     </svg>
   );
 }

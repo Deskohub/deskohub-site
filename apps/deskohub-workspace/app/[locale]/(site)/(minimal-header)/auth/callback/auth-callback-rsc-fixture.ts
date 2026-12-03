@@ -86,6 +86,16 @@ mock.module("next/link", () => ({
   }) => React.createElement("a", { className, href }, children),
 }));
 
+mock.module("@/shared/components/ui/button-loading-die", () => ({
+  ButtonLoadingDie: registerClientReference(
+    () => {
+      throw new Error("ButtonLoadingDie must remain a client reference");
+    },
+    "button-loading-die",
+    "ButtonLoadingDie"
+  ),
+}));
+
 interface AuthCallbackAuthentication {
   readonly currentUser: typeof currentUserEffect;
 }

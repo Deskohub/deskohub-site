@@ -52,7 +52,7 @@ beforeAll(async () => {
     entrypoints: [
       join(import.meta.dir, "account-layout-shell.browser-harness.tsx"),
     ],
-    format: "esm",
+    format: "iife",
     minify: true,
     naming: "account-layout-shell-harness.js",
     outdir: buildDirectory,
@@ -96,7 +96,7 @@ const openAccountPage = async (
 ) => {
   await page.goto(`${harnessOrigin}${pathname}`);
   await page.addStyleTag({ content: appStyles });
-  await page.addScriptTag({ path: browserBundlePath, type: "module" });
+  await page.addScriptTag({ path: browserBundlePath });
   await page.locator(`[data-active-section]`).waitFor({ state: "attached" });
   // A document load clears the marker; an in-place switch keeps it.
   await page.evaluate(() => {
