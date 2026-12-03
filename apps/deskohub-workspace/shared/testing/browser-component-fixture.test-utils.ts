@@ -11,7 +11,7 @@ const fixtureStyles =
   ".fixture-stage{margin:100px 0 0 150px}.fixture-scroll-space{height:1000px}";
 
 function fixtureFrame() {
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${fixtureStyles}</style><script>globalThis.process = { env: { NODE_ENV: "production" } }</script><div id="root"></div><script src="/fixture.js"></script>`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${fixtureStyles}</style><script>globalThis.process = { env: { NODE_ENV: "production" } }</script><div id="root"></div><script type="module" src="/fixture.js"></script>`;
 }
 
 type FixtureTest = (
