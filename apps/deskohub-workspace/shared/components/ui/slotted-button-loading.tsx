@@ -14,6 +14,12 @@ function blockActivation(event: React.SyntheticEvent) {
   event.stopPropagation();
 }
 
+function blockKeyboardActivation(event: React.KeyboardEvent) {
+  if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) {
+    blockActivation(event);
+  }
+}
+
 function loadingSlotChild(children: React.ReactNode) {
   if (
     !isValidElement<
@@ -21,6 +27,37 @@ function loadingSlotChild(children: React.ReactNode) {
     >(children)
   ) {
     return children;
+  }
+
+  const child = children.props;
+  if (children.type !== "a" && child.href !== undefined) {
+    // Router links require an href. Keep their anchor presentation during
+    // loading without mounting a navigable link.
+    return (
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: The loading anchor keeps the original interactive link role and label.
+      // biome-ignore lint/a11y/useValidAnchor: The loading link intentionally has no destination.
+      <a
+        aria-busy="true"
+        aria-current={child["aria-current"]}
+        aria-describedby={child["aria-describedby"]}
+        aria-disabled="true"
+        aria-label={child["aria-label"]}
+        aria-labelledby={child["aria-labelledby"]}
+        className={child.className}
+        id={child.id}
+        key={children.key}
+        role={child.role ?? "link"}
+        style={child.style}
+        tabIndex={-1}
+        title={child.title}
+        onAuxClickCapture={blockActivation}
+        onClickCapture={blockActivation}
+        onKeyDownCapture={blockKeyboardActivation}
+        onPointerDownCapture={blockActivation}
+      >
+        {child.children}
+      </a>
+    );
   }
 
   return cloneElement(children, {
@@ -36,7 +73,7 @@ function loadingSlotChild(children: React.ReactNode) {
     }),
     onAuxClickCapture: blockActivation,
     onClickCapture: blockActivation,
-    onKeyDownCapture: blockActivation,
+    onKeyDownCapture: blockKeyboardActivation,
     onPointerDownCapture: blockActivation,
     tabIndex: -1,
   });

@@ -172,14 +172,60 @@ test.skipIf(!chromiumAvailable)(
       });
       expect(visualState.textColor).toBe("rgba(0, 0, 0, 0)");
       expect(visualState.spinner).not.toBe("none");
+      await expectInBrowser(loading.locator("span")).toHaveCSS("opacity", "0");
       expect(visualState.top).toBeCloseTo((loadingBox?.height ?? 0) / 2, 1);
       expect(visualState.left).toBeCloseTo((loadingBox?.width ?? 0) / 2, 1);
       expect(visualState.translate).toBe("-50% -50%");
 
-      await page.locator("summary[data-button-loading]").click({ force: true });
-      await expectInBrowser(page.locator("details")).not.toHaveAttribute(
-        "open"
-      );
+      await page
+        .locator("details > summary[data-button-loading]")
+        .first()
+        .click({ force: true });
+      await expectInBrowser(
+        page.locator("details").first()
+      ).not.toHaveAttribute("open");
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a focused trigger that becomes busy allows Tab and Shift+Tab",
+  async () => {
+    await withPage(async (page) => {
+      const fixture = page.locator("[data-test-id=loading-focus]");
+      const summary = fixture.locator("summary");
+      await summary.focus();
+      await expectInBrowser(summary).toHaveAttribute("aria-busy", "true");
+      await expectInBrowser(summary).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expectInBrowser(
+        fixture.locator("[data-test-id=after-trigger]")
+      ).toBeFocused();
+      await summary.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expectInBrowser(
+        fixture.locator("[data-test-id=before-trigger]")
+      ).toBeFocused();
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "the spinner stays centered on the field button at the compact breakpoint",
+  async () => {
+    await withPage(async (page) => {
+      const control = page.getByRole("button", { name: "Calendar" });
+      await expectInBrowser(control).toHaveCSS("width", "176px");
+      const geometry = await control.evaluate((button) => {
+        const spinner = getComputedStyle(button, "::after");
+        return {
+          position: getComputedStyle(button).position,
+          centerY: Number.parseFloat(spinner.top),
+          height: button.clientHeight,
+        };
+      });
+      expect(geometry.position).toBe("relative");
+      expect(geometry.centerY).toBe(geometry.height / 2);
     });
   }
 );

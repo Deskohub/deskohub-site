@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "./button";
 import {
@@ -7,6 +8,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "./dialog";
+import { FieldControlButton } from "./field-control-button";
 import {
   Sheet,
   SheetContent,
@@ -14,6 +16,31 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "./sheet";
+
+function LoadingFocusFixture() {
+  const [loading, setLoading] = useState(false);
+  return (
+    <div data-test-id="loading-focus">
+      <Button data-test-id="before-trigger" type="button">
+        Before
+      </Button>
+      <details>
+        <Dialog>
+          <DialogTrigger
+            asChild
+            loading={loading}
+            onFocus={() => setLoading(true)}
+          >
+            <summary>Manage access</summary>
+          </DialogTrigger>
+        </Dialog>
+      </details>
+      <Button data-test-id="after-trigger" type="button">
+        After
+      </Button>
+    </div>
+  );
+}
 
 const root = document.getElementById("root");
 if (!root) throw new Error("The dialog browser harness root is missing.");
@@ -30,6 +57,9 @@ createRoot(root).render(
     <Dialog>
       <DialogTrigger asChild>
         <Button data-test-id="idle-trigger" size="sm">
+          <span aria-hidden className="opacity-50">
+            +
+          </span>
           Rename
         </Button>
       </DialogTrigger>
@@ -37,6 +67,9 @@ createRoot(root).render(
     <Dialog>
       <DialogTrigger asChild loading>
         <Button data-test-id="loading-trigger" size="sm">
+          <span aria-hidden className="opacity-50">
+            +
+          </span>
           Rename
         </Button>
       </DialogTrigger>
@@ -47,6 +80,13 @@ createRoot(root).render(
       </Button>
       <p>Access details</p>
     </details>
+    <LoadingFocusFixture />
+    <div className="@container/field relative w-44">
+      <div className="h-10" />
+      <FieldControlButton aria-label="Calendar" loading>
+        <span aria-hidden>+</span>
+      </FieldControlButton>
+    </div>
     <Sheet>
       <SheetTrigger>Open sheet</SheetTrigger>
       <SheetContent locale="en-US">

@@ -6,7 +6,8 @@
   }
 
   [data-button-loading] > * {
-    opacity: 0;
+    /* Busy contents must stay hidden even when an icon sets its own opacity. */
+    opacity: 0 !important;
   }
 
   [data-button-loading]::after {

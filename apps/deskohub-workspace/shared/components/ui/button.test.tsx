@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, expectTypeOf, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import Link from "next/link";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -91,6 +92,26 @@ test("loading prevents navigation while keeping the styled link's name", () => {
   expect(getByRole("link", { name }).getAttribute("href")).toBe(
     "/en-US/contact"
   );
+});
+
+test("removes a router link destination while loading and restores it when idle", () => {
+  const href = "/en-US/contact";
+  const name = "Contact";
+  const renderButton = (loading: boolean) => (
+    <Button asChild loading={loading}>
+      <Link href={href}>{name}</Link>
+    </Button>
+  );
+  const view = render(renderButton(true));
+  const busy = view.getByRole("link", { name });
+  expect(busy.hasAttribute("href")).toBe(false);
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  expect(fireEvent.keyDown(busy, { key: "Tab" })).toBe(true);
+  expect(fireEvent.keyDown(busy, { key: "Tab", shiftKey: true })).toBe(true);
+  expect(fireEvent.keyDown(busy, { key: "Enter" })).toBe(false);
+
+  view.rerender(renderButton(false));
+  expect(view.getByRole("link", { name }).getAttribute("href")).toBe(href);
 });
 
 test("preserves native disabling when a button is slotted", () => {
