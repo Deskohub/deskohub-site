@@ -72,6 +72,7 @@
     "@deskohub/next-effect": "workspace:*",
     "@deskohub/phone-number": "workspace:*",
     "@deskohub/analytics-posthog": "workspace:*",
+    "@deskohub/brand-motion": "workspace:*",
     "@deskohub/qr-code": "workspace:*",
     "@deskohub/secret-comparison": "workspace:*",
     "@deskohub/standard-schema": "workspace:*",

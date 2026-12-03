@@ -1,6 +1,16 @@
 import type * as React from "react";
+import { ButtonLoadingDie } from "./button-loading-die";
 
 export type ButtonLoadingProps = { readonly loading?: boolean };
+
+export function buttonLoadingContents(children: React.ReactNode) {
+  return (
+    <>
+      {children}
+      <ButtonLoadingDie />
+    </>
+  );
+}
 
 export function buttonLoadingProps({
   "aria-busy": busy,
@@ -18,7 +28,7 @@ export function buttonLoadingProps({
     className,
     disabled: loading || disabled,
     ...(loading && { "data-button-loading": "" }),
-    children,
+    children: loading ? buttonLoadingContents(children) : children,
   };
 }
 

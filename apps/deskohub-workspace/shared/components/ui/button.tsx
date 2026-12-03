@@ -58,7 +58,7 @@ const defaultTones = {
 } as const satisfies { [Variant in ButtonVariant]: ButtonTones[Variant] };
 
 const buttonClasses = cva(
-  "cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange focus-visible:ring-offset-2 disabled:pointer-events-none disabled:bg-none disabled:opacity-50 disabled:shadow-none",
+  "cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange focus-visible:ring-offset-2 disabled:pointer-events-none button-disabled:bg-none button-disabled:opacity-50 button-disabled:shadow-none",
   {
     variants: {
       variant: {

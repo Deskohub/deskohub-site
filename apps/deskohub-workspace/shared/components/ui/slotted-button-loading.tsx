@@ -3,7 +3,11 @@
 import { Slot } from "@radix-ui/react-slot";
 import type * as React from "react";
 import { cloneElement, isValidElement } from "react";
-import { type ButtonLoadingProps, buttonLoadingProps } from "./button-loading";
+import {
+  type ButtonLoadingProps,
+  buttonLoadingContents,
+  buttonLoadingProps,
+} from "./button-loading";
 
 type SlottedButtonProps = React.ComponentProps<"button"> & {
   readonly asChild?: boolean;
@@ -55,12 +59,13 @@ function loadingSlotChild(children: React.ReactNode) {
         onKeyDownCapture={blockKeyboardActivation}
         onPointerDownCapture={blockActivation}
       >
-        {child.children}
+        {buttonLoadingContents(child.children)}
       </a>
     );
   }
 
   return cloneElement(children, {
+    children: buttonLoadingContents(child.children),
     "aria-busy": true,
     "aria-disabled": true,
     // biome-ignore lint/plugin: React uses string element types for DOM tags. Custom button components own their disabled prop.
@@ -84,9 +89,8 @@ export function LoadingSlot({
   className,
   ...props
 }: React.ComponentProps<typeof Slot>) {
-  const state = buttonLoadingProps({ children, className, loading: true });
   return (
-    <Slot {...props} className={state.className} data-button-loading="">
+    <Slot {...props} className={className} data-button-loading="">
       {loadingSlotChild(children)}
     </Slot>
   );
@@ -97,14 +101,15 @@ export function withButtonLoading<Props extends SlottedButtonProps>(
 ) {
   return function LoadingButton(props: Props & ButtonLoadingProps) {
     if (!props.loading) return <Primitive {...props} loading={undefined} />;
+    const state = buttonLoadingProps(props);
     return (
       <Primitive
         {...props}
-        {...buttonLoadingProps(props)}
+        {...state}
         disabled={props.asChild ? props.disabled : true}
         loading={undefined}
       >
-        {props.asChild ? loadingSlotChild(props.children) : props.children}
+        {props.asChild ? loadingSlotChild(props.children) : state.children}
       </Primitive>
     );
   };

@@ -44,14 +44,19 @@ test("loading hides the contents while preserving the name and preventing activa
   };
   const label = "Save";
   const { getByRole } = render(
-    <Button loading onClick={onClick}>
+    <Button disabled loading onClick={onClick}>
       <svg aria-hidden="true" />
       {label}
     </Button>
   );
   const button = getByRole("button", { name: label });
-  expect(button.textContent).toBe(label);
-  expect(button.querySelector("svg")).not.toBeNull();
+  expect(
+    button.querySelector(
+      'svg[data-button-loading-die][aria-hidden="true"] path'
+    )
+  ).not.toBeNull();
+  expect(button.classList.contains("button-disabled:opacity-50")).toBe(true);
+  expect(button.classList.contains("disabled:opacity-50")).toBe(false);
   expect(button.hasAttribute("data-button-loading")).toBe(true);
   expect(button).toHaveProperty("disabled", true);
   expect(button.getAttribute("aria-busy")).toBe("true");

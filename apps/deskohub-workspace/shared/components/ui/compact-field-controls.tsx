@@ -56,7 +56,7 @@ function LinkRowButton({
   return (
     <NativeButton
       className={cn(
-        "w-full rounded px-2 py-1 text-left text-burned-orange-ink text-sm underline-offset-2 hover:bg-burned-orange/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:no-underline",
+        "w-full rounded px-2 py-1 text-left text-burned-orange-ink text-sm underline-offset-2 hover:bg-burned-orange/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange button-disabled:no-underline",
         className
       )}
       type={type}
