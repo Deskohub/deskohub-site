@@ -61,10 +61,12 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       message: m.reservationErrorMessage({}, { locale }),
       cause,
     });
-  const encoded = yield* Schema.encodeEffect(payStateSubmissionSchema)(
-    submission
-  ).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+  const encoded = yield* Schema.encodeEffect(
+    Schema.fromJsonString(payStateSubmissionSchema)
+  )(submission).pipe(
+    Effect.flatMap(
+      Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject))
+    ),
     Effect.mapError(fallback)
   );
   const analyticsChoice = Option.getOrUndefined(

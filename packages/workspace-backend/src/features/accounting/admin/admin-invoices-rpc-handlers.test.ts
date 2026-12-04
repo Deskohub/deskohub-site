@@ -19,7 +19,8 @@ import {
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
-import { Effect, Layer, Option, Result } from "effect";
+import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
+import { Effect, Layer, Logger, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../../shared/cache-invalidation";
@@ -87,6 +88,7 @@ const run = (
   ) => Effect.Effect<unknown, unknown>
 ) => {
   const calls: unknown[] = [];
+  const logs: unknown[] = [];
   const invoices = Layer.mock(InvoiceAdministrationService)({
     archive: (input) => {
       calls.push({ archive: input });
@@ -201,9 +203,19 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(
+        Layer.merge(
+          layer,
+          Logger.layer([
+            Logger.make((options) => {
+              const { message, cause } = censorLoggerOptions(options);
+              logs.push({ message, reasons: cause.reasons });
+            }),
+          ])
+        )
+      )
     )
-  ).then((result) => ({ result, calls }));
+  ).then((result) => ({ result, calls, logs }));
 };
 
 const makeClient = () =>
@@ -248,10 +260,22 @@ test("words an archive refusal and a missing invoice for the Admin UI", async ()
 });
 
 test("reads a defect as the invoices being unavailable", async () => {
-  const { result } = await run({ archive: "defect" }, (client) =>
+  const { result, logs } = await run({ archive: "defect" }, (client) =>
     client("AdminInvoices.archiveInvoice", { invoiceId })
   );
   expect(outcomeOf(result)).toMatchObject({ _tag: "AdminInvoicesUnavailable" });
+  expect(logs).toContainEqual(
+    expect.objectContaining({
+      message: ["Admin invoices RPC defect"],
+      reasons: [
+        expect.objectContaining({
+          _tag: "Die",
+          defect: expect.objectContaining({ errorType: "Error" }),
+        }),
+      ],
+    })
+  );
+  expect(JSON.stringify(logs)).not.toContain("Synthetic defect");
 });
 
 test("explains a reservation cancellation refusal, not a restoration one", async () => {

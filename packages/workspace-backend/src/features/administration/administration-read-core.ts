@@ -834,6 +834,7 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
         order: "startDateAscending",
       })
       .pipe(
+        Effect.timeout("15 seconds"),
         Effect.map(
           (reservations) =>
             new Map(

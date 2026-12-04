@@ -99,6 +99,10 @@ export const StandaloneAccessCodeRpcHandlers = handlersWith<
 >((effect) =>
   effect.pipe(
     Effect.provide(administrationLive),
-    Effect.catchCause(() => Effect.fail(new StandaloneAccessCodeUnavailable()))
+    Effect.catchCause((cause) =>
+      Effect.logError("Standalone access code RPC failed", cause).pipe(
+        Effect.andThen(Effect.fail(new StandaloneAccessCodeUnavailable()))
+      )
+    )
   )
 );

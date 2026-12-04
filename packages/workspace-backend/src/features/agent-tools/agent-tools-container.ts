@@ -8,12 +8,16 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
+import { routerRequestContext } from "../../shared/router-request-context";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { toWebHandler } from "../../shared/web-handler";
 import { ContainerAuthGateway } from "../account/auth/container-auth";
 import {
   CustomerAgentAuthorization,
   CustomerAgentTokenAuthority,
 } from "../account/backend/auth/customer-agent-authorization.service";
+import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import {
@@ -23,14 +27,17 @@ import {
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { InvoicePreviews } from "../accounting/admin/invoice-previews.service";
+import { provideAdminApiContainerServices } from "../admin-cli/admin-api-container-layers";
 import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";
 import { AdministrationAgentDocuments } from "../administration-agent-tools/administration-agent-documents";
 import {
   AdministrationApiClient,
   AdministrationApiTransport,
 } from "../administration-agent-tools/administration-api-client";
+import { makeAdministrationAssistantApiLayer } from "../administration-agent-tools/administration-assistant-api";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "../administrators/backend/administrator-agent-authorization.service";
+import { AdministratorAssistantConnections } from "../administrators/backend/administrator-assistant-connections.service";
 import { CustomerBookingContainerServices } from "../customer-api/customer-booking-container-layers";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
@@ -48,14 +55,25 @@ import { AgentToolsGateway } from "./agent-tools-gateway";
 import { answerAgentToolsMcp } from "./agent-tools-mcp";
 
 /**
- * The Workspace API does not serve the administration API yet, so an
- * administrator's agent is listed its tools and each call answers that the
- * service is unavailable.
+ * Connects the container's MCP tools to its in-process assistant API.
+ * The API layer owns authentication and its service dependencies.
  */
-const administrationApiUnavailable = Layer.succeed(
-  AdministrationApiTransport,
-  async () => new Response(null, { status: 503 })
-);
+export const containerAdministrationApiClient = <A, E>(
+  api: Parameters<typeof toWebHandler<A, E>>[0]
+) =>
+  AdministrationApiClient.Default.pipe(
+    Layer.provide(
+      Layer.succeed(
+        AdministrationApiTransport,
+        continueMutationsAfterDisconnect(
+          toWebHandler(api, {
+            layer: Layer.empty,
+            memoMap: Layer.makeMemoMapUnsafe(),
+          })
+        )
+      )
+    )
+  );
 
 const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
@@ -123,6 +141,26 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const authorization = CustomerAgentAuthorization.fromAuthority(
       authority.value
     );
+    const clientDirectory = yield* Effect.serviceOption(
+      CustomerAgentClientDirectory
+    );
+    if (Option.isNone(clientDirectory)) return null;
+    const assistantApi = makeAdministrationAssistantApiLayer(
+      routerRequestContext((headers) => withWorkspaceRequestContext(headers))
+    ).pipe(
+      provideAdminApiContainerServices(shared),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(CustomerAgentClientDirectory, clientDirectory.value),
+          AdministratorAgentAuthorization.Default.pipe(
+            Layer.provide(AccountRoleGrants.Default)
+          ),
+          AdministratorAssistantConnections.Default
+        )
+      ),
+      Layer.provide(authorization),
+      Layer.provide(shared)
+    );
     const administration = Layer.mergeAll(
       AdministrationAgentAccess.Default,
       // Previews read through the container's shared database pool.
@@ -133,9 +171,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
           )
         )
       ),
-      AdministrationApiClient.Default.pipe(
-        Layer.provide(administrationApiUnavailable)
-      )
+      containerAdministrationApiClient(assistantApi)
     ).pipe(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),
       Layer.provide(AccountRoleGrants.Default)

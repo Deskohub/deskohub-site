@@ -122,7 +122,11 @@ const { CheckoutAnalytics } = await import(
 );
 
 const book = (
-  input: { readonly referrals?: boolean; readonly cookie?: string } = {}
+  input: {
+    readonly referrals?: boolean;
+    readonly cookie?: string;
+    readonly absentOptionals?: boolean;
+  } = {}
 ) =>
   preparePayStateRemotely(
     Schema.decodeUnknownSync(preparePayStateInputSchema)({
@@ -130,7 +134,9 @@ const book = (
       checkoutSessionId: "synthetic-session",
       checkoutAttemptId: "synthetic-attempt",
       advertisedPriceToken: "synthetic-token",
+      ...(input.absentOptionals && { marketingConsent: undefined }),
       reservation: {
+        ...(input.absentOptionals && { stay: undefined }),
         kind: "cowork",
         entryTier: "open-space",
         date: "2099-07-01",
@@ -168,6 +174,15 @@ beforeEach(() => {
   analytics = false;
   replyDelay = 0;
   publishStarted = undefined;
+});
+
+test("omits explicit undefined fields at both levels of the RPC submission", async () => {
+  const result = await Effect.runPromise(book({ absentOptionals: true }));
+  expect(result.status).toBe("ready");
+  const submission = requests[0]?.submission;
+  expect(submission).toBeDefined();
+  expect(submission).not.toHaveProperty("marketingConsent");
+  expect(submission).not.toHaveProperty("reservation.stay");
 });
 
 test("omits an absent consent timestamp and applies returned cache tags", async () => {

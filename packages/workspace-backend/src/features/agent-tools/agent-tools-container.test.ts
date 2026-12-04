@@ -1,14 +1,17 @@
 import { expect, test } from "bun:test";
 import { Effect, Layer, Option } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
-import type { ContainerAuthGateway } from "../account/auth/container-auth";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import type { AgentToolViewDocuments } from "./agent-tool-view";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { ContainerAuthGateway } from "../account/auth/container-auth";
+import { CustomerAgentTokenAuthority } from "../account/backend/auth/customer-agent-authorization.service";
+import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { AgentToolViewDocuments } from "./agent-tool-view";
 import {
   AgentToolsGatewayContainer,
   rejectEventStreams,
 } from "./agent-tools-container";
+import { AgentToolsGateway } from "./agent-tools-gateway";
 
 /** What the container's process provides; providers build per request. */
 type Allowed =
@@ -57,4 +60,43 @@ test("a tools/call reaches the MCP server", async () => {
     rejectEventStreams(mcpPost(1, "tools/call"))
   );
   expect(Option.isNone(rejection)).toBe(true);
+});
+
+test("builds the MCP gateway with local OAuth client lookup before providers are configured", async () => {
+  const handler = await Effect.runPromise(
+    AgentToolsGateway.pipe(
+      Effect.provide(
+        AgentToolsGatewayContainer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(WorkspaceDatabase, {
+                get db(): never {
+                  throw new Error(
+                    "The gateway read the database while booting"
+                  );
+                },
+                transaction: () =>
+                  Effect.die("The gateway used the database while booting"),
+              }),
+              Layer.mock(WorkspaceDatabaseAdvisoryLock, {}),
+              Layer.mock(ReviewAccounts, {}),
+              Layer.succeed(AgentToolViewDocuments, new Map()),
+              Layer.succeed(ContainerAuthGateway, {
+                publicOrigin: "https://workspace.example.test",
+                handler: async () => new Response(null, { status: 404 }),
+                isTrustedOrigin: async () => false,
+              }),
+              Layer.succeed(CustomerAgentTokenAuthority, {
+                resource: "https://workspace.example.test/api/mcp",
+                validateAccessToken: async () => null,
+                findUser: async () => null,
+              }),
+              Layer.mock(CustomerAgentClientDirectory, {})
+            )
+          )
+        )
+      )
+    )
+  );
+  expect(handler).toBeInstanceOf(Function);
 });

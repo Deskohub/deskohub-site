@@ -24,6 +24,7 @@ import { drizzleAuthTables } from "../../../db/schema/auth";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { CustomerAgentTokenAuthority } from "../backend/auth/customer-agent-authorization.service";
+import { CustomerAgentClientDirectory } from "../backend/auth/customer-agent-client-directory.service";
 import { containerAccountDeletion } from "../backend/container-account-deletion";
 import { CustomerAccountDeletionService } from "../backend/customer-account-deletion";
 import {
@@ -212,6 +213,18 @@ export const ContainerAuthLive = Layer.effectContext(
         ),
     });
 
+    const clientDirectory = yield* CustomerAgentClientDirectory.pipe(
+      Effect.provide(
+        CustomerAgentClientDirectory.fromAuthority({
+          findPublicClient: (clientId) =>
+            auth.api.findCustomerAgentClient({
+              body: { clientId },
+              headers: new Headers({ host: new URL(mcp.resource).host }),
+            }),
+        })
+      )
+    );
+
     return Context.make(ContainerAuthGateway, {
       publicOrigin,
       handler: auth.handler,
@@ -230,6 +243,7 @@ export const ContainerAuthLive = Layer.effectContext(
         findUser: async (accountId) =>
           (await auth.$context).internalAdapter.findUserById(accountId),
       }),
+      Context.add(CustomerAgentClientDirectory, clientDirectory),
       Context.add(WorkspaceSessionAuthority, {
         getSession: (input) => auth.api.getSession(input),
       }),
