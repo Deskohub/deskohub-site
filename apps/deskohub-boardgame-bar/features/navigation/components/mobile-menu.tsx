@@ -93,29 +93,31 @@ export function MobileMenu() {
         </nav>
 
         <div className="mt-8 space-y-4">
-          <div className="px-4 py-3 bg-gray-800 rounded-lg">
-            <h3 className="text-white font-semibold mb-2">
-              {m["menu.openingHours.title"]()}
-            </h3>
-            <div className="text-sm text-gray-300 space-y-1">
-              <div className="flex justify-between">
-                <span>{m["menu.openingHours.weekdays"]()}</span>
-                <span className="text-green-400">
-                  {m["menu.openingHours.weekdaysTime"]({
-                    hours: getWeekdayHours().formatted,
-                  })}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>{m["menu.openingHours.weekend"]()}</span>
-                <span className="text-green-400">
-                  {m["menu.openingHours.weekendTime"]({
-                    hours: getWeekendHours().formatted,
-                  })}
-                </span>
+          {siteConstants.featureFlags.openingHours && (
+            <div className="px-4 py-3 bg-gray-800 rounded-lg">
+              <h3 className="text-white font-semibold mb-2">
+                {m["menu.openingHours.title"]()}
+              </h3>
+              <div className="text-sm text-gray-300 space-y-1">
+                <div className="flex justify-between">
+                  <span>{m["menu.openingHours.weekdays"]()}</span>
+                  <span className="text-green-400">
+                    {m["menu.openingHours.weekdaysTime"]({
+                      hours: getWeekdayHours().formatted,
+                    })}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{m["menu.openingHours.weekend"]()}</span>
+                  <span className="text-green-400">
+                    {m["menu.openingHours.weekendTime"]({
+                      hours: getWeekendHours().formatted,
+                    })}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           <div className="px-4">
             <LanguageSwitcher />
