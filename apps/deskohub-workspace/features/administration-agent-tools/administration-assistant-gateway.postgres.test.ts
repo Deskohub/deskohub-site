@@ -10,7 +10,7 @@ import { AgentToolsGatewayContainer } from "@deskohub/workspace-backend/features
 import { AgentToolsGateway } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-gateway";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -22,7 +22,7 @@ import {
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
 test.skipIf(!testDatabase)(
-  "lists sessions through the authenticated Cloud Run MCP gateway without customer tools configuration",
+  "isolates administrator sessions from customer tools configuration and preserves customer tool errors",
   async () => {
     const { db, databasePool } = requireTestDatabase(testDatabase);
     const fixtures = workspaceFixtures(db);
@@ -80,46 +80,54 @@ test.skipIf(!testDatabase)(
       )
     );
 
-    const request = new Request(`${origin}/mcp`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "admin_list_sessions", arguments: {} },
-      }),
-    });
+    const toolCall = (name: string) =>
+      new Request(`${origin}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: {} },
+        }),
+      });
     const configuration = {
+      ...process.env,
       WORKSPACE_DEPLOYMENT_STAGE: "development",
       WORKSPACE_PUBLIC_ORIGIN: origin,
-      CHECKOUT_PAY_STATE_KEYS: undefined,
-      GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: undefined,
     };
-    const names = Object.keys(configuration);
-    const previous = names.map((name) => [name, process.env[name]] as const);
-    const apply = ([name, value]: readonly [string, string | undefined]) => {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    };
-
-    try {
-      Object.entries(configuration).forEach(apply);
+    const handlerFor = async (env: Record<string, string | undefined>) => {
       const handler = await Effect.runPromise(
-        AgentToolsGateway.pipe(Effect.provide(gateway))
+        AgentToolsGateway.pipe(
+          Effect.provide(gateway),
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromEnvRecord(env)
+          )
+        )
       );
       if (handler === null) throw new Error("expected an MCP handler");
-      const response = await handler(request);
-      expect(response.status).toBe(200);
-      expect(await response.text()).toContain(
-        '"structuredContent":{"items":[]}'
-      );
-    } finally {
-      previous.forEach(apply);
-    }
+      return handler;
+    };
+
+    const adminHandler = await handlerFor({
+      ...configuration,
+      CHECKOUT_PAY_STATE_KEYS: undefined,
+      GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: undefined,
+    });
+    const sessions = await adminHandler(toolCall("admin_list_sessions"));
+    expect(sessions.status).toBe(200);
+    expect(await sessions.text()).toContain('"structuredContent":{"items":[]}');
+
+    const customerHandler = await handlerFor(configuration);
+    const invalid = await customerHandler(toolCall("check_availability"));
+    expect(invalid.status).toBe(200);
+    expect(await invalid.text()).toContain(
+      '"structuredContent":{"error":{"code":"invalid_input"'
+    );
   }
 );

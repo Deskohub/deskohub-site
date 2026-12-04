@@ -1,5 +1,5 @@
 import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
-import { Effect, Layer, Option, Predicate } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Predicate } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -138,6 +138,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
   AgentToolsGateway,
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
+    const configuration = yield* ConfigProvider.ConfigProvider;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
     const shared = Layer.succeedContext(
@@ -233,7 +234,8 @@ export const AgentToolsGatewayContainer = Layer.effect(
       ),
       Layer.provideMerge(
         Layer.merge(ContainerDotypos, ConfiguredCloudTasksPublisher)
-      )
+      ),
+      Layer.orDie
     );
     const services = Layer.mergeAll(
       CoworkPassesReleaseGateForRun.pipe(
@@ -259,13 +261,12 @@ export const AgentToolsGatewayContainer = Layer.effect(
                 answerAgentToolsMcpWithCustomerTools(request, (tool) => ({
                   ...tool,
                   call: (args, caller) =>
-                    tool
-                      .call(args, caller)
-                      .pipe(Effect.provide(customerTools), Effect.orDie),
+                    tool.call(args, caller).pipe(Effect.provide(customerTools)),
                 })).pipe(Effect.provide(services)),
             })
           ),
           withWorkspaceRequestContext(request.headers),
+          Effect.provideService(ConfigProvider.ConfigProvider, configuration),
           Effect.catchCause((cause) =>
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(
               Effect.as(new Response(null, { status: 500 }))
