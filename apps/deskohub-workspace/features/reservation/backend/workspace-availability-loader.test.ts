@@ -131,15 +131,19 @@ const remoteAvailability = mock(
 );
 
 const rpcClient = await import("@/shared/rpc/workspace-rpc-client.server");
-mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
-  ...rpcClient,
-  withWorkspaceRpcClient: (
+const withWorkspaceRpcClient = mock(
+  (
     _caller: Parameters<typeof rpcClient.withWorkspaceRpcClient>[0],
     _preview: Parameters<typeof rpcClient.withWorkspaceRpcClient>[1],
     call: (client: {
       readonly reservationAvailability: typeof remoteAvailability;
-    }) => unknown
-  ) => call({ reservationAvailability: remoteAvailability }),
+    }) => unknown,
+    _policy: Parameters<typeof rpcClient.withWorkspaceRpcClient>[3]
+  ) => call({ reservationAvailability: remoteAvailability })
+);
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcClient,
+  withWorkspaceRpcClient,
 }));
 
 const passGates = await import(
@@ -327,6 +331,12 @@ describe("preloadAvailability", () => {
       }).pipe(Effect.provide(rpcProduction))
     );
     expect(result).toEqual([]);
+    expect(withWorkspaceRpcClient).toHaveBeenCalledWith(
+      expect.anything(),
+      undefined,
+      expect.any(Function),
+      "availability"
+    );
     expect(remoteAvailability).toHaveBeenCalledWith(
       expect.objectContaining({
         query: coworkQuery,
