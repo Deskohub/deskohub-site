@@ -753,27 +753,37 @@ describe("administration tools through the assistant API", () => {
     const api = makeAdministrationAssistantApiLayer().pipe(
       Layer.provide(Layer.merge(services, checkoutKeys))
     );
-    const sessionsApi = makeAdministrationAssistantSessionsApiLayer().pipe(
-      Layer.provide(services)
+    let sessionsBuilds = 0;
+    const sessionsApi = Layer.merge(
+      makeAdministrationAssistantSessionsApiLayer().pipe(
+        Layer.provide(services)
+      ),
+      Layer.effectDiscard(
+        Effect.sync(() => {
+          sessionsBuilds += 1;
+        })
+      )
     );
-    const result = await Effect.runPromise(
-      tool
-        .call({}, Option.some(caller))
-        .pipe(
-          Effect.provide(
-            Layer.merge(
-              assistant.layer,
-              containerAdministrationApiClient(api, sessionsApi)
-            )
-          )
-        )
+    const serviceLayer = Layer.merge(
+      assistant.layer,
+      containerAdministrationApiClient(api, sessionsApi)
     );
-    expect(result).toMatchObject({
+    const callListSessions = () =>
+      Effect.runPromise(
+        tool.call({}, Option.some(caller)).pipe(Effect.provide(serviceLayer))
+      );
+    const expectedResult = {
       result: {
         items: [{ id: cliSession.id, clientName: cliSession.clientName }],
       },
-    });
-    expect(instance.sessionOwners).toEqual([administrator.accountId]);
+    };
+    expect(await callListSessions()).toMatchObject(expectedResult);
+    expect(await callListSessions()).toMatchObject(expectedResult);
+    expect(sessionsBuilds).toBe(1);
+    expect(instance.sessionOwners).toEqual([
+      administrator.accountId,
+      administrator.accountId,
+    ]);
   });
 
   const backfillTool = makeAdministrationAgentTools(

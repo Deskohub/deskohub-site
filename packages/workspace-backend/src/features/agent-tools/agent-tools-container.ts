@@ -19,7 +19,7 @@ import { ContainerDotypos } from "../../shared/container-dotypos";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { toWebHandler } from "../../shared/web-handler";
+import { toWebHandler, type WebHandlerHost } from "../../shared/web-handler";
 import { ContainerAuthGateway } from "../account/auth/container-auth";
 import {
   CustomerAgentAuthorization,
@@ -78,37 +78,23 @@ import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
 export const containerAdministrationApiClient = <A, E, B, F>(
   api: Parameters<typeof toWebHandler<A, E>>[0],
   sessionsApi: Parameters<typeof toWebHandler<B, F>>[0],
-  configuration?: ConfigProvider.ConfigProvider
-) =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      // The nested web handler starts its own runtime. Keep its failure logs
-      // in the same censored pipeline as the outer MCP request.
-      const loggers = yield* Logger.CurrentLoggers;
-      const minimumLogLevel = yield* References.MinimumLogLevel;
-      const host = {
-        layer: Layer.merge(
-          Layer.succeed(Logger.CurrentLoggers, loggers),
-          Layer.succeed(References.MinimumLogLevel, minimumLogLevel)
-        ),
-        memoMap: Layer.makeMemoMapUnsafe(),
-        ...(configuration && { configuration }),
-      };
-      const serveApi = continueMutationsAfterDisconnect(
-        toWebHandler(api, host)
-      );
-      const serveSessions = toWebHandler(sessionsApi, host);
-      const transport = (request: Request) =>
-        request.method === assistantListSessionsEndpoint.method &&
-        new URL(request.url).pathname === assistantListSessionsEndpoint.path
-          ? serveSessions(request)
-          : serveApi(request);
+  hostOptions: Pick<WebHandlerHost, "layer" | "configuration"> = {
+    layer: Layer.empty,
+  }
+) => {
+  const host = { ...hostOptions, memoMap: Layer.makeMemoMapUnsafe() };
+  const serveApi = continueMutationsAfterDisconnect(toWebHandler(api, host));
+  const serveSessions = toWebHandler(sessionsApi, host);
+  const transport = (request: Request) =>
+    request.method === assistantListSessionsEndpoint.method &&
+    new URL(request.url).pathname === assistantListSessionsEndpoint.path
+      ? serveSessions(request)
+      : serveApi(request);
 
-      return AdministrationApiClient.Default.pipe(
-        Layer.provide(Layer.succeed(AdministrationApiTransport, transport))
-      );
-    })
+  return AdministrationApiClient.Default.pipe(
+    Layer.provide(Layer.succeed(AdministrationApiTransport, transport))
   );
+};
 
 const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
@@ -210,6 +196,17 @@ export const AgentToolsGatewayContainer = Layer.effect(
       ),
       Layer.provide(shared)
     );
+    // The nested handlers have their own runtimes. Share the container's
+    // censored logger while keeping the handlers alive across tool calls.
+    const loggers = yield* Logger.CurrentLoggers;
+    const minimumLogLevel = yield* References.MinimumLogLevel;
+    const assistantHost = {
+      configuration,
+      layer: Layer.merge(
+        Layer.succeed(Logger.CurrentLoggers, loggers),
+        Layer.succeed(References.MinimumLogLevel, minimumLogLevel)
+      ),
+    };
     const administration = Layer.mergeAll(
       AdministrationAgentAccess.Default,
       // Previews read through the container's shared database pool.
@@ -223,7 +220,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
       containerAdministrationApiClient(
         assistantApi,
         assistantSessionsApi,
-        configuration
+        assistantHost
       )
     ).pipe(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),
