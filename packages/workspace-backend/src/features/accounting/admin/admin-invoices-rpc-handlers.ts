@@ -19,6 +19,7 @@ import { RequireAdministratorLive } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
@@ -335,7 +336,10 @@ export const HostedInvoiceSources = Layer.mergeAll(
   InvoicePreviews.LiveOverDatabase,
   AdministrationReservationReads.LiveOverDatabase,
   InvoiceBreadcrumbService.Default
-).pipe(Layer.provideMerge(ConfiguredCloudTasksPublisher));
+).pipe(
+  Layer.provide(StandaloneFeatureFlagSourcesLayer),
+  Layer.provideMerge(ConfiguredCloudTasksPublisher)
+);
 
 /**
  * The invoice administration handlers over the backend's own integrations,
