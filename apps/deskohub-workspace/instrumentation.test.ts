@@ -120,17 +120,14 @@ afterEach(() => {
 });
 
 describe("register", () => {
-  test.each(["edge", "nodejs"])(
-    "registers Vercel as the runtime host in the %s runtime",
-    async (runtime) => {
-      loggerProviderEnabled = false;
-      process.env.NEXT_RUNTIME = runtime;
+  test("registers Vercel as the runtime host in the Node.js runtime", async () => {
+    loggerProviderEnabled = false;
+    process.env.NEXT_RUNTIME = "nodejs";
 
-      await register();
+    await register();
 
-      expect(registerVercelRuntimeHost).toHaveBeenCalledTimes(1);
-    }
-  );
+    expect(registerVercelRuntimeHost).toHaveBeenCalledTimes(1);
+  });
 
   test("wires nothing outside the Node.js runtime", async () => {
     loggerProviderEnabled = true;
@@ -138,6 +135,7 @@ describe("register", () => {
 
     await register();
 
+    expect(registerVercelRuntimeHost).not.toHaveBeenCalled();
     expect(registerOTel).not.toHaveBeenCalled();
     expect(registeredCacheTagExpiry()).toBeUndefined();
     expect(workspaceLoggerProvider).not.toHaveBeenCalled();
