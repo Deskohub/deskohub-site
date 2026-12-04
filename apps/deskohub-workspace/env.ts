@@ -160,26 +160,3 @@ export const env = createWorkspaceEnv({
 
 export const getAccountingDocumentSnapshotSecret = (keyId: string) =>
   accountingDocumentSnapshotSecrets[keyId];
-
-/**
- * The raw values of the secrets the administration Secrets page lists, in
- * display order. Unlike `env`, these keep empty strings and unparsed text so
- * operators see and copy exactly what the deployment holds. Server-only:
- * call it after the administrator guard (`features/secrets/admin`).
- */
-export const readDeploymentSecrets = () =>
-  ({
-    BETTER_AUTH_SECRETS: process.env.BETTER_AUTH_SECRETS,
-    CHECKOUT_PAY_STATE_KEYS: process.env.CHECKOUT_PAY_STATE_KEYS,
-    REVIEW_ACCOUNT_CREDENTIALS: process.env.REVIEW_ACCOUNT_CREDENTIALS,
-    NEXI_API_KEY: process.env.NEXI_API_KEY,
-    FIO_RECEIVING_ACCOUNTS: process.env.FIO_RECEIVING_ACCOUNTS,
-    GOOGLE_CALENDAR_PRIVATE_KEY: process.env.GOOGLE_CALENDAR_PRIVATE_KEY,
-    EMAIL_API_KEY: process.env.EMAIL_API_KEY,
-    RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
-    POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
-    POSTHOG_EMAIL_SECRET_KEY: process.env.POSTHOG_EMAIL_SECRET_KEY,
-    POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET:
-      process.env.POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET,
-    CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
-  }) satisfies Readonly<Record<string, string | undefined>>;

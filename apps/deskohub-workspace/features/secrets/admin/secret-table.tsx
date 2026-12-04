@@ -49,9 +49,7 @@ export function SecretTable({
         if (secret.state !== "set") {
           return (
             <StatusBadge tone="attention">
-              {(secret.state === "unset"
-                ? m.secretsStateUnset
-                : m.secretsStateEmpty)({}, { locale })}
+              {m.secretsStateUnset({}, { locale })}
             </StatusBadge>
           );
         }

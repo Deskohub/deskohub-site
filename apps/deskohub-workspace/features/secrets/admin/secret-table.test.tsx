@@ -29,7 +29,7 @@ const renderTable = () =>
       <SecretTable
         secrets={[
           { name: "CONFIGURED", state: "set", value: "s3cr3t" },
-          { name: "BLANK", state: "empty" },
+          { name: "BLANK", state: "unset" },
           { name: "MISSING", state: "unset" },
         ]}
       />
@@ -74,11 +74,12 @@ describe("SecretTable", () => {
     expect(view.queryByText("s3cr3t")).toBeNull();
   });
 
-  test("marks unset and empty secrets and offers no actions for them", () => {
+  test("marks unset secrets and offers no actions for them", () => {
     const view = renderTable();
 
-    expect(view.getByText(m.secretsStateUnset({}, { locale }))).toBeDefined();
-    expect(view.getByText(m.secretsStateEmpty({}, { locale }))).toBeDefined();
+    expect(view.getAllByText(m.secretsStateUnset({}, { locale }))).toHaveLength(
+      2
+    );
     for (const name of ["BLANK", "MISSING"]) {
       expect(
         view.queryByRole("button", {
