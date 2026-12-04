@@ -138,10 +138,13 @@ const runtime = (
     )
   );
 
-/** A status in its JSON wire form, which Vercel decodes with the same schema. */
+const checkoutStatusJson = Schema.fromJsonString(checkoutStatusSnapshotSchema);
+const jsonObject = Schema.fromJsonString(Schema.JsonObject);
+
+/** JSON serialization omits undefined optional properties before RPC validation. */
 const encodeStatus = (status: typeof checkoutStatusSnapshotSchema.Type) =>
-  Schema.encodeEffect(checkoutStatusSnapshotSchema)(status).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject))
+  Schema.encodeEffect(checkoutStatusJson)(status).pipe(
+    Effect.flatMap(Schema.decodeEffect(jsonObject))
   );
 
 /** The collected queue messages in their wire form, for the caller to publish. */
