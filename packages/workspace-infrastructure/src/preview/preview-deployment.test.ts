@@ -273,6 +273,12 @@ test("updates the branch tag from A to B without moving untagged traffic", () =>
     const [runtimeAccount] = service.template.serviceAccount.split("@");
     expect(runtimeAccount?.length).toBeLessThanOrEqual(30);
   }
+  expect(
+    previewServiceProps("api", b).template.containers[0]?.env
+  ).toContainEqual({
+    name: "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+    value: "fixture-ek1",
+  });
   const worker = previewServiceProps("api", b).template.containers[0]?.env.find(
     (item) => item.name === "WORKSPACE_PREVIEW_WORKER_ORIGIN"
   );

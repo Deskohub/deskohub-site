@@ -217,6 +217,7 @@ const previewApiSecretEnvironment = (target: PreviewTarget) =>
   );
 
 const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
+  { name: "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID", value: "fixture-ek1" },
   { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
   { name: "WORKSPACE_SERVICE_ROLE", value: role },
   { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: target.binding.commitSha },

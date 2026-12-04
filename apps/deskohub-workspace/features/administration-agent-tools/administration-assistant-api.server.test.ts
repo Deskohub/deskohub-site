@@ -21,6 +21,7 @@ import {
   AdministrationApiClient,
   AdministrationApiTransport,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
+import { containerAdministrationApiClient } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-container";
 import type { CustomerAgentCaller } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
 import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -345,7 +346,9 @@ const makeInstanceServices = ({
       listSessions: (owner) =>
         Effect.sync(() => {
           sessionOwners.push(owner);
-          return [];
+          return owner === administrator.accountId
+            ? [{ ...cliSession, revokedAt: null }]
+            : [];
         }),
     }),
     Layer.mock(AdministrationRequestLedger, {
@@ -725,6 +728,34 @@ describe("administration tools through the assistant API", () => {
     accessToken: assistantToken,
     grant: grantOf({}),
   };
+  test("lists the administrator's sessions through the container transport", async () => {
+    const tool = makeAdministrationAgentTools(
+      administrationOperationTools
+    ).find(({ name }) => name === "admin_list_sessions");
+    if (tool === undefined) throw new Error("No list sessions tool.");
+
+    const assistant = makeAssistantServices();
+    const instance = makeInstanceServices();
+    const api = makeAdministrationAssistantApiLayer().pipe(
+      Layer.provide(Layer.mergeAll(assistant.layer, instance.layer))
+    );
+    const result = await Effect.runPromise(
+      tool
+        .call({}, Option.some(caller))
+        .pipe(
+          Effect.provide(
+            Layer.merge(assistant.layer, containerAdministrationApiClient(api))
+          )
+        )
+    );
+    expect(result).toMatchObject({
+      result: {
+        items: [{ id: cliSession.id, clientName: cliSession.clientName }],
+      },
+    });
+    expect(instance.sessionOwners).toEqual([administrator.accountId]);
+  });
+
   const backfillTool = makeAdministrationAgentTools(
     administrationOperationTools
   ).find(({ name }) => name === "admin_backfill_reservation_product_details");

@@ -12,7 +12,8 @@ import {
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { Effect, Layer, Option, Result, Schema } from "effect";
+import { Effect, Fiber, Layer, Option, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { ReservationAuthorDirectory } from "@/features/account";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -436,6 +437,27 @@ describe("AdministrationService.listReservations under the same Dotypos failures
         administration.listReservations({ from: "2026-08-01" })
     );
 
+    expect(page).toMatchObject({ dateFilterUnavailable: true, total: 0 });
+  });
+
+  test("degrades when the Dotypos date-range read hangs", async () => {
+    const { value: page } = await runAdministration(
+      {
+        dotypos: {
+          listReservations: () => Effect.never,
+          getReservationsByIds: bookingsUnavailable,
+        },
+        selects: [[[0]], []],
+      },
+      (administration) =>
+        Effect.gen(function* () {
+          const read = yield* Effect.forkChild(
+            administration.listReservations({ from: "2026-08-01" })
+          );
+          yield* TestClock.adjust("15 seconds");
+          return yield* Fiber.join(read);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
     expect(page).toMatchObject({ dateFilterUnavailable: true, total: 0 });
   });
 
