@@ -469,6 +469,7 @@ describe("CheckoutStatusService", () => {
       );
 
     const status = await loadStatus(true);
+    expect(status).not.toHaveProperty("supportContactPrefill");
 
     expect(status).toMatchObject({
       kind: "cowork",
@@ -1238,8 +1239,8 @@ describe("CheckoutStatusService", () => {
           includeSupportContact: false,
           refreshedAs: "terminal",
         });
+        expect(apiStatus).not.toHaveProperty("supportContactPrefill");
         expect(apiStatus).toMatchObject({
-          supportContactPrefill: undefined,
           people: { resendable, invitees: [{ email }] },
         });
         expect(dotypos.getCustomer).not.toHaveBeenCalled();
@@ -1327,8 +1328,8 @@ describe("CheckoutStatusService", () => {
 
       expect(status).toMatchObject({
         status: "paid_awaiting_delivery",
-        supportContactPrefill: undefined,
       });
+      expect(status).not.toHaveProperty("supportContactPrefill");
       expect(dotypos.getCustomer).not.toHaveBeenCalled();
     });
 

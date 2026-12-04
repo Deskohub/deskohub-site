@@ -36,7 +36,7 @@ export const getWorkspaceTableMap = (
 
   return {
     assignedTableId,
-    roomName: roomName || undefined,
+    ...(roomName && { roomName }),
     tables: roomTables.length ? roomTables : [assignedTable],
   };
 };

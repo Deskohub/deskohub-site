@@ -238,6 +238,49 @@ test("answers the status in the domain schema's JSON form, which decodes back to
   });
 });
 
+test("round-trips a fulfilled cowork status with undefined optional fields", async () => {
+  const status = {
+    ...paidStatus,
+    status: "fulfilled",
+    fulfillmentStatus: "fulfilled",
+    supportContactPrefill: undefined,
+    retrySelectionSource: undefined,
+  } satisfies CheckoutStatusViewModel;
+  const { exit } = await run({ refresh: () => Effect.succeed(status) });
+  const { result } = succeeded(exit);
+
+  expect(result.status).not.toHaveProperty("supportContactPrefill");
+  expect(result.status).not.toHaveProperty("retrySelectionSource");
+  expect(
+    Schema.decodeUnknownSync(checkoutStatusSnapshotSchema)(result.status)
+  ).toEqual({
+    ...paidStatus,
+    status: "fulfilled",
+    fulfillmentStatus: "fulfilled",
+  });
+});
+
+test("round-trips a partial contact prefill", async () => {
+  const { exit } = await run({
+    refresh: () =>
+      Effect.succeed({
+        ...paidStatus,
+        supportContactPrefill: { name: "Synthetic Customer", phone: undefined },
+      }),
+  });
+  const { result } = succeeded(exit);
+
+  expect(result.status.supportContactPrefill).toStrictEqual({
+    name: "Synthetic Customer",
+  });
+  expect(
+    Schema.decodeUnknownSync(checkoutStatusSnapshotSchema)(result.status)
+  ).toEqual({
+    ...paidStatus,
+    supportContactPrefill: { name: "Synthetic Customer" },
+  });
+});
+
 test("answers not found without reading or refreshing a status the caller may not see", async () => {
   const { exit, seen } = await run({
     authorized: false,

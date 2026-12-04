@@ -305,13 +305,16 @@ const toOptionalString = (value: string | null | undefined) => {
 const getSupportContactPrefill = (
   customer: DotyposCustomer
 ): CheckoutStatusContactPrefill | undefined => {
-  const prefill: CheckoutStatusContactPrefill = {
-    name: getCustomerDisplayName(customer),
-    email: toOptionalString(customer.email),
-    phone: toOptionalString(customer.phone),
-  };
+  const name = getCustomerDisplayName(customer);
+  const email = toOptionalString(customer.email);
+  const phone = toOptionalString(customer.phone);
+  if (!name && !email && !phone) return undefined;
 
-  return prefill.name || prefill.email || prefill.phone ? prefill : undefined;
+  return {
+    ...(name && { name }),
+    ...(email && { email }),
+    ...(phone && { phone }),
+  };
 };
 
 const getEmptyCheckoutStatusReservation = (
@@ -1008,7 +1011,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         paymentStatus: reservation.paymentState,
         fulfillmentStatus: reservation.fulfillmentState,
         ...placement,
-        supportContactPrefill,
+        ...(supportContactPrefill && { supportContactPrefill }),
         ...(paymentPageReopenable && {
           paymentPageReopenable: true as const,
         }),

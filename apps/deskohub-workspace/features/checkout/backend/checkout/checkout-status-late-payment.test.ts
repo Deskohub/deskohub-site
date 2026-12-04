@@ -258,7 +258,8 @@ describe("CheckoutStatusService for late payments", () => {
       recovery: { state: "refund_required" },
     }).getStatus();
 
-    expect(status).toMatchObject({ supportContactPrefill: undefined });
+    expect(status.supportContactPrefill).toBeUndefined();
+    expect("supportContactPrefill" in status).toBe(false);
   });
 
   test("shows a recovered late payment as an ordinary confirmed reservation", async () => {
