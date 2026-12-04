@@ -1,3 +1,4 @@
+import { NetworkError, NexiService } from "@deskohub/nexi";
 import { Context, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabase } from "../../db/database.service";
@@ -65,24 +66,43 @@ export class AdministrationReservationReads extends Context.Service<
   );
 
   /** The reads over the caller's database and the deployment's integrations. */
-  static LiveOverDatabase = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        WorkspaceDotyposLayer,
-        PostHogReservationHistory.Default.pipe(
-          Layer.provide(postHogHistoryRuntimeConfigLayer),
-          Layer.provide(FetchHttpClient.layer)
-        ),
-        PaymentAdministrationService.Default.pipe(
-          Layer.provide(WorkspaceNexiLayer)
-        ),
-        ReservationAuthorDirectory.Default,
-        WorkspaceReservationRepository.Default,
-        RestoredInvoicePlans.Default.pipe(
-          Layer.provide(
-            AccountingStorage.Default.pipe(
-              Layer.provide(AccountingSnapshotKeyService.Default)
+  static overDatabase = <E, R>(
+    payments: Layer.Layer<PaymentAdministrationService, E, R>
+  ) =>
+    this.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          WorkspaceDotyposLayer,
+          PostHogReservationHistory.Default.pipe(
+            Layer.provide(postHogHistoryRuntimeConfigLayer),
+            Layer.provide(FetchHttpClient.layer)
+          ),
+          payments,
+          ReservationAuthorDirectory.Default,
+          WorkspaceReservationRepository.Default,
+          RestoredInvoicePlans.Default.pipe(
+            Layer.provide(
+              AccountingStorage.Default.pipe(
+                Layer.provide(AccountingSnapshotKeyService.Default)
+              )
             )
+          )
+        )
+      )
+    );
+
+  static LiveOverDatabase = this.overDatabase(
+    PaymentAdministrationService.Default.pipe(Layer.provide(WorkspaceNexiLayer))
+  );
+
+  /** Cloud Run previews use mock payments and have no Nexi configuration. */
+  static StandaloneOverDatabase = this.overDatabase(
+    PaymentAdministrationService.fromNexi(
+      NexiService.pipe(
+        Effect.provide(WorkspaceNexiLayer),
+        Effect.catchDefect(() =>
+          Effect.fail(
+            new NetworkError({ message: "Nexi configuration unavailable" })
           )
         )
       )

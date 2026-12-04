@@ -63,7 +63,7 @@ describe("live invoice administration layers", () => {
     const child = Bun.spawn([process.execPath, "-e", script], {
       env: {
         PATH: process.env.PATH ?? "",
-        VERCEL_ENV: "development",
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
         CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32).toString("base64url")}`,
         DOTYPOS_API_URL: "https://dotypos.invalid",
         DOTYPOS_BRANCH_ID: "1",
@@ -72,8 +72,6 @@ describe("live invoice administration layers", () => {
         DOTYPOS_CLOUD_ID: "1",
         DOTYPOS_EMPLOYEE_ID: "1",
         DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
-        NEXI_API_KEY: "synthetic-nexi-key",
-        NEXI_API_ORIGIN: "https://nexi.invalid",
         IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "device",
       },
       stderr: "pipe",
