@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, Eye, EyeOff, X } from "lucide-react";
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import {
   AdministrationDataTable,
   type AdministrationDataTableColumn,
@@ -14,6 +14,32 @@ import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { SecretEntry } from "./secrets.server";
 
 const MASK = "••••••••••••";
+
+/**
+ * The names whose values show. The table keeps its cells across renders, so
+ * the value cell subscribes to this context instead of reading component
+ * state through its column closure.
+ */
+const RevealedSecrets = createContext<ReadonlySet<string>>(new Set());
+
+function SecretValue({
+  name,
+  value,
+}: {
+  readonly name: string;
+  readonly value: string;
+}) {
+  const revealed = use(RevealedSecrets).has(name);
+  return (
+    <code
+      className="break-all font-mono text-sm ph-no-capture"
+      data-ph-mask=""
+      data-ph-no-capture=""
+    >
+      {revealed ? value : MASK}
+    </code>
+  );
+}
 
 /** Named secrets with masked values that can be revealed or copied. */
 export function SecretTable({
@@ -54,55 +80,49 @@ export function SecretTable({
             </StatusBadge>
           );
         }
-        return (
-          <code
-            className="break-all font-mono text-sm ph-no-capture"
-            data-ph-mask=""
-            data-ph-no-capture=""
-          >
-            {revealed.has(secret.name) ? secret.value : MASK}
-          </code>
-        );
+        return <SecretValue name={secret.name} value={secret.value} />;
       },
     },
   ];
 
   return (
-    <AdministrationDataTable
-      actionsLabel={m.secretsColumnActions({}, { locale })}
-      ariaLabel={m.secretsListLabel({}, { locale })}
-      columns={columns}
-      data={[...secrets]}
-      getRowId={(secret) => secret.name}
-      renderActions={(secret) => {
-        if (secret.state !== "set") return null;
-        const isRevealed = revealed.has(secret.name);
-        const toggleLabel = (isRevealed ? m.secretsHide : m.secretsReveal)(
-          { name: secret.name },
-          { locale }
-        );
-        return (
-          <div className="flex justify-end gap-1">
-            <Button
-              aria-label={toggleLabel}
-              aria-pressed={isRevealed}
-              onClick={() => toggle(secret.name)}
-              size="icon-sm"
-              title={toggleLabel}
-              type="button"
-              variant="ghost"
-            >
-              {isRevealed ? (
-                <EyeOff aria-hidden className="size-4" />
-              ) : (
-                <Eye aria-hidden className="size-4" />
-              )}
-            </Button>
-            <SecretCopyButton name={secret.name} value={secret.value} />
-          </div>
-        );
-      }}
-    />
+    <RevealedSecrets value={revealed}>
+      <AdministrationDataTable
+        actionsLabel={m.secretsColumnActions({}, { locale })}
+        ariaLabel={m.secretsListLabel({}, { locale })}
+        columns={columns}
+        data={[...secrets]}
+        getRowId={(secret) => secret.name}
+        renderActions={(secret) => {
+          if (secret.state !== "set") return null;
+          const isRevealed = revealed.has(secret.name);
+          const toggleLabel = (isRevealed ? m.secretsHide : m.secretsReveal)(
+            { name: secret.name },
+            { locale }
+          );
+          return (
+            <div className="flex justify-end gap-1">
+              <Button
+                aria-label={toggleLabel}
+                aria-pressed={isRevealed}
+                onClick={() => toggle(secret.name)}
+                size="icon-sm"
+                title={toggleLabel}
+                type="button"
+                variant="ghost"
+              >
+                {isRevealed ? (
+                  <EyeOff aria-hidden className="size-4" />
+                ) : (
+                  <Eye aria-hidden className="size-4" />
+                )}
+              </Button>
+              <SecretCopyButton name={secret.name} value={secret.value} />
+            </div>
+          );
+        }}
+      />
+    </RevealedSecrets>
   );
 }
 
