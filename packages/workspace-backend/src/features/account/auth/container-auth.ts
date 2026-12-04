@@ -209,6 +209,11 @@ export const ContainerAuthLive = Layer.effectContext(
                 )
               )
             )
+          ),
+          Effect.tapCause(() =>
+            Effect.logWarning("Workspace account deletion hook failed", {
+              code: "account.deletion.provider-expiration",
+            })
           )
         ),
     });

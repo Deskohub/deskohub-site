@@ -391,6 +391,14 @@ const deploy = async (pilot: Pilot) => {
   const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
   const capabilitySigningVersion =
     process.env.PREVIEW_CAPABILITY_SIGNING_VERSION;
+  const cloudinaryVersions = {
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
+      process.env.PREVIEW_CLOUDINARY_CLOUD_NAME_VERSION || undefined,
+    CLOUDINARY_API_KEY:
+      process.env.PREVIEW_CLOUDINARY_API_KEY_VERSION || undefined,
+    CLOUDINARY_API_SECRET:
+      process.env.PREVIEW_CLOUDINARY_API_SECRET_VERSION || undefined,
+  };
   const dotyposVersions = {
     DOTYPOS_API_URL: process.env.PREVIEW_DOTYPOS_API_URL_VERSION || undefined,
     DOTYPOS_BRANCH_ID:
@@ -415,6 +423,8 @@ const deploy = async (pilot: Pilot) => {
     resendWebhookSecretVersion?: string;
     posthogEmailWebhookSigningSecretVersion?: string;
     emailApiKeyVersion?: string;
+    sealedStateKeysVersion?: string;
+    cloudinaryVersions?: typeof cloudinaryVersions;
     dotyposVersions?: typeof dotyposVersions;
     accountingSnapshotKey?: {
       keyId: string | undefined;
@@ -442,6 +452,13 @@ const deploy = async (pilot: Pilot) => {
   if (process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION) {
     optionalSettings.posthogEmailWebhookSigningSecretVersion =
       process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION;
+  }
+  if (process.env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION) {
+    optionalSettings.sealedStateKeysVersion =
+      process.env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION;
+  }
+  if (Object.values(cloudinaryVersions).some(Boolean)) {
+    optionalSettings.cloudinaryVersions = cloudinaryVersions;
   }
   if (Object.values(dotyposVersions).some(Boolean)) {
     optionalSettings.dotyposVersions = dotyposVersions;

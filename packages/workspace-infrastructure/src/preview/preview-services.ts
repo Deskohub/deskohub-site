@@ -60,6 +60,15 @@ const PreviewDotyposVersions = Schema.Record(
   PreviewDotyposVariable,
   PreviewNumber
 );
+const PreviewCloudinaryVariable = Schema.Literals([
+  "NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME",
+  "CLOUDINARY_API_KEY",
+  "CLOUDINARY_API_SECRET",
+]);
+const PreviewCloudinaryVersions = Schema.Record(
+  PreviewCloudinaryVariable,
+  PreviewNumber
+);
 const PreviewImage = Schema.String.check(
   Schema.makeFilter((value) => {
     const [repository, digest, extra] = value.split("@");
@@ -90,6 +99,8 @@ export const PreviewCandidate = Schema.Struct({
   emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
   posthogEmailWebhookSigningSecretVersion: Schema.optionalKey(PreviewNumber),
   resendWebhookSecretVersion: Schema.optionalKey(PreviewNumber),
+  sealedStateKeysVersion: Schema.optionalKey(PreviewNumber),
+  cloudinaryVersions: Schema.optionalKey(PreviewCloudinaryVersions),
   dotyposVersions: Schema.optionalKey(PreviewDotyposVersions),
   accountingSnapshotKey: Schema.optionalKey(PreviewAccountingSnapshotKey),
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
@@ -204,6 +215,15 @@ export const previewApiSecrets = (
   ...Option.match(Option.fromUndefinedOr(target.accountingSnapshotKey), {
     onNone: () => [],
     onSome: (key) => [previewAccountingKeySecret(key)],
+  }),
+  [
+    "CHECKOUT_PAY_STATE_KEYS",
+    "workspace-backend-preview-checkout-pay-state-keys",
+    target.sealedStateKeysVersion,
+  ] as const,
+  ...PreviewCloudinaryVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [key, secret, target.cloudinaryVersions?.[key]] as const;
   }),
   ...PreviewDotyposVariable.literals.map((key) => {
     const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;

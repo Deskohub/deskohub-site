@@ -196,6 +196,47 @@ test("pins Dotypos secrets only on the API and rejects a different version on re
   );
 });
 
+test("binds the complete account deletion configuration only to the preview API", () => {
+  const cloudinaryVersions = {
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "21",
+    CLOUDINARY_API_KEY: "22",
+    CLOUDINARY_API_SECRET: "23",
+  };
+  const target = { ...a, cloudinaryVersions, sealedStateKeysVersion: "24" };
+  const expectedVersions = {
+    CHECKOUT_PAY_STATE_KEYS: "24",
+    ...cloudinaryVersions,
+  };
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid(target)).toBe(true);
+  expect(
+    valid({ ...a, cloudinaryVersions: { CLOUDINARY_API_KEY: "22" } })
+  ).toBe(false);
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      Object.hasOwn(expectedVersions, name)
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? Object.entries(expectedVersions).map(([name, version]) => ({
+            name,
+            valueSource: {
+              secretKeyRef: {
+                secret: `workspace-backend-preview-${name.toLowerCase().replaceAll("_", "-")}`,
+                version,
+              },
+            },
+          }))
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(() => versionFromAppliedCandidate(snapshot(a), target)).toThrow(
+    "different backend candidate"
+  );
+});
+
 test("pins the preview accounting key on the API and changes revision on rotation", () => {
   const target = {
     ...a,
