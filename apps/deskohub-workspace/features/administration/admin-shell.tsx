@@ -10,6 +10,7 @@ import {
   Gift,
   KeyRound,
   ListFilter,
+  LockKeyhole,
   Mail,
   Menu,
   ShieldCheck,
@@ -90,6 +91,7 @@ const navigation = [
       { icon: FileText, page: administrationAreas.invoices },
       { icon: KeyRound, page: administrationAreas["access-codes"] },
       { icon: ShieldCheck, page: administrationAreas.administrators },
+      { icon: LockKeyhole, page: administrationAreas.secrets },
       {
         icon: SquareTerminal,
         page: {

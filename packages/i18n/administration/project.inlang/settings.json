@@ -24,7 +24,8 @@
       "./messages/email-automation-runs/{languageTag}.json",
       "./messages/admin-cli/{languageTag}.json",
       "./messages/administrators/{languageTag}.json",
-      "./messages/passes/{languageTag}.json"
+      "./messages/passes/{languageTag}.json",
+      "./messages/secrets/{languageTag}.json"
     ]
   }
 }
