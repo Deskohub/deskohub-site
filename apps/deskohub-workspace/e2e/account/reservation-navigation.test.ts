@@ -560,6 +560,19 @@ test("rejects status assertions that escape the active presentation root", async
   );
 });
 
+test("retains the original failure on the navigation stage error", async () => {
+  const marker = "synthetic history load failure";
+  const harness = makeNavigationHarness({
+    failureMarker: marker,
+    failureStage: "history-load",
+  });
+
+  await expect(runVerifier(harness)).rejects.toMatchObject({
+    stage: "history-load",
+    cause: expect.objectContaining({ message: marker }),
+  });
+});
+
 test("maps serial and navigation-pair failures from the actual verifier", async () => {
   const marker =
     "https://private.example.test/reservation/private-id?cookie=private-cookie-token";

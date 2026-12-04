@@ -7,6 +7,7 @@ import {
   beforeEach,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 import { CallerContextLive } from "@deskohub/workspace-backend";
@@ -355,10 +356,19 @@ test("evicts a rejected Google token so the next probe can recover", async () =>
   const matchingProof = proofResponse;
   const cachedMintCount = mintRequests;
   proofResponse = () => new Response(null, { status: 401 });
+  const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
   try {
     expect((await probe(probeRequest(authorizedHeaders))).status).toBe(503);
     expect(mintRequests).toBe(cachedMintCount);
+    const diagnostic = warnings.mock.calls
+      .flat()
+      .map(String)
+      .find((line) => line.includes("Workspace preview backend unavailable"));
+    expect(diagnostic?.replaceAll('\\"', '"')).toContain(
+      '"reason":"http-status","status":401'
+    );
   } finally {
+    warnings.mockRestore();
     proofResponse = matchingProof;
   }
 

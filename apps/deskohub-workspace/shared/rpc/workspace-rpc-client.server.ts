@@ -28,7 +28,8 @@ import { env } from "@/env";
 import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
 import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
 import {
-  PreviewBackendUnavailable,
+  failPreviewBackend,
+  type PreviewBackendUnavailable,
   previewBackendTarget,
   type WorkspacePreviewBinding,
   withPreviewBackendDeadline,
@@ -172,17 +173,49 @@ export const withWorkspaceRpcClient = <A, E>(
     Effect.provideService(FetchHttpClient.RequestInit, {
       cache: policy === "protected-reservation" ? "no-store" : undefined,
     }),
-    Effect.catchDefect(() =>
-      Effect.fail(new BackendUnavailable({ reason: "protocol" }))
+    Effect.catchDefect(
+      (
+        defect
+      ): Effect.Effect<
+        never,
+        BackendUnavailable | PreviewBackendUnavailable
+      > => {
+        let causeName = "NonErrorDefect";
+        if (Schema.isSchemaError(defect)) {
+          causeName = "SchemaError";
+        } else if (defect instanceof TypeError) {
+          causeName = "TypeError";
+        } else if (defect instanceof RangeError) {
+          causeName = "RangeError";
+        } else if (defect instanceof Error) {
+          causeName = "Error";
+        }
+        const details = { reason: "protocol" as const, causeName };
+        return preview
+          ? failPreviewBackend(details)
+          : Effect.logWarning("Workspace RPC defect", {
+              reason: details.reason,
+              causeType: causeName,
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(new BackendUnavailable({ reason: "protocol" }))
+              )
+            );
+      }
     )
   );
   if (preview) {
     return withPreviewBackendDeadline(
       call.pipe(
-        Effect.mapError((error) =>
-          error instanceof BackendUnavailable
-            ? new PreviewBackendUnavailable()
-            : error
+        Effect.catch(
+          (error): Effect.Effect<never, E | PreviewBackendUnavailable> =>
+            error instanceof BackendUnavailable
+              ? failPreviewBackend({
+                  reason: error.reason,
+                  status: error.status,
+                  causeName: error.causeName ?? "BackendUnavailable",
+                })
+              : Effect.fail(error)
         )
       ),
       previewDeadline ?? "25 seconds"

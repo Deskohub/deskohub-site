@@ -34,7 +34,10 @@ describe("Dotypos customer source HTTP mapping", () => {
     { failure: new DotyposCustomersUnavailable(), status: 502 },
     { failure: new DotyposCustomerSourceUnavailable(), status: 503 },
     { failure: new BackendUnavailable({ reason: "transport" }), status: 503 },
-    { failure: new PreviewBackendUnavailable(), status: 503 },
+    {
+      failure: new PreviewBackendUnavailable({ reason: "transport" }),
+      status: 503,
+    },
   ])("answers $failure._tag with $status", async ({ failure, status }) => {
     const response = await respond(failure);
 

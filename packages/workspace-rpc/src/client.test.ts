@@ -337,7 +337,9 @@ describe("Workspace RPC HTTP client", () => {
           });
         }
       );
-      expect(failure).toEqual(new BackendUnavailable({ reason: "protocol" }));
+      expect(failure).toEqual(
+        new BackendUnavailable({ reason: "protocol", causeName: "SchemaError" })
+      );
     } finally {
       await server.dispose();
     }

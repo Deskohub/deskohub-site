@@ -385,7 +385,12 @@ const withBackendFailures = <A, E, R>(
             Cause.isDieReason(reason) && Schema.isSchemaError(reason.defect)
         )
       ) {
-        return Effect.fail(new BackendUnavailable({ reason: "protocol" }));
+        return Effect.fail(
+          new BackendUnavailable({
+            reason: "protocol",
+            causeName: "SchemaError",
+          })
+        );
       }
 
       // A remote defect can include tokens or other private data. Keep the

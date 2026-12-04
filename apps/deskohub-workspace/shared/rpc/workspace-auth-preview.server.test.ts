@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
+import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -60,6 +61,28 @@ test("standard preview RPCs can complete after five seconds and time out at 25",
   });
 
   await Effect.gen(function* () {
+    const rejected = yield* withWorkspaceRpcClient(caller, preview, () =>
+      Effect.fail(
+        new BackendUnavailable({ reason: "http-status", status: 503 })
+      )
+    ).pipe(Effect.flip);
+    expect(rejected).toMatchObject({
+      _tag: "PreviewBackendUnavailable",
+      reason: "http-status",
+      status: 503,
+      causeName: "BackendUnavailable",
+    });
+
+    const defect = yield* withWorkspaceRpcClient(caller, preview, () =>
+      Effect.die(new TypeError("synthetic private detail"))
+    ).pipe(Effect.flip);
+    expect(defect).toMatchObject({
+      _tag: "PreviewBackendUnavailable",
+      reason: "protocol",
+      causeName: "TypeError",
+    });
+    expect(JSON.stringify(defect)).not.toContain("synthetic private detail");
+
     const slow = yield* Effect.forkChild(
       withWorkspaceRpcClient(caller, preview, () => Effect.sleep("6 seconds"))
     );
@@ -76,7 +99,17 @@ test("standard preview RPCs can complete after five seconds and time out at 25",
     yield* TestClock.adjust("1 second");
     expect(yield* Fiber.join(stalled)).toMatchObject({
       _tag: "Failure",
-      cause: { reasons: [{ error: { _tag: "PreviewBackendUnavailable" } }] },
+      cause: {
+        reasons: [
+          {
+            error: {
+              _tag: "PreviewBackendUnavailable",
+              reason: "timeout",
+              timeoutMs: 25_000,
+            },
+          },
+        ],
+      },
     });
   }).pipe(
     Effect.provide(ConfigProvider.layer(config)),
