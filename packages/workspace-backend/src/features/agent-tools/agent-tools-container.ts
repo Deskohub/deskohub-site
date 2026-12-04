@@ -1,5 +1,13 @@
 import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
-import { ConfigProvider, Effect, Layer, Option, Predicate } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  References,
+} from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -11,7 +19,7 @@ import { ContainerDotypos } from "../../shared/container-dotypos";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { toWebHandler } from "../../shared/web-handler";
+import { toWebHandler, type WebHandlerHost } from "../../shared/web-handler";
 import { ContainerAuthGateway } from "../account/auth/container-auth";
 import {
   CustomerAgentAuthorization,
@@ -70,13 +78,11 @@ import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
 export const containerAdministrationApiClient = <A, E, B, F>(
   api: Parameters<typeof toWebHandler<A, E>>[0],
   sessionsApi: Parameters<typeof toWebHandler<B, F>>[0],
-  configuration?: ConfigProvider.ConfigProvider
-) => {
-  const host = {
+  hostOptions: Pick<WebHandlerHost, "layer" | "configuration"> = {
     layer: Layer.empty,
-    memoMap: Layer.makeMemoMapUnsafe(),
-    ...(configuration && { configuration }),
-  };
+  }
+) => {
+  const host = { ...hostOptions, memoMap: Layer.makeMemoMapUnsafe() };
   const serveApi = continueMutationsAfterDisconnect(toWebHandler(api, host));
   const serveSessions = toWebHandler(sessionsApi, host);
   const transport = (request: Request) =>
@@ -190,6 +196,17 @@ export const AgentToolsGatewayContainer = Layer.effect(
       ),
       Layer.provide(shared)
     );
+    // The nested handlers have their own runtimes. Share the container's
+    // censored logger while keeping the handlers alive across tool calls.
+    const loggers = yield* Logger.CurrentLoggers;
+    const minimumLogLevel = yield* References.MinimumLogLevel;
+    const assistantHost = {
+      configuration,
+      layer: Layer.merge(
+        Layer.succeed(Logger.CurrentLoggers, loggers),
+        Layer.succeed(References.MinimumLogLevel, minimumLogLevel)
+      ),
+    };
     const administration = Layer.mergeAll(
       AdministrationAgentAccess.Default,
       // Previews read through the container's shared database pool.
@@ -203,7 +220,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
       containerAdministrationApiClient(
         assistantApi,
         assistantSessionsApi,
-        configuration
+        assistantHost
       )
     ).pipe(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),

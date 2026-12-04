@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { CliSessionId } from "@deskohub/workspace-admin-api";
 import { ContainerAuthGateway } from "@deskohub/workspace-backend/features/account/auth/container-auth";
 import { CustomerAgentTokenAuthority } from "@deskohub/workspace-backend/features/account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "@deskohub/workspace-backend/features/account/backend/auth/customer-agent-client-directory.service";
@@ -10,9 +11,10 @@ import { AgentToolsGatewayContainer } from "@deskohub/workspace-backend/features
 import { AgentToolsGateway } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-gateway";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
-import { Config, ConfigProvider, Effect, Layer, Option } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Logger, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
+import { cliSessions } from "@/db/schema";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   connectWorkspacePostgresTestDatabase,
@@ -22,13 +24,27 @@ import {
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
 test.skipIf(!testDatabase)(
-  "isolates administrator sessions from customer tools configuration and preserves customer tool errors",
+  "logs assistant lookup failures and serves sessions independently of customer tools",
   async () => {
     const { db, databasePool } = requireTestDatabase(testDatabase);
     const fixtures = workspaceFixtures(db);
     const email = testEmailAddress(`assistant-gateway-${crypto.randomUUID()}`);
     const { accountId } = await Effect.runPromise(
       fixtures.account("assistant-gateway", { email, roles: ["administrator"] })
+    );
+    const sessionId = CliSessionId.make(crypto.randomUUID());
+    await Effect.runPromise(
+      db.insert(cliSessions).values({
+        id: sessionId,
+        approvedByAccountId: accountId,
+        approvedByAccountEmail: email,
+        tokenHash: Buffer.from(
+          crypto.getRandomValues(new Uint8Array(32))
+        ).toString("base64url"),
+        clientName: "Fixture CLI",
+        cliVersion: "1.0.0",
+        buildTarget: "development",
+      })
     );
 
     const origin = "https://workspace.example.test";
@@ -41,6 +57,9 @@ test.skipIf(!testDatabase)(
     );
     const sessionProviderSettings: { checkout: boolean; calendar: boolean }[] =
       [];
+    let clientLookupAvailable = true;
+    const authenticationErrors: unknown[] = [];
+    const unavailableResponses: unknown[] = [];
     const clients = Layer.effect(
       CustomerAgentClientDirectory,
       Effect.map(CustomerAgentClientDirectory, (directory) => ({
@@ -65,10 +84,12 @@ test.skipIf(!testDatabase)(
     ).pipe(
       Layer.provide(
         CustomerAgentClientDirectory.fromAuthority({
-          findPublicClient: async () => ({
-            client_id: clientId,
-            client_name: "Synthetic Assistant",
-          }),
+          findPublicClient: async () => {
+            if (!clientLookupAvailable) {
+              throw new Error("Synthetic client lookup outage");
+            }
+            return { client_id: clientId, client_name: "Synthetic Assistant" };
+          },
         })
       )
     );
@@ -132,6 +153,24 @@ test.skipIf(!testDatabase)(
       const handler = await Effect.runPromise(
         AgentToolsGateway.pipe(
           Effect.provide(gateway),
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ message }) => {
+                if (!Array.isArray(message)) return;
+                if (
+                  message[0] ===
+                  "Assistant administration authentication failed"
+                ) {
+                  authenticationErrors.push(message[1]);
+                }
+                if (
+                  message[0] === "Assistant administration service unavailable"
+                ) {
+                  unavailableResponses.push(message[1]);
+                }
+              }),
+            ])
+          ),
           Effect.provideService(
             ConfigProvider.ConfigProvider,
             ConfigProvider.fromEnvRecord(env)
@@ -147,9 +186,21 @@ test.skipIf(!testDatabase)(
       CHECKOUT_PAY_STATE_KEYS: undefined,
       GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: undefined,
     });
+    clientLookupAvailable = false;
+    const unavailable = await adminHandler(toolCall("admin_list_sessions"));
+    expect(await unavailable.text()).toContain('"isError":true');
+    expect(authenticationErrors).toEqual([
+      { error: "AssistantClientLookupUnavailable" },
+    ]);
+    expect(unavailableResponses).toEqual([{ status: 503 }]);
+
+    clientLookupAvailable = true;
     const sessions = await adminHandler(toolCall("admin_list_sessions"));
     expect(sessions.status).toBe(200);
-    expect(await sessions.text()).toContain('"structuredContent":{"items":[]}');
+    const sessionsBody = await sessions.text();
+    expect(sessionsBody).toContain('"structuredContent":{"items":[{');
+    expect(sessionsBody).toContain(`"id":"${sessionId}"`);
+    expect(sessionsBody).toContain('"clientName":"Fixture CLI"');
 
     expect(sessionProviderSettings).toEqual([
       { checkout: false, calendar: false },
