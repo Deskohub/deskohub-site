@@ -1008,6 +1008,7 @@ describe("Alchemy beta.87 surface", () => {
       expect(containers[0]).toMatchObject({
         image: `europe-west1-docker.pkg.dev/deskohub-ws-sandbox/workspace/workspace@${digest}`,
         ports: [{ containerPort: 8080 }],
+        resources: { limits: { memory: "1Gi" } },
         startupProbe: { httpGet: { path: "/healthz", port: 8080 } },
       });
       // Telemetry leaves the app directly; no collector sidecar or

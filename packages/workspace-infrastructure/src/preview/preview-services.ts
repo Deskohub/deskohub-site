@@ -342,6 +342,7 @@ export const previewServiceProps = (
           image: target?.image ?? seedImage,
           env: target ? targetEnvironment(role, target) : [],
           ports: [{ containerPort: 8080 }],
+          resources: { limits: { memory: "1Gi" } },
           startupProbe: target
             ? { httpGet: { path: "/healthz", port: 8080 } }
             : undefined,

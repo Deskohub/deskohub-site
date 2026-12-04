@@ -69,7 +69,8 @@ const availabilityViaTransport = <A, E, R, RpcError>(
     return yield* withWorkspaceRpcClient(
       RequestCaller.public(baseLocale),
       preview,
-      (client) => remote(client, { coworkPasses, teamTable })
+      (client) => remote(client, { coworkPasses, teamTable }),
+      "availability"
     );
   });
 

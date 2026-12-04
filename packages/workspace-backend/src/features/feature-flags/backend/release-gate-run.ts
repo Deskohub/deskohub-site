@@ -24,9 +24,7 @@ export type ReleaseGateRunPolicy =
  * build of the layer, with the run-failure policy `releaseGateForRequest`
  * applies at the Next.js edge, but without React `cache` or a nested runner.
  * Build it once per request. Interruption and Next.js control flow always
- * propagate. The gate's own `Live` evaluation still reads flag definitions
- * through Next.js's data cache (`"use cache"`), so the handler must run in
- * the Next.js server, as a route handler does, not a standalone process.
+ * propagate. The runtime supplies the feature-flag sources through Context.
  */
 export const releaseGateForRun = <Self>(
   gate: ReleaseGateClass<Self>,
@@ -48,7 +46,7 @@ export const releaseGateForRun = <Self>(
             Context.getOrUndefined(context, Layer.CurrentMemoMap) ??
               Layer.makeMemoMapUnsafe(),
             Context.get(context, Scope.Scope)
-          )
+          ).pipe(Effect.provideContext(context))
         )
       )
     ).pipe(
