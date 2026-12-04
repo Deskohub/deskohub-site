@@ -748,21 +748,32 @@ const runOperation = (
       Effect.flatMap(AdministrationApiClient, (client) =>
         client.call(tool.operation, request)
       ).pipe(
-        Effect.tapError((error) =>
-          HttpClientError.isHttpClientError(error)
-            ? Effect.logError("Assistant administration HTTP request failed", {
+        Effect.catch((error) => {
+          if (HttpClientError.isHttpClientError(error)) {
+            return Effect.logError(
+              "Assistant administration HTTP request failed",
+              {
                 status: error.response?.status ?? null,
                 reason: error.reason._tag,
-              })
-            : Effect.void
-        ),
-        Effect.mapError((error) =>
-          Option.match(encodeOperationError(tool, error), {
-            onSome: AgentToolError.administrationFailed,
-            onNone: () =>
-              AgentToolError.unavailable("administration_unavailable")(error),
-          })
-        )
+              }
+            ).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  AgentToolError.unavailable("administration_unavailable")(
+                    undefined
+                  )
+                )
+              )
+            );
+          }
+          return Effect.fail(
+            Option.match(encodeOperationError(tool, error), {
+              onSome: AgentToolError.administrationFailed,
+              onNone: () =>
+                AgentToolError.unavailable("administration_unavailable")(error),
+            })
+          );
+        })
       )
     ),
     Effect.flatMap(

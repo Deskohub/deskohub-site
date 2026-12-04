@@ -796,6 +796,45 @@ describe("administration tools through the assistant API", () => {
         Effect.runPromise
       );
 
+  test("reports a transport failure with safe diagnostics and no cause for the MCP logger", async () => {
+    const logs: string[] = [];
+    const privateDetail = "synthetic private transport detail";
+    const outcome = await backfillTool
+      .call({ dryRun: true, after: null }, Option.some(caller))
+      .pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            makeAssistantServices().layer,
+            AdministrationApiClient.Default.pipe(
+              Layer.provide(
+                Layer.succeed(AdministrationApiTransport, () =>
+                  Promise.reject(new Error(privateDetail))
+                )
+              )
+            ),
+            Logger.layer([
+              Logger.make<unknown, void>((entry) => {
+                logs.push(JSON.stringify(entry.message));
+              }),
+            ])
+          )
+        ),
+        Effect.result,
+        Effect.runPromise
+      );
+
+    expect(outcome).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code: "administration_unavailable" } },
+    });
+    if (outcome._tag !== "Failure") throw new Error("Expected tool failure.");
+    expect(outcome.failure.cause).toBeUndefined();
+    expect(logs.join("\n")).toContain(
+      '"Assistant administration HTTP request failed",{"status":null,"reason":"TransportError"}'
+    );
+    expect(logs.join("\n")).not.toContain(privateDetail);
+  });
+
   test("records a dry run, the preview's included, as no action, and the confirmed run as one", async () => {
     const { backfills, callers, handler } = serveAssistant();
 
