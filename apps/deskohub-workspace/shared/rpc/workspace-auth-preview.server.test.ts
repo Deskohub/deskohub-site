@@ -1,14 +1,18 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
-import { ConfigProvider, Effect, Option } from "effect";
+import { ConfigProvider, Effect, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 import {
   authBackend,
   checkoutBackend,
   protectedReservationReadsBackend,
   reservationReadsBackend,
 } from "./workspace-backend-preview.server";
-import { RequestCaller } from "./workspace-rpc-client.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "./workspace-rpc-client.server";
 
 const deploymentHost = "workspace-immutable-preview.vercel.app";
 
@@ -38,6 +42,47 @@ test("binds auth preview to Vercel's immutable host despite the generic origin o
   expect(backend.transport).toBe("preview-rpc");
   expect(backend.publicOrigin).toBe(`https://${deploymentHost}`);
   expect(backend.preview?.generation).toBeDefined();
+});
+
+test("standard preview RPCs can complete after five seconds and time out at 25", async () => {
+  const { preview } = await resolveAuthBackend(deploymentHost);
+  expect(preview).toBeDefined();
+  const caller = RequestCaller.customer(new Headers(), "en-US");
+  const config = ConfigProvider.fromEnvRecord({
+    WORKSPACE_API_ORIGIN: "https://workspace-preview.run.app",
+    WORKSPACE_GCP_PROJECT_NUMBER: "123",
+    WORKSPACE_WIF_POOL: "test-pool",
+    WORKSPACE_WIF_PROVIDER: "test-provider",
+    WORKSPACE_FRONTEND_SERVICE_ACCOUNT: [
+      "frontend",
+      "test-project.iam.gserviceaccount.com",
+    ].join("@"),
+  });
+
+  await Effect.gen(function* () {
+    const slow = yield* Effect.forkChild(
+      withWorkspaceRpcClient(caller, preview, () => Effect.sleep("6 seconds"))
+    );
+    yield* TestClock.adjust("6 seconds");
+    yield* Fiber.join(slow);
+
+    const stalled = yield* Effect.forkChild(
+      withWorkspaceRpcClient(caller, preview, () => Effect.never).pipe(
+        Effect.exit
+      )
+    );
+    yield* TestClock.adjust("24 seconds");
+    expect(stalled.pollUnsafe()).toBeUndefined();
+    yield* TestClock.adjust("1 second");
+    expect(yield* Fiber.join(stalled)).toMatchObject({
+      _tag: "Failure",
+      cause: { reasons: [{ error: { _tag: "PreviewBackendUnavailable" } }] },
+    });
+  }).pipe(
+    Effect.provide(ConfigProvider.layer(config)),
+    Effect.provide(TestClock.layer()),
+    Effect.runPromise
+  );
 });
 
 test("refuses a branch alias in the immutable preview host setting", async () => {

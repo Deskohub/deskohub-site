@@ -116,6 +116,8 @@ export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewPilot = (pr: string) => `p${pr}`;
 
+const previewApiMaxInstances = 3;
+
 export const previewTargetGeneration = (target: PreviewTarget) =>
   sha256Hex(
     JSON.stringify([
@@ -128,6 +130,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.workerBaseOrigin,
       target.publicOrigin,
       target.emailApiKeyVersion,
+      previewApiMaxInstances,
       ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
@@ -315,6 +318,7 @@ export const previewServiceProps = (
   target?: PreviewTarget
 ) => {
   const serviceId = previewServices[role];
+  const maxInstanceCount = role === "api" ? previewApiMaxInstances : 1;
   const seed = previewSeedRevision(role);
   const labels: Record<string, string> = target
     ? {
@@ -330,12 +334,15 @@ export const previewServiceProps = (
     ingress: "INGRESS_TRAFFIC_ALL",
     invokerIamDisabled: false,
     labels,
-    scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
+    scaling: { minInstanceCount: 0, maxInstanceCount },
     template: {
       revision: target ? previewRevision(role, target) : seed,
       labels,
       serviceAccount: `${role === "api" ? "workspace-preview-api-runtime" : "workspace-preview-worker"}@${previewProject}.iam.gserviceaccount.com`,
-      scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
+      scaling: {
+        minInstanceCount: 0,
+        maxInstanceCount: target ? maxInstanceCount : 1,
+      },
       timeout: "60s",
       containers: [
         {

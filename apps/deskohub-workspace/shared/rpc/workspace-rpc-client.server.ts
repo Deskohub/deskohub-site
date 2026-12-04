@@ -185,7 +185,7 @@ export const withWorkspaceRpcClient = <A, E>(
             : error
         )
       ),
-      previewDeadline ?? (policy === "standard" ? "5 seconds" : "25 seconds")
+      previewDeadline ?? "25 seconds"
     );
   }
   return policy === "availability"

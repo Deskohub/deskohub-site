@@ -239,6 +239,16 @@ test("pins the preview accounting key on the API and changes revision on rotatio
   ).not.toBe(previewRevision("api", target));
 });
 
+test("allows preview API revisions to scale while keeping workers and seed revisions capped", () => {
+  for (const role of previewRoles) {
+    const maxInstanceCount = role === "api" ? 3 : 1;
+    const service = previewServiceProps(role, b);
+    expect(service.scaling.maxInstanceCount).toBe(maxInstanceCount);
+    expect(service.template.scaling.maxInstanceCount).toBe(maxInstanceCount);
+    expect(previewServiceProps(role).template.scaling.maxInstanceCount).toBe(1);
+  }
+});
+
 test("updates the branch tag from A to B without moving untagged traffic", () => {
   expect(previewTrafficTag("api", a)).toBe(previewTrafficTag("api", b));
   expect(previewWorkerTag(a)).not.toBe(previewWorkerTag(b));
