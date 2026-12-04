@@ -9,12 +9,29 @@ import {
   previewRuntimeGeneration,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import { Config, Data, type Duration, Effect, Redacted, Schema } from "effect";
+import type { BackendUnavailable } from "@deskohub/workspace-rpc";
+import { Config, Data, Duration, Effect, Redacted, Schema } from "effect";
 import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting";
 
 export class PreviewBackendUnavailable extends Data.TaggedError(
   "PreviewBackendUnavailable"
-) {}
+)<{
+  readonly reason: BackendUnavailable["reason"] | "configuration" | "timeout";
+  readonly status?: number | undefined;
+  readonly timeoutMs?: number;
+  readonly causeName?: string;
+}> {}
+
+export const failPreviewBackend = Effect.fnUntraced(function* (
+  details: ConstructorParameters<typeof PreviewBackendUnavailable>[0]
+) {
+  const { causeName, ...diagnostics } = details;
+  yield* Effect.logWarning("Workspace preview backend unavailable", {
+    ...diagnostics,
+    causeType: causeName,
+  });
+  return yield* new PreviewBackendUnavailable(details);
+});
 
 const transportSetting = (name: string) =>
   Config.schema(Schema.Literals(["local", "rpc"]), name).pipe(
@@ -68,23 +85,34 @@ const previewBindingConfig = Config.all({
 
 export const workspacePreviewBinding = Effect.gen(function* () {
   const { commitSha, deploymentId, branch, databaseUrl } =
-    yield* previewBindingConfig;
+    yield* previewBindingConfig.pipe(
+      Effect.catch(() =>
+        failPreviewBackend({
+          reason: "configuration",
+          causeName: "ConfigError",
+        })
+      )
+    );
   const databaseEndpoint = previewDatabaseEndpoint(Redacted.value(databaseUrl));
   if (databaseEndpoint === undefined) {
-    return yield* new PreviewBackendUnavailable();
+    return yield* failPreviewBackend({ reason: "configuration" });
   }
   const binding = yield* Schema.decodeEffect(PreviewRuntimeBinding)({
     commitSha,
     deploymentId,
     branchTag: previewBackendBranchTag(branch),
     databaseEndpoint,
-  });
+  }).pipe(
+    Effect.catch(() =>
+      failPreviewBackend({ reason: "configuration", causeName: "SchemaError" })
+    )
+  );
   return {
     commitSha: binding.commitSha,
     branchTag: binding.branchTag,
     generation: previewRuntimeGeneration(binding),
   };
-}).pipe(Effect.mapError(() => new PreviewBackendUnavailable()));
+});
 
 export type WorkspacePreviewBinding = Effect.Success<
   typeof workspacePreviewBinding
@@ -95,7 +123,7 @@ const resolveBackend = Effect.fnUntraced(function* (
 ) {
   const transport = yield* setting;
   if (transport === "unclassified-rpc") {
-    return yield* new PreviewBackendUnavailable();
+    return yield* failPreviewBackend({ reason: "configuration" });
   }
   const preview =
     transport === "preview-rpc" ? yield* workspacePreviewBinding : undefined;
@@ -196,7 +224,7 @@ export const previewBackendTarget = (
 ) => {
   const url = taggedCloudRunOrigin(audience, preview.branchTag);
   if (url === undefined) {
-    return Effect.fail(new PreviewBackendUnavailable());
+    return failPreviewBackend({ reason: "configuration" });
   }
   const requestHeaders = { [previewGenerationHeader]: preview.generation };
   return Effect.succeed({
@@ -212,11 +240,15 @@ export const previewBackendTarget = (
 
 export const withPreviewBackendDeadline = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
-  duration: Duration.Input = "5 seconds"
+  duration: Duration.Input
 ) =>
   effect.pipe(
     Effect.timeoutOrElse({
       duration,
-      orElse: () => Effect.fail(new PreviewBackendUnavailable()),
+      orElse: () =>
+        failPreviewBackend({
+          reason: "timeout",
+          timeoutMs: Duration.toMillis(duration),
+        }),
     })
   );

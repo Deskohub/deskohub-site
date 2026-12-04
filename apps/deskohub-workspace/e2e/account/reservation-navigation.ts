@@ -98,6 +98,7 @@ export type WorkspaceE2EReservationHistoryFailureKind =
 class WorkspaceE2EReservationHistoryNavigationError extends Data.TaggedError(
   "WorkspaceE2EReservationHistoryNavigationError"
 )<{
+  readonly cause?: unknown;
   readonly kind: WorkspaceE2EReservationHistoryFailureKind;
   readonly message: string;
   readonly stage: WorkspaceE2EReservationHistorySubstage;
@@ -105,9 +106,11 @@ class WorkspaceE2EReservationHistoryNavigationError extends Data.TaggedError(
 
 const reservationHistoryNavigationFailure = (
   stage: WorkspaceE2EReservationHistorySubstage,
-  kind: WorkspaceE2EReservationHistoryFailureKind
+  kind: WorkspaceE2EReservationHistoryFailureKind,
+  cause?: unknown
 ) =>
   new WorkspaceE2EReservationHistoryNavigationError({
+    cause,
     kind,
     message: `Account reservation history navigation failed at ${stage}`,
     stage,
@@ -131,7 +134,8 @@ const runReservationHistoryStage = async <A>(
     }
     throw reservationHistoryNavigationFailure(
       stage,
-      kind ?? classifyReservationHistoryFailure(cause)
+      kind ?? classifyReservationHistoryFailure(cause),
+      cause
     );
   }
 };

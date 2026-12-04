@@ -10,7 +10,7 @@ import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import {
   capabilitiesTransport,
   emailPreferencesTransport,
-  PreviewBackendUnavailable,
+  failPreviewBackend,
   previewBackendTarget,
   withPreviewBackendDeadline,
   workspacePreviewBinding,
@@ -70,13 +70,21 @@ const readPreviewBackend = Effect.gen(function* () {
   if (upstream.status === 401) {
     yield* invalidateAuthorization(token);
   }
+  if (upstream.status !== 200) {
+    return yield* failPreviewBackend({
+      reason: "http-status",
+      status: upstream.status,
+    });
+  }
   if (
-    upstream.status !== 200 ||
     Object.entries(expectedResponseHeaders).some(
       ([name, expected]) => upstream.headers[name] !== expected
     )
   ) {
-    return yield* new PreviewBackendUnavailable();
+    return yield* failPreviewBackend({
+      reason: "protocol",
+      status: upstream.status,
+    });
   }
   const proof = yield* upstream.json.pipe(Effect.flatMap(decodeProof));
   if (
@@ -85,7 +93,10 @@ const readPreviewBackend = Effect.gen(function* () {
     proof.cloudRunRevision !== `workspace-api-preview-${proof.workerTag}` ||
     proof.cloudRunRevision !== upstream.headers[cloudRunRevisionHeader]
   ) {
-    return yield* new PreviewBackendUnavailable();
+    return yield* failPreviewBackend({
+      reason: "protocol",
+      status: upstream.status,
+    });
   }
   return Response.json(proof, {
     headers: {
@@ -120,8 +131,9 @@ export const GET = defineWorkspaceRoute(
     if (transport !== "preview-rpc" && capabilityMode !== "preview-rpc") {
       return notFound();
     }
-    return yield* withPreviewBackendDeadline(readPreviewBackend).pipe(
-      Effect.orElseSucceed(unavailable)
-    );
+    return yield* withPreviewBackendDeadline(
+      readPreviewBackend,
+      "5 seconds"
+    ).pipe(Effect.orElseSucceed(unavailable));
   })
 );
