@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import {
@@ -109,7 +110,7 @@ test("serves an authenticated MCP tool listing without checkout or calendar conf
               },
               findUser: async () => ({
                 id: accountId,
-                email: "synthetic@example.test",
+                email: testEmailAddress("agent-tools-container"),
                 emailVerified: true,
                 name: "Synthetic Account",
                 createdAt: new Date(0),
