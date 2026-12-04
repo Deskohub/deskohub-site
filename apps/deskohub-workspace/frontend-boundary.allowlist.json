@@ -657,7 +657,7 @@
   "features/withdrawal/backend/withdrawal.repository.ts",
   "features/withdrawal/backend/withdrawal.service.ts",
   "features/withdrawal/withdrawable-contract.ts",
-  "instrumentation.ts",
+  "instrumentation-node.ts",
   "shared/backend/agent-traffic/agent-traffic-events.ts",
   "shared/backend/analytics/analytics-event-delivery.service.ts",
   "shared/backend/analytics/server-analytics.service.mock.ts",
