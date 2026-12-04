@@ -69,6 +69,19 @@ describe("workspace account e2e configuration", () => {
     );
   });
 
+  test("bounds long recipient local parts and preserves distinct labels", () => {
+    const id = runId("a".repeat(64));
+    const label = "a".repeat(64);
+    const recipient = makeWorkspaceE2EAccountRecipientForRunId(id, label);
+
+    expect(recipient.split("@")[0]).toHaveLength(64);
+    expect(makeWorkspaceE2EAccountRecipientForRunId(id, label)).toBe(recipient);
+    expect(makeWorkspaceE2EAccountRecipientForRunId(id, `${label}b`)).not.toBe(
+      recipient
+    );
+    expect(redact(recipient)).toBe("[redacted]");
+  });
+
   test("derives unique synthetic recipients and registers them for redaction", () => {
     const config = getAccountE2EConfig(
       makeAccountEnvironment(),
