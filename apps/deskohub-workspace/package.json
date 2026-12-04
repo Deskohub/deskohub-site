@@ -170,7 +170,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
-    "@babel/core": "^7.29.7",
     "@biomejs/biome": "^2.5.14",
     "@deskohub/agent-skills": "workspace:*",
     "@happy-dom/global-registrator": "^20.10.1",
@@ -182,7 +181,6 @@
     "@simplewebauthn/server": "13.3.3",
     "@testing-library/react": "^16.3.2",
     "@total-typescript/ts-reset": "^0.6.1",
-    "@types/babel__core": "^7.20.5",
     "@types/country-list": "^2.1.4",
     "@types/leaflet": "^1.9.20",
     "@types/mdast": "^4.0.4",
@@ -203,6 +201,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-to-string": "^4.0.0",
+    "oxc-transform-react": "0.158.0",
     "pdfjs-dist": "^6.4.299",
     "postcss": "^8.5.29",
     "postcss-load-config": "^6.0.1",

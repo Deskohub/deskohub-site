@@ -29,6 +29,7 @@ import type { WorkspaceE2ERunId } from "../run-identifiers";
  */
 const workspaceE2EAdministrationRecipientLabels = {
   "access-code-creation": ["acc-admin"],
+  "administration-table-renderer": ["atr-admin"],
   "administrator-agent-tools": ["aat-admin"],
   "administrator-agent-tools-customer-refusal": ["aatc-member"],
   "administrator-invoice-customer-download": ["aicd-admin", "aicd-customer"],
