@@ -186,7 +186,8 @@ export const siteConstants = {
   featureFlags: {
     boardroomReservations: false,
     contactForm: true,
-    tableReservations: true,
+    openingHours: false,
+    tableReservations: false,
     gallery: true,
     menuPdfDownload: true,
   },

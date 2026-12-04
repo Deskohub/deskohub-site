@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { getLocale, type Locale, m } from "@/features/i18n";
 import { GlassCard } from "@/shared/components/ui/glass-card";
 import { applyCacheTags, openingHoursTags } from "@/shared/utils/cache-tags";
+import { siteConstants } from "@/shared/utils/constants";
 import { formatDate } from "@/shared/utils/date-formatting";
 import {
   getWeekdayHours,
@@ -17,6 +18,10 @@ import {
 } from "../backend/opening-hours-calendar.service";
 
 export function OpeningHours() {
+  if (!siteConstants.featureFlags.openingHours) {
+    return null;
+  }
+
   const locale = getLocale();
   const weekdayHours = getWeekdayHours();
   const weekendHours = getWeekendHours();
