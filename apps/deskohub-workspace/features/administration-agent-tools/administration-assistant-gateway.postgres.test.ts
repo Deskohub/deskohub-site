@@ -199,12 +199,16 @@ test.skipIf(!testDatabase)(
       CHECKOUT_PAY_STATE_KEYS: undefined,
       GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: undefined,
     });
-    const sessions = await adminHandler(toolCall("admin_list_sessions"));
-    expect(sessions.status).toBe(200);
-    const sessionsBody = await sessions.text();
-    expect(sessionsBody).toContain('"structuredContent":{"items":[{');
-    expect(sessionsBody).toContain(`"id":"${sessionId}"`);
-    expect(sessionsBody).toContain('"clientName":"Fixture CLI"');
+    const expectSessions = async () => {
+      const sessions = await adminHandler(toolCall("admin_list_sessions"));
+      expect(sessions.status).toBe(200);
+      const sessionsBody = await sessions.text();
+      expect(sessionsBody).toContain('"structuredContent":{"items":[{');
+      expect(sessionsBody).toContain(`"id":"${sessionId}"`);
+      expect(sessionsBody).toContain('"clientName":"Fixture CLI"');
+    };
+
+    await expectSessions();
 
     clientLookupAvailable = false;
     const unavailable = await adminHandler(toolCall("admin_list_sessions"));
@@ -218,8 +222,10 @@ test.skipIf(!testDatabase)(
 
     expect(toolRejections).toEqual([{ code: "administration_failed" }]);
     clientLookupAvailable = true;
+    await expectSessions();
 
     expect(sessionProviderSettings).toEqual([
+      { checkout: false, calendar: false },
       { checkout: false, calendar: false },
     ]);
 
