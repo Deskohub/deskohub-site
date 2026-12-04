@@ -152,7 +152,7 @@ export const withWorkspaceRpcClient = <A, E>(
   use: (
     client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>
   ) => Effect.Effect<A, E>,
-  policy: "standard" | "protected-reservation" = "standard",
+  policy: "standard" | "protected-reservation" | "availability" = "standard",
   previewDeadline?: Duration.Input
 ) => {
   const call = Effect.gen(function* () {
@@ -176,17 +176,25 @@ export const withWorkspaceRpcClient = <A, E>(
       Effect.fail(new BackendUnavailable({ reason: "protocol" }))
     )
   );
-  return preview
-    ? withPreviewBackendDeadline(
-        call.pipe(
-          Effect.mapError((error) =>
-            error instanceof BackendUnavailable
-              ? new PreviewBackendUnavailable()
-              : error
-          )
-        ),
-        previewDeadline ??
-          (policy === "protected-reservation" ? "25 seconds" : "5 seconds")
+  if (preview) {
+    return withPreviewBackendDeadline(
+      call.pipe(
+        Effect.mapError((error) =>
+          error instanceof BackendUnavailable
+            ? new PreviewBackendUnavailable()
+            : error
+        )
+      ),
+      previewDeadline ?? (policy === "standard" ? "5 seconds" : "25 seconds")
+    );
+  }
+  return policy === "availability"
+    ? call.pipe(
+        Effect.timeoutOrElse({
+          duration: "25 seconds",
+          orElse: () =>
+            Effect.fail(new BackendUnavailable({ reason: "protocol" })),
+        })
       )
     : call;
 };
