@@ -152,6 +152,16 @@ export const AdminCliApiHandlers = HttpApiBuilder.group(
   })
 );
 
+export const listAdministrationSessions = (
+  authentication: CliAuthentication["Service"]
+) =>
+  Effect.fn("listAdministrationSessions")(function* () {
+    const { actor } = yield* CurrentAdministrationCaller;
+    return yield* authentication
+      .listSessions(actor.accountId)
+      .pipe(mapServiceFailure);
+  });
+
 export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
   WorkspaceAdminApi,
   "administration",
@@ -665,15 +675,7 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             .pipe(mapAdministrationApiFailure(mapInvoiceArchiveFailure));
         })
       )
-      .handle(
-        "listSessions",
-        Effect.fn(function* () {
-          const { actor } = yield* CurrentAdministrationCaller;
-          return yield* authentication
-            .listSessions(actor.accountId)
-            .pipe(mapServiceFailure);
-        })
-      )
+      .handle("listSessions", listAdministrationSessions(authentication))
       .handle(
         "mutateDiscounts",
         Effect.fn(function* ({ payload }) {

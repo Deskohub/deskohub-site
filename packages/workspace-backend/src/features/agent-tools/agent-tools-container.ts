@@ -28,13 +28,19 @@ import { ReservationAuthorDirectory } from "../account/backend/reservation-autho
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { InvoicePreviews } from "../accounting/admin/invoice-previews.service";
 import { provideAdminApiContainerServices } from "../admin-cli/admin-api-container-layers";
+import { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
+import { CliAuthentication } from "../admin-cli/cli-authentication.service";
 import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";
 import { AdministrationAgentDocuments } from "../administration-agent-tools/administration-agent-documents";
 import {
   AdministrationApiClient,
   AdministrationApiTransport,
 } from "../administration-agent-tools/administration-api-client";
-import { makeAdministrationAssistantApiLayer } from "../administration-agent-tools/administration-assistant-api";
+import {
+  assistantListSessionsEndpoint,
+  makeAdministrationAssistantApiLayer,
+  makeAdministrationAssistantSessionsApiLayer,
+} from "../administration-agent-tools/administration-assistant-api";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "../administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "../administrators/backend/administrator-assistant-connections.service";
@@ -56,24 +62,26 @@ import { answerAgentToolsMcp } from "./agent-tools-mcp";
 
 /**
  * Connects the container's MCP tools to its in-process assistant API.
- * The API layer owns authentication and its service dependencies.
+ * Session reads can start even when an unrelated provider prevents the full API
+ * from building.
  */
-export const containerAdministrationApiClient = <A, E>(
-  api: Parameters<typeof toWebHandler<A, E>>[0]
-) =>
-  AdministrationApiClient.Default.pipe(
-    Layer.provide(
-      Layer.succeed(
-        AdministrationApiTransport,
-        continueMutationsAfterDisconnect(
-          toWebHandler(api, {
-            layer: Layer.empty,
-            memoMap: Layer.makeMemoMapUnsafe(),
-          })
-        )
-      )
-    )
+export const containerAdministrationApiClient = <A, E, B, F>(
+  api: Parameters<typeof toWebHandler<A, E>>[0],
+  sessionsApi: Parameters<typeof toWebHandler<B, F>>[0]
+) => {
+  const host = { layer: Layer.empty, memoMap: Layer.makeMemoMapUnsafe() };
+  const serveApi = continueMutationsAfterDisconnect(toWebHandler(api, host));
+  const serveSessions = toWebHandler(sessionsApi, host);
+  const transport = (request: Request) =>
+    request.method === assistantListSessionsEndpoint.method &&
+    new URL(request.url).pathname === assistantListSessionsEndpoint.path
+      ? serveSessions(request)
+      : serveApi(request);
+
+  return AdministrationApiClient.Default.pipe(
+    Layer.provide(Layer.succeed(AdministrationApiTransport, transport))
   );
+};
 
 const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
@@ -145,20 +153,33 @@ export const AgentToolsGatewayContainer = Layer.effect(
       CustomerAgentClientDirectory
     );
     if (Option.isNone(clientDirectory)) return null;
+    const requestContext = routerRequestContext((headers) =>
+      withWorkspaceRequestContext(headers)
+    );
+    const assistantAuthentication = Layer.mergeAll(
+      Layer.succeed(CustomerAgentClientDirectory, clientDirectory.value),
+      AdministratorAgentAuthorization.Default.pipe(
+        Layer.provide(AccountRoleGrants.Default)
+      ),
+      AdministratorAssistantConnections.Default
+    ).pipe(Layer.provideMerge(authorization));
     const assistantApi = makeAdministrationAssistantApiLayer(
-      routerRequestContext((headers) => withWorkspaceRequestContext(headers))
+      requestContext
     ).pipe(
       provideAdminApiContainerServices(shared),
+      Layer.provide(assistantAuthentication),
+      Layer.provide(shared)
+    );
+    const assistantSessionsApi = makeAdministrationAssistantSessionsApiLayer(
+      requestContext
+    ).pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.succeed(CustomerAgentClientDirectory, clientDirectory.value),
-          AdministratorAgentAuthorization.Default.pipe(
-            Layer.provide(AccountRoleGrants.Default)
-          ),
-          AdministratorAssistantConnections.Default
+          assistantAuthentication,
+          CliAuthentication.WithDependencies,
+          AdministrationActionLog.Default
         )
       ),
-      Layer.provide(authorization),
       Layer.provide(shared)
     );
     const administration = Layer.mergeAll(
@@ -171,7 +192,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
           )
         )
       ),
-      containerAdministrationApiClient(assistantApi)
+      containerAdministrationApiClient(assistantApi, assistantSessionsApi)
     ).pipe(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),
       Layer.provide(AccountRoleGrants.Default)

@@ -33,6 +33,7 @@ import {
   SchemaAST,
 } from "effect";
 import { Base64 } from "effect/encoding";
+import { HttpClientError } from "effect/http";
 import {
   HttpApi,
   type HttpApiEndpoint,
@@ -747,6 +748,14 @@ const runOperation = (
       Effect.flatMap(AdministrationApiClient, (client) =>
         client.call(tool.operation, request)
       ).pipe(
+        Effect.tapError((error) =>
+          HttpClientError.isHttpClientError(error)
+            ? Effect.logError("Assistant administration HTTP request failed", {
+                status: error.response?.status ?? null,
+                reason: error.reason._tag,
+              })
+            : Effect.void
+        ),
         Effect.mapError((error) =>
           Option.match(encodeOperationError(tool, error), {
             onSome: AgentToolError.administrationFailed,
