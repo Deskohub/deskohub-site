@@ -1,12 +1,13 @@
 "use client";
 
-import { Check, Copy, Eye, EyeOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Copy, Eye, EyeOff, X } from "lucide-react";
+import { useState } from "react";
 import {
   AdministrationDataTable,
   type AdministrationDataTableColumn,
 } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
+import { useClipboardCopy } from "@/shared/browser/use-clipboard-copy";
 import { Button } from "@/shared/components/ui/button";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
@@ -113,37 +114,24 @@ function SecretCopyButton({
   readonly value: string;
 }) {
   const locale = useRouteLocale();
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  const label = copied
-    ? m.secretsCopied({}, { locale })
-    : m.secretsCopy({ name }, { locale });
+  const clipboard = useClipboardCopy();
+  const label = {
+    copied: m.secretsCopied({}, { locale }),
+    failed: m.secretsCopyFailed({}, { locale }),
+    idle: m.secretsCopy({ name }, { locale }),
+  }[clipboard.status];
+  const Icon = { copied: Check, failed: X, idle: Copy }[clipboard.status];
 
   return (
     <Button
       aria-label={label}
-      onClick={() => {
-        void navigator.clipboard
-          ?.writeText(value)
-          .then(() => setCopied(true))
-          .catch(() => undefined);
-      }}
+      onClick={() => void clipboard.copy(value)}
       size="icon-sm"
       title={label}
       type="button"
       variant="ghost"
     >
-      {copied ? (
-        <Check aria-hidden className="size-4" />
-      ) : (
-        <Copy aria-hidden className="size-4" />
-      )}
+      <Icon aria-hidden className="size-4" />
     </Button>
   );
 }

@@ -32,7 +32,7 @@ export type SecretEntry =
   | { readonly name: string; readonly state: "set"; readonly value: string }
   | { readonly name: string; readonly state: "unset" };
 
-export const toSecretEntries = (
+const toSecretEntries = (
   secrets: Readonly<Record<string, string | undefined>>
 ): SecretEntry[] =>
   Object.entries(secrets).map(([name, value]) =>
