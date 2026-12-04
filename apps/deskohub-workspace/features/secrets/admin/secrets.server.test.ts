@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
 
 const access = mockAdministratorAccess("secrets-page");
@@ -21,7 +22,7 @@ const secretNames = [
   "CLOUDINARY_API_SECRET",
 ] as const;
 const reviewCredential = {
-  email: "review@example.test",
+  email: testEmailAddress("secrets-review-account"),
   password: "synthetic-review-password",
 };
 const overrides: Partial<typeof workspaceEnv.env> = {
