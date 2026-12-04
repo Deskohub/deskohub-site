@@ -16,7 +16,7 @@ export type AdministratorCaseBrowser = {
 };
 
 /**
- * Runs one administration case in its own browser session: the
+ * Runs one seeded-session administrator case in its own browser session: the
  * preview access is primed first, every step is traced with its own deadline
  * inside the case watchdog, and the session closes in a bounded finalizer.
  * Suite cleanup deletes the seeded accounts, which cascades their sessions,
@@ -31,9 +31,7 @@ export const runAdministratorCase = Effect.fn("runAdministratorCase")(
     ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
     readonly browser: Browser;
     readonly bypassSecret: string | undefined;
-    readonly caseId:
-      | WorkspaceE2EAdministrationCaseId
-      | "administration-table-renderer";
+    readonly caseId: WorkspaceE2EAdministrationCaseId;
     /** Names the case in the session's open failure. */
     readonly caseName: string;
     /** The case watchdog; the short access cases' budget by default. */
