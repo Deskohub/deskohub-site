@@ -61,6 +61,7 @@ test.skipIf(!testDatabase)(
     let clientLookupAvailable = true;
     const authenticationErrors: unknown[] = [];
     const unavailableResponses: unknown[] = [];
+    const toolRejections: unknown[] = [];
     const clients = Layer.effect(
       CustomerAgentClientDirectory,
       Effect.map(CustomerAgentClientDirectory, (directory) => ({
@@ -177,6 +178,9 @@ test.skipIf(!testDatabase)(
                 ) {
                   unavailableResponses.push(message[1]);
                 }
+                if (message[0] === "Agent tool call was rejected") {
+                  toolRejections.push(message[1]);
+                }
               }),
             ])
           ),
@@ -212,6 +216,7 @@ test.skipIf(!testDatabase)(
       { status: 503, error: "CliServiceUnavailable" },
     ]);
 
+    expect(toolRejections).toEqual([{ code: "administration_failed" }]);
     clientLookupAvailable = true;
 
     expect(sessionProviderSettings).toEqual([

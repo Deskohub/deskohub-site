@@ -153,15 +153,16 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const configuration = yield* ConfigProvider.ConfigProvider;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
-    // The preview RPC route installs its generation check in the startup context.
-    // Copy only process services into the assistant's in-process HTTP router.
-    const shared = Layer.succeedContext(
-      (yield* Effect.context<
-        | WorkspaceDatabase
-        | WorkspaceDatabaseAdvisoryLock
-        | ReviewAccounts
-        | AgentToolViewDocuments
-      >()).pipe(
+    const processContext = yield* Effect.context<
+      | WorkspaceDatabase
+      | WorkspaceDatabaseAdvisoryLock
+      | ReviewAccounts
+      | AgentToolViewDocuments
+    >();
+    const shared = Layer.succeedContext(processContext);
+    // Keep the preview RPC route's generation check out of the nested router.
+    const assistantProcessServices = Layer.succeedContext(
+      processContext.pipe(
         Context.pick(
           WorkspaceDatabase,
           WorkspaceDatabaseAdvisoryLock,
@@ -190,9 +191,9 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const assistantApi = makeAdministrationAssistantApiLayer(
       requestContext
     ).pipe(
-      provideAdminApiContainerServices(shared),
+      provideAdminApiContainerServices(assistantProcessServices),
       Layer.provide(assistantAuthentication),
-      Layer.provide(shared)
+      Layer.provide(assistantProcessServices)
     );
     const assistantSessionsApi = makeAdministrationAssistantSessionsApiLayer(
       requestContext
@@ -204,7 +205,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
           AdministrationActionLog.Default
         )
       ),
-      Layer.provide(shared)
+      Layer.provide(assistantProcessServices)
     );
     // The nested handlers have their own runtimes. Share the container's
     // censored logger while keeping the handlers alive across tool calls.
