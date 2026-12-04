@@ -152,6 +152,10 @@ export const administrationAreas = {
     href: administrationHref("/[locale]/admin/sales"),
     label: m.shellBreadcrumbSales,
   },
+  secrets: {
+    href: administrationHref("/[locale]/admin/secrets"),
+    label: m.secretsBreadcrumb,
+  },
   vouchers: {
     href: administrationHref("/[locale]/admin/vouchers"),
     label: m.shellBreadcrumbVouchers,
