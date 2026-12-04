@@ -6,9 +6,11 @@ import {
   expect,
   test,
 } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { Button } from "@/shared/components/ui/button";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { importCompiledComponent } from "@/shared/testing/react-compiler.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -37,6 +39,37 @@ describe("AdministrationDataTable", () => {
   beforeAll(() => registerWorkspaceComponentTestEnv());
   afterEach(() => cleanup());
   afterAll(() => unregisterWorkspaceComponentTestEnv());
+
+  test("updates cells when column renderers change with React Compiler enabled", async () => {
+    const { AdministrationDataTable: CompiledTable } =
+      await importCompiledComponent<typeof import("./data-table")>(
+        fileURLToPath(new URL("./data-table.tsx", import.meta.url))
+      );
+    const getRowId = (desk: Desk) => desk.id;
+    function table(label: string) {
+      return (
+        <CompiledTable
+          ariaLabel="Desks"
+          columns={[{ accessorKey: "name", header: "Name", cell: () => label }]}
+          data={desks}
+          getRowId={getRowId}
+        />
+      );
+    }
+
+    const view = render(table("Available"));
+    const cells = () => within(view.getByRole("table")).getAllByRole("cell");
+    expect(cells().map((cell) => cell.textContent)).toEqual([
+      "Available",
+      "Available",
+    ]);
+
+    view.rerender(table("Reserved"));
+    expect(cells().map((cell) => cell.textContent)).toEqual([
+      "Reserved",
+      "Reserved",
+    ]);
+  });
 
   test("orders numbered text naturally and keeps one sort applied", () => {
     const view = render(
