@@ -47,6 +47,8 @@ import { AdministratorAssistantConnections } from "../administrators/backend/adm
 import { CustomerBookingContainerServices } from "../customer-api/customer-booking-container-layers";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
+import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
@@ -58,7 +60,7 @@ import { AgentToolAdmission } from "./agent-tool-admission.service";
 import { AgentToolLegacyRequests } from "./agent-tool-mcp-handler";
 import type { AgentToolViewDocuments } from "./agent-tool-view";
 import { AgentToolsGateway } from "./agent-tools-gateway";
-import { answerAgentToolsMcp } from "./agent-tools-mcp";
+import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
 
 /**
  * Connects the container's MCP tools to its in-process assistant API.
@@ -202,7 +204,9 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const booking = CustomerBookingContainerServices.pipe(
       Layer.provide(signedOut)
     );
-    const services = Layer.mergeAll(
+    // Customer calls build their provider graph after MCP dispatch. Listing
+    // tools and calling administration tools only need the gateway services.
+    const customerTools = Layer.mergeAll(
       CustomerPassContainerLayers,
       CustomerPasses.Default,
       RememberedReferral.none,
@@ -216,14 +220,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
           )
         )
       ),
-      SealedStateKeys.Default,
-      administration,
-      AgentToolAdmission.admittedAtEdge,
-      AgentTrafficEvents.Default.pipe(
-        Layer.provide(WorkspaceServerAnalyticsLayer)
-      ),
-      RequestBudget.Default,
-      Layer.succeed(AgentToolLegacyRequests, "serve")
+      SealedStateKeys.Default
     ).pipe(
       Layer.provideMerge(booking),
       Layer.provideMerge(
@@ -231,15 +228,25 @@ export const AgentToolsGatewayContainer = Layer.effect(
           WorkspaceReservationRepository.Default,
           ReservationInvitees.Live,
           ReviewSandbox.Default,
-          ReservationRecords.Provider,
-          authorization
+          ReservationRecords.Provider
         )
       ),
       Layer.provideMerge(
         Layer.merge(ContainerDotypos, ConfiguredCloudTasksPublisher)
-      ),
-      Layer.provideMerge(shared)
+      )
     );
+    const services = Layer.mergeAll(
+      CoworkPassesReleaseGateForRun.pipe(
+        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      ),
+      administration,
+      AgentToolAdmission.admittedAtEdge,
+      AgentTrafficEvents.Default.pipe(
+        Layer.provide(WorkspaceServerAnalyticsLayer)
+      ),
+      RequestBudget.Default,
+      Layer.succeed(AgentToolLegacyRequests, "serve")
+    ).pipe(Layer.provideMerge(authorization), Layer.provideMerge(shared));
     // Built for each request, as on the Vercel route: release gates decide
     // per request, and a provider that fails to build fails only its request.
     return (request: Request) =>
@@ -249,7 +256,13 @@ export const AgentToolsGatewayContainer = Layer.effect(
             Option.match({
               onSome: Effect.succeed,
               onNone: () =>
-                answerAgentToolsMcp(request).pipe(Effect.provide(services)),
+                answerAgentToolsMcpWithCustomerTools(request, (tool) => ({
+                  ...tool,
+                  call: (args, caller) =>
+                    tool
+                      .call(args, caller)
+                      .pipe(Effect.provide(customerTools), Effect.orDie),
+                })).pipe(Effect.provide(services)),
             })
           ),
           withWorkspaceRequestContext(request.headers),
