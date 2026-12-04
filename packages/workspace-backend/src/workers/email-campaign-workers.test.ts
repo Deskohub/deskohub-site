@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect";
+import { PassReminderWritesOpen } from "../features/email-campaigns/automation/backend/pass-reminder-write-policy";
+import { CoworkPassesReleaseGate } from "../features/passes/backend/cowork-passes-release-gate";
 import {
   AutomationPlannerWorkerLive,
   AutomationUnitProcessorWorkerLive,
@@ -51,3 +53,22 @@ for (const [name, buildLayer] of [
     );
   });
 }
+
+test("pass reminder writes can read the release gate without a website host", async () => {
+  const open = await Effect.runPromise(
+    Effect.flatten(PassReminderWritesOpen).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            WORKSPACE_DEPLOYMENT_STAGE: "preview",
+            POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+              [CoworkPassesReleaseGate.flag]: true,
+            }),
+          })
+        )
+      )
+    )
+  );
+
+  expect(open).toBe(true);
+});
