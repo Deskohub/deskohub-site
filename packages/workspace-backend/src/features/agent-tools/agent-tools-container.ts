@@ -1,6 +1,7 @@
 import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
 import {
   ConfigProvider,
+  Context,
   Effect,
   Layer,
   Logger,
@@ -8,8 +9,8 @@ import {
   Predicate,
   References,
 } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
@@ -62,11 +63,11 @@ import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
 import { AgentToolLegacyRequests } from "./agent-tool-mcp-handler";
-import type { AgentToolViewDocuments } from "./agent-tool-view";
+import { AgentToolViewDocuments } from "./agent-tool-view";
 import { AgentToolsGateway } from "./agent-tools-gateway";
 import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
 
@@ -152,13 +153,23 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const configuration = yield* ConfigProvider.ConfigProvider;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
-    const shared = Layer.succeedContext(
-      yield* Effect.context<
-        | WorkspaceDatabase
-        | WorkspaceDatabaseAdvisoryLock
-        | ReviewAccounts
-        | AgentToolViewDocuments
-      >()
+    const processContext = yield* Effect.context<
+      | WorkspaceDatabase
+      | WorkspaceDatabaseAdvisoryLock
+      | ReviewAccounts
+      | AgentToolViewDocuments
+    >();
+    const shared = Layer.succeedContext(processContext);
+    // Keep the preview RPC route's generation check out of the nested router.
+    const assistantProcessServices = Layer.succeedContext(
+      processContext.pipe(
+        Context.pick(
+          WorkspaceDatabase,
+          WorkspaceDatabaseAdvisoryLock,
+          ReviewAccounts,
+          AgentToolViewDocuments
+        )
+      )
     );
     const authorization = CustomerAgentAuthorization.fromAuthority(
       authority.value
@@ -180,9 +191,9 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const assistantApi = makeAdministrationAssistantApiLayer(
       requestContext
     ).pipe(
-      provideAdminApiContainerServices(shared),
+      provideAdminApiContainerServices(assistantProcessServices),
       Layer.provide(assistantAuthentication),
-      Layer.provide(shared)
+      Layer.provide(assistantProcessServices)
     );
     const assistantSessionsApi = makeAdministrationAssistantSessionsApiLayer(
       requestContext
@@ -194,7 +205,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
           AdministrationActionLog.Default
         )
       ),
-      Layer.provide(shared)
+      Layer.provide(assistantProcessServices)
     );
     // The nested handlers have their own runtimes. Share the container's
     // censored logger while keeping the handlers alive across tool calls.

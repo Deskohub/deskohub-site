@@ -17,8 +17,9 @@ import {
   Match,
   Option,
   Redacted,
+  Schema,
 } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, type HttpServerResponse } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiGroup } from "effect/http-api";
 import { privateNoStoreResponses } from "../../shared/http-api-requests";
 import {
@@ -186,7 +187,28 @@ const AssistantClientCompatibilityLive = Layer.succeed(
   (httpEffect) => httpEffect
 );
 
-/** Logs 503 responses even when the HTTP runtime produces them from an interruption. */
+const decodeUnavailableError = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ _tag: Schema.Literal("CliServiceUnavailable") })
+  )
+);
+
+const unavailableError = (
+  body: HttpServerResponse.HttpServerResponse["body"]
+) =>
+  body._tag === "Uint8Array" && body.contentType === "application/json"
+    ? Option.match(
+        decodeUnavailableError(
+          body.text ?? new TextDecoder().decode(body.body)
+        ),
+        {
+          onNone: () => "unrecognized",
+          onSome: ({ _tag }) => _tag,
+        }
+      )
+    : "unrecognized";
+
+/** Logs the fixed error discriminator without copying the response message. */
 const assistantUnavailableResponses = HttpRouter.middleware(
   (effect) =>
     effect.pipe(
@@ -199,9 +221,7 @@ const assistantUnavailableResponses = HttpRouter.middleware(
         if (Exit.isSuccess(exit) && exit.value.status === 503) {
           return Effect.logError(
             "Assistant administration service unavailable",
-            {
-              status: 503,
-            }
+            { status: 503, error: unavailableError(exit.value.body) }
           );
         }
         return Effect.void;
