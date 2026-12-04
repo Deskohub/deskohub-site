@@ -74,6 +74,29 @@ describe("SecretTable", () => {
     expect(view.queryByText("s3cr3t")).toBeNull();
   });
 
+  test("reports a denied copy and keeps the value masked", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => Promise.reject(new Error("denied")) },
+    });
+    const view = renderTable();
+
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.secretsCopy({ name: "CONFIGURED" }, { locale }),
+      })
+    );
+
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", {
+          name: m.secretsCopyFailed({}, { locale }),
+        })
+      ).toBeDefined()
+    );
+    expect(view.queryByText("s3cr3t")).toBeNull();
+  });
+
   test("marks unset secrets and offers no actions for them", () => {
     const view = renderTable();
 
