@@ -3,8 +3,10 @@ import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/
 import { Effect } from "effect";
 import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
+import type { AgentTool } from "./agent-tool";
 import { answerAgentToolMcpRequest } from "./agent-tool-mcp-handler";
 import {
+  type CustomerAgentTool,
   customerAgentCatalog,
   needsAgentPassCatalog,
 } from "./customer-agent-catalog";
@@ -22,7 +24,10 @@ import {
  * account holds the administrator grant at that moment. When the grant
  * can't be checked the request is answered with 503, never with the tools.
  */
-export const answerAgentToolsMcp = (request: Request) =>
+export const answerAgentToolsMcpWithCustomerTools = <R>(
+  request: Request,
+  prepareTool: (tool: CustomerAgentTool) => AgentTool<R>
+) =>
   readMcpRequest(request).pipe(
     Effect.flatMap((mcpRequest) => {
       const client = identifyAgentToolClient(mcpRequest);
@@ -31,15 +36,17 @@ export const answerAgentToolsMcp = (request: Request) =>
           ? CoworkPassesReleaseGate.isOpen
           : Effect.succeed(false)
       ).pipe(
-        Effect.flatMap((passes) =>
-          answerAgentToolMcpRequest({
-            ...customerAgentCatalog.forClient(client, passes),
+        Effect.flatMap((passes) => {
+          const listing = customerAgentCatalog.forClient(client, passes);
+          return answerAgentToolMcpRequest({
+            ...listing,
+            tools: listing.tools.map(prepareTool),
             // Appended after the customer tools, never adapted per client.
             callerTools: AdministrationAgentAccess.forCaller,
             client,
             request: mcpRequest,
-          })
-        )
+          });
+        })
       );
     }),
     Effect.catchTag("AdministrationAgentAccessUnavailable", () =>
@@ -51,3 +58,6 @@ export const answerAgentToolsMcp = (request: Request) =>
       )
     )
   );
+
+export const answerAgentToolsMcp = (request: Request) =>
+  answerAgentToolsMcpWithCustomerTools(request, (tool) => tool);

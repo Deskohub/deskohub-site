@@ -21,12 +21,22 @@ import {
   AdministrationApiClient,
   AdministrationApiTransport,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
+import { makeAdministrationAssistantSessionsApiLayer } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-assistant-api";
 import { containerAdministrationApiClient } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-container";
 import type { CustomerAgentCaller } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
 import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
+import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import type { AgentScope } from "@/features/account/agent-scopes";
@@ -728,7 +738,7 @@ describe("administration tools through the assistant API", () => {
     accessToken: assistantToken,
     grant: grantOf({}),
   };
-  test("lists the administrator's sessions through the container transport", async () => {
+  test("lists the administrator's sessions when the container has no checkout keys", async () => {
     const tool = makeAdministrationAgentTools(
       administrationOperationTools
     ).find(({ name }) => name === "admin_list_sessions");
@@ -736,15 +746,25 @@ describe("administration tools through the assistant API", () => {
 
     const assistant = makeAssistantServices();
     const instance = makeInstanceServices();
+    const services = Layer.mergeAll(assistant.layer, instance.layer);
+    const checkoutKeys = SealedStateKeys.Default.pipe(
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({})))
+    );
     const api = makeAdministrationAssistantApiLayer().pipe(
-      Layer.provide(Layer.mergeAll(assistant.layer, instance.layer))
+      Layer.provide(Layer.merge(services, checkoutKeys))
+    );
+    const sessionsApi = makeAdministrationAssistantSessionsApiLayer().pipe(
+      Layer.provide(services)
     );
     const result = await Effect.runPromise(
       tool
         .call({}, Option.some(caller))
         .pipe(
           Effect.provide(
-            Layer.merge(assistant.layer, containerAdministrationApiClient(api))
+            Layer.merge(
+              assistant.layer,
+              containerAdministrationApiClient(api, sessionsApi)
+            )
           )
         )
     );
@@ -775,6 +795,45 @@ describe("administration tools through the assistant API", () => {
         ),
         Effect.runPromise
       );
+
+  test("reports a transport failure with safe diagnostics and no cause for the MCP logger", async () => {
+    const logs: string[] = [];
+    const privateDetail = "synthetic private transport detail";
+    const outcome = await backfillTool
+      .call({ dryRun: true, after: null }, Option.some(caller))
+      .pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            makeAssistantServices().layer,
+            AdministrationApiClient.Default.pipe(
+              Layer.provide(
+                Layer.succeed(AdministrationApiTransport, () =>
+                  Promise.reject(new Error(privateDetail))
+                )
+              )
+            ),
+            Logger.layer([
+              Logger.make<unknown, void>((entry) => {
+                logs.push(JSON.stringify(entry.message));
+              }),
+            ])
+          )
+        ),
+        Effect.result,
+        Effect.runPromise
+      );
+
+    expect(outcome).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code: "administration_unavailable" } },
+    });
+    if (outcome._tag !== "Failure") throw new Error("Expected tool failure.");
+    expect(outcome.failure.cause).toBeUndefined();
+    expect(logs.join("\n")).toContain(
+      '"Assistant administration HTTP request failed",{"status":null,"reason":"TransportError"}'
+    );
+    expect(logs.join("\n")).not.toContain(privateDetail);
+  });
 
   test("records a dry run, the preview's included, as no action, and the confirmed run as one", async () => {
     const { backfills, callers, handler } = serveAssistant();

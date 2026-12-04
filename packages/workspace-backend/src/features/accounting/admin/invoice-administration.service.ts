@@ -949,19 +949,26 @@ export class InvoiceAdministrationService extends Context.Service<
    * Invoice administration over the deployment's integrations, leaving the
    * database, its advisory lock and the queue publisher to the caller.
    */
-  static LiveOverHost = this.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        AccountingStorage.LiveOverDatabase,
-        InvoiceEmailDeliveryRepository.Default,
-        InvoiceArchiveRepository.Default,
-        InvoiceCancellationService.LiveOverDatabase,
-        ReservationAdministrationService.LiveOverHost,
-        ManualInvoiceCreationRequests.LiveOverDatabase,
-        InvoiceEmailDeliveryService.LiveOverDatabase,
-        WorkspaceDotyposLayer
+  static overHost = <E, R>(
+    reservations: Layer.Layer<ReservationAdministrationService, E, R>
+  ) =>
+    this.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          AccountingStorage.LiveOverDatabase,
+          InvoiceEmailDeliveryRepository.Default,
+          InvoiceArchiveRepository.Default,
+          InvoiceCancellationService.LiveOverDatabase,
+          reservations,
+          ManualInvoiceCreationRequests.LiveOverDatabase,
+          InvoiceEmailDeliveryService.LiveOverDatabase,
+          WorkspaceDotyposLayer
+        )
       )
-    )
+    );
+
+  static LiveOverHost = this.overHost(
+    ReservationAdministrationService.LiveOverHost
   );
 
   /**

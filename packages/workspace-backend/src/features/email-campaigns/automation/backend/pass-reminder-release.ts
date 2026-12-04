@@ -1,6 +1,7 @@
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Layer, Option } from "effect";
 import { ReleaseGateUnavailableError } from "../../../feature-flags/backend/release-gate";
+import { StandaloneFeatureFlagSourcesLayer } from "../../../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../../../feature-flags/backend/workspace-feature-flag.service";
 import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-release-gate";
 
@@ -42,4 +43,7 @@ export const CoworkPassesReleaseGateForReminders = Layer.unwrap(
       decision
     );
   })
-).pipe(Layer.provide(WorkspaceFeatureFlagService.Default));
+).pipe(
+  Layer.provide(WorkspaceFeatureFlagService.Default),
+  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+);

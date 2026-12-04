@@ -1,5 +1,5 @@
 import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
-import { Effect, Layer, Option, Predicate } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Predicate } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -28,19 +28,27 @@ import { ReservationAuthorDirectory } from "../account/backend/reservation-autho
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { InvoicePreviews } from "../accounting/admin/invoice-previews.service";
 import { provideAdminApiContainerServices } from "../admin-cli/admin-api-container-layers";
+import { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
+import { CliAuthentication } from "../admin-cli/cli-authentication.service";
 import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";
 import { AdministrationAgentDocuments } from "../administration-agent-tools/administration-agent-documents";
 import {
   AdministrationApiClient,
   AdministrationApiTransport,
 } from "../administration-agent-tools/administration-api-client";
-import { makeAdministrationAssistantApiLayer } from "../administration-agent-tools/administration-assistant-api";
+import {
+  assistantListSessionsEndpoint,
+  makeAdministrationAssistantApiLayer,
+  makeAdministrationAssistantSessionsApiLayer,
+} from "../administration-agent-tools/administration-assistant-api";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "../administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "../administrators/backend/administrator-assistant-connections.service";
 import { CustomerBookingContainerServices } from "../customer-api/customer-booking-container-layers";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
+import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
@@ -52,28 +60,35 @@ import { AgentToolAdmission } from "./agent-tool-admission.service";
 import { AgentToolLegacyRequests } from "./agent-tool-mcp-handler";
 import type { AgentToolViewDocuments } from "./agent-tool-view";
 import { AgentToolsGateway } from "./agent-tools-gateway";
-import { answerAgentToolsMcp } from "./agent-tools-mcp";
+import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
 
 /**
  * Connects the container's MCP tools to its in-process assistant API.
- * The API layer owns authentication and its service dependencies.
+ * Session reads can start even when an unrelated provider prevents the full API
+ * from building.
  */
-export const containerAdministrationApiClient = <A, E>(
-  api: Parameters<typeof toWebHandler<A, E>>[0]
-) =>
-  AdministrationApiClient.Default.pipe(
-    Layer.provide(
-      Layer.succeed(
-        AdministrationApiTransport,
-        continueMutationsAfterDisconnect(
-          toWebHandler(api, {
-            layer: Layer.empty,
-            memoMap: Layer.makeMemoMapUnsafe(),
-          })
-        )
-      )
-    )
+export const containerAdministrationApiClient = <A, E, B, F>(
+  api: Parameters<typeof toWebHandler<A, E>>[0],
+  sessionsApi: Parameters<typeof toWebHandler<B, F>>[0],
+  configuration?: ConfigProvider.ConfigProvider
+) => {
+  const host = {
+    layer: Layer.empty,
+    memoMap: Layer.makeMemoMapUnsafe(),
+    ...(configuration && { configuration }),
+  };
+  const serveApi = continueMutationsAfterDisconnect(toWebHandler(api, host));
+  const serveSessions = toWebHandler(sessionsApi, host);
+  const transport = (request: Request) =>
+    request.method === assistantListSessionsEndpoint.method &&
+    new URL(request.url).pathname === assistantListSessionsEndpoint.path
+      ? serveSessions(request)
+      : serveApi(request);
+
+  return AdministrationApiClient.Default.pipe(
+    Layer.provide(Layer.succeed(AdministrationApiTransport, transport))
   );
+};
 
 const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
@@ -128,6 +143,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
   AgentToolsGateway,
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
+    const configuration = yield* ConfigProvider.ConfigProvider;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
     const shared = Layer.succeedContext(
@@ -145,20 +161,33 @@ export const AgentToolsGatewayContainer = Layer.effect(
       CustomerAgentClientDirectory
     );
     if (Option.isNone(clientDirectory)) return null;
+    const requestContext = routerRequestContext((headers) =>
+      withWorkspaceRequestContext(headers)
+    );
+    const assistantAuthentication = Layer.mergeAll(
+      Layer.succeed(CustomerAgentClientDirectory, clientDirectory.value),
+      AdministratorAgentAuthorization.Default.pipe(
+        Layer.provide(AccountRoleGrants.Default)
+      ),
+      AdministratorAssistantConnections.Default
+    ).pipe(Layer.provideMerge(authorization));
     const assistantApi = makeAdministrationAssistantApiLayer(
-      routerRequestContext((headers) => withWorkspaceRequestContext(headers))
+      requestContext
     ).pipe(
       provideAdminApiContainerServices(shared),
+      Layer.provide(assistantAuthentication),
+      Layer.provide(shared)
+    );
+    const assistantSessionsApi = makeAdministrationAssistantSessionsApiLayer(
+      requestContext
+    ).pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.succeed(CustomerAgentClientDirectory, clientDirectory.value),
-          AdministratorAgentAuthorization.Default.pipe(
-            Layer.provide(AccountRoleGrants.Default)
-          ),
-          AdministratorAssistantConnections.Default
+          assistantAuthentication,
+          CliAuthentication.WithDependencies,
+          AdministrationActionLog.Default
         )
       ),
-      Layer.provide(authorization),
       Layer.provide(shared)
     );
     const administration = Layer.mergeAll(
@@ -171,7 +200,11 @@ export const AgentToolsGatewayContainer = Layer.effect(
           )
         )
       ),
-      containerAdministrationApiClient(assistantApi)
+      containerAdministrationApiClient(
+        assistantApi,
+        assistantSessionsApi,
+        configuration
+      )
     ).pipe(
       Layer.provideMerge(AdministratorAgentAuthorization.Default),
       Layer.provide(AccountRoleGrants.Default)
@@ -181,7 +214,9 @@ export const AgentToolsGatewayContainer = Layer.effect(
     const booking = CustomerBookingContainerServices.pipe(
       Layer.provide(signedOut)
     );
-    const services = Layer.mergeAll(
+    // Customer calls build their provider graph after MCP dispatch. Listing
+    // tools and calling administration tools only need the gateway services.
+    const customerTools = Layer.mergeAll(
       CustomerPassContainerLayers,
       CustomerPasses.Default,
       RememberedReferral.none,
@@ -195,14 +230,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
           )
         )
       ),
-      SealedStateKeys.Default,
-      administration,
-      AgentToolAdmission.admittedAtEdge,
-      AgentTrafficEvents.Default.pipe(
-        Layer.provide(WorkspaceServerAnalyticsLayer)
-      ),
-      RequestBudget.Default,
-      Layer.succeed(AgentToolLegacyRequests, "serve")
+      SealedStateKeys.Default
     ).pipe(
       Layer.provideMerge(booking),
       Layer.provideMerge(
@@ -210,15 +238,26 @@ export const AgentToolsGatewayContainer = Layer.effect(
           WorkspaceReservationRepository.Default,
           ReservationInvitees.Live,
           ReviewSandbox.Default,
-          ReservationRecords.Provider,
-          authorization
+          ReservationRecords.Provider
         )
       ),
       Layer.provideMerge(
         Layer.merge(ContainerDotypos, ConfiguredCloudTasksPublisher)
       ),
-      Layer.provideMerge(shared)
+      Layer.orDie
     );
+    const services = Layer.mergeAll(
+      CoworkPassesReleaseGateForRun.pipe(
+        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      ),
+      administration,
+      AgentToolAdmission.admittedAtEdge,
+      AgentTrafficEvents.Default.pipe(
+        Layer.provide(WorkspaceServerAnalyticsLayer)
+      ),
+      RequestBudget.Default,
+      Layer.succeed(AgentToolLegacyRequests, "serve")
+    ).pipe(Layer.provideMerge(authorization), Layer.provideMerge(shared));
     // Built for each request, as on the Vercel route: release gates decide
     // per request, and a provider that fails to build fails only its request.
     return (request: Request) =>
@@ -228,10 +267,15 @@ export const AgentToolsGatewayContainer = Layer.effect(
             Option.match({
               onSome: Effect.succeed,
               onNone: () =>
-                answerAgentToolsMcp(request).pipe(Effect.provide(services)),
+                answerAgentToolsMcpWithCustomerTools(request, (tool) => ({
+                  ...tool,
+                  call: (args, caller) =>
+                    tool.call(args, caller).pipe(Effect.provide(customerTools)),
+                })).pipe(Effect.provide(services)),
             })
           ),
           withWorkspaceRequestContext(request.headers),
+          Effect.provideService(ConfigProvider.ConfigProvider, configuration),
           Effect.catchCause((cause) =>
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(
               Effect.as(new Response(null, { status: 500 }))

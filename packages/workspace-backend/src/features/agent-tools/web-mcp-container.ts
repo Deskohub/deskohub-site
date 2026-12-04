@@ -23,7 +23,6 @@ import { ReservationAuthorDirectory } from "../account/backend/reservation-autho
 import { CustomerBookingContainerServices } from "../customer-api/customer-booking-container-layers";
 import { CustomerPassContainerLayers } from "../customer-api/customer-pass-container-layers";
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
-import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
@@ -75,7 +74,6 @@ export const WebMcpGatewayContainer = Layer.effect(
     ).pipe(Layer.provide(Layer.mergeAll(links, sections)));
     const services = Layer.mergeAll(
       currentAccount,
-      CoworkPassesReleaseGateForRun,
       CustomerPassContainerLayers,
       CustomerPasses.Default,
       RememberedReferral.none,

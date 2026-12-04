@@ -47,6 +47,43 @@ describe("live invoice administration layers", () => {
     expect(hostedSources).toBe(true);
   });
 
+  test("builds hosted invoice administration without host flag registration", async () => {
+    const script = `
+      import { Effect, Layer } from "effect";
+      import { HostedInvoiceSources } from ${JSON.stringify(liveModules[1])};
+      import { WorkspaceDatabase } from ${JSON.stringify(new URL("../../../db/database.service.ts", import.meta.url).pathname)};
+      import { WorkspaceDatabaseAdvisoryLock } from ${JSON.stringify(new URL("../../../db/postgres-advisory-lock.ts", import.meta.url).pathname)};
+      await Effect.runPromise(Effect.scoped(Layer.build(HostedInvoiceSources.pipe(
+        Layer.provide(Layer.mergeAll(
+          Layer.mock(WorkspaceDatabase, {}),
+          Layer.mock(WorkspaceDatabaseAdvisoryLock, {})
+        ))
+      ))));
+    `;
+    const child = Bun.spawn([process.execPath, "-e", script], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32).toString("base64url")}`,
+        DOTYPOS_API_URL: "https://dotypos.invalid",
+        DOTYPOS_BRANCH_ID: "1",
+        DOTYPOS_CLIENT_ID: "synthetic-client",
+        DOTYPOS_CLIENT_SECRET: "synthetic-secret",
+        DOTYPOS_CLOUD_ID: "1",
+        DOTYPOS_EMPLOYEE_ID: "1",
+        DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
+        IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "device",
+      },
+      stderr: "pipe",
+    });
+    const [exitCode, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stderr).text(),
+    ]);
+
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+  }, 30_000);
+
   test("import without any provider environment", async () => {
     const script = liveModules
       .map((path) => `await import(${JSON.stringify(path)});`)

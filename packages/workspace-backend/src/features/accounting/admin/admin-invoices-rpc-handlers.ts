@@ -15,10 +15,15 @@ import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
+import { WorkerPaymentProviders } from "../../../workers/payment-provider";
 import { RequireAdministratorLive } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
+import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
+import { PaymentRefundRepository } from "../../checkout/backend/repositories/payment-refund.repository";
+import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
@@ -331,11 +336,22 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
  * host's pool, and over the configured Cloud Tasks queue.
  */
 export const HostedInvoiceSources = Layer.mergeAll(
-  InvoiceAdministrationService.LiveOverHost,
+  InvoiceAdministrationService.overHost(
+    ReservationAdministrationService.overHost(
+      PaymentRefundService.Default.pipe(
+        Layer.provide(
+          Layer.merge(PaymentRefundRepository.Default, WorkerPaymentProviders)
+        )
+      )
+    )
+  ),
   InvoicePreviews.LiveOverDatabase,
-  AdministrationReservationReads.LiveOverDatabase,
+  AdministrationReservationReads.StandaloneOverDatabase,
   InvoiceBreadcrumbService.Default
-).pipe(Layer.provideMerge(ConfiguredCloudTasksPublisher));
+).pipe(
+  Layer.provide(StandaloneFeatureFlagSourcesLayer),
+  Layer.provideMerge(ConfiguredCloudTasksPublisher)
+);
 
 /**
  * The invoice administration handlers over the backend's own integrations,

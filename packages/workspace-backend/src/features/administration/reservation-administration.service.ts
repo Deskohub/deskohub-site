@@ -738,41 +738,44 @@ export class ReservationAdministrationService extends Context.Service<
    * The service over the deployment's integrations, leaving the database, its
    * advisory lock and the queue publisher to the caller.
    */
-  static LiveOverHost = this.perOperationOver(
-    Layer.mergeAll(
-      inheritedLayer(WorkspaceDatabase),
-      inheritedLayer(WorkspaceDatabaseAdvisoryLock),
-      WorkspaceReservationEmailService.Default.pipe(
-        Layer.provide(
-          Layer.provideMerge(
-            ReservationInvitations.LiveOverDatabase,
+  static overHost = <E, R>(refunds: Layer.Layer<PaymentRefundService, E, R>) =>
+    this.perOperationOver(
+      Layer.mergeAll(
+        inheritedLayer(WorkspaceDatabase),
+        inheritedLayer(WorkspaceDatabaseAdvisoryLock),
+        WorkspaceReservationEmailService.Default.pipe(
+          Layer.provide(
             Layer.provideMerge(
+              ReservationInvitations.LiveOverDatabase,
               Layer.provideMerge(
-                ReportedWorkspaceEmail.LiveOverDatabase,
-                WorkspaceCheckoutNetworkDetailsService.Default
-              ),
-              CustomerEmailLocaleService.Default
+                Layer.provideMerge(
+                  ReportedWorkspaceEmail.LiveOverDatabase,
+                  WorkspaceCheckoutNetworkDetailsService.Default
+                ),
+                CustomerEmailLocaleService.Default
+              )
             )
           )
+        ),
+        WorkspaceReservationRepository.Default,
+        WorkspaceDotyposLayer,
+        WorkspaceFeatureFlagService.Default,
+        InvoiceCancellationService.LiveOverDatabase,
+        PaidFulfillmentQueuePublication.Default,
+        ReservationInvoiceService.LiveOverDatabase,
+        refunds,
+        AccountingDocumentSnapshots.Default.pipe(
+          Layer.provide(AccountingSnapshotKeyService.Default)
+        ),
+        ReservationAccessService.LiveOverDatabase,
+        WorkspaceTableAssignmentService.Default.pipe(
+          Layer.provide(WorkspaceReservationRepository.Default),
+          Layer.provide(WorkspaceDotyposLayer)
         )
-      ),
-      WorkspaceReservationRepository.Default,
-      WorkspaceDotyposLayer,
-      WorkspaceFeatureFlagService.Default,
-      InvoiceCancellationService.LiveOverDatabase,
-      PaidFulfillmentQueuePublication.Default,
-      ReservationInvoiceService.LiveOverDatabase,
-      PaymentRefundService.LiveOverDatabase,
-      AccountingDocumentSnapshots.Default.pipe(
-        Layer.provide(AccountingSnapshotKeyService.Default)
-      ),
-      ReservationAccessService.LiveOverDatabase,
-      WorkspaceTableAssignmentService.Default.pipe(
-        Layer.provide(WorkspaceReservationRepository.Default),
-        Layer.provide(WorkspaceDotyposLayer)
       )
-    )
-  );
+    );
+
+  static LiveOverHost = this.overHost(PaymentRefundService.LiveOverDatabase);
 
   /**
    * The service over the deployment's database and lock, leaving the queue

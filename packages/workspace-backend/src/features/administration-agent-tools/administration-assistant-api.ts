@@ -1,4 +1,5 @@
 import {
+  AdminCliAdministrationApi,
   AdministrationAuthentication,
   CliBearerAuthentication,
   CliClientCompatibility,
@@ -8,12 +9,20 @@ import {
 import { makeServiceUnavailable } from "@deskohub/workspace-domain/features/admin-cli/administration-api-failure";
 import { assistantAccessEnded } from "@deskohub/workspace-domain/features/administration-agent-tools/administration-assistant-refusal";
 import { Data, Effect, Layer, Match, Option, Redacted } from "effect";
+import { HttpRouter } from "effect/http";
+import { HttpApi, HttpApiBuilder, HttpApiGroup } from "effect/http-api";
+import { privateNoStoreResponses } from "../../shared/http-api-requests";
 import {
   CustomerAgentAuthorization,
   type CustomerAgentAuthorizationError,
 } from "../account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
-import { makeWorkspaceAdminApiLayer } from "../admin-cli/workspace-admin-api";
+import { AdministrationActionRecordLive } from "../admin-cli/administration-action-record";
+import { CliAuthentication } from "../admin-cli/cli-authentication.service";
+import {
+  listAdministrationSessions,
+  makeWorkspaceAdminApiLayer,
+} from "../admin-cli/workspace-admin-api";
 import { AdministratorAgentAuthorization } from "../administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "../administrators/backend/administrator-assistant-connections.service";
 
@@ -175,3 +184,43 @@ export const makeAdministrationAssistantApiLayer = <E = never, R = never>(
     sessionAuthentication: RefusedCliSessionAuthentication,
     clientCompatibility: AssistantClientCompatibilityLive,
   });
+
+/** The session read uses the administration contract and only its own services. */
+export const assistantListSessionsEndpoint =
+  AdminCliAdministrationApi.endpoints.listSessions;
+
+const AssistantSessionsApi = HttpApi.make("assistantSessions").add(
+  HttpApiGroup.make("administration").add(assistantListSessionsEndpoint)
+);
+
+const assistantSessionsHandlers = HttpApiBuilder.group(
+  AssistantSessionsApi,
+  "administration",
+  Effect.fn(function* (handlers) {
+    const authentication = yield* CliAuthentication;
+    return handlers.handle(
+      "listSessions",
+      listAdministrationSessions(authentication)
+    );
+  })
+);
+
+export const makeAdministrationAssistantSessionsApiLayer = <
+  E = never,
+  R = never,
+>(
+  requestContext: Layer.Layer<never, E, R> = Layer.empty
+) =>
+  Layer.mergeAll(
+    HttpApiBuilder.layer(AssistantSessionsApi).pipe(
+      Layer.provide(Layer.fresh(assistantSessionsHandlers)),
+      Layer.provide(
+        Layer.merge(
+          AdministratorAssistantAuthenticationLive,
+          AdministrationActionRecordLive
+        )
+      )
+    ),
+    Layer.fresh(requestContext),
+    Layer.fresh(privateNoStoreResponses)
+  ).pipe(Layer.provideMerge(Layer.fresh(HttpRouter.layer)));

@@ -1,4 +1,5 @@
 import {
+  type NetworkError,
   NexiCorrelationIdSchema,
   type NexiOperation,
   type NexiOperationId,
@@ -255,353 +256,383 @@ export class PaymentAdministrationService extends Context.Service<
   PaymentAdministrationService,
   IPaymentAdministrationService
 >()("@deskohub-workspace/administration/PaymentAdministrationService") {
-  static Default = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
-      const nexi = yield* NexiService;
+  static fromNexi = (
+    loadNexi: Effect.Effect<NexiService["Service"], NetworkError>
+  ) =>
+    Layer.effect(
+      this,
+      Effect.gen(function* () {
+        const { db } = yield* WorkspaceDatabase;
 
-      const loadLocalOrderRows = (input: AdministrationOrderListInput) => {
-        const orderCreatedAt = sql<Temporal.Instant>`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt})`;
-        const conditions: SQL[] = [
-          eq(paymentAttempts.provider, "nexi"),
-          isNotNull(paymentAttempts.providerOrderId),
-          isNotNull(paymentAttempts.workspaceReservationId),
-        ];
-        if (input.fromTime) {
-          conditions.push(
-            gte(orderCreatedAt, Temporal.Instant.from(input.fromTime))
-          );
-        }
-        if (input.toTime) {
-          conditions.push(
-            lt(orderCreatedAt, Temporal.Instant.from(input.toTime))
-          );
-        }
-        return db
-          .select(localOrderSelection)
-          .from(paymentAttempts)
-          .where(and(...conditions))
-          .orderBy(desc(orderCreatedAt))
-          .limit(normalizeMaximumRecords(input.maxRecords));
-      };
-
-      const loadLinksByOrderIds = Effect.fn(
-        "PaymentAdministrationService.loadLinksByOrderIds"
-      )(function* (orderIds: readonly NexiOrderId[]) {
-        if (orderIds.length === 0) {
-          return new Map<NexiOrderId, AdministrationOrderLink>();
-        }
-        const rows = toLocalOrderRows(
-          yield* db
+        const loadLocalOrderRows = (input: AdministrationOrderListInput) => {
+          const orderCreatedAt = sql<Temporal.Instant>`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt})`;
+          const conditions: SQL[] = [
+            eq(paymentAttempts.provider, "nexi"),
+            isNotNull(paymentAttempts.providerOrderId),
+            isNotNull(paymentAttempts.workspaceReservationId),
+          ];
+          if (input.fromTime) {
+            conditions.push(
+              gte(orderCreatedAt, Temporal.Instant.from(input.fromTime))
+            );
+          }
+          if (input.toTime) {
+            conditions.push(
+              lt(orderCreatedAt, Temporal.Instant.from(input.toTime))
+            );
+          }
+          return db
             .select(localOrderSelection)
             .from(paymentAttempts)
-            .where(
-              and(
-                eq(paymentAttempts.provider, "nexi"),
-                inArray(paymentAttempts.providerOrderId, [...orderIds])
+            .where(and(...conditions))
+            .orderBy(desc(orderCreatedAt))
+            .limit(normalizeMaximumRecords(input.maxRecords));
+        };
+
+        const loadLinksByOrderIds = Effect.fn(
+          "PaymentAdministrationService.loadLinksByOrderIds"
+        )(function* (orderIds: readonly NexiOrderId[]) {
+          if (orderIds.length === 0) {
+            return new Map<NexiOrderId, AdministrationOrderLink>();
+          }
+          const rows = toLocalOrderRows(
+            yield* db
+              .select(localOrderSelection)
+              .from(paymentAttempts)
+              .where(
+                and(
+                  eq(paymentAttempts.provider, "nexi"),
+                  inArray(paymentAttempts.providerOrderId, [...orderIds])
+                )
+              )
+          );
+          return new Map(
+            rows.map((row) => [row.providerOrderId, toOrderLink(row)] as const)
+          );
+        });
+
+        const getProviderOrder = (
+          orderId: NexiOrderId
+        ): Effect.Effect<ProviderOrderLookup> =>
+          loadNexi
+            .pipe(
+              Effect.flatMap((nexi) =>
+                nexi.getOrder({
+                  correlationId: NexiCorrelationIdSchema.make(
+                    crypto.randomUUID()
+                  ),
+                  orderId,
+                })
               )
             )
-        );
-        return new Map(
-          rows.map((row) => [row.providerOrderId, toOrderLink(row)] as const)
-        );
-      });
+            .pipe(
+              Effect.map(
+                (provider): ProviderOrderLookup => ({
+                  kind: "available" as const,
+                  provider,
+                })
+              ),
+              Effect.catchTag("ExternalAPIError", (cause) => {
+                if (cause.statusCode === 404) {
+                  return Effect.succeed<ProviderOrderLookup>({
+                    kind: "not_found",
+                  });
+                }
+                return Effect.logWarning("Nexi order details unavailable", {
+                  cause,
+                  orderId,
+                }).pipe(
+                  Effect.as<ProviderOrderLookup>({ kind: "unavailable" })
+                );
+              }),
+              Effect.catch((cause) =>
+                Effect.logWarning("Nexi order details unavailable", {
+                  cause,
+                  orderId,
+                }).pipe(Effect.as<ProviderOrderLookup>({ kind: "unavailable" }))
+              )
+            );
 
-      const getProviderOrder = (
-        orderId: NexiOrderId
-      ): Effect.Effect<ProviderOrderLookup> =>
-        nexi
-          .getOrder({
-            correlationId: NexiCorrelationIdSchema.make(crypto.randomUUID()),
-            orderId,
-          })
-          .pipe(
-            Effect.map(
-              (provider): ProviderOrderLookup => ({
-                kind: "available" as const,
+        const listOrders = Effect.fn("PaymentAdministrationService.listOrders")(
+          function* (input: AdministrationOrderListInput) {
+            const maxRecords = normalizeMaximumRecords(input.maxRecords);
+            const [localRows, providerResult] = yield* Effect.all(
+              [
+                loadLocalOrderRows({ ...input, maxRecords }),
+                loadNexi
+                  .pipe(
+                    Effect.flatMap((nexi) =>
+                      nexi.listOrders({
+                        correlationId: NexiCorrelationIdSchema.make(
+                          crypto.randomUUID()
+                        ),
+                        fromTime: input.fromTime,
+                        toTime: input.toTime,
+                        maxRecords,
+                      })
+                    )
+                  )
+                  .pipe(
+                    Effect.map((items) => ({
+                      kind: "available" as const,
+                      items,
+                    })),
+                    Effect.catch((cause) =>
+                      Effect.logWarning("Nexi order list unavailable", {
+                        cause,
+                      }).pipe(Effect.as({ kind: "unavailable" as const }))
+                    )
+                  ),
+              ],
+              { concurrency: 2 }
+            );
+            const localOrders = toLocalOrderRows(localRows);
+            const providerItems =
+              providerResult.kind === "available" ? providerResult.items : [];
+            const localOrderIds = new Set(
+              localOrders.map(({ providerOrderId }) => providerOrderId)
+            );
+            const links = yield* loadLinksByOrderIds(
+              providerItems.flatMap((provider) =>
+                localOrderIds.has(provider.orderId) ? [] : [provider.orderId]
+              )
+            );
+            for (const row of localOrders) {
+              links.set(row.providerOrderId, toOrderLink(row));
+            }
+            const orders = new Map<NexiOrderId, AdministrationOrder>();
+            for (const provider of providerItems) {
+              orders.set(provider.orderId, {
+                orderId: provider.orderId,
                 provider,
-              })
-            ),
-            Effect.catchTag("ExternalAPIError", (cause) => {
-              if (cause.statusCode === 404) {
-                return Effect.succeed<ProviderOrderLookup>({
-                  kind: "not_found",
+                providerAvailable: true,
+                providerStatus: "available",
+                link: links.get(provider.orderId) ?? null,
+              });
+            }
+            for (const row of localOrders) {
+              if (!orders.has(row.providerOrderId)) {
+                orders.set(row.providerOrderId, {
+                  orderId: row.providerOrderId,
+                  provider: null,
+                  providerAvailable: providerResult.kind === "available",
+                  providerStatus:
+                    providerResult.kind === "available"
+                      ? "not_returned"
+                      : "unavailable",
+                  link: toOrderLink(row),
                 });
               }
-              return Effect.logWarning("Nexi order details unavailable", {
-                cause,
-                orderId,
-              }).pipe(Effect.as<ProviderOrderLookup>({ kind: "unavailable" }));
-            }),
-            Effect.catch((cause) =>
-              Effect.logWarning("Nexi order details unavailable", {
-                cause,
-                orderId,
-              }).pipe(Effect.as<ProviderOrderLookup>({ kind: "unavailable" }))
-            )
-          );
+            }
+            const items = [...orders.values()].toSorted((left, right) =>
+              getOrderActivityTime(right).localeCompare(
+                getOrderActivityTime(left)
+              )
+            );
+            return {
+              items,
+              providerAvailable: providerResult.kind === "available",
+              truncated:
+                providerItems.length >= maxRecords ||
+                localOrders.length >= maxRecords,
+            };
+          }
+        );
 
-      const listOrders = Effect.fn("PaymentAdministrationService.listOrders")(
-        function* (input: AdministrationOrderListInput) {
+        const loadOrder = Effect.fn("PaymentAdministrationService.loadOrder")(
+          function* (orderId: NexiOrderId) {
+            const [localRows, providerResult] = yield* Effect.all(
+              [
+                db
+                  .select(localOrderSelection)
+                  .from(paymentAttempts)
+                  .where(
+                    and(
+                      eq(paymentAttempts.provider, "nexi"),
+                      eq(paymentAttempts.providerOrderId, orderId)
+                    )
+                  )
+                  .limit(1),
+                getProviderOrder(orderId),
+              ],
+              { concurrency: 2 }
+            );
+            const local = toLocalOrderRows(localRows)[0];
+            return {
+              orderId,
+              provider:
+                providerResult.kind === "available"
+                  ? providerResult.provider
+                  : null,
+              providerAvailable: providerResult.kind === "available",
+              providerStatus: providerResult.kind,
+              link: local ? toOrderLink(local) : null,
+            };
+          }
+        );
+
+        const listOperations = Effect.fn(
+          "PaymentAdministrationService.listOperations"
+        )(function* (input: AdministrationOperationListInput) {
           const maxRecords = normalizeMaximumRecords(input.maxRecords);
-          const [localRows, providerResult] = yield* Effect.all(
-            [
-              loadLocalOrderRows({ ...input, maxRecords }),
-              nexi
-                .listOrders({
+          const providerResult = yield* loadNexi
+            .pipe(
+              Effect.flatMap((nexi) =>
+                nexi.listOperations({
                   correlationId: NexiCorrelationIdSchema.make(
                     crypto.randomUUID()
                   ),
                   fromTime: input.fromTime,
                   toTime: input.toTime,
                   maxRecords,
+                  channel: input.channel,
+                  operationType: input.operationType,
                 })
-                .pipe(
-                  Effect.map((items) => ({
-                    kind: "available" as const,
-                    items,
-                  })),
-                  Effect.catch((cause) =>
-                    Effect.logWarning("Nexi order list unavailable", {
-                      cause,
-                    }).pipe(Effect.as({ kind: "unavailable" as const }))
-                  )
-                ),
-            ],
-            { concurrency: 2 }
-          );
-          const localOrders = toLocalOrderRows(localRows);
-          const providerItems =
-            providerResult.kind === "available" ? providerResult.items : [];
-          const localOrderIds = new Set(
-            localOrders.map(({ providerOrderId }) => providerOrderId)
-          );
+              )
+            )
+            .pipe(
+              Effect.map((items) => ({ kind: "available" as const, items })),
+              Effect.catch((cause) =>
+                Effect.logWarning("Nexi operation list unavailable", {
+                  cause,
+                }).pipe(Effect.as({ kind: "unavailable" as const }))
+              )
+            );
+          if (providerResult.kind === "unavailable") {
+            return {
+              items: [],
+              providerAvailable: false,
+              truncated: false,
+            };
+          }
           const links = yield* loadLinksByOrderIds(
-            providerItems.flatMap((provider) =>
-              localOrderIds.has(provider.orderId) ? [] : [provider.orderId]
-            )
-          );
-          for (const row of localOrders) {
-            links.set(row.providerOrderId, toOrderLink(row));
-          }
-          const orders = new Map<NexiOrderId, AdministrationOrder>();
-          for (const provider of providerItems) {
-            orders.set(provider.orderId, {
-              orderId: provider.orderId,
-              provider,
-              providerAvailable: true,
-              providerStatus: "available",
-              link: links.get(provider.orderId) ?? null,
-            });
-          }
-          for (const row of localOrders) {
-            if (!orders.has(row.providerOrderId)) {
-              orders.set(row.providerOrderId, {
-                orderId: row.providerOrderId,
-                provider: null,
-                providerAvailable: providerResult.kind === "available",
-                providerStatus:
-                  providerResult.kind === "available"
-                    ? "not_returned"
-                    : "unavailable",
-                link: toOrderLink(row),
-              });
-            }
-          }
-          const items = [...orders.values()].toSorted((left, right) =>
-            getOrderActivityTime(right).localeCompare(
-              getOrderActivityTime(left)
+            providerResult.items.flatMap(({ orderId }) =>
+              orderId ? [orderId] : []
             )
           );
           return {
-            items,
-            providerAvailable: providerResult.kind === "available",
-            truncated:
-              providerItems.length >= maxRecords ||
-              localOrders.length >= maxRecords,
+            items: providerResult.items.map((operation) => ({
+              ...operation,
+              linkedReservationId: getLinkedReservationId(
+                links,
+                operation.orderId
+              ),
+            })),
+            providerAvailable: true,
+            truncated: providerResult.items.length >= maxRecords,
           };
-        }
-      );
+        });
 
-      const loadOrder = Effect.fn("PaymentAdministrationService.loadOrder")(
-        function* (orderId: NexiOrderId) {
-          const [localRows, providerResult] = yield* Effect.all(
-            [
-              db
-                .select(localOrderSelection)
-                .from(paymentAttempts)
-                .where(
-                  and(
-                    eq(paymentAttempts.provider, "nexi"),
-                    eq(paymentAttempts.providerOrderId, orderId)
-                  )
-                )
-                .limit(1),
-              getProviderOrder(orderId),
-            ],
-            { concurrency: 2 }
-          );
-          const local = toLocalOrderRows(localRows)[0];
-          return {
-            orderId,
-            provider:
-              providerResult.kind === "available"
-                ? providerResult.provider
-                : null,
-            providerAvailable: providerResult.kind === "available",
-            providerStatus: providerResult.kind,
-            link: local ? toOrderLink(local) : null,
-          };
-        }
-      );
-
-      const listOperations = Effect.fn(
-        "PaymentAdministrationService.listOperations"
-      )(function* (input: AdministrationOperationListInput) {
-        const maxRecords = normalizeMaximumRecords(input.maxRecords);
-        const providerResult = yield* nexi
-          .listOperations({
-            correlationId: NexiCorrelationIdSchema.make(crypto.randomUUID()),
-            fromTime: input.fromTime,
-            toTime: input.toTime,
-            maxRecords,
-            channel: input.channel,
-            operationType: input.operationType,
-          })
-          .pipe(
-            Effect.map((items) => ({ kind: "available" as const, items })),
-            Effect.catch((cause) =>
-              Effect.logWarning("Nexi operation list unavailable", {
-                cause,
-              }).pipe(Effect.as({ kind: "unavailable" as const }))
-            )
-          );
-        if (providerResult.kind === "unavailable") {
-          return {
-            items: [],
-            providerAvailable: false,
-            truncated: false,
-          };
-        }
-        const links = yield* loadLinksByOrderIds(
-          providerResult.items.flatMap(({ orderId }) =>
-            orderId ? [orderId] : []
-          )
-        );
-        return {
-          items: providerResult.items.map((operation) => ({
-            ...operation,
-            linkedReservationId: getLinkedReservationId(
-              links,
-              operation.orderId
-            ),
-          })),
-          providerAvailable: true,
-          truncated: providerResult.items.length >= maxRecords,
-        };
-      });
-
-      const getProviderOperation = (
-        operationId: NexiOperationId
-      ): Effect.Effect<ProviderOperationLookup> =>
-        nexi
-          .getOperation({
-            correlationId: NexiCorrelationIdSchema.make(crypto.randomUUID()),
-            operationId,
-          })
-          .pipe(
-            Effect.map(
-              (operation): ProviderOperationLookup => ({
-                kind: "available",
-                operation,
-              })
-            ),
-            Effect.catchTag("ExternalAPIError", (cause) => {
-              if (cause.statusCode === 404) {
-                return Effect.succeed<ProviderOperationLookup>({
-                  kind: "not_found",
-                });
-              }
-              return Effect.logWarning("Nexi operation details unavailable", {
-                cause,
-                operationId,
-              }).pipe(
-                Effect.as<ProviderOperationLookup>({ kind: "unavailable" })
-              );
-            }),
-            Effect.catch((cause) =>
-              Effect.logWarning("Nexi operation details unavailable", {
-                cause,
-                operationId,
-              }).pipe(
-                Effect.as<ProviderOperationLookup>({ kind: "unavailable" })
-              )
-            )
-          );
-
-      const loadOperation = Effect.fn(
-        "PaymentAdministrationService.loadOperation"
-      )(function* (operationId: NexiOperationId) {
-        const result = yield* getProviderOperation(operationId);
-        const operation = result.kind === "available" ? result.operation : null;
-        const linkedOrderId = operation?.orderId;
-        const links = yield* loadLinksByOrderIds(
-          linkedOrderId ? [linkedOrderId] : []
-        );
-        return {
-          operationId,
-          operation,
-          providerAvailable: result.kind === "available",
-          providerStatus: result.kind,
-          linkedReservationId: getLinkedReservationId(links, linkedOrderId),
-        };
-      });
-
-      const loadReservationOrders = Effect.fn(
-        "PaymentAdministrationService.loadReservationOrders"
-      )(function* (reservationId: WorkspaceReservationId) {
-        const localRows = toLocalOrderRows(
-          yield* db
-            .select(localOrderSelection)
-            .from(paymentAttempts)
-            .where(
-              and(
-                eq(paymentAttempts.provider, "nexi"),
-                eq(paymentAttempts.workspaceReservationId, reservationId),
-                isNotNull(paymentAttempts.providerOrderId)
-              )
-            )
-            .orderBy(paymentAttempts.createdAt)
-        );
-        return yield* Effect.all(
-          localRows.map((row) =>
-            getProviderOrder(row.providerOrderId).pipe(
-              Effect.map(
-                (providerResult): AdministrationOrder => ({
-                  orderId: row.providerOrderId,
-                  provider:
-                    providerResult.kind === "available"
-                      ? providerResult.provider
-                      : null,
-                  providerAvailable: providerResult.kind === "available",
-                  providerStatus: providerResult.kind,
-                  link: toOrderLink(row),
+        const getProviderOperation = (
+          operationId: NexiOperationId
+        ): Effect.Effect<ProviderOperationLookup> =>
+          loadNexi
+            .pipe(
+              Effect.flatMap((nexi) =>
+                nexi.getOperation({
+                  correlationId: NexiCorrelationIdSchema.make(
+                    crypto.randomUUID()
+                  ),
+                  operationId,
                 })
               )
             )
-          ),
-          { concurrency: 4 }
-        );
-      });
+            .pipe(
+              Effect.map(
+                (operation): ProviderOperationLookup => ({
+                  kind: "available",
+                  operation,
+                })
+              ),
+              Effect.catchTag("ExternalAPIError", (cause) => {
+                if (cause.statusCode === 404) {
+                  return Effect.succeed<ProviderOperationLookup>({
+                    kind: "not_found",
+                  });
+                }
+                return Effect.logWarning("Nexi operation details unavailable", {
+                  cause,
+                  operationId,
+                }).pipe(
+                  Effect.as<ProviderOperationLookup>({ kind: "unavailable" })
+                );
+              }),
+              Effect.catch((cause) =>
+                Effect.logWarning("Nexi operation details unavailable", {
+                  cause,
+                  operationId,
+                }).pipe(
+                  Effect.as<ProviderOperationLookup>({ kind: "unavailable" })
+                )
+              )
+            );
 
-      return {
-        listOrders,
-        loadOrder,
-        listOperations,
-        loadOperation,
-        loadReservationOrders,
-      };
-    })
+        const loadOperation = Effect.fn(
+          "PaymentAdministrationService.loadOperation"
+        )(function* (operationId: NexiOperationId) {
+          const result = yield* getProviderOperation(operationId);
+          const operation =
+            result.kind === "available" ? result.operation : null;
+          const linkedOrderId = operation?.orderId;
+          const links = yield* loadLinksByOrderIds(
+            linkedOrderId ? [linkedOrderId] : []
+          );
+          return {
+            operationId,
+            operation,
+            providerAvailable: result.kind === "available",
+            providerStatus: result.kind,
+            linkedReservationId: getLinkedReservationId(links, linkedOrderId),
+          };
+        });
+
+        const loadReservationOrders = Effect.fn(
+          "PaymentAdministrationService.loadReservationOrders"
+        )(function* (reservationId: WorkspaceReservationId) {
+          const localRows = toLocalOrderRows(
+            yield* db
+              .select(localOrderSelection)
+              .from(paymentAttempts)
+              .where(
+                and(
+                  eq(paymentAttempts.provider, "nexi"),
+                  eq(paymentAttempts.workspaceReservationId, reservationId),
+                  isNotNull(paymentAttempts.providerOrderId)
+                )
+              )
+              .orderBy(paymentAttempts.createdAt)
+          );
+          return yield* Effect.all(
+            localRows.map((row) =>
+              getProviderOrder(row.providerOrderId).pipe(
+                Effect.map(
+                  (providerResult): AdministrationOrder => ({
+                    orderId: row.providerOrderId,
+                    provider:
+                      providerResult.kind === "available"
+                        ? providerResult.provider
+                        : null,
+                    providerAvailable: providerResult.kind === "available",
+                    providerStatus: providerResult.kind,
+                    link: toOrderLink(row),
+                  })
+                )
+              )
+            ),
+            { concurrency: 4 }
+          );
+        });
+
+        return {
+          listOrders,
+          loadOrder,
+          listOperations,
+          loadOperation,
+          loadReservationOrders,
+        };
+      })
+    );
+  static Default = Layer.unwrap(
+    Effect.map(NexiService, (nexi) => this.fromNexi(Effect.succeed(nexi)))
   );
 }

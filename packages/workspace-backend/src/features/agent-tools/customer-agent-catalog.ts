@@ -49,7 +49,7 @@ export type CustomerAgentToolServices = ToolServices<
   | typeof startPassPurchaseTool
 >;
 
-type CustomerAgentTool = AgentTool<
+export type CustomerAgentTool = AgentTool<
   | CustomerAgentToolServices
   | SignedInAgentToolRequirements
   | WorkspaceDatabase
