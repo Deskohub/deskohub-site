@@ -120,11 +120,11 @@ export const expireLinkedDotyposProfile = (
   Effect.fn("CustomerAccountDeletion.expireLinkedDotyposProfile")(function* (
     accountId: CustomerAccountId
   ) {
-    if (yield* dependencies.isReviewAccount(accountId)) {
-      return yield* new ReviewAccountDeletionRefusedError();
-    }
-    yield* dependencies
-      .withActiveAccount(
+    yield* Effect.gen(function* () {
+      if (yield* dependencies.isReviewAccount(accountId)) {
+        return yield* new ReviewAccountDeletionRefusedError();
+      }
+      yield* dependencies.withActiveAccount(
         accountId,
         Effect.gen(function* () {
           yield* dependencies.markDeletionRequested(accountId, new Date());
@@ -157,18 +157,20 @@ export const expireLinkedDotyposProfile = (
           yield* dependencies.tombstone(accountId, Temporal.Now.instant());
         }),
         { recheck: "present" }
-      )
-      .pipe(
-        Effect.tapError((failure) =>
-          Effect.logWarning(
-            "Customer account deletion did not complete; deletion stays retryable.",
-            {
-              code: "account.deletion.retryable",
-              ...retryableDeletionLogFields(failure),
-            }
-          )
-        )
       );
+    }).pipe(
+      Effect.tapError((failure) =>
+        failure._tag === "ReviewAccountDeletionRefusedError"
+          ? Effect.void
+          : Effect.logWarning(
+              "Customer account deletion did not complete; deletion stays retryable.",
+              {
+                code: "account.deletion.retryable",
+                ...retryableDeletionLogFields(failure),
+              }
+            )
+      )
+    );
 
     // Only a tombstoned account loses its PostHog person. The deletion runs
     // after the response and never fails, so it can't undo the tombstone by

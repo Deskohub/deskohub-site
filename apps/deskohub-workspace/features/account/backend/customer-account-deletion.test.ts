@@ -548,32 +548,35 @@ describe("Customer account deletion", () => {
       );
     });
 
-    test("logs only fixed fields when a database failure keeps deletion retryable", async () => {
-      const databaseOutage = new SqlError.SqlError({
-        reason: new SqlError.UnknownError({
-          cause: new Error("synthetic database cause 9b2d"),
-          message: "synthetic database detail 9b2d",
-          operation: "query",
-        }),
-      });
-      const { dependencies } = makeDependencies({
-        markDeletionRequested: () => Effect.fail(databaseOutage),
-      });
-      const { result, warnings } = await retryableWarningsOf(
-        expireLinkedDotyposProfile(dependencies)(accountId)
-      );
+    test.each(["isReviewAccount", "markDeletionRequested"] as const)(
+      "logs only fixed fields when %s fails and deletion stays retryable",
+      async (operation) => {
+        const databaseOutage = new SqlError.SqlError({
+          reason: new SqlError.UnknownError({
+            cause: new Error("synthetic database cause 9b2d"),
+            message: "synthetic database detail 9b2d",
+            operation: "query",
+          }),
+        });
+        const { dependencies } = makeDependencies({
+          [operation]: () => Effect.fail(databaseOutage),
+        });
+        const { result, warnings } = await retryableWarningsOf(
+          expireLinkedDotyposProfile(dependencies)(accountId)
+        );
 
-      expect(result._tag).toBe("Failure");
-      expectFixedFields(
-        warnings,
-        ["code", "failure"],
-        [
-          databaseOutage.message,
-          "synthetic database detail 9b2d",
-          "synthetic database cause 9b2d",
-        ]
-      );
-    });
+        expect(result._tag).toBe("Failure");
+        expectFixedFields(
+          warnings,
+          ["code", "failure"],
+          [
+            databaseOutage.message,
+            "synthetic database detail 9b2d",
+            "synthetic database cause 9b2d",
+          ]
+        );
+      }
+    );
 
     test("logs the access reason and failure code when the account lock is unavailable", async () => {
       const { dependencies } = makeDependencies({
