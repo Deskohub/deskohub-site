@@ -192,7 +192,9 @@ test.skipIf(!testDatabase)(
     expect(authenticationErrors).toEqual([
       { error: "AssistantClientLookupUnavailable" },
     ]);
-    expect(unavailableResponses).toEqual([{ status: 503 }]);
+    expect(unavailableResponses).toEqual([
+      { status: 503, error: "CliServiceUnavailable" },
+    ]);
 
     clientLookupAvailable = true;
     const sessions = await adminHandler(toolCall("admin_list_sessions"));
