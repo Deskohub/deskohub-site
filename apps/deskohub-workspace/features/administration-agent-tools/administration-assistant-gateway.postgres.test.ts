@@ -12,6 +12,7 @@ import { AgentToolsGateway } from "@deskohub/workspace-backend/features/agent-to
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import { Config, ConfigProvider, Effect, Layer, Logger, Option } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { cliSessions } from "@/db/schema";
@@ -24,7 +25,7 @@ import {
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
 test.skipIf(!testDatabase)(
-  "logs assistant lookup failures and serves sessions independently of customer tools",
+  "serves assistant sessions without the outer preview RPC generation header",
   async () => {
     const { db, databasePool } = requireTestDatabase(testDatabase);
     const fixtures = workspaceFixtures(db);
@@ -149,10 +150,18 @@ test.skipIf(!testDatabase)(
       WORKSPACE_DEPLOYMENT_STAGE: "development",
       WORKSPACE_PUBLIC_ORIGIN: origin,
     };
+    // The preview RPC route provides route middleware while building its gateway.
+    const previewGeneration = HttpRouter.middleware((httpEffect) =>
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, ({ headers }) =>
+        headers["x-deskohub-preview-generation"] === "synthetic-generation"
+          ? httpEffect
+          : Effect.succeed(HttpServerResponse.empty({ status: 503 }))
+      )
+    ).layer;
     const handlerFor = async (env: Record<string, string | undefined>) => {
       const handler = await Effect.runPromise(
         AgentToolsGateway.pipe(
-          Effect.provide(gateway),
+          Effect.provide(gateway.pipe(Layer.provide(previewGeneration))),
           Effect.provide(
             Logger.layer([
               Logger.make(({ message }) => {
@@ -186,6 +195,13 @@ test.skipIf(!testDatabase)(
       CHECKOUT_PAY_STATE_KEYS: undefined,
       GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: undefined,
     });
+    const sessions = await adminHandler(toolCall("admin_list_sessions"));
+    expect(sessions.status).toBe(200);
+    const sessionsBody = await sessions.text();
+    expect(sessionsBody).toContain('"structuredContent":{"items":[{');
+    expect(sessionsBody).toContain(`"id":"${sessionId}"`);
+    expect(sessionsBody).toContain('"clientName":"Fixture CLI"');
+
     clientLookupAvailable = false;
     const unavailable = await adminHandler(toolCall("admin_list_sessions"));
     expect(await unavailable.text()).toContain('"isError":true');
@@ -197,12 +213,6 @@ test.skipIf(!testDatabase)(
     ]);
 
     clientLookupAvailable = true;
-    const sessions = await adminHandler(toolCall("admin_list_sessions"));
-    expect(sessions.status).toBe(200);
-    const sessionsBody = await sessions.text();
-    expect(sessionsBody).toContain('"structuredContent":{"items":[{');
-    expect(sessionsBody).toContain(`"id":"${sessionId}"`);
-    expect(sessionsBody).toContain('"clientName":"Fixture CLI"');
 
     expect(sessionProviderSettings).toEqual([
       { checkout: false, calendar: false },
