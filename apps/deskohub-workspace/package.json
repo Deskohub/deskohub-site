@@ -170,6 +170,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
+    "@babel/core": "^7.29.7",
     "@biomejs/biome": "^2.5.14",
     "@deskohub/agent-skills": "workspace:*",
     "@happy-dom/global-registrator": "^20.10.1",
@@ -181,6 +182,7 @@
     "@simplewebauthn/server": "13.3.3",
     "@testing-library/react": "^16.3.2",
     "@total-typescript/ts-reset": "^0.6.1",
+    "@types/babel__core": "^7.20.5",
     "@types/country-list": "^2.1.4",
     "@types/leaflet": "^1.9.20",
     "@types/mdast": "^4.0.4",

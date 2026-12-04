@@ -124,6 +124,7 @@ function ActivatableTableRow({
 
 function AdministrationDataTableBodyRow<T extends RowData>({
   activate,
+  cells,
   expanded,
   renderActions,
   renderExpanded,
@@ -133,9 +134,9 @@ function AdministrationDataTableBodyRow<T extends RowData>({
   readonly expanded: boolean;
   readonly renderActions?: (item: T, expanded: boolean) => ReactNode;
   readonly renderExpanded?: (item: T) => ReactNode;
+  readonly cells: ReturnType<AdministrationDataTableRow<T>["getAllCells"]>;
   readonly row: AdministrationDataTableRow<T>;
 }) {
-  const cells = row.getAllCells();
   return (
     <>
       <ActivatableTableRow activate={activate} expanded={expanded}>
@@ -267,6 +268,8 @@ export function AdministrationDataTable<T extends RowData>({
                 onRowActivate,
                 canRowActivate
               )}
+              // Resolve cells here so a new column definition reaches the memoized row.
+              cells={row.getAllCells()}
               expanded={expanded}
               key={row.id}
               renderActions={renderActions}
