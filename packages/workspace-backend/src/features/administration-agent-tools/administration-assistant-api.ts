@@ -8,7 +8,16 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { makeServiceUnavailable } from "@deskohub/workspace-domain/features/admin-cli/administration-api-failure";
 import { assistantAccessEnded } from "@deskohub/workspace-domain/features/administration-agent-tools/administration-assistant-refusal";
-import { Data, Effect, Layer, Match, Option, Redacted } from "effect";
+import {
+  Cause,
+  Data,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  Redacted,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiGroup } from "effect/http-api";
 import { privateNoStoreResponses } from "../../shared/http-api-requests";
@@ -29,6 +38,10 @@ import { AdministratorAssistantConnections } from "../administrators/backend/adm
 /** The token's client isn't known, or names nothing to record. */
 class UnknownAssistantClient extends Data.TaggedError(
   "UnknownAssistantClient"
+) {}
+
+class AssistantClientLookupUnavailable extends Data.TaggedError(
+  "AssistantClientLookupUnavailable"
 ) {}
 
 /** Authenticating died, as when a connection disappears while it's read. */
@@ -77,6 +90,7 @@ const AdministratorAssistantAuthenticationLive = Layer.effect(
       const grant = yield* agents.authorize(accessToken);
       const actor = yield* administrators.authorize({ grant, accessToken });
       const client = yield* clients.find(grant.clientId).pipe(
+        Effect.mapError(() => new AssistantClientLookupUnavailable()),
         Effect.flatMap(
           Option.match({
             onNone: () => Effect.fail(new UnknownAssistantClient()),
@@ -105,6 +119,7 @@ const AdministratorAssistantAuthenticationLive = Layer.effect(
           AdministratorAgentAuthorizationError: ({ reason }) =>
             refusalOfReason(reason),
           UnknownAssistantClient: () => Option.some("unknown-client"),
+          AssistantClientLookupUnavailable: () => Option.none(),
           EffectDrizzleQueryError: () => Option.none(),
           AssistantAuthenticationDefect: () => Option.none(),
         })
@@ -171,15 +186,39 @@ const AssistantClientCompatibilityLive = Layer.succeed(
   (httpEffect) => httpEffect
 );
 
+/** Logs 503 responses even when the HTTP runtime produces them from an interruption. */
+const assistantUnavailableResponses = HttpRouter.middleware(
+  (effect) =>
+    effect.pipe(
+      Effect.onExit((exit) => {
+        if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+          return Effect.logWarning(
+            "Assistant administration request interrupted"
+          );
+        }
+        if (Exit.isSuccess(exit) && exit.value.status === 503) {
+          return Effect.logError(
+            "Assistant administration service unavailable",
+            {
+              status: 503,
+            }
+          );
+        }
+        return Effect.void;
+      })
+    ),
+  { global: true }
+);
+
 /**
  * The administration API's HTTP app for AI assistants. Its operations
  * authenticate OAuth access tokens and never CLI bearers.
  */
 export const makeAdministrationAssistantApiLayer = <E = never, R = never>(
-  requestContext?: Layer.Layer<never, E, R>
+  requestContext: Layer.Layer<never, E, R> = Layer.empty
 ) =>
   makeWorkspaceAdminApiLayer({
-    requestContext,
+    requestContext: Layer.merge(requestContext, assistantUnavailableResponses),
     authentication: AdministratorAssistantAuthenticationLive,
     sessionAuthentication: RefusedCliSessionAuthentication,
     clientCompatibility: AssistantClientCompatibilityLive,
@@ -222,5 +261,6 @@ export const makeAdministrationAssistantSessionsApiLayer = <
       )
     ),
     Layer.fresh(requestContext),
+    Layer.fresh(assistantUnavailableResponses),
     Layer.fresh(privateNoStoreResponses)
   ).pipe(Layer.provideMerge(Layer.fresh(HttpRouter.layer)));

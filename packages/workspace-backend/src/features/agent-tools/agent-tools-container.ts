@@ -1,5 +1,13 @@
 import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
-import { ConfigProvider, Effect, Layer, Option, Predicate } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  References,
+} from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -71,24 +79,36 @@ export const containerAdministrationApiClient = <A, E, B, F>(
   api: Parameters<typeof toWebHandler<A, E>>[0],
   sessionsApi: Parameters<typeof toWebHandler<B, F>>[0],
   configuration?: ConfigProvider.ConfigProvider
-) => {
-  const host = {
-    layer: Layer.empty,
-    memoMap: Layer.makeMemoMapUnsafe(),
-    ...(configuration && { configuration }),
-  };
-  const serveApi = continueMutationsAfterDisconnect(toWebHandler(api, host));
-  const serveSessions = toWebHandler(sessionsApi, host);
-  const transport = (request: Request) =>
-    request.method === assistantListSessionsEndpoint.method &&
-    new URL(request.url).pathname === assistantListSessionsEndpoint.path
-      ? serveSessions(request)
-      : serveApi(request);
+) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      // The nested web handler starts its own runtime. Keep its failure logs
+      // in the same censored pipeline as the outer MCP request.
+      const loggers = yield* Logger.CurrentLoggers;
+      const minimumLogLevel = yield* References.MinimumLogLevel;
+      const host = {
+        layer: Layer.merge(
+          Layer.succeed(Logger.CurrentLoggers, loggers),
+          Layer.succeed(References.MinimumLogLevel, minimumLogLevel)
+        ),
+        memoMap: Layer.makeMemoMapUnsafe(),
+        ...(configuration && { configuration }),
+      };
+      const serveApi = continueMutationsAfterDisconnect(
+        toWebHandler(api, host)
+      );
+      const serveSessions = toWebHandler(sessionsApi, host);
+      const transport = (request: Request) =>
+        request.method === assistantListSessionsEndpoint.method &&
+        new URL(request.url).pathname === assistantListSessionsEndpoint.path
+          ? serveSessions(request)
+          : serveApi(request);
 
-  return AdministrationApiClient.Default.pipe(
-    Layer.provide(Layer.succeed(AdministrationApiTransport, transport))
+      return AdministrationApiClient.Default.pipe(
+        Layer.provide(Layer.succeed(AdministrationApiTransport, transport))
+      );
+    })
   );
-};
 
 const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),

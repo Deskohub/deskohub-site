@@ -159,7 +159,10 @@ export const listAdministrationSessions = (
     const { actor } = yield* CurrentAdministrationCaller;
     return yield* authentication
       .listSessions(actor.accountId)
-      .pipe(mapServiceFailure);
+      .pipe(
+        mapServiceFailure,
+        Effect.annotateLogs({ operation: "administration.listSessions" })
+      );
   });
 
 export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
