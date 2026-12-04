@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { isSyntheticE2EEmailRecipient } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import { Schema } from "effect";
 import { makeWorkspaceE2EEnvironment } from "../e2e-env";
 import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
@@ -75,6 +76,7 @@ describe("workspace account e2e configuration", () => {
     const recipient = makeWorkspaceE2EAccountRecipientForRunId(id, label);
 
     expect(recipient.split("@")[0]).toHaveLength(64);
+    expect(isSyntheticE2EEmailRecipient(recipient)).toBe(true);
     expect(makeWorkspaceE2EAccountRecipientForRunId(id, label)).toBe(recipient);
     expect(makeWorkspaceE2EAccountRecipientForRunId(id, `${label}b`)).not.toBe(
       recipient

@@ -116,6 +116,8 @@ export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewPilot = (pr: string) => `p${pr}`;
 
+const previewApiMaxInstances = 3;
+
 export const previewTargetGeneration = (target: PreviewTarget) =>
   sha256Hex(
     JSON.stringify([
@@ -128,6 +130,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.workerBaseOrigin,
       target.publicOrigin,
       target.emailApiKeyVersion,
+      previewApiMaxInstances,
       ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
@@ -315,7 +318,7 @@ export const previewServiceProps = (
   target?: PreviewTarget
 ) => {
   const serviceId = previewServices[role];
-  const maxInstanceCount = role === "api" ? 3 : 1;
+  const maxInstanceCount = role === "api" ? previewApiMaxInstances : 1;
   const seed = previewSeedRevision(role);
   const labels: Record<string, string> = target
     ? {
