@@ -29,7 +29,6 @@ const agentPageRoutes = {
   "/[locale]/account/[section]": true,
   "/[locale]/account/deleted": true,
   "/[locale]/account/legal": true,
-  "/[locale]/administration-table-preview": true,
   "/[locale]/ai-assistants": true,
   "/[locale]/android": true,
   "/[locale]/auth/callback": true,

@@ -26,7 +26,7 @@ test("updates a compiled administration table cell when its renderer changes", a
             "open the synthetic table preview",
             async (page) => {
               await page.goto(
-                new URL("/en-US/administration-table-preview", origin).href,
+                new URL("/en-US/admin/table-preview", origin).href,
                 {
                   timeout: workspaceE2ETimeouts.browserNavigation,
                   waitUntil: "commit",
