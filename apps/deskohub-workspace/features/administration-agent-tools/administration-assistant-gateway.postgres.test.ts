@@ -10,7 +10,7 @@ import { AgentToolsGatewayContainer } from "@deskohub/workspace-backend/features
 import { AgentToolsGateway } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-gateway";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -38,6 +38,39 @@ test.skipIf(!testDatabase)(
     const shared = Layer.merge(
       Layer.succeed(WorkspaceDatabase, WorkspaceDatabase.make(db)),
       WorkspaceDatabaseAdvisoryLock.makeLayer(databasePool)
+    );
+    const sessionProviderSettings: { checkout: boolean; calendar: boolean }[] =
+      [];
+    const clients = Layer.effect(
+      CustomerAgentClientDirectory,
+      Effect.map(CustomerAgentClientDirectory, (directory) => ({
+        find: (id) =>
+          directory.find(id).pipe(
+            Effect.tap(() =>
+              Effect.gen(function* () {
+                const checkout = yield* Config.option(
+                  Config.String("CHECKOUT_PAY_STATE_KEYS")
+                );
+                const calendar = yield* Config.option(
+                  Config.String("GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID")
+                );
+                sessionProviderSettings.push({
+                  checkout: Option.isSome(checkout),
+                  calendar: Option.isSome(calendar),
+                });
+              }).pipe(Effect.orDie)
+            )
+          ),
+      }))
+    ).pipe(
+      Layer.provide(
+        CustomerAgentClientDirectory.fromAuthority({
+          findPublicClient: async () => ({
+            client_id: clientId,
+            client_name: "Synthetic Assistant",
+          }),
+        })
+      )
     );
     const gateway = AgentToolsGatewayContainer.pipe(
       Layer.provide(
@@ -70,12 +103,7 @@ test.skipIf(!testDatabase)(
               updatedAt: new Date(0),
             }),
           }),
-          CustomerAgentClientDirectory.fromAuthority({
-            findPublicClient: async () => ({
-              client_id: clientId,
-              client_name: "Synthetic Assistant",
-            }),
-          })
+          clients
         ).pipe(Layer.provideMerge(shared))
       )
     );
@@ -122,6 +150,10 @@ test.skipIf(!testDatabase)(
     const sessions = await adminHandler(toolCall("admin_list_sessions"));
     expect(sessions.status).toBe(200);
     expect(await sessions.text()).toContain('"structuredContent":{"items":[]}');
+
+    expect(sessionProviderSettings).toEqual([
+      { checkout: false, calendar: false },
+    ]);
 
     const customerHandler = await handlerFor(configuration);
     const invalid = await customerHandler(toolCall("check_availability"));

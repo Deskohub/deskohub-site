@@ -139,6 +139,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
     const configuration = yield* ConfigProvider.ConfigProvider;
+    const hostConfig = ConfigProvider.layer(configuration);
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
     const shared = Layer.succeedContext(
@@ -171,7 +172,8 @@ export const AgentToolsGatewayContainer = Layer.effect(
     ).pipe(
       provideAdminApiContainerServices(shared),
       Layer.provide(assistantAuthentication),
-      Layer.provide(shared)
+      Layer.provide(shared),
+      Layer.provideMerge(hostConfig)
     );
     const assistantSessionsApi = makeAdministrationAssistantSessionsApiLayer(
       requestContext
@@ -183,7 +185,8 @@ export const AgentToolsGatewayContainer = Layer.effect(
           AdministrationActionLog.Default
         )
       ),
-      Layer.provide(shared)
+      Layer.provide(shared),
+      Layer.provideMerge(hostConfig)
     );
     const administration = Layer.mergeAll(
       AdministrationAgentAccess.Default,
