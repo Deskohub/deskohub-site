@@ -183,6 +183,7 @@
   "features/admin-cli/email-campaigns-api.server.ts",
   "features/admin-cli/workspace-admin-api.server.ts",
   "features/administration-agent-tools/administration-agent-tools-live.ts",
+  "features/administration-agent-tools/administration-assistant-api.server.ts",
   "features/administration/actions.ts",
   "features/administration/administration-provenance.ts",
   "features/administration/administration.service.ts",
