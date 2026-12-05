@@ -956,15 +956,29 @@ describe("workspace E2E workflow", () => {
       ["test-nightly-e2e", validation.name],
       ["test-nightly-e2e", checkout.name],
     ]);
-    const workflowWithoutSteps = Object.fromEntries(
+    const approvedKeys = new Map([
+      [validation.name, "BETTER_AUTH_SECRETS"],
+      [checkout.name, "WORKSPACE_E2E_BETTER_AUTH_SECRETS"],
+    ]);
+    const jobsWithoutApprovedSignerBindings = Object.fromEntries(
       Object.entries(doc.jobs).map(([job, config]) => [
         job,
-        { ...config, steps: undefined },
+        {
+          ...config,
+          steps: config.steps?.map((step) => {
+            if (job !== "test-e2e" && job !== "test-nightly-e2e") return step;
+            const approvedKey = approvedKeys.get(step.name);
+            if (!approvedKey) return step;
+            const env = { ...step.env };
+            delete env[approvedKey];
+            return { ...step, env };
+          }),
+        },
       ])
     );
-    expect(JSON.stringify(workflowWithoutSteps)).not.toMatch(
-      /WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/
-    );
+    expect(
+      JSON.stringify({ ...doc, jobs: jobsWithoutApprovedSignerBindings })
+    ).not.toMatch(/WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/);
     expect(testJob?.steps).toContain(checkout);
     expect(testJob?.steps).toContain(validation);
     expect(testJob).toHaveProperty("environment", "workspace-checkout-e2e");
