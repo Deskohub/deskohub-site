@@ -47,7 +47,7 @@ export class ReleaseStack extends Context.Service<
 type ReleaseCommandOutput =
   | Effect.Success<ReturnType<typeof stageRelease>>
   | Effect.Success<ReturnType<typeof promoteRelease>>
-  | Effect.Success<ReturnType<typeof releaseBaseline>>
+  | Effect.Success<typeof releaseBaseline>
   | Effect.Success<ReturnType<typeof recoverRelease>>
   | { readonly cleared: Effect.Success<ReturnType<typeof unlockReleaseWriter>> }
   | ReturnType<typeof describeStoredRecord>;
