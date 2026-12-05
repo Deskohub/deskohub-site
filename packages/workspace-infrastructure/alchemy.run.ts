@@ -11,6 +11,7 @@ import {
 import { workspaceGoogleApiAccess } from "./src/gcp-access";
 import {
   releaseApplyGenerationVariable,
+  releaseRestoreAbsenceVariable,
   releaseWriterVariable,
 } from "./src/release/alchemy-service-apply";
 import { cloudRunServiceReadbackLayer } from "./src/release/cloud-run-readback";
@@ -100,6 +101,9 @@ export default Alchemy.Stack(
     const services = yield* declareRecordedWorkspaceServices(config, {
       writer: yield* releaseWriter,
       generation: yield* releaseGeneration,
+      restoreAbsence: yield* Config.Boolean(releaseRestoreAbsenceVariable).pipe(
+        Config.withDefault(false)
+      ),
     }).pipe(
       Effect.provide(releasePlatform(config)),
       // A missing lock, stale fence, lost or unreadable record or unprotected

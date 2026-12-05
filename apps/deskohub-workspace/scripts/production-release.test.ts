@@ -18,6 +18,7 @@ import {
   resolveCanonicalAlias,
   resolveProductionRollbackTarget,
   verifyCanonicalAliasServes,
+  verifyCutoverInputs,
 } from "./production-release";
 import { runCommand } from "./shared/command";
 
@@ -469,10 +470,10 @@ describe("workspace production release checks", () => {
     }
 
     expect(stdout.join("")).toBe(
-      "::add-mask::https://workspace-older.vercel.app\n"
+      "::add-mask::https://workspace-older.vercel.app\n::add-mask::dpl_retained\n"
     );
     expect(await Bun.file(outputFile).text()).toBe(
-      "earlier_step_output=1\nprevious_url=https://workspace-older.vercel.app\n"
+      "earlier_step_output=1\nprevious_url=https://workspace-older.vercel.app\nbaseline_id=dpl_retained\n"
     );
   });
 
@@ -842,6 +843,105 @@ describe("workspace production release checks", () => {
     expect(environment.persisted).toContain("promotion_state=rejected\n");
   });
 
+  test("rejects a rollback URL that resolves to a different deployment ID", async () => {
+    const wrongUrl = "https://workspace-wrong.vercel.app";
+    mockGlobalFetch(() =>
+      Promise.resolve(
+        jsonResponse({
+          id: "dpl_wrong",
+          projectId: "prj_test",
+          target: "production",
+          readyState: "READY",
+          url: "workspace-wrong.vercel.app",
+          crons: [],
+        })
+      )
+    );
+
+    await expect(
+      verifyCutoverInputs({
+        stagedUrl: "https://workspace-staged.vercel.app",
+        recordedBaseline: { id: "dpl_baseline", url: wrongUrl },
+        token: "token",
+        projectId: "prj_test",
+        teamId: "team_test",
+      })
+    ).rejects.toThrow("rollback URL and deployment ID disagree");
+  });
+
+  test("accepts a URL-only baseline verified against production aliases", async () => {
+    const baselineHost = "workspace-baseline.vercel.app";
+    const environment = promotionEnvironment();
+    mockGlobalFetch((input, init) => {
+      if (
+        new URL(input.toString()).pathname ===
+        `/v13/deployments/${baselineHost}`
+      ) {
+        return Promise.resolve(
+          jsonResponse({
+            id: "dpl_baseline",
+            projectId: "prj_test",
+            target: "production",
+            readyState: "READY",
+            url: baselineHost,
+          })
+        );
+      }
+      return environment.mockFetch(input, init);
+    });
+
+    await verifyCutoverInputs({
+      stagedUrl: "https://workspace-staged.vercel.app",
+      recordedBaseline: { id: null, url: baselineHost },
+      token: "token",
+      projectId: "prj_test",
+      teamId: "team_test",
+      pollDeadlineMilliseconds: 500,
+    });
+  });
+
+  test("rejects an untyped response from the canonical RPC probe", async () => {
+    const canonical = "https://workspace.deskohub.cz";
+    mockGlobalFetch((input, init) => {
+      expect(new URL(input.toString()).origin).toBe(canonical);
+      expect(
+        new Headers(init?.headers).get("x-vercel-protection-bypass")
+      ).toBeNull();
+      return Promise.resolve(new Response("{}", { status: 400 }));
+    });
+    await expect(
+      assertEmailPreferencesRpcReady(canonical, undefined)
+    ).rejects.toThrow("did not return a typed rejection");
+  });
+
+  test("defers an HTTP 408 to the coordinated rollback owner", async () => {
+    const environment = promotionEnvironment();
+    environment.setPostStatus(408);
+    mockGlobalFetch(environment.mockFetch);
+    const rollback = mock((_: string) => Promise.resolve());
+
+    await expect(
+      promote(
+        environment,
+        {
+          recordedBaseline: {
+            id: "dpl_baseline",
+            url: "https://workspace-baseline.vercel.app",
+          },
+        },
+        { rollback }
+      )
+    ).rejects.toThrow("requires rollback");
+
+    expect(environment.persisted).toContain(
+      "promotion_state=possibly-started\n"
+    );
+    expect(environment.persisted).toContain(
+      "promotion_state=recovery-needed\n"
+    );
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
   test("does not declare promotion while the custom production domain still serves the baseline", async () => {
     const environment = promotionEnvironment();
     environment.serveAliasUntil(30_000);
@@ -976,6 +1076,29 @@ describe("workspace production release checks", () => {
     expect(environment.persisted[0]).toBe(
       "baseline_url=https://workspace-rebased.vercel.app\nbaseline_id=dpl_rebased\n"
     );
+  });
+
+  test("refuses coordinated promotion when production has moved since baseline capture", async () => {
+    const environment = promotionEnvironment();
+    mockGlobalFetch(environment.mockFetch);
+    const recordedBaseline = await resolveProductionRollbackTarget(
+      "token",
+      "prj_test",
+      "team_test"
+    );
+    environment.rebaseProduction({
+      id: "dpl_rebased",
+      url: "https://workspace-rebased.vercel.app",
+    });
+
+    await expect(promote(environment, { recordedBaseline })).rejects.toThrow(
+      "changed after the rollback baseline was recorded"
+    );
+
+    expect(
+      environment.requestsMade().some((request) => request.startsWith("POST"))
+    ).toBe(false);
+    expect(environment.persisted).toEqual([]);
   });
 
   test("fails rollback verification while the customer domain still serves the staged deployment", async () => {
