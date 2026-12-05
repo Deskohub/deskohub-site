@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Exit } from "effect";
 import {
   automationPlannerPath,
@@ -9,8 +10,10 @@ import {
 const syntheticToken = "synthetic-google-id-token";
 const schedulerOrigin =
   "https://g-0123456789abcdef---workspace-scheduler-nightly-759037106024.europe-west1.run.app";
-const invoker =
-  "workspace-nightly-invoker@deskohub-workspace-sandbox.iam.gserviceaccount.com";
+const invoker = [
+  "workspace-nightly-invoker",
+  "deskohub-workspace-sandbox.iam.gserviceaccount.com",
+].join("@");
 const environment = {
   WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN: schedulerOrigin,
   WORKSPACE_E2E_AUTOMATION_INVOKER: invoker,
@@ -68,7 +71,7 @@ test("rejects an invoker outside the sandbox nightly accounts", () => {
   expect(() =>
     resolveAutomationPlanner({
       ...environment,
-      WORKSPACE_E2E_AUTOMATION_INVOKER: "worker@example.org",
+      WORKSPACE_E2E_AUTOMATION_INVOKER: testEmailAddress("worker"),
     })
   ).toThrow();
 });

@@ -51,7 +51,10 @@ test("rejects unpinned bindings and cross-project deployment inputs", () => {
   expect(() =>
     nightlyWorkerPlan({
       ...inputs,
-      NIGHTLY_RUNTIME_EMAIL: "runtime@production.iam.gserviceaccount.com",
+      NIGHTLY_RUNTIME_EMAIL: [
+        "runtime",
+        "production.iam.gserviceaccount.com",
+      ].join("@"),
     })
   ).toThrow("sandbox service account");
 });

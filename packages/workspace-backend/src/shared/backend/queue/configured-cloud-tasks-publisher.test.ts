@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ConfiguredCloudTasksPublisher } from "./configured-cloud-tasks-publisher";
@@ -9,6 +10,8 @@ const nightly = "workspace-email-automation-unit-nightly";
 const audience = "https://worker.example.test";
 const workerOrigin =
   "https://g-0123456789abcdef---workspace-tasks-preview-123456789012.europe-west1.run.app";
+
+const invokerEmail = testEmailAddress("invoker");
 
 const publish = async (
   topic: string,
@@ -44,7 +47,7 @@ const publish = async (
           WORKSPACE_TASKS_PROJECT_ID: "test-project",
           WORKSPACE_TASKS_LOCATION: "europe-west1",
           WORKSPACE_TASKS_AUDIENCE: audience,
-          WORKSPACE_TASKS_INVOKER_EMAIL: "invoker@example.test",
+          WORKSPACE_TASKS_INVOKER_EMAIL: invokerEmail,
           WORKSPACE_DEPLOYMENT_STAGE: "preview",
           ...config,
         })
@@ -76,7 +79,7 @@ test("a preview automation task uses the nightly queue and the tagged worker URL
             body: Buffer.from('{"version":1}').toString("base64"),
             oidcToken: {
               audience,
-              serviceAccountEmail: "invoker@example.test",
+              serviceAccountEmail: invokerEmail,
             },
           },
         },
