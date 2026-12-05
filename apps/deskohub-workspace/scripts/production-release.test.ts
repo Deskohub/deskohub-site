@@ -469,10 +469,10 @@ describe("workspace production release checks", () => {
     }
 
     expect(stdout.join("")).toBe(
-      "::add-mask::https://workspace-older.vercel.app\n"
+      "::add-mask::https://workspace-older.vercel.app\n::add-mask::dpl_retained\n"
     );
     expect(await Bun.file(outputFile).text()).toBe(
-      "earlier_step_output=1\nprevious_url=https://workspace-older.vercel.app\n"
+      "earlier_step_output=1\nprevious_url=https://workspace-older.vercel.app\nbaseline_id=dpl_retained\n"
     );
   });
 
@@ -976,6 +976,29 @@ describe("workspace production release checks", () => {
     expect(environment.persisted[0]).toBe(
       "baseline_url=https://workspace-rebased.vercel.app\nbaseline_id=dpl_rebased\n"
     );
+  });
+
+  test("refuses coordinated promotion when production has moved since baseline capture", async () => {
+    const environment = promotionEnvironment();
+    mockGlobalFetch(environment.mockFetch);
+    const recordedBaseline = await resolveProductionRollbackTarget(
+      "token",
+      "prj_test",
+      "team_test"
+    );
+    environment.rebaseProduction({
+      id: "dpl_rebased",
+      url: "https://workspace-rebased.vercel.app",
+    });
+
+    await expect(promote(environment, { recordedBaseline })).rejects.toThrow(
+      "changed after the rollback baseline was recorded"
+    );
+
+    expect(
+      environment.requestsMade().some((request) => request.startsWith("POST"))
+    ).toBe(false);
+    expect(environment.persisted).toEqual([]);
   });
 
   test("fails rollback verification while the customer domain still serves the staged deployment", async () => {

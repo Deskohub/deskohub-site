@@ -1,15 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Schema } from "effect";
-import { isNumber, isString } from "effect/Predicate";
 import { readJsonFile } from "@/shared/testing/json-file.test-utils";
-import {
-  nodesOf,
-  parseTrackedSource,
-  topLevelConstInitializer,
-} from "./shared/source-ast";
 import {
   findStepByName,
   parseWorkflow,
@@ -23,31 +16,10 @@ const workflowPath = resolve(
 );
 
 const doc = parseWorkflow(workflowPath);
-const deployJob = doc.jobs.deploy;
+const cutover = doc.jobs.cutover;
 const stepNames = workflowStepNames(doc);
 const allSteps = Object.values(doc.jobs).flatMap((job) => job.steps ?? []);
 const rawWorkflow = readFileSync(workflowPath, "utf8");
-const releaseScript = parseTrackedSource(
-  resolve(import.meta.dir, "production-release.ts")
-);
-
-/** Text of every template quasi and string literal in the release script. */
-const scriptTexts = (): readonly string[] =>
-  nodesOf(releaseScript.ast).flatMap((node) => {
-    if (node.type === "Literal") {
-      return isString(node.value) ? [node.value] : [];
-    }
-    if (node.type === "TemplateLiteral") {
-      // Both the full static text (quasis joined) and each segment: an
-      // interpolation may separate the markers a contract pins together.
-      const joined = node.quasis
-        .map((quasi) => quasi.value.cooked ?? "")
-        .join(" ");
-      return [joined, ...node.quasis.map((quasi) => quasi.value.cooked ?? "")];
-    }
-    return [];
-  });
-
 const stepByName = (name: string): WorkflowStep => {
   const step = findStepByName(doc, name);
   if (step === undefined) throw new Error(`workflow has no step "${name}"`);
@@ -57,40 +29,44 @@ const stepByName = (name: string): WorkflowStep => {
 const stepIndexOfName = (name: string): number => stepNames.indexOf(name);
 
 describe("deploy-workspace-production workflow", () => {
-  test("requires the protected backend release only after activation", () => {
-    const backend = doc.jobs["deploy-backend"];
-    expect(deployJob.needs).toBe("deploy-backend");
-    expect(backend?.if).toContain("github.ref_protected");
-    expect(backend?.if).toContain(
-      "vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true'"
+  test("stages both deployments and migrates before either provider can cut over", () => {
+    expect(doc.jobs["vercel-baseline"].if).toContain("github.ref_protected");
+    expect(doc.jobs["gcp-baseline"].needs).toBe("vercel-baseline");
+    expect(doc.jobs["vercel-build"].needs).toEqual([
+      "vercel-baseline",
+      "gcp-baseline",
+    ]);
+    expect(doc.jobs["gcp-stage"].needs).toBe("vercel-build");
+    expect(doc.jobs["migrate-and-verify"].needs).toEqual([
+      "vercel-build",
+      "gcp-stage",
+    ]);
+    expect(doc.jobs["migrate-and-verify"].if).toContain(
+      "needs.gcp-stage.result == 'success'"
     );
-    expect(backend?.permissions).toEqual({
+    expect(doc.jobs["migrate-and-verify"].if).toContain(
+      "needs.gcp-stage.result == 'skipped' && vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY != 'true'"
+    );
+    expect(cutover.needs).toBe("migrate-and-verify");
+    expect(cutover.if).toContain(
+      "needs.migrate-and-verify.result == 'success'"
+    );
+    expect(cutover.permissions).toEqual({
       contents: "read",
       "id-token": "write",
     });
-    expect(deployJob.if).toContain("needs.deploy-backend.result == 'success'");
-    expect(deployJob.if).toContain("needs.deploy-backend.result == 'skipped'");
-    expect(deployJob.if).toContain(
-      "vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY != 'true'"
+    expect(stepByName("Stage the immutable Cloud Run release").run).toContain(
+      'release stage --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST"'
     );
-    expect(stepByName("Deliver the immutable backend release").run).toContain(
-      'release deliver --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST"'
+    expect(stepByName("Verify zero-traffic candidate health").run).toContain(
+      '[[ "$anonymous_status" == 403 ]]'
     );
     expect(
-      stepByName("Verify anonymous denial and authenticated health").run
-    ).toContain('[[ "$anonymous_status" == 403 ]]');
-  });
-
-  test("gates the release on the production baseline before building and promoting", () => {
-    const gateIndex = stepIndexOfName(
-      "Verify the production baseline before building"
+      stepIndexOfName("Verify zero-traffic candidate health")
+    ).toBeLessThan(stepIndexOfName("Migrate production database"));
+    expect(stepIndexOfName("Migrate production database")).toBeLessThan(
+      stepIndexOfName("Promote the staged Cloud Run release")
     );
-    const buildIndex = stepIndexOfName("Build staged production deployment");
-    const promoteIndex = stepIndexOfName("Promote production deployment");
-
-    expect(gateIndex).toBeGreaterThan(-1);
-    expect(gateIndex).toBeLessThan(buildIndex);
-    expect(buildIndex).toBeLessThan(promoteIndex);
   });
 
   test("typechecks the Workspace on the runner because the Vercel build only builds", () => {
@@ -124,7 +100,9 @@ describe("deploy-workspace-production workflow", () => {
       "Probe staged deployment auth readiness"
     );
     const cronsIndex = stepIndexOfName("Verify staged workspace crons");
-    const promoteIndex = stepIndexOfName("Promote production deployment");
+    const promoteIndex = stepIndexOfName(
+      "Promote the staged Vercel deployment"
+    );
 
     expect(probeIndex).toBeGreaterThan(migrationIndex);
     expect(probeIndex).toBeLessThan(promoteIndex);
@@ -134,7 +112,7 @@ describe("deploy-workspace-production workflow", () => {
 
   test("blocks promotion when the staged RPC probe fails", () => {
     const probe = stepByName("Probe staged deployment auth readiness");
-    const promote = stepByName("Promote production deployment");
+    const promote = stepByName("Promote the staged Vercel deployment");
     expect(probe.env?.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT).toBe(
       `\${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}`
     );
@@ -148,7 +126,7 @@ describe("deploy-workspace-production workflow", () => {
   test("exposes the protection secret only to the staged probe", () => {
     // The job-level env must not carry the bypass secret; only the staged
     // probe step receives it.
-    expect(Object.keys(deployJob.env ?? {})).not.toContain(
+    expect(Object.keys(cutover.env ?? {})).not.toContain(
       "VERCEL_AUTOMATION_BYPASS_SECRET"
     );
     const secretOutsideProbe = allSteps
@@ -159,127 +137,72 @@ describe("deploy-workspace-production workflow", () => {
     expect(secretOutsideProbe).toBe(false);
   });
 
-  test("persists the pre-request baseline before the promotion request", () => {
-    // The promote step persists the pre-request baseline as step outputs and
-    // the always() recovery step consumes them; both are asserted on the
-    // parsed workflow structure in job order.
-    const promoteStep = stepByName("Promote production deployment");
-    expect(promoteStep.id).toBe("promote");
-    const restoreStep = stepByName(
-      "Restore the pre-request production baseline"
+  test("runs both recovery steps inside the cutover job when the release was attempted and verification did not finish", () => {
+    expect(cutover.if).toContain("always()");
+    const promotion = stepByName("Promote the staged Cloud Run release");
+    const promoteScript = promotion.run ?? "";
+    expect(promoteScript.indexOf("possibly_started=true")).toBeGreaterThan(-1);
+    expect(promoteScript.indexOf("possibly_started=true")).toBeLessThan(
+      promoteScript.indexOf("release promote")
     );
-    const recoveryContract = `${restoreStep.if ?? ""}\n${restoreStep.run ?? ""}`;
-    expect(recoveryContract).toContain("steps.promote.outputs.baseline_url");
-    expect(recoveryContract).toContain("steps.promote.outputs.baseline_id");
-    expect(recoveryContract).toContain("steps.promote.outputs.promotion_state");
-    const promoteIndex = stepIndexOfName("Promote production deployment");
-    const restoreIndex = stepIndexOfName(
-      "Restore the pre-request production baseline"
+
+    const vercelRestore = stepByName(
+      "Restore and verify the recorded Vercel baseline"
     );
-    expect(promoteIndex).toBeGreaterThan(-1);
-    expect(promoteIndex).toBeLessThan(restoreIndex);
+    const gcpRestore = stepByName(
+      "Restore and verify the recorded Cloud Run baseline"
+    );
+    for (const restore of [vercelRestore, gcpRestore]) {
+      expect(cutover.steps).toContain(restore);
+      expect(restore.if).toContain("always()");
+      expect(restore.if).toContain("steps.verified.outcome != 'success'");
+      expect(restore["continue-on-error"]).toBeUndefined();
+      expect(restore["timeout-minutes"]).toBeGreaterThan(0);
+    }
+    expect(vercelRestore.if).toContain("promotion_state == 'possibly-started'");
+    expect(vercelRestore.if).toContain("promotion_state == 'recovery-needed'");
+    expect(vercelRestore.if).toContain("outputs.promoted == 'true'");
+    expect(vercelRestore.run).toContain("workspace-vercel-baseline.json");
+    expect(gcpRestore.if).toContain("outputs.possibly_started == 'true'");
+    expect(gcpRestore.run).toContain("workspace-gcp-baseline.json");
+    expect(gcpRestore.run).toContain("workspace-gcp-staged.json");
+
+    const recoveryError = stepByName(
+      "Report an unverified production rollback"
+    );
+    expect(recoveryError.if).toContain("steps.restore-vercel.outcome");
+    expect(recoveryError.if).toContain("steps.restore-gcp.outcome");
+    expect(recoveryError.run).toContain("recovery-needed");
   });
 
-  test("survives workflow cancellation at the job level so the always() finalizers are reached", () => {
-    // The deploy job itself carries the always() condition.
-    expect(deployJob.if).toContain("always()");
+  test("promotes Cloud Run, verifies both providers, and commits before IndexNow", () => {
+    const ordered = [
+      "Promote the staged Cloud Run release",
+      "Verify promoted Cloud Run health before Vercel cutover",
+      "Promote the staged Vercel deployment",
+      "Verify canonical Vercel smoke and cron convergence",
+      "Verify canonical Cloud Run health",
+      "Commit the verified production cutover",
+      "Restore and verify the recorded Vercel baseline",
+      "Restore and verify the recorded Cloud Run baseline",
+      "Submit published pages to IndexNow",
+    ];
+    const positions = ordered.map(stepIndexOfName);
+    expect(positions.every((index) => index >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    const indexNow = stepByName("Submit published pages to IndexNow");
+    expect(indexNow.if).toBe("steps.verified.outcome == 'success'");
+    expect(indexNow["continue-on-error"]).toBe(true);
+    expect(indexNow["timeout-minutes"]).toBeGreaterThan(0);
   });
 
-  test("runs an always() finalizer while promotion is possibly started but unresolved", () => {
-    const smokeIndex = stepIndexOfName(
-      "Verify canonical production smoke and cron convergence"
+  test("reserves time for both cutover finalizers", () => {
+    const boundedStepMinutes = (cutover.steps ?? []).reduce(
+      (total, step) => total + (step["timeout-minutes"] ?? 0),
+      0
     );
-    const restoreIndex = stepIndexOfName(
-      "Restore the pre-request production baseline"
-    );
-    const failIndex = stepIndexOfName("Fail the release after rollback");
-
-    expect(smokeIndex).toBeGreaterThan(-1);
-    expect(restoreIndex).toBeGreaterThan(smokeIndex);
-    expect(failIndex).toBeGreaterThan(restoreIndex);
-
-    const restoreIf = stepByName(
-      "Restore the pre-request production baseline"
-    ).if;
-    expect(restoreIf).toContain("always()");
-    expect(restoreIf).toContain(
-      "steps.promote.outputs.promotion_state == 'possibly-started'"
-    );
-    expect(restoreIf).toContain(
-      "steps.promote.outputs.promotion_state == 'recovery-needed'"
-    );
-    expect(restoreIf).toContain("steps.promote.outputs.promoted == 'true' &&");
-    expect(restoreIf).toContain("steps.canonical-smoke.outcome != 'success'");
-    expect(restoreIf).toContain("cancelled()");
-
-    const failStep = stepByName("Fail the release after rollback");
-    expect(failStep.if).toBe("always() && (failure() || cancelled())");
-  });
-
-  test("submits published pages to IndexNow only after a successful release, without gating it", () => {
-    const indexNowStep = stepByName("Submit published pages to IndexNow");
-
-    // Placed after the recovery steps, a failed or cancelled submission can
-    // neither trigger a rollback nor fail the release.
-    expect(stepIndexOfName("Submit published pages to IndexNow")).toBe(
-      stepNames.length - 1
-    );
-    expect(indexNowStep.if).toBe("steps.canonical-smoke.outcome == 'success'");
-    expect(indexNowStep["continue-on-error"]).toBe(true);
-    expect(indexNowStep["timeout-minutes"]).toBeGreaterThan(0);
-    expect(indexNowStep.run).toBe("bun scripts/submit-indexnow.ts");
-    expect(indexNowStep.env).toBeUndefined();
-  });
-
-  test("budgets the job timeout for setup, the promotion poll, and both recovery attempts", () => {
-    const jobTimeoutMinutes = Number(deployJob["timeout-minutes"]);
-    const pollDeadlineInitializer = topLevelConstInitializer(
-      releaseScript.ast,
-      "defaultPollDeadlineMilliseconds"
-    );
-    assert(pollDeadlineInitializer);
-    const pollBinary = nodesOf(pollDeadlineInitializer).find(
-      (node) => node.type === "BinaryExpression"
-    );
-    expect(pollBinary).toBeDefined();
-    const pollOperands =
-      pollBinary?.type === "BinaryExpression"
-        ? [pollBinary.left, pollBinary.right]
-        : [];
-    expect(pollBinary?.type === "BinaryExpression" && pollBinary.operator).toBe(
-      "*"
-    );
-    const pollFactors = pollOperands.flatMap((operand) =>
-      operand.type === "Literal" && isNumber(operand.value)
-        ? [operand.value]
-        : []
-    );
-    expect(pollFactors).toContain(60_000);
-    const pollDeadlineMinutes = pollFactors.find((factor) => factor !== 60_000);
-    expect(pollDeadlineMinutes).toBeGreaterThan(0);
-    // Each rollback runs under an explicit CLI timeout spelled in the
-    // rollback command template.
-    const rollbackCommand = scriptTexts().find(
-      (text) => text.includes("rollback ") && text.includes("--timeout ")
-    );
-    expect(rollbackCommand).toBeDefined();
-    const rollbackTimeoutMinutes = Number(
-      rollbackCommand?.match(/--timeout (\d+)m/)?.[1]
-    );
-    expect(rollbackTimeoutMinutes).toBeGreaterThan(0);
-
-    // Worst case after the promotion request: the bounded promotion poll,
-    // then the in-script rollback plus its verification, then the always()
-    // finalizer rollback plus its verification — each rollback bounded by
-    // the CLI timeout and each verification by the poll deadline.
-    const recoveryWorstCaseMinutes =
-      2 * pollDeadlineMinutes +
-      2 * (rollbackTimeoutMinutes + pollDeadlineMinutes);
-    // Checkout, dependency install, build, migration, and probes keep their
-    // own bounded headroom inside the job budget.
-    const setupAndBuildHeadroomMinutes = 25;
-    expect(jobTimeoutMinutes).toBeGreaterThanOrEqual(
-      recoveryWorstCaseMinutes + setupAndBuildHeadroomMinutes
+    expect(Number(cutover["timeout-minutes"])).toBeGreaterThan(
+      boundedStepMinutes
     );
   });
 
@@ -292,8 +215,9 @@ describe("deploy-workspace-production workflow", () => {
   test("exposes the Neon API key only to the production migration", () => {
     // Dependency install and the Next build run third-party code, so the
     // database-admin credential stays scoped to the one step that uses it.
-    assert(deployJob?.env);
-    expect(Object.keys(deployJob.env)).not.toContain("NEON_API_KEY");
+    for (const job of Object.values(doc.jobs)) {
+      expect(Object.keys(job.env ?? {})).not.toContain("NEON_API_KEY");
+    }
     const keyOutsideMigration = allSteps
       .filter((step) => step.name !== "Migrate production database")
       .some((step) => JSON.stringify(step.env ?? {}).includes("NEON_API_KEY"));

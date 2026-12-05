@@ -24,7 +24,8 @@ Init ==
 Prepare ==
   /\ phase = "prepare"
   /\ phase' = "migrate"
-  /\ live' = IF Fault = "earlyTraffic" THEN [live EXCEPT ![VC] = "candidate"] ELSE live
+  /\ live' = IF Fault = "earlyTraffic" /\ mode # "disabled"
+             THEN [live EXCEPT ![GCP] = "candidate"] ELSE live
   /\ UNCHANGED <<mode, migrated, staged, attempted, healthy, checked, restoreFailed>>
 
 Migrate ==
@@ -69,12 +70,14 @@ Smoke ==
 \* Record either outcome as attempted so recovery examines that side.
 Fail ==
   /\ phase \in {"prepare", "migrate", "stageVercel", "promoteGCP", "checkGCP", "promoteVercel", "smoke"}
-  /\ phase' = IF Fault = "silentFailure" /\ attempted # {} THEN "restored" ELSE "recover"
+  /\ phase' = "recover"
   /\ LET side == IF phase = "promoteGCP" THEN GCP ELSE VC IN
        IF phase \in {"promoteGCP", "promoteVercel"}
        THEN /\ attempted' = attempted \cup {side}
             /\ live' \in {live, [live EXCEPT ![side] = "candidate"]}
-       ELSE UNCHANGED <<attempted, live>>
+       ELSE /\ attempted' = IF Fault = "silentFailure" /\ phase = "smoke"
+                            THEN attempted \ {GCP} ELSE attempted
+            /\ UNCHANGED live
   /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
 
 \* Each pending side gets its own restore outcome, even after another fails.

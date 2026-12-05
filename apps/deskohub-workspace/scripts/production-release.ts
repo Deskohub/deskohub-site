@@ -425,7 +425,11 @@ export const emitRollbackTarget = async (): Promise<void> => {
     process.env.VERCEL_ORG_ID
   );
   process.stdout.write(`::add-mask::${target.url}\n`);
-  await appendFile(requireEnv("GITHUB_OUTPUT"), `previous_url=${target.url}\n`);
+  if (target.id) process.stdout.write(`::add-mask::${target.id}\n`);
+  await appendFile(
+    requireEnv("GITHUB_OUTPUT"),
+    `previous_url=${target.url}\nbaseline_id=${target.id ?? ""}\n`
+  );
 };
 
 const resolveStagedDeployment = async (
@@ -758,6 +762,7 @@ export type PromotionInput = {
   readonly token: string;
   readonly projectId: string;
   readonly teamId: string | undefined;
+  readonly recordedBaseline?: ProductionRollbackTarget | undefined;
 } & PollingOptions;
 
 export type PromotionDependencies = PollingDependencies & {
@@ -809,12 +814,24 @@ export const promoteStagedDeployment = async (
     input.projectId,
     input.teamId
   );
+  if (
+    input.recordedBaseline &&
+    !aliasServesDeployment(baseline, input.recordedBaseline)
+  ) {
+    throw new Error(
+      "The canonical Vercel deployment changed after the rollback baseline was recorded"
+    );
+  }
+  const rollbackTarget = input.recordedBaseline ?? {
+    id: baseline.deploymentId,
+    url: baseline.deploymentUrl,
+  };
   process.stdout.write(`::add-mask::${baseline.deploymentUrl}\n`);
   if (baseline.deploymentId) {
     process.stdout.write(`::add-mask::${baseline.deploymentId}\n`);
   }
   await persist(
-    `baseline_url=${baseline.deploymentUrl}\nbaseline_id=${baseline.deploymentId ?? ""}\n`
+    `baseline_url=${rollbackTarget.url}\nbaseline_id=${rollbackTarget.id ?? ""}\n`
   );
 
   let pollingFailure: unknown;
@@ -858,9 +875,9 @@ export const promoteStagedDeployment = async (
   const recovery =
     dependencies.rollback ?? (async (url: string) => rollbackToDeployment(url));
   try {
-    await recovery(baseline.deploymentUrl);
+    await recovery(rollbackTarget.url);
     const verified = await waitForProductionAliases(
-      { id: baseline.deploymentId, url: baseline.deploymentUrl },
+      rollbackTarget,
       input,
       dependencies
     );
@@ -946,11 +963,18 @@ const run = async () => {
       return;
     }
     case "promote": {
+      const baselineUrl = readOptionValue("--baseline-url");
       await promoteStagedDeployment({
         stagedUrl: readUrlOption(),
         token: vercelToken,
         projectId,
         teamId,
+        recordedBaseline: baselineUrl
+          ? {
+              url: baselineUrl,
+              id: readOptionValue("--baseline-id") ?? null,
+            }
+          : undefined,
       });
       return;
     }
