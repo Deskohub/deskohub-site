@@ -1003,11 +1003,23 @@ jobs:
       - name: Verify the immutable nightly preview
         if: needs.resolve-target.outputs.nightly == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           WORKSPACE_E2E_VERCEL_TOKEN: ${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}
           WORKSPACE_E2E_VERCEL_PROJECT: ${{ vars.WORKSPACE_E2E_VERCEL_PROJECT }}
           PREVIEW_BRANCH: ${{ needs.resolve-target.outputs.head_ref }}
         run: |
           set -euo pipefail
+          # A queued or retried run can resolve its target before the nightly
+          # branch moves. Recheck under the database lease before migrating.
+          branch_sha="$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            "repos/$GITHUB_REPOSITORY/git/ref/heads/$PREVIEW_BRANCH" \
+            --jq '.object.sha')"
+          if [[ "$branch_sha" != "$TARGET_SHA" ]]; then
+            echo "The nightly branch moved while this run waited for the preview database lease" >&2
+            exit 1
+          fi
+
           # The preview database is chosen by branch name, and a commit of
           # main could be built on another branch too. Before any browser
           # action, a nightly run proves Vercel built its target from the

@@ -689,8 +689,21 @@ describe("workspace E2E workflow", () => {
   });
 
   test("fences nightly workers and checks pending work under the preview lease", () => {
+    const verifyName = "Verify the immutable nightly preview";
     const preflightName = "Fence previous nightly workers before migration";
     const fenceName = "Fence nightly workers before releasing the database";
+    expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
+      stepNames.indexOf(verifyName)
+    );
+    expect(stepNames.indexOf(verifyName)).toBeLessThan(
+      stepNames.indexOf("Resolve Neon branch backing the preview")
+    );
+    expect(stepByName(verifyName).run).toContain(
+      'git/ref/heads/$PREVIEW_BRANCH"'
+    );
+    expect(stepByName(verifyName).run).toContain(
+      '[[ "$branch_sha" != "$TARGET_SHA" ]]'
+    );
     expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
       stepNames.indexOf(preflightName)
     );
