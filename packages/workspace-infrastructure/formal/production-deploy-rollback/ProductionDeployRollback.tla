@@ -66,15 +66,20 @@ Smoke ==
   /\ checked' = (Fault # "skipSmoke")
   /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, restoreFailed>>
 
-\* A reported failure, timeout or cancellation can leave a promotion applied.
-\* Record either outcome as attempted so recovery examines that side.
+\* An interrupted mutation may apply before the caller knows its result.
+\* Cloud Run applies its API and workers separately, so a failed apply can
+\* also leave only some workloads on the candidate.
 Fail ==
   /\ phase \in {"prepare", "migrate", "stageVercel", "promoteGCP", "checkGCP", "promoteVercel", "smoke"}
   /\ phase' = "recover"
   /\ LET side == IF phase = "promoteGCP" THEN GCP ELSE VC IN
        IF phase \in {"promoteGCP", "promoteVercel"}
        THEN /\ attempted' = attempted \cup {side}
-            /\ live' \in {live, [live EXCEPT ![side] = "candidate"]}
+            /\ live' \in
+                 IF side = GCP
+                 THEN {live, [live EXCEPT ![GCP] = "candidate"],
+                             [live EXCEPT ![GCP] = "partial"]}
+                 ELSE {live, [live EXCEPT ![VC] = "candidate"]}
        ELSE /\ attempted' = IF Fault = "silentFailure" /\ phase = "smoke"
                             THEN attempted \ {GCP} ELSE attempted
             /\ UNCHANGED live
@@ -108,14 +113,14 @@ Next == Prepare \/ Migrate \/ ProbeStagedVercel \/ PromoteGCP \/ CheckGCP
         \/ PromoteVercel \/ Smoke \/ Fail \/ Restore \/ ReportRecovery \/ Done
 
 NoPreMigrationLiveTraffic ==
-  ~migrated => \A side \in Sides: live[side] # "candidate"
+  ~migrated => \A side \in Sides: live[side] = Baseline(side)
 
 NoSilentBrokenOrSplitTerminalState ==
   /\ phase = "released" => \A side \in Sides: live[side] = "candidate"
   /\ phase = "restored" =>
        /\ restoreFailed = {}
        /\ attempted = {}
-       /\ \A side \in Sides: live[side] # "candidate"
+       /\ \A side \in Sides: live[side] \notin {"candidate", "partial"}
   /\ phase = "recoveryNeeded" => attempted = {} /\ restoreFailed # {}
 
 NoPromotedUntestedRelease ==
@@ -125,6 +130,8 @@ NoPromotedUntestedRelease ==
 
 RollbackTargetsRecordedBaseline ==
   \A side \in Sides:
-    /\ live[side] \in {Baseline(side), "candidate"}
+    /\ live[side] \in
+         (IF side = GCP THEN {Baseline(side), "candidate", "partial"}
+          ELSE {Baseline(side), "candidate"})
     /\ (phase = "restored") => live[side] = Baseline(side)
 ====

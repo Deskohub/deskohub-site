@@ -308,7 +308,13 @@ jobs:
           baseline="$RUNNER_TEMP/workspace-gcp-baseline.json"
           bun run --silent release stage --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST" \
             --expected-generation "$(jq -er .generation "$baseline")" > "$RUNNER_TEMP/workspace-gcp-staged.json"
-          candidate_url="$(jq -er '.candidateUrl // ""' "$RUNNER_TEMP/workspace-gcp-staged.json")"
+          staged="$RUNNER_TEMP/workspace-gcp-staged.json"
+          if jq -e 'has("active") and .active == null' "$baseline" > /dev/null; then
+            jq -e 'has("candidateUrl") and .candidateUrl == null' "$staged" > /dev/null
+            candidate_url=""
+          else
+            candidate_url="$(jq -er '.candidateUrl | select(type == "string" and startswith("https://"))' "$staged")"
+          fi
           echo "candidate_url=$candidate_url" >> "$GITHUB_OUTPUT"
 
       - name: Mint a health check token for Cloud Run
@@ -403,7 +409,7 @@ jobs:
     if: always() && needs.migrate-and-verify.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 110
-    environment: workspace-gcp-production
+    environment: ${{ vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true' && 'workspace-gcp-production' || 'Production – deskohub-workspace-site' }}
     permissions: *gcp-permissions
     env: *gcp-env
     steps:
@@ -446,7 +452,7 @@ jobs:
 
       - name: Promote the staged Cloud Run release
         id: promote-gcp
-        if: vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true'
+        if: success() && !cancelled() && vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true'
         timeout-minutes: 12
         working-directory: packages/workspace-infrastructure
         env:
@@ -477,6 +483,7 @@ jobs:
 
       - name: Promote the staged Vercel deployment
         id: promote-vercel
+        if: success() && !cancelled()
         timeout-minutes: 15
         working-directory: apps/deskohub-workspace
         env: *vercel-env

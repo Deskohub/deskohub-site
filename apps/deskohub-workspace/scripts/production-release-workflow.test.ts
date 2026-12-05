@@ -61,6 +61,12 @@ describe("deploy-workspace-production workflow", () => {
     expect(stepByName("Verify zero-traffic candidate health").run).toContain(
       '[[ "$anonymous_status" == 403 ]]'
     );
+    expect(stepByName("Stage the immutable Cloud Run release").run).toContain(
+      'has("active") and .active == null'
+    );
+    expect(stepByName("Verify zero-traffic candidate health").if).toBe(
+      "steps.stage.outputs.candidate_url != ''"
+    );
     expect(
       stepIndexOfName("Verify zero-traffic candidate health")
     ).toBeLessThan(stepIndexOfName("Migrate production database"));
@@ -117,7 +123,7 @@ describe("deploy-workspace-production workflow", () => {
       `\${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}`
     );
     expect(probe["continue-on-error"]).toBeUndefined();
-    expect(promote.if).toBeUndefined();
+    expect(promote.if).toBe("success() && !cancelled()");
     expect(stepIndexOfName(probe.name ?? "")).toBeLessThan(
       stepIndexOfName(promote.name ?? "")
     );
@@ -164,6 +170,7 @@ describe("deploy-workspace-production workflow", () => {
     expect(vercelRestore.if).toContain("outputs.promoted == 'true'");
     expect(vercelRestore.run).toContain("workspace-vercel-baseline.json");
     expect(gcpRestore.if).toContain("outputs.possibly_started == 'true'");
+    expect(gcpRestore.if).not.toContain("restore-vercel");
     expect(gcpRestore.run).toContain("workspace-gcp-baseline.json");
     expect(gcpRestore.run).toContain("workspace-gcp-staged.json");
 
@@ -190,6 +197,9 @@ describe("deploy-workspace-production workflow", () => {
     const positions = ordered.map(stepIndexOfName);
     expect(positions.every((index) => index >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    const commit = stepByName("Commit the verified production cutover");
+    expect(commit.if).toContain("steps.smoke-vercel.outcome == 'success'");
+    expect(commit.if).toContain("steps.smoke-gcp.outcome == 'success'");
     const indexNow = stepByName("Submit published pages to IndexNow");
     expect(indexNow.if).toBe("steps.verified.outcome == 'success'");
     expect(indexNow["continue-on-error"]).toBe(true);

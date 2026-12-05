@@ -778,11 +778,10 @@ const persistReleaseOutput = async (output: string) => {
  * Promotes the staged production deployment so the outcome can never leave a
  * possibly promoted untested release behind:
  *
- * 1. The canonical alias is resolved immediately before the request; that
- *    authoritative baseline's url and deployment id, plus a "promotion
- *    possibly started" state, are persisted through GITHUB_OUTPUT before any
- *    side effect, so the workflow finalizer can always recover, even after
- *    a crash.
+ * 1. Resolve the canonical alias immediately before the request and verify
+ *    the recorded baseline when supplied. Persist the rollback identity and
+ *    "possibly started" state through GITHUB_OUTPUT before sending the
+ *    promotion request so the workflow finalizer can recover.
  * 2. The promotion request goes through the primary Vercel API, which
  *    classifies it without waiting: a 4xx answer is a definitive rejection
  *    before any change, while acceptance or an ambiguous failure may still
@@ -903,7 +902,7 @@ export const promoteStagedDeployment = async (
 const usage = (message?: string): never => {
   if (message) process.stderr.write(`${message}\n`);
   process.stderr.write(
-    "Usage: production-release.ts <resolve-previous|probe|verify-staged-crons|verify-canonical|promote|rollback> [--url <url>] [--id <id>]\n"
+    "Usage: production-release.ts <resolve-previous|probe|verify-staged-crons|verify-canonical|promote|rollback> [--url <url>] [--id <id>] [--baseline-url <url>] [--baseline-id <id>]\n"
   );
   process.exit(1);
 };
