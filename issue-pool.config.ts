@@ -12,6 +12,36 @@ import { isWorkspaceE2EDiagnosticCode } from "./apps/deskohub-workspace/e2e/erro
 const annotationPattern =
   /^case=(?<caseId>[a-z][a-z0-9-]{0,95})(?:,step=(?<stepId>[a-z][a-z0-9-]{0,95}))?(?:,diagnostic_code=(?<diagnosticCode>[a-z][a-z0-9_]{0,127}))?,outcome=(?<outcome>failed|timed_out),failure_kind=(?<failureKind>error|defect|timeout)$/;
 
+export function parseAnnotation({ message }: { message: string }) {
+  const match = annotationPattern.exec(message);
+  if (match?.[0] !== message) return null;
+  const { caseId, stepId, outcome, failureKind, diagnosticCode } =
+    match.groups ?? {};
+  if (
+    !caseId ||
+    caseId === "invalid" ||
+    stepId === "invalid" ||
+    (outcome === "timed_out") !== (failureKind === "timeout") ||
+    (diagnosticCode === undefined && (failureKind !== "timeout" || !stepId)) ||
+    (diagnosticCode !== undefined &&
+      !isWorkspaceE2EDiagnosticCode(diagnosticCode))
+  ) {
+    return null;
+  }
+  const key = createHash("sha256").update(match[0]).digest("hex");
+  return {
+    key: `nightly:case:${key}`,
+    title: `Nightly E2E: ${caseId}${stepId ? ` / ${stepId}` : ""}`,
+    evidence: [
+      `- Case: \`${caseId}\``,
+      ...(stepId ? [`- Step: \`${stepId}\``] : []),
+      `- Outcome: \`${outcome}\``,
+      `- Failure kind: \`${failureKind}\``,
+      ...(diagnosticCode ? [`- Diagnostic code: \`${diagnosticCode}\``] : []),
+    ].join("\n"),
+  };
+}
+
 const nudgeDispatcher =
   "Before your final reply in every turn, run `systemd-run --user --on-active=60 systemctl --user start deskohub-issue-pool.service` so the dispatcher reads this thread right after you finish instead of waiting for the next scheduled pass.";
 
@@ -50,38 +80,7 @@ export default definePool({
           marker: `<!-- issue-pool-nightly-run:${runUrl} -->`,
           body: `- Failed nightly run: ${runUrl}`,
         }),
-        parseAnnotation: ({ message }) => {
-          const match = annotationPattern.exec(message);
-          if (match?.[0] !== message) return null;
-          const { caseId, stepId, outcome, failureKind, diagnosticCode } =
-            match.groups ?? {};
-          if (
-            !caseId ||
-            caseId === "invalid" ||
-            stepId === "invalid" ||
-            (outcome === "timed_out") !== (failureKind === "timeout") ||
-            (diagnosticCode === undefined &&
-              (failureKind !== "timeout" || !stepId)) ||
-            (diagnosticCode !== undefined &&
-              !isWorkspaceE2EDiagnosticCode(diagnosticCode))
-          ) {
-            return null;
-          }
-          const key = createHash("sha256").update(match[0]).digest("hex");
-          return {
-            key: `nightly:case:${key}`,
-            title: `Nightly E2E: ${caseId}${stepId ? ` / ${stepId}` : ""}`,
-            evidence: [
-              `- Case: \`${caseId}\``,
-              ...(stepId ? [`- Step: \`${stepId}\``] : []),
-              `- Outcome: \`${outcome}\``,
-              `- Failure kind: \`${failureKind}\``,
-              ...(diagnosticCode
-                ? [`- Diagnostic code: \`${diagnosticCode}\``]
-                : []),
-            ].join("\n"),
-          };
-        },
+        parseAnnotation,
       }),
     ],
   },

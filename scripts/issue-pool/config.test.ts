@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { approvalTokens, renderSystemdUnits } from "issue-pool-dispatcher";
-import config from "../../issue-pool.config";
+import config, { parseAnnotation } from "../../issue-pool.config";
 
 describe("Deskohub issue-pool config", () => {
   const repo = {
@@ -57,5 +57,34 @@ describe("Deskohub issue-pool config", () => {
       "StateDirectory=deskohub-issue-pool"
     );
     expect(units.serviceContent).toContain("%h/.npm-global/bin");
+  });
+});
+
+describe("Nightly E2E annotations", () => {
+  test("accepts a known workspace diagnostic code", () => {
+    const parsed = parseAnnotation({
+      message:
+        "case=hosted-payment,step=webhook,diagnostic_code=nexi_webhook_parse_failed,outcome=failed,failure_kind=error",
+    });
+    expect(parsed?.title).toBe("Nightly E2E: hosted-payment / webhook");
+    expect(parsed?.evidence).toContain("nexi_webhook_parse_failed");
+  });
+
+  test("rejects an unknown diagnostic code", () => {
+    expect(
+      parseAnnotation({
+        message:
+          "case=hosted-payment,step=webhook,diagnostic_code=unknown_code,outcome=failed,failure_kind=error",
+      })
+    ).toBeNull();
+  });
+
+  test("accepts a step timeout without a diagnostic code", () => {
+    const parsed = parseAnnotation({
+      message:
+        "case=hosted-payment,step=webhook,outcome=timed_out,failure_kind=timeout",
+    });
+    expect(parsed?.title).toBe("Nightly E2E: hosted-payment / webhook");
+    expect(parsed?.evidence).toContain("- Failure kind: `timeout`");
   });
 });
