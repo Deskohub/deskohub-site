@@ -1,6 +1,6 @@
 /**
  * The Workspace queue topics and the worker route that consumes each one.
- * A Cloud Tasks queue carries its topic's name as its queue ID.
+ * Cloud Tasks uses the topic name as the default queue ID.
  */
 export const vercelQueueTopics = {
   "workspace-email-campaign-send": "/api/queues/workspace/email-campaign-send",
