@@ -91,11 +91,21 @@ export const nightlyWorkerPlan = (env: NodeJS.ProcessEnv) => {
     throw new Error("Nightly runtime and invoker identities must be distinct");
   }
   const version = (key: string) => checked(key, env[key], versionPattern);
+  const publicOrigin = checked(
+    "NIGHTLY_PUBLIC_ORIGIN",
+    env.NIGHTLY_PUBLIC_ORIGIN,
+    /^https:\/\/deskohub-workspace-site-[a-z0-9-]+\.vercel\.app$/
+  );
   const secrets = [
     {
       variable: "DATABASE_URL",
       name: "workspace-nightly-database",
       version: version("NIGHTLY_DATABASE_VERSION"),
+    },
+    {
+      variable: "BETTER_AUTH_SECRETS",
+      name: "workspace-nightly-signing",
+      version: version("NIGHTLY_SIGNING_VERSION"),
     },
     ...dotyposFields.map((field) => ({
       variable: `DOTYPOS_${field}`,
@@ -112,6 +122,7 @@ export const nightlyWorkerPlan = (env: NodeJS.ProcessEnv) => {
   const generation = createHash("sha256")
     .update(
       JSON.stringify([
+        publicOrigin,
         commit,
         image,
         secrets,
@@ -133,6 +144,7 @@ export const nightlyWorkerPlan = (env: NodeJS.ProcessEnv) => {
     tag,
     image,
     commit,
+    publicOrigin,
     queueId,
     secrets,
     schedulerOrigin,
@@ -254,7 +266,7 @@ const gcloud: Gcloud = (args) => {
   };
 };
 
-export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
+const nightlyGcloud = (run: Gcloud) => {
   const scoped = (args: string[], locationFlag: string) =>
     run([
       ...args,
@@ -269,27 +281,30 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
     return result.stdout;
   };
 
+  return { scoped, requireSuccess };
+};
+
+const nightlyQueueState = (run: Gcloud) => {
+  const { scoped, requireSuccess } = nightlyGcloud(run);
   const queue = scoped(
     ["tasks", "queues", "describe", queueId, "--format=json"],
     "location"
   );
   if (queue.exitCode !== 0 && queue.stderr.includes("NOT_FOUND")) {
-    requireSuccess(
-      scoped(
-        ["tasks", "queues", "create", queueId, "--max-retry-duration=604800s"],
-        "location"
-      ),
-      "create nightly queue"
-    );
-  } else {
-    const queueConfig = JSON.parse(requireSuccess(queue, "read nightly queue"));
-    if (queueConfig.httpTarget || queueConfig.state !== "RUNNING") {
-      throw new Error(
-        "Nightly queue must be running and use the per-task HTTP target"
-      );
-    }
+    return "absent";
   }
+  const queueConfig = JSON.parse(requireSuccess(queue, "read nightly queue"));
+  if (queueConfig.httpTarget || queueConfig.state !== "RUNNING") {
+    throw new Error(
+      "Nightly queue must be running and use the per-task HTTP target"
+    );
+  }
+  return "ready";
+};
 
+export const checkNightlyQueue = (run: Gcloud = gcloud) => {
+  if (nightlyQueueState(run) === "absent") return;
+  const { scoped, requireSuccess } = nightlyGcloud(run);
   if (
     requireSuccess(
       scoped(
@@ -307,9 +322,34 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
   ) {
     throw new Error("The previous nightly generation still has queued work");
   }
+};
+
+const purgeNightlyQueue = (run: Gcloud = gcloud) => {
+  if (nightlyQueueState(run) === "absent") return;
+  const { scoped, requireSuccess } = nightlyGcloud(run);
+  requireSuccess(
+    scoped(["tasks", "queues", "purge", queueId], "location"),
+    "purge retired nightly automation tasks"
+  );
+};
+
+export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
+  const { scoped, requireSuccess } = nightlyGcloud(run);
+  if (nightlyQueueState(run) === "absent") {
+    requireSuccess(
+      scoped(
+        ["tasks", "queues", "create", queueId, "--max-retry-duration=604800s"],
+        "location"
+      ),
+      "create nightly queue"
+    );
+  } else {
+    checkNightlyQueue(run);
+  }
 
   const sharedEnvironment = {
     WORKSPACE_DEPLOYMENT_STAGE: "preview",
+    WORKSPACE_PUBLIC_ORIGIN: plan.publicOrigin,
     WORKSPACE_TASKS_PROJECT_ID: project,
     WORKSPACE_TASKS_LOCATION: region,
     WORKSPACE_TASKS_AUDIENCE: plan.tasksOrigin,
@@ -461,16 +501,32 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
 if (import.meta.main) {
   try {
     const [mode, extra] = Bun.argv.slice(2);
-    if (extra || (mode !== "plan" && mode !== "deploy")) {
-      throw new Error("Usage: bun nightly-workers.ts plan|deploy");
+    if (
+      extra ||
+      (mode !== "plan" &&
+        mode !== "deploy" &&
+        mode !== "check-queue" &&
+        mode !== "purge-queue")
+    ) {
+      throw new Error(
+        "Usage: bun nightly-workers.ts plan|deploy|check-queue|purge-queue"
+      );
+    }
+    if (mode !== "plan" && process.env.NIGHTLY_DATABASE_LEASE_HELD !== "true") {
+      throw new Error(
+        "Hold the synthetic preview database lease before managing nightly workers"
+      );
+    }
+    if (mode === "check-queue") {
+      checkNightlyQueue();
+      process.exit(0);
+    }
+    if (mode === "purge-queue") {
+      purgeNightlyQueue();
+      process.exit(0);
     }
     const plan = nightlyWorkerPlan(process.env);
     if (mode === "deploy") {
-      if (process.env.NIGHTLY_DATABASE_LEASE_HELD !== "true") {
-        throw new Error(
-          "Hold the synthetic preview database lease before deployment"
-        );
-      }
       deployNightlyWorkers(plan);
     }
     process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);

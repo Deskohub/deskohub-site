@@ -1,10 +1,17 @@
 import { expect, test } from "bun:test";
-import { deployNightlyWorkers, nightlyWorkerPlan } from "./nightly-workers";
+import {
+  checkNightlyQueue,
+  deployNightlyWorkers,
+  nightlyWorkerPlan,
+} from "./nightly-workers";
 
 const inputs = {
   NIGHTLY_COMMIT_SHA: "a".repeat(40),
   NIGHTLY_IMAGE_DIGEST: `sha256:${"b".repeat(64)}`,
   NIGHTLY_DATABASE_VERSION: "23",
+  NIGHTLY_SIGNING_VERSION: "2",
+  NIGHTLY_PUBLIC_ORIGIN: "https://deskohub-workspace-site-synthetic.vercel.app",
+
   PREVIEW_DOTYPOS_API_URL_VERSION: "1",
   PREVIEW_DOTYPOS_BRANCH_ID_VERSION: "1",
   PREVIEW_DOTYPOS_CLIENT_ID_VERSION: "1",
@@ -24,6 +31,7 @@ test("a new leased database version yields a new tagged task destination", () =>
     ...inputs,
     NIGHTLY_DATABASE_VERSION: "24",
   });
+  expect(plan.publicOrigin).toBe(inputs.NIGHTLY_PUBLIC_ORIGIN);
   expect(plan.tag).toMatch(/^g-[0-9a-f]{16}$/);
   expect(rebound.tasksTaggedOrigin).not.toBe(plan.tasksTaggedOrigin);
   expect(rebound.schedulerOrigin).toBe(plan.schedulerOrigin);
@@ -212,4 +220,12 @@ test("refuses to roll over a generation with outstanding tasks", () => {
     )
   ).toThrow("still has queued work");
   expect(calls.some((args) => args[1] === "deploy")).toBe(false);
+  expect(() =>
+    checkNightlyQueue(
+      fixtureGcloud(plan, [], {
+        queue: { state: "RUNNING" },
+        pendingTask: true,
+      })
+    )
+  ).toThrow("still has queued work");
 });

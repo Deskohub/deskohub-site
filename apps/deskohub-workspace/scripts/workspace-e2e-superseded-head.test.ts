@@ -446,7 +446,9 @@ describe("Workspace E2E runs sharing a preview database", () => {
     expect(leaseIndex).toBeLessThan(testStepIndex("Migrate preview database"));
     // The release runs after a cancellation too, and after every step that
     // touches the database.
-    expect(releaseStep?.if).toBe("always() && steps.lease.outputs.shard != ''");
+    expect(releaseStep?.if).toContain(
+      "always() && steps.lease.outputs.shard != ''"
+    );
     expect(testJob?.steps?.at(-1)).toBe(releaseStep);
   });
 

@@ -654,7 +654,7 @@ describe("workspace E2E workflow", () => {
           "cancel-in-progress": false,
         });
         expect(job.if).toContain("github.ref_protected");
-        expect(job.if).toContain("outputs.nightly_cases == 'true'");
+        expect(job.if).toContain("outputs.nightly == 'true'");
         expect(job.steps).toEqual(testJob.steps);
         expect(job.environment).toBe("workspace-nightly-e2e");
         continue;
@@ -686,6 +686,30 @@ describe("workspace E2E workflow", () => {
     expect(coordinatorCheckoutIndex).toBeLessThan(leaseIndex);
     expect(leaseIndex).toBeLessThan(runIndex);
     expect(runIndex).toBeLessThan(releaseIndex);
+  });
+
+  test("fences nightly workers and checks pending work under the preview lease", () => {
+    const preflightName = "Fence previous nightly workers before migration";
+    const fenceName = "Fence nightly workers before releasing the database";
+    expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
+      stepNames.indexOf(preflightName)
+    );
+    expect(stepNames.indexOf(preflightName)).toBeLessThan(
+      stepNames.indexOf("Migrate preview database")
+    );
+    expect(stepByName(preflightName).run).toContain(
+      "nightly-workers.ts check-queue"
+    );
+    expect(stepNames.indexOf("Run checkout E2E")).toBeLessThan(
+      stepNames.indexOf(fenceName)
+    );
+    expect(stepNames.indexOf(fenceName)).toBeLessThan(
+      stepNames.indexOf("Release date shard")
+    );
+    expect(stepByName(fenceName).if).toContain("always()");
+    expect(stepByName("Release date shard").if).toContain(
+      "steps.fence-nightly-workers.outcome == 'success'"
+    );
   });
 
   test("passes allocated shard and provider coordination through Turborepo", () => {
@@ -916,15 +940,31 @@ describe("workspace E2E workflow", () => {
   test("scopes the preview signing secrets to validation and checkout", () => {
     const checkout = stepByName("Run checkout E2E");
     const validation = stepByName("Validate the backend preview signer");
-    expect(
-      JSON.stringify(testJob).split("WORKSPACE_E2E_BETTER_AUTH_SECRETS")
-        .length - 1
-    ).toBe(2);
-    expect(
-      JSON.stringify(testJob).split(
-        "WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS"
-      ).length - 1
-    ).toBe(2);
+    const stepsGrantingSignerAccess = Object.entries(doc.jobs).flatMap(
+      ([job, config]) =>
+        (config.steps ?? []).flatMap((step) =>
+          /WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/.test(
+            JSON.stringify(step)
+          )
+            ? [[job, step.name]]
+            : []
+        )
+    );
+    expect(stepsGrantingSignerAccess).toEqual([
+      ["test-e2e", validation.name],
+      ["test-e2e", checkout.name],
+      ["test-nightly-e2e", validation.name],
+      ["test-nightly-e2e", checkout.name],
+    ]);
+    const workflowWithoutSteps = Object.fromEntries(
+      Object.entries(doc.jobs).map(([job, config]) => [
+        job,
+        { ...config, steps: undefined },
+      ])
+    );
+    expect(JSON.stringify(workflowWithoutSteps)).not.toMatch(
+      /WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/
+    );
     expect(testJob?.steps).toContain(checkout);
     expect(testJob?.steps).toContain(validation);
     expect(testJob).toHaveProperty("environment", "workspace-checkout-e2e");
