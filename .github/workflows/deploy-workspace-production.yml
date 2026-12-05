@@ -488,16 +488,11 @@ jobs:
           set -euo pipefail
           staged="$RUNNER_TEMP/workspace-gcp-staged.json"
           baseline="$RUNNER_TEMP/workspace-gcp-baseline.json"
-          jq -en --slurpfile baseline "$baseline" --slurpfile staged "$staged" '
-            ($baseline[0] | .generation | numbers) as $generation |
-            ($baseline[0] | has("active") and
-              (.active == null or (.active.releaseId and .active.revision and .active.imageDigest))) and
-            ($staged[0] | .generation == ($generation + 1) and (.releaseId | startswith("r")))
-          ' > /dev/null
           release_id="$(jq -er .releaseId "$staged")"
           generation="$(jq -er .generation "$staged")"
           WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
           export WORKSPACE_STACK_CONFIG
+          bun run release verify-cutover-evidence --baseline "$baseline" --staged "$staged"
           echo "possibly_started=true" >> "$GITHUB_OUTPUT"
           bun run release promote --expected-generation "$generation" --release-id "$release_id"
 

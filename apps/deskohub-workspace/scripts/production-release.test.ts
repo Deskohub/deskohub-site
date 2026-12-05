@@ -18,6 +18,7 @@ import {
   resolveCanonicalAlias,
   resolveProductionRollbackTarget,
   verifyCanonicalAliasServes,
+  verifyCutoverInputs,
 } from "./production-release";
 import { runCommand } from "./shared/command";
 
@@ -840,6 +841,77 @@ describe("workspace production release checks", () => {
 
     expect(rollback).not.toHaveBeenCalled();
     expect(environment.persisted).toContain("promotion_state=rejected\n");
+  });
+
+  test("rejects a rollback URL that resolves to a different deployment ID", async () => {
+    const wrongUrl = "https://workspace-wrong.vercel.app";
+    mockGlobalFetch(() =>
+      Promise.resolve(
+        jsonResponse({
+          id: "dpl_wrong",
+          projectId: "prj_test",
+          target: "production",
+          readyState: "READY",
+          url: "workspace-wrong.vercel.app",
+          crons: [],
+        })
+      )
+    );
+
+    await expect(
+      verifyCutoverInputs({
+        stagedUrl: "https://workspace-staged.vercel.app",
+        recordedBaseline: { id: "dpl_baseline", url: wrongUrl },
+        token: "token",
+        projectId: "prj_test",
+        teamId: "team_test",
+      })
+    ).rejects.toThrow("rollback URL and deployment ID disagree");
+  });
+
+  test("accepts a URL-only baseline verified against production aliases", async () => {
+    const baselineHost = "workspace-baseline.vercel.app";
+    const environment = promotionEnvironment();
+    mockGlobalFetch((input, init) => {
+      if (
+        new URL(input.toString()).pathname ===
+        `/v13/deployments/${baselineHost}`
+      ) {
+        return Promise.resolve(
+          jsonResponse({
+            id: "dpl_baseline",
+            projectId: "prj_test",
+            target: "production",
+            readyState: "READY",
+            url: baselineHost,
+          })
+        );
+      }
+      return environment.mockFetch(input, init);
+    });
+
+    await verifyCutoverInputs({
+      stagedUrl: "https://workspace-staged.vercel.app",
+      recordedBaseline: { id: null, url: baselineHost },
+      token: "token",
+      projectId: "prj_test",
+      teamId: "team_test",
+      pollDeadlineMilliseconds: 500,
+    });
+  });
+
+  test("rejects an untyped response from the canonical RPC probe", async () => {
+    const canonical = "https://workspace.deskohub.cz";
+    mockGlobalFetch((input, init) => {
+      expect(new URL(input.toString()).origin).toBe(canonical);
+      expect(
+        new Headers(init?.headers).get("x-vercel-protection-bypass")
+      ).toBeNull();
+      return Promise.resolve(new Response("{}", { status: 400 }));
+    });
+    await expect(
+      assertEmailPreferencesRpcReady(canonical, undefined)
+    ).rejects.toThrow("did not return a typed rejection");
   });
 
   test("defers an HTTP 408 to the coordinated rollback owner", async () => {

@@ -150,6 +150,35 @@ describe("workspace release command", () => {
         stagedPath,
         JSON.stringify({ generation: 1, releaseId: "r1-aaaaaaa" })
       );
+      const verifyArgs = [
+        "verify-cutover-evidence",
+        "--baseline",
+        baselinePath,
+        "--staged",
+        stagedPath,
+      ];
+      expect(Exit.isSuccess((await runRelease(verifyArgs, record)).exit)).toBe(
+        true
+      );
+      await Bun.write(
+        baselinePath,
+        JSON.stringify({
+          generation: 0,
+          active: {
+            releaseId: "r1-aaaaaaa",
+            revision: "workspace-api-r1-aaaaaaa",
+            imageDigest: "",
+          },
+        })
+      );
+      const invalid = await runRelease(verifyArgs, record);
+      expect(Exit.isFailure(invalid.exit)).toBe(true);
+      expect(invalid.platformCalls).toEqual([]);
+      expect(invalid.stored.record).toEqual(record);
+      await Bun.write(
+        baselinePath,
+        JSON.stringify({ generation: 0, active: null })
+      );
       const restored = await runRelease(
         ["restore", "--baseline", baselinePath, "--staged", stagedPath],
         record

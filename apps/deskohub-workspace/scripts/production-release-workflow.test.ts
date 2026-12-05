@@ -151,6 +151,12 @@ describe("deploy-workspace-production workflow", () => {
     expect(cutover.if).toContain("always()");
     const promotion = stepByName("Promote the staged Cloud Run release");
     const promoteScript = promotion.run ?? "";
+    expect(
+      promoteScript.indexOf("release verify-cutover-evidence")
+    ).toBeGreaterThan(-1);
+    expect(
+      promoteScript.indexOf("release verify-cutover-evidence")
+    ).toBeLessThan(promoteScript.indexOf("possibly_started=true"));
     expect(promoteScript.indexOf("possibly_started=true")).toBeGreaterThan(-1);
     expect(promoteScript.indexOf("possibly_started=true")).toBeLessThan(
       promoteScript.indexOf("release promote")

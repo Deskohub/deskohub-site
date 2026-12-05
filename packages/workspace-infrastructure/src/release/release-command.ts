@@ -124,6 +124,50 @@ const readJson = (path: string) =>
       }),
   });
 
+const readCutoverEvidence = Effect.fn(
+  "WorkspaceReleaseCommand.readCutoverEvidence"
+)(function* (baselinePath: string, stagedPath: string) {
+  const baseline = yield* Schema.decodeUnknownEffect(Baseline)(
+    yield* readJson(baselinePath)
+  );
+  const staged = yield* Schema.decodeUnknownEffect(Staged)(
+    yield* readJson(stagedPath)
+  );
+  if (staged.generation !== baseline.generation + 1) {
+    return yield* new CoordinatedReleaseState({
+      reason:
+        "The staged release generation does not follow the recorded baseline",
+    });
+  }
+  return { baseline, staged };
+});
+
+const verifyCutoverEvidenceCommand = Command.make(
+  "verify-cutover-evidence",
+  {
+    baseline: Flag.String("baseline"),
+    staged: Flag.String("staged"),
+  },
+  Effect.fn("WorkspaceReleaseCommand.verifyCutoverEvidence")(function* ({
+    baseline,
+    staged,
+  }) {
+    const evidence = yield* readCutoverEvidence(baseline, staged);
+    const live = yield* releaseBaseline;
+    const captured = evidence.baseline.active;
+    if (
+      live.generation !== evidence.staged.generation ||
+      live.active?.releaseId !== captured?.releaseId ||
+      live.active?.revision !== captured?.revision ||
+      live.active?.imageDigest !== captured?.imageDigest
+    ) {
+      return yield* new CoordinatedReleaseState({
+        reason: "Cloud Run differs from the recorded rollback evidence",
+      });
+    }
+  })
+);
+
 const deliverCommand = Command.make(
   "deliver",
   {
@@ -173,14 +217,10 @@ const restoreCommand = Command.make(
       Option.isNone(expectedGeneration)
     ) {
       yield* printJson(
-        yield* restoreCoordinatedRelease(config, {
-          baseline: yield* Schema.decodeUnknownEffect(Baseline)(
-            yield* readJson(baseline.value)
-          ),
-          staged: yield* Schema.decodeUnknownEffect(Staged)(
-            yield* readJson(staged.value)
-          ),
-        })
+        yield* restoreCoordinatedRelease(
+          config,
+          yield* readCutoverEvidence(baseline.value, staged.value)
+        )
       );
       return;
     }
@@ -273,6 +313,7 @@ export const releaseCommand = Command.make("workspace-release").pipe(
     foundationCommand,
     stageCommand,
     promoteCommand,
+    verifyCutoverEvidenceCommand,
     restoreCommand,
     recoverCommand,
     stackCommand(

@@ -31,17 +31,19 @@ const canonicalAliasResponse = Schema.Struct({
   }),
 });
 
-const stagedDeploymentResponse = Schema.Struct({
+const productionDeploymentResponse = Schema.Struct({
   id: Schema.String,
   projectId: Schema.String,
   target: Schema.String,
   readyState: Schema.String,
   url: Schema.String,
-  crons: Schema.Array(
-    Schema.Struct({
-      path: Schema.optional(Schema.String),
-      schedule: Schema.optional(Schema.String),
-    })
+  crons: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        path: Schema.optional(Schema.String),
+        schedule: Schema.optional(Schema.String),
+      })
+    )
   ),
 });
 
@@ -435,14 +437,14 @@ export const emitRollbackTarget = async (): Promise<void> => {
   );
 };
 
-const resolveStagedDeployment = async (
+const resolveProductionDeployment = async (
   stagedUrl: string,
   projectId: string,
   token: string,
   teamId: string | undefined
-): Promise<{ readonly id: string }> => {
+) => {
   const host = urlHostName(stagedUrl);
-  const payload = Schema.decodeUnknownSync(stagedDeploymentResponse)(
+  const payload = Schema.decodeUnknownSync(productionDeploymentResponse)(
     await vercelApiGet(
       `/v13/deployments/${encodeURIComponent(host)}${vercelApiQuery({
         teamId,
@@ -473,8 +475,26 @@ const resolveStagedDeployment = async (
   if (!/^[A-Za-z0-9_-]+$/.test(payload.id)) {
     throw new Error("The staged deployment returned an invalid deployment id");
   }
-  assertRequiredCronDefinitions(payload.crons, "The staged deployment");
-  return { id: payload.id };
+  return payload;
+};
+
+const resolveStagedDeployment = async (
+  stagedUrl: string,
+  projectId: string,
+  token: string,
+  teamId: string | undefined
+) => {
+  const deployment = await resolveProductionDeployment(
+    stagedUrl,
+    projectId,
+    token,
+    teamId
+  );
+  assertRequiredCronDefinitions(
+    deployment.crons ?? [],
+    "The staged deployment"
+  );
+  return { id: deployment.id };
 };
 
 export const assertLiveProjectCrons = async (
@@ -938,6 +958,45 @@ const readOptionValue = (option: string): string | undefined => {
 const readUrlOption = (): string =>
   readOptionValue("--url") ?? usage("--url is required");
 
+export const verifyCutoverInputs = async (
+  input: PromotionInput & {
+    readonly recordedBaseline: ProductionRollbackTarget;
+  }
+): Promise<void> => {
+  const { stagedUrl, recordedBaseline, projectId, token, teamId } = input;
+  const baselineUrl = new URL(
+    recordedBaseline.url.includes("://")
+      ? recordedBaseline.url
+      : `https://${recordedBaseline.url}`
+  );
+  if (
+    baselineUrl.protocol !== "https:" ||
+    baselineUrl.href !== `${baselineUrl.origin}/` ||
+    !baselineUrl.hostname.endsWith(".vercel.app")
+  ) {
+    throw new Error(
+      "The recorded Vercel rollback URL must be a deployment origin"
+    );
+  }
+  const baseline = await resolveProductionDeployment(
+    baselineUrl.href,
+    projectId,
+    token,
+    teamId
+  );
+  if (recordedBaseline.id && recordedBaseline.id !== baseline.id) {
+    throw new Error(
+      "The recorded Vercel rollback URL and deployment ID disagree"
+    );
+  }
+  await resolveStagedDeployment(stagedUrl, projectId, token, teamId);
+  if (!(await waitForProductionAliases(recordedBaseline, input))) {
+    throw new Error(
+      "Vercel production aliases differ from the recorded baseline"
+    );
+  }
+};
+
 const run = async () => {
   const command = process.argv[2];
   const vercelToken = requireEnv("VERCEL_TOKEN");
@@ -952,25 +1011,14 @@ const run = async () => {
 
   switch (command) {
     case "verify-cutover-inputs": {
-      const expected = cutoverBaseline();
-      await resolveStagedDeployment(
-        readUrlOption(),
+      await verifyCutoverInputs({
+        stagedUrl: readUrlOption(),
+        recordedBaseline: cutoverBaseline(),
+        token: vercelToken,
         projectId,
-        vercelToken,
-        teamId
-      );
-      if (
-        !(await waitForProductionAliases(expected, {
-          token: vercelToken,
-          projectId,
-          teamId,
-          pollDeadlineMilliseconds: 30_000,
-        }))
-      ) {
-        throw new Error(
-          "Vercel production aliases differ from the recorded baseline"
-        );
-      }
+        teamId,
+        pollDeadlineMilliseconds: 30_000,
+      });
       return;
     }
     case "resolve-previous": {
