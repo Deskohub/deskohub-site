@@ -15,7 +15,7 @@ Install the repository dependencies first. The runner checks the actual workflow
 
 ## Coverage
 
-Code sync commit `9b9d077dbcff001c649736ddf47cd72a4fa1ce41`.
+Code sync commit `bba7103e57ada36b6ec2fe5e36bc817871a70b5d`.
 
 - `.github/workflows/deploy-workspace-production.yml` jobs `vercel-baseline`, `gcp-baseline`, `vercel-build`, `gcp-stage`, `migrate-and-verify`, and `cutover`. They bind verification, mutation and recovery to the same run and keep the two rollback steps in the cutover job.
 - `apps/deskohub-workspace/scripts/production-build.ts` function `buildStagedProductionDeployment` creates an unpromoted deployment.
@@ -43,6 +43,8 @@ The model covers one serialized workflow invocation with one release candidate a
 For out-of-band recovery, use the staged and baseline identity artifacts from the same run attempt. In the protected production context, run `bun scripts/production-release.ts rollback --url <baseline-url> --id <baseline-id>` from `apps/deskohub-workspace` to restore and verify Vercel. From `packages/workspace-infrastructure`, run `bun run release restore --baseline workspace-gcp-baseline.json --staged workspace-gcp-staged.json` with the production stack configuration and authentication. This checks the recorded API revision and worker digests or verifies that the services are absent for a first deployment.
 
 An in-doubt writer lock means an outstanding provider write might still land. Inspect `bun run release status` and reconcile the provider operation before following the break-glass instructions in `bun run release unlock --help`. Keep the incident marked recovery-needed until both providers verify their baselines. Rerun all jobs to restart a workflow attempt because its identity artifacts are attempt-specific.
+
+If status shows a pending Cloud Run restore, compare its operation, target release ID, revision and image digest with the saved baseline. After resolving any in-doubt lock, run `bun run release recover` only when that pending restore matches the recorded baseline. Read status again and verify the settled release. A pending promotion or an unrelated restore requires reconciliation before running recover.
 
 ## Scratch check
 
