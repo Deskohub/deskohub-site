@@ -27,12 +27,12 @@ import {
   CoordinatedReleaseState,
   deliverRelease,
   promoteRelease,
+  recoverRelease,
   releaseBaseline,
   restoreCoordinatedRelease,
-  stageRelease,
-  recoverRelease,
   restoreRelease,
   runStack,
+  stageRelease,
 } from "./release-delivery";
 import { GitSha, ReleaseId } from "./release-record";
 import { ReleaseRecordStore } from "./release-record-store";
@@ -109,7 +109,7 @@ const Baseline = Schema.Struct({
 const Staged = Schema.Struct({ generation: Schema.Int, releaseId: ReleaseId });
 const readJson = (path: string) =>
   Effect.tryPromise({
-    try: () => Bun.file(path).json() as Promise<unknown>,
+    try: (): Promise<unknown> => Bun.file(path).json(),
     catch: () =>
       new CoordinatedReleaseState({
         reason: "Could not read release evidence JSON",

@@ -38,7 +38,6 @@ import {
   stage,
   type TrafficReadback,
 } from "./release-reconciler";
-import { emptyReleaseRecord } from "./release-record";
 import type {
   GitSha,
   ReleaseDeployment,
@@ -47,6 +46,7 @@ import type {
   ReleaseRecord,
   VerifiedDeployment,
 } from "./release-record";
+import { emptyReleaseRecord } from "./release-record";
 import { ReleaseRecordStore } from "./release-record-store";
 import {
   applyAsWriter,

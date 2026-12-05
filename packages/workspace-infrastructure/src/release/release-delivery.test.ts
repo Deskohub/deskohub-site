@@ -35,15 +35,15 @@ import { requireRecordCoversLiveService } from "./live-release-services";
 import {
   deliverRelease,
   promoteRelease,
-  releaseBaseline,
-  restoreCoordinatedRelease,
-  stageRelease,
   type ReleaseReadbackPolicy,
   readFencedReleaseRecord,
   recoverRelease,
+  releaseBaseline,
+  restoreCoordinatedRelease,
   restoreRelease,
   runStack,
   stackRunRecord,
+  stageRelease,
 } from "./release-delivery";
 import {
   ReleaseServiceApply,

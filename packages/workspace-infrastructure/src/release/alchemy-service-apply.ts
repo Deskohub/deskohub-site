@@ -1,4 +1,3 @@
-import { serviceInvokerGrants } from "../resources/platform-declarations";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
@@ -8,6 +7,10 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import * as Stdio from "effect/Stdio";
 import { exitCodeWithOutputOnStderr } from "../command-line";
 import type { WorkspaceStackConfig } from "../config/stack-config";
+import {
+  secretAccessorGrants,
+  serviceInvokerGrants,
+} from "../resources/platform-declarations";
 import {
   ReleaseServiceApply,
   ReleaseServiceApplyFailed,
@@ -62,6 +65,7 @@ export const alchemyStackCommand = (
             "WorkspaceTasksWorker",
             "WorkspaceSchedulerWorker",
             ...serviceInvokerGrants(config).map(({ id }) => id),
+            ...secretAccessorGrants(config).map(({ id }) => id),
           ].flatMap((id) => ["--exclude", id])
         : []),
     ],

@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { GcpEnvironment } from "@alchemy.run/gcp";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Command } from "effect/cli";
@@ -42,7 +45,8 @@ const decodeStoredRecord = Schema.decodeUnknownSync(
  */
 const runRelease = (
   args: ReadonlyArray<string>,
-  initial: ReleaseRecord = emptyReleaseRecord
+  initial: ReleaseRecord = emptyReleaseRecord,
+  allowFoundationApply = false
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -61,7 +65,14 @@ const runRelease = (
             Layer.succeed(ReleaseRecordStore, store),
             Layer.succeed(
               ReleaseServiceApply,
-              ReleaseServiceApply.of({ apply: () => untouched("apply") })
+              ReleaseServiceApply.of({
+                apply: (request) =>
+                  allowFoundationApply && request.scope === "foundation"
+                    ? Effect.sync(() => {
+                        platformCalls.push("foundation apply");
+                      })
+                    : untouched("apply"),
+              })
             ),
             Layer.succeed(
               ReleaseServiceReadback,
@@ -84,6 +95,69 @@ const runRelease = (
   );
 
 describe("workspace release command", () => {
+  test("captures an absent baseline and applies only foundation resources", async () => {
+    const baseline = await runRelease(["baseline"]);
+    expect(Exit.isSuccess(baseline.exit)).toBe(true);
+    expect(baseline.stored.record).toEqual(emptyReleaseRecord);
+    expect(baseline.platformCalls).toContain("service readback");
+    const foundation = await runRelease(
+      ["foundation"],
+      baseline.stored.record,
+      true
+    );
+    expect(Exit.isSuccess(foundation.exit)).toBe(true);
+    expect(foundation.platformCalls).toContain("foundation apply");
+    expect(foundation.stored.record).toEqual(emptyReleaseRecord);
+  });
+
+  test("rejects a stale promotion and restores a first stage using recorded evidence", async () => {
+    const staged = await runRelease([
+      "stage",
+      "--sha",
+      "a".repeat(40),
+      "--image-digest",
+      `sha256:${"a".repeat(64)}`,
+      "--expected-generation",
+      "0",
+    ]);
+    expect(Exit.isSuccess(staged.exit)).toBe(true);
+    expect(staged.platformCalls).not.toContain("apply");
+    const { record } = staged.stored;
+    expect(record.candidate?.releaseId).toBe("r1-aaaaaaa");
+    const stale = await runRelease(
+      ["promote", "--release-id", "r1-aaaaaaa", "--expected-generation", "0"],
+      record
+    );
+    expect(Exit.isFailure(stale.exit)).toBe(true);
+    expect(stale.stored.record).toEqual(record);
+    expect(stale.platformCalls).not.toContain("apply");
+
+    const directory = await mkdtemp(
+      join(tmpdir(), "workspace-release-evidence-")
+    );
+    try {
+      const baselinePath = join(directory, "baseline.json");
+      const stagedPath = join(directory, "staged.json");
+      await Bun.write(
+        baselinePath,
+        JSON.stringify({ generation: 0, active: null })
+      );
+      await Bun.write(
+        stagedPath,
+        JSON.stringify({ generation: 1, releaseId: "r1-aaaaaaa" })
+      );
+      const restored = await runRelease(
+        ["restore", "--baseline", baselinePath, "--staged", stagedPath],
+        record
+      );
+      expect(Exit.isSuccess(restored.exit)).toBe(true);
+      expect(restored.stored.record.candidate).toBeNull();
+      expect(restored.platformCalls).not.toContain("apply");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test("status reads the record without touching the platform", async () => {
     const result = await runRelease(["status"]);
     expect(Exit.isSuccess(result.exit)).toBe(true);

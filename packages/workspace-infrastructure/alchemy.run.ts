@@ -11,8 +11,8 @@ import {
 import { workspaceGoogleApiAccess } from "./src/gcp-access";
 import {
   releaseApplyGenerationVariable,
-  releaseWriterVariable,
   releaseRestoreAbsenceVariable,
+  releaseWriterVariable,
 } from "./src/release/alchemy-service-apply";
 import { cloudRunServiceReadbackLayer } from "./src/release/cloud-run-readback";
 import {
