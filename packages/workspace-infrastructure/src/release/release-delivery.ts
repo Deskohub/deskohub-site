@@ -595,16 +595,18 @@ export const applyReleaseFoundation = (config: WorkspaceStackConfig) =>
     scope: "foundation",
   }).pipe(withReleaseWriter(config, "foundation"));
 
-export const stageRelease = (
-  config: WorkspaceStackConfig,
-  input: DeliverReleaseInput & { readonly expectedGeneration: number },
-  policy = defaultReleaseReadbackPolicy
-) =>
-  Effect.gen(function* () {
+export const stageRelease = Effect.fn("WorkspaceRelease.stageRelease")(
+  function* (
+    config: WorkspaceStackConfig,
+    input: DeliverReleaseInput & { readonly expectedGeneration: number },
+    policy = defaultReleaseReadbackPolicy
+  ) {
     const liveTemplate = yield* readLiveTemplate;
     const now = yield* DateTime.now;
-    const next = yield* runLockedReleaseStep((record) =>
-      Effect.gen(function* () {
+    const next = yield* runLockedReleaseStep(
+      Effect.fn("WorkspaceRelease.stageRecord")(function* (
+        record: ReleaseRecord
+      ) {
         if (record.pendingApply !== null) {
           return yield* new ReleaseApplyPending({
             releaseId: record.pendingApply.target.releaseId,
@@ -654,14 +656,16 @@ export const stageRelease = (
       generation: next.generation,
       candidateUrl,
     };
-  }).pipe(withReleaseWriter(config, "stage"));
+  },
+  (effect, config) => effect.pipe(withReleaseWriter(config, "stage"))
+);
 
-export const promoteRelease = (
-  config: WorkspaceStackConfig,
-  input: RestoreReleaseInput,
-  policy = defaultReleaseReadbackPolicy
-) =>
-  Effect.gen(function* () {
+export const promoteRelease = Effect.fn("WorkspaceRelease.promoteRelease")(
+  function* (
+    config: WorkspaceStackConfig,
+    input: RestoreReleaseInput,
+    policy = defaultReleaseReadbackPolicy
+  ) {
     const record = yield* readFencedReleaseRecord(input.expectedGeneration);
     const candidateReadback =
       record.active !== null && record.candidate?.releaseId === input.releaseId
@@ -674,7 +678,9 @@ export const promoteRelease = (
       )
     );
     return yield* applyAndSettle(config, generation, policy);
-  }).pipe(withReleaseWriter(config, "promote"));
+  },
+  (effect, config) => effect.pipe(withReleaseWriter(config, "promote"))
+);
 
 export interface CoordinatedRestoreInput {
   readonly baseline: {
@@ -690,12 +696,14 @@ export interface CoordinatedRestoreInput {
   };
 }
 
-export const restoreCoordinatedRelease = (
-  config: WorkspaceStackConfig,
-  { baseline, staged }: CoordinatedRestoreInput,
-  policy = defaultReleaseReadbackPolicy
-) =>
-  Effect.gen(function* () {
+export const restoreCoordinatedRelease = Effect.fn(
+  "WorkspaceRelease.restoreCoordinatedRelease"
+)(
+  function* (
+    config: WorkspaceStackConfig,
+    { baseline, staged }: CoordinatedRestoreInput,
+    policy = defaultReleaseReadbackPolicy
+  ) {
     const { record } = yield* (yield* ReleaseRecordStore).read;
     const matchesBaseline = (deployment: VerifiedDeployment | null) =>
       baseline.active === null
@@ -772,4 +780,6 @@ export const restoreCoordinatedRelease = (
       }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
     );
     return yield* applyAndSettle(config, generation, policy);
-  }).pipe(withReleaseWriter(config, "restore"));
+  },
+  (effect, config) => effect.pipe(withReleaseWriter(config, "restore"))
+);

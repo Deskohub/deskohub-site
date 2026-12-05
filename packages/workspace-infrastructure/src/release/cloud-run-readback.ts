@@ -275,7 +275,8 @@ export const makeCloudRunServiceReadback = Effect.fnUntraced(function* (
           return [];
         }
         const status = { revision, percent: percent ?? 0 };
-        return [tag ? { ...status, tag, ...(uri ? { uri } : {}) } : status];
+        if (!tag) return [status];
+        return [uri ? { ...status, tag, uri } : { ...status, tag }];
       }
     );
     const routed = new Set(

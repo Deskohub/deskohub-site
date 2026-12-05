@@ -44,7 +44,15 @@ export class ReleaseStack extends Context.Service<
   WorkspaceStackConfig
 >()("@deskohub/workspace-infrastructure/ReleaseStack") {}
 
-const printJson = (value: unknown) =>
+type ReleaseCommandOutput =
+  | Effect.Success<ReturnType<typeof stageRelease>>
+  | Effect.Success<ReturnType<typeof promoteRelease>>
+  | Effect.Success<ReturnType<typeof releaseBaseline>>
+  | Effect.Success<ReturnType<typeof recoverRelease>>
+  | { readonly cleared: Effect.Success<ReturnType<typeof unlockReleaseWriter>> }
+  | ReturnType<typeof describeStoredRecord>;
+
+const printJson = (value: ReleaseCommandOutput) =>
   Console.log(JSON.stringify(value, null, 2));
 
 const generationFlag = Flag.Int("expected-generation");

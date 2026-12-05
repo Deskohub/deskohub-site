@@ -27,7 +27,11 @@ import {
   ReleaseServiceApply,
   ReleaseServiceReadback,
 } from "./release-platform";
-import { emptyReleaseRecord, type ReleaseRecord } from "./release-record";
+import {
+  emptyReleaseRecord,
+  ReleaseId,
+  type ReleaseRecord,
+} from "./release-record";
 import {
   makeInMemoryReleaseRecordStore,
   ReleaseRecordStore,
@@ -123,7 +127,7 @@ describe("workspace release command", () => {
     expect(Exit.isSuccess(staged.exit)).toBe(true);
     expect(staged.platformCalls).not.toContain("apply");
     const { record } = staged.stored;
-    expect(record.candidate?.releaseId).toBe("r1-aaaaaaa");
+    expect(record.candidate?.releaseId).toBe(ReleaseId.make("r1-aaaaaaa"));
     const stale = await runRelease(
       ["promote", "--release-id", "r1-aaaaaaa", "--expected-generation", "0"],
       record
