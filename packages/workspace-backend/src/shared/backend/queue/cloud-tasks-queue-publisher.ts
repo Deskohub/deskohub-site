@@ -24,6 +24,7 @@ import {
 export type CloudTasksQueueSettings = {
   readonly projectId: string;
   readonly location: string;
+  readonly automationQueueId?: "workspace-email-automation-unit-nightly";
   /** Base URL of the private tasks worker that consumes the queues. */
   readonly workerUrl: string;
   /** The service account Cloud Tasks signs each delivery's OIDC token as. */
@@ -226,9 +227,15 @@ export const taskId = (idempotencyKey: string) =>
   createHash("sha256").update(idempotencyKey).digest("base64url");
 
 const queuePath = (
-  { projectId, location }: CloudTasksQueueSettings,
+  { projectId, location, automationQueueId }: CloudTasksQueueSettings,
   topic: WorkspaceQueueTopic
-) => `projects/${projectId}/locations/${location}/queues/${topic}`;
+) => {
+  const queueId =
+    topic === "workspace-email-automation-unit"
+      ? (automationQueueId ?? topic)
+      : topic;
+  return `projects/${projectId}/locations/${location}/queues/${queueId}`;
+};
 
 const workspaceTopic = (topic: string) =>
   Effect.succeed(topic).pipe(
