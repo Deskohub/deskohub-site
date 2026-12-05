@@ -38,6 +38,7 @@ import {
   stage,
   type TrafficReadback,
 } from "./release-reconciler";
+import { emptyReleaseRecord } from "./release-record";
 import type {
   GitSha,
   ReleaseDeployment,
@@ -49,6 +50,7 @@ import type {
 import { ReleaseRecordStore } from "./release-record-store";
 import {
   applyAsWriter,
+  clearReleaseRecoveryNeeded,
   runLockedReleaseStep,
   withReleaseWriter,
 } from "./release-writer";
@@ -331,6 +333,7 @@ const observeCandidate = Effect.fn("WorkspaceRelease.observeCandidate")(
     if (
       observed === null ||
       !observed.ready ||
+      observed.imageDigest !== candidate.imageDigest ||
       !holdsCandidateAtZero(api, active, candidate)
     ) {
       return yield* new CandidateNotVerified({
@@ -540,3 +543,233 @@ export const runStack = Effect.fn("WorkspaceRelease.runStack")(function* (
     yield* applyAsWriter({ action, generation: null });
   }).pipe(withReleaseWriter(config, action));
 });
+
+export class CoordinatedReleaseState extends Data.TaggedError(
+  "CoordinatedReleaseState"
+)<{ readonly reason: string }> {}
+
+export const releaseBaseline = Effect.gen(function* () {
+  const store = yield* ReleaseRecordStore;
+  const { record, version } = yield* store.read;
+  const observed = yield* observeReleaseServices;
+  const after = yield* store.read;
+  if (
+    record.writer !== null ||
+    record.pendingApply !== null ||
+    version !== after.version
+  ) {
+    return yield* new CoordinatedReleaseState({
+      reason: "Release state is changing",
+    });
+  }
+  const active = servingReleaseOf(record);
+  const readback = observed.map(({ workload, service }) => ({
+    workload,
+    traffic: service === null ? null : trafficReadback(service),
+  }));
+  if (
+    observed.some(({ service }, index) => {
+      const traffic = readback[index]?.traffic;
+      return active === null
+        ? service !== null
+        : service === null ||
+            service.reconciling ||
+            service.terminalConditionState !== "CONDITION_SUCCEEDED" ||
+            traffic?.servingImageDigest !== active.imageDigest ||
+            (service.workload === "api" &&
+              (traffic.servingRevision !== active.revision ||
+                traffic.trafficGeneration !== record.trafficGeneration));
+    })
+  ) {
+    return yield* new CoordinatedReleaseState({
+      reason: "Live services differ from the active release",
+    });
+  }
+  return { generation: record.generation, active, readback };
+});
+
+export const applyReleaseFoundation = (config: WorkspaceStackConfig) =>
+  applyAsWriter({
+    action: "deploy",
+    generation: null,
+    scope: "foundation",
+  }).pipe(withReleaseWriter(config, "foundation"));
+
+export const stageRelease = (
+  config: WorkspaceStackConfig,
+  input: DeliverReleaseInput & { readonly expectedGeneration: number },
+  policy = defaultReleaseReadbackPolicy
+) =>
+  Effect.gen(function* () {
+    const liveTemplate = yield* readLiveTemplate;
+    const now = yield* DateTime.now;
+    const next = yield* runLockedReleaseStep((record) =>
+      Effect.gen(function* () {
+        if (record.pendingApply !== null) {
+          return yield* new ReleaseApplyPending({
+            releaseId: record.pendingApply.target.releaseId,
+          });
+        }
+        const staged = yield* stage(record, {
+          ...input,
+          origin: "cloud-run",
+          liveTemplate,
+          now,
+        });
+        return { record: staged.record, result: staged.record };
+      })
+    );
+    const candidate = next.candidate;
+    if (candidate === null) {
+      return yield* Effect.die("Staged release has no candidate");
+    }
+    let candidateUrl: string | null = null;
+    if (next.active !== null) {
+      yield* requireDeclarableTemplate(config);
+      yield* applyAsWriter({
+        action: "deploy",
+        generation: next.generation,
+        scope: "candidate",
+      });
+      yield* observeCandidate(candidate, next.active, policy);
+      const api = yield* (yield* ReleaseServiceReadback).service("api");
+      const route = api?.traffic.find(
+        ({ revision, percent, tag }) =>
+          revision === candidate.revision &&
+          percent === 0 &&
+          tag === releaseTrafficTag(candidate.releaseId)
+      );
+      candidateUrl = route?.uri ?? null;
+      if (
+        candidateUrl === null ||
+        !holdsCandidateAtZero(api, next.active, candidate)
+      ) {
+        return yield* new CandidateNotVerified({
+          releaseId: candidate.releaseId,
+        });
+      }
+    }
+    return {
+      releaseId: candidate.releaseId,
+      generation: next.generation,
+      candidateUrl,
+    };
+  }).pipe(withReleaseWriter(config, "stage"));
+
+export const promoteRelease = (
+  config: WorkspaceStackConfig,
+  input: RestoreReleaseInput,
+  policy = defaultReleaseReadbackPolicy
+) =>
+  Effect.gen(function* () {
+    const record = yield* readFencedReleaseRecord(input.expectedGeneration);
+    const candidateReadback =
+      record.active !== null && record.candidate?.releaseId === input.releaseId
+        ? yield* observeCandidate(record.candidate, record.active, policy)
+        : null;
+    const now = yield* DateTime.now;
+    const generation = yield* runLockedReleaseStep((current) =>
+      promote(current, { ...input, now, candidateReadback }).pipe(
+        Effect.map((next) => ({ record: next, result: next.generation }))
+      )
+    );
+    return yield* applyAndSettle(config, generation, policy);
+  }).pipe(withReleaseWriter(config, "promote"));
+
+export interface CoordinatedRestoreInput {
+  readonly baseline: {
+    readonly generation: number;
+    readonly active: Pick<
+      ServingRelease,
+      "releaseId" | "revision" | "imageDigest"
+    > | null;
+  };
+  readonly staged: {
+    readonly generation: number;
+    readonly releaseId: ReleaseId;
+  };
+}
+
+export const restoreCoordinatedRelease = (
+  config: WorkspaceStackConfig,
+  { baseline, staged }: CoordinatedRestoreInput,
+  policy = defaultReleaseReadbackPolicy
+) =>
+  Effect.gen(function* () {
+    const { record } = yield* (yield* ReleaseRecordStore).read;
+    const matchesBaseline = (deployment: VerifiedDeployment | null) =>
+      baseline.active === null
+        ? deployment === null
+        : deployment?.releaseId === baseline.active.releaseId &&
+          deployment.revision === baseline.active.revision &&
+          deployment.imageDigest === baseline.active.imageDigest;
+    const stagedOnly =
+      record.generation === staged.generation &&
+      record.pendingApply === null &&
+      record.candidate?.releaseId === staged.releaseId &&
+      matchesBaseline(record.active);
+    const pending =
+      record.generation === staged.generation + 1 &&
+      record.pendingApply?.operation === "promote" &&
+      record.pendingApply.target.releaseId === staged.releaseId &&
+      matchesBaseline(record.active);
+    const promoted =
+      record.generation === staged.generation + 2 &&
+      record.pendingApply === null &&
+      record.active?.releaseId === staged.releaseId &&
+      matchesBaseline(record.previous);
+    if (
+      staged.generation !== baseline.generation + 1 ||
+      !(stagedOnly || pending || promoted)
+    ) {
+      return yield* new CoordinatedReleaseState({
+        reason: "Release state differs from the recorded deployment",
+      });
+    }
+    if (baseline.active === null) {
+      if (!stagedOnly) {
+        yield* applyAsWriter({
+          action: "deploy",
+          generation: record.generation,
+          scope: "absence",
+        });
+      }
+      yield* Effect.gen(function* () {
+        const observed = yield* observeReleaseServices;
+        if (observed.some(({ service }) => service !== null)) {
+          return yield* new CoordinatedReleaseState({
+            reason: "Recovery needed: a first-release service still exists",
+          });
+        }
+        yield* runLockedReleaseStep((current) =>
+          Effect.succeed({
+            record: {
+              ...emptyReleaseRecord,
+              writer: current.writer,
+              generation: current.generation + 1,
+              trafficGeneration: current.trafficGeneration,
+            },
+            result: undefined,
+          })
+        );
+      });
+      if (!stagedOnly) {
+        yield* clearReleaseRecoveryNeeded;
+      }
+      return null;
+    }
+    const now = yield* DateTime.now;
+    const liveTemplate = yield* readLiveTemplate;
+    const releaseId = baseline.active.releaseId;
+    const generation = yield* runLockedReleaseStep((current) =>
+      restore(current, {
+        releaseId,
+        expectedGeneration: record.generation,
+        now,
+        liveTemplate,
+        specFingerprintOf: (digest) =>
+          apiTemplateSpecFingerprint(config, digest),
+      }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
+    );
+    return yield* applyAndSettle(config, generation, policy);
+  }).pipe(withReleaseWriter(config, "restore"));

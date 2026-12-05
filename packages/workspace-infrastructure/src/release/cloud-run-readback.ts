@@ -60,6 +60,7 @@ const CloudRunService = Schema.Struct({
         revision: Schema.optional(Schema.String),
         percent: Schema.optional(Schema.Finite),
         tag: Schema.optional(Schema.String),
+        uri: Schema.optional(Schema.String),
       })
     )
   ),
@@ -264,12 +265,17 @@ export const makeCloudRunServiceReadback = Effect.fnUntraced(function* (
     // A LATEST row before its revision resolves names none; it never
     // passes as a revision, so it cannot satisfy a single-revision check.
     const traffic = (live.trafficStatuses ?? []).flatMap(
-      ({ revision, percent, tag }): ReadonlyArray<ObservedTrafficStatus> => {
+      ({
+        revision,
+        percent,
+        tag,
+        uri,
+      }): ReadonlyArray<ObservedTrafficStatus> => {
         if (!revision) {
           return [];
         }
         const status = { revision, percent: percent ?? 0 };
-        return [tag ? { ...status, tag } : status];
+        return [tag ? { ...status, tag, ...(uri ? { uri } : {}) } : status];
       }
     );
     const routed = new Set(

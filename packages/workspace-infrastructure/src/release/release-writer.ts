@@ -273,6 +273,11 @@ export const runLockedReleaseStep = <A, E, R>(
  * run that ends leaves the lock in doubt; `plan` changes nothing, so it
  * never does.
  */
+export const clearReleaseRecoveryNeeded = Effect.gen(function* () {
+  const { applyInFlight } = yield* HeldReleaseWriter;
+  yield* Ref.set(applyInFlight, false);
+});
+
 export const applyAsWriter = Effect.fn("WorkspaceRelease.applyAsWriter")(
   function* (request: Omit<StackApplyRequest, "writer">) {
     const { writer, applyInFlight } = yield* HeldReleaseWriter;
@@ -282,7 +287,7 @@ export const applyAsWriter = Effect.fn("WorkspaceRelease.applyAsWriter")(
       platform.apply({ ...request, writer: writer.token })
     );
     const outcomeKnown = Exit.match(exit, {
-      onSuccess: () => true,
+      onSuccess: () => request.scope !== "absence",
       onFailure: (cause) =>
         cause.reasons.every(
           (reason) =>
@@ -389,6 +394,7 @@ export const requireStackMode = Effect.fn("WorkspaceRelease.requireStackMode")(
     generation: number | null
   ) {
     const plain =
+      lock.operation === "foundation" ||
       lock.operation === "deploy" ||
       lock.operation === "plan" ||
       lock.operation === "destroy";

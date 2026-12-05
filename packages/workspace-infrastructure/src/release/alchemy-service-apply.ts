@@ -1,3 +1,4 @@
+import { serviceInvokerGrants } from "../resources/platform-declarations";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
@@ -25,6 +26,9 @@ export const releaseApplyGenerationVariable = "WORKSPACE_RELEASE_GENERATION";
  * Every run of a stage that serves releases refuses without the token of
  * the lock the release record holds.
  */
+export const releaseRestoreAbsenceVariable =
+  "WORKSPACE_RELEASE_RESTORE_ABSENCE";
+
 export const releaseWriterVariable = "WORKSPACE_RELEASE_WRITER";
 
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -51,11 +55,22 @@ export const alchemyStackCommand = (
       config.stage,
       ...(request.action === "deploy" ? ["--yes"] : []),
       "--no-input",
+      ...(request.scope === "candidate" ? ["--include", "WorkspaceApi"] : []),
+      ...(request.scope === "foundation"
+        ? [
+            "WorkspaceApi",
+            "WorkspaceTasksWorker",
+            "WorkspaceSchedulerWorker",
+            ...serviceInvokerGrants(config).map(({ id }) => id),
+          ].flatMap((id) => ["--exclude", id])
+        : []),
     ],
     {
       cwd: packageRoot,
       env: {
         [releaseWriterVariable]: request.writer,
+        [releaseRestoreAbsenceVariable]:
+          request.scope === "absence" ? "true" : undefined,
         [releaseApplyGenerationVariable]:
           request.generation === null ? undefined : String(request.generation),
       },
