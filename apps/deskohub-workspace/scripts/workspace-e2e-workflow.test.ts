@@ -455,6 +455,12 @@ describe("workspace E2E workflow", () => {
         "pull-requests": "read",
         statuses: "write",
       },
+      "test-nightly-e2e": {
+        actions: "read",
+        contents: "read",
+        "pull-requests": "read",
+        "id-token": "write",
+      },
       // Cancels only its own run, and runs no exact-SHA code.
       "cancel-superseded-run": { actions: "write", "pull-requests": "read" },
       "confirm-backend-preview": { contents: "read" },
@@ -642,6 +648,17 @@ describe("workspace E2E workflow", () => {
     );
     for (const [name, job] of Object.entries(doc.jobs)) {
       if (name === "test-e2e") continue;
+      if (name === "test-nightly-e2e") {
+        expect(job.concurrency).toEqual({
+          group: "workspace-e2e-nightly-workers",
+          "cancel-in-progress": false,
+        });
+        expect(job.if).toContain("github.ref_protected");
+        expect(job.if).toContain("outputs.nightly_cases == 'true'");
+        expect(job.steps).toEqual(testJob.steps);
+        expect(job.environment).toBe("workspace-nightly-e2e");
+        continue;
+      }
       if (
         name === "publish-final-status" ||
         name === "publish-status-without-run"
@@ -855,17 +872,23 @@ describe("workspace E2E workflow", () => {
     ).toEqual([...rootTurbo.tasks["test:e2e"].passThroughEnv].sort());
   });
 
-  test("keeps the Vercel log-read secret inside the account Playwright execution only", () => {
+  test("scopes the Vercel read secret to deployment verification and checkout", () => {
     expect(stepByName("Run checkout E2E").env?.WORKSPACE_E2E_VERCEL_TOKEN).toBe(
       `\${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}`
     );
 
-    // Only the Playwright checkout step holds it, in its env and its own
-    // script's nightly preview check.
+    expect(
+      stepByName("Verify the immutable nightly preview").env
+        ?.WORKSPACE_E2E_VERCEL_TOKEN
+    ).toBe(`\${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}`);
     const withoutCheckoutStep = JSON.stringify(
       Object.values(doc.jobs).map((job) => ({
         ...job,
-        steps: job.steps?.filter((step) => step.name !== "Run checkout E2E"),
+        steps: job.steps?.filter(
+          (step) =>
+            step.name !== "Run checkout E2E" &&
+            step.name !== "Verify the immutable nightly preview"
+        ),
       }))
     );
     expect(withoutCheckoutStep).not.toContain("WORKSPACE_E2E_VERCEL_TOKEN");
@@ -894,11 +917,13 @@ describe("workspace E2E workflow", () => {
     const checkout = stepByName("Run checkout E2E");
     const validation = stepByName("Validate the backend preview signer");
     expect(
-      serializedWorkflow.split("WORKSPACE_E2E_BETTER_AUTH_SECRETS").length - 1
+      JSON.stringify(testJob).split("WORKSPACE_E2E_BETTER_AUTH_SECRETS")
+        .length - 1
     ).toBe(2);
     expect(
-      serializedWorkflow.split("WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS")
-        .length - 1
+      JSON.stringify(testJob).split(
+        "WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS"
+      ).length - 1
     ).toBe(2);
     expect(testJob?.steps).toContain(checkout);
     expect(testJob?.steps).toContain(validation);
@@ -1344,6 +1369,7 @@ describe("workspace E2E workflow", () => {
       "resolve-backend-preview": "read",
       "fill-bun-package-cache": "write",
       "test-e2e": "read",
+      "test-nightly-e2e": "read",
       "cancel-superseded-run": "read",
       "confirm-backend-preview": "read",
       "publish-final-status": "read",

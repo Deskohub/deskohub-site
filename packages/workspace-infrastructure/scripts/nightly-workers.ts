@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Schema } from "effect";
 
 const project = "deskohub-workspace-sandbox";
 const projectNumber = "759037106024";
@@ -186,6 +187,58 @@ export const nightlyWorkerPlan = (env: NodeJS.ProcessEnv) => {
   };
 };
 
+const ServiceReadback = Schema.Struct({
+  metadata: Schema.Struct({
+    annotations: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  }),
+  status: Schema.Struct({
+    traffic: Schema.Array(
+      Schema.Struct({
+        tag: Schema.optional(Schema.String),
+        revisionName: Schema.String,
+      })
+    ),
+  }),
+});
+const RevisionReadback = Schema.Struct({
+  spec: Schema.Struct({
+    serviceAccountName: Schema.String,
+    containers: Schema.Array(
+      Schema.Struct({
+        image: Schema.String,
+        env: Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            valueFrom: Schema.optional(
+              Schema.Struct({
+                secretKeyRef: Schema.Struct({
+                  name: Schema.String,
+                  key: Schema.String,
+                }),
+              })
+            ),
+          })
+        ),
+      })
+    ),
+  }),
+  status: Schema.Struct({
+    conditions: Schema.Array(
+      Schema.Struct({ type: Schema.String, status: Schema.String })
+    ),
+  }),
+});
+const InvokerPolicy = Schema.Struct({
+  bindings: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        members: Schema.Array(Schema.String),
+      })
+    )
+  ),
+});
+
 type Plan = ReturnType<typeof nightlyWorkerPlan>;
 type Gcloud = (args: string[]) => {
   exitCode: number;
@@ -237,6 +290,24 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
     }
   }
 
+  if (
+    requireSuccess(
+      scoped(
+        [
+          "tasks",
+          "list",
+          `--queue=${queueId}`,
+          "--limit=1",
+          "--format=value(name)",
+        ],
+        "location"
+      ),
+      "check the previous nightly generation has drained"
+    ).trim()
+  ) {
+    throw new Error("The previous nightly generation still has queued work");
+  }
+
   const sharedEnvironment = {
     WORKSPACE_DEPLOYMENT_STAGE: "preview",
     WORKSPACE_TASKS_PROJECT_ID: project,
@@ -246,7 +317,26 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
     WORKSPACE_PREVIEW_WORKER_ORIGIN: plan.tasksTaggedOrigin,
     WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: queueId,
   };
-  const deploy = (service: string, environment: Record<string, string>) => {
+  requireSuccess(
+    scoped(
+      [
+        "tasks",
+        "queues",
+        "add-iam-policy-binding",
+        queueId,
+        "--role=roles/cloudtasks.enqueuer",
+        `--member=serviceAccount:${plan.runtimeEmail}`,
+      ],
+      "location"
+    ),
+    "grant the nightly worker access to enqueue automation units"
+  );
+
+  const deploy = (
+    service: string,
+    invoker: string,
+    environment: Record<string, string>
+  ) => {
     const envVars = Object.entries({ ...sharedEnvironment, ...environment })
       .map(([key, value]) => `${key}=${value}`)
       .join(",");
@@ -275,9 +365,93 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
       ),
       `deploy ${service}`
     );
+    requireSuccess(
+      scoped(
+        [
+          "run",
+          "services",
+          "add-iam-policy-binding",
+          service,
+          "--role=roles/run.invoker",
+          "--condition=None",
+          `--member=serviceAccount:${invoker}`,
+        ],
+        "region"
+      ),
+      `grant invocation of ${service}`
+    );
+
+    const readback = <A>(
+      schema: Schema.Decoder<A>,
+      args: string[],
+      description: string
+    ): A => {
+      const output = requireSuccess(
+        scoped([...args, "--format=json"], "region"),
+        description
+      );
+      try {
+        return Schema.decodeUnknownSync(schema)(JSON.parse(output));
+      } catch {
+        throw new Error(
+          `Invalid Cloud Run readback while trying to ${description}`
+        );
+      }
+    };
+    const serviceState = readback(
+      ServiceReadback,
+      ["run", "services", "describe", service],
+      `read ${service}`
+    );
+    const revisionName = `${service}-${plan.tag}`;
+    const revision = readback(
+      RevisionReadback,
+      ["run", "revisions", "describe", revisionName],
+      `read the tagged ${service} revision`
+    );
+    const policy = readback(
+      InvokerPolicy,
+      ["run", "services", "get-iam-policy", service],
+      `read the ${service} IAM policy`
+    );
+    const container = revision.spec.containers[0];
+    const database = container?.env.find(({ name }) => name === "DATABASE_URL")
+      ?.valueFrom?.secretKeyRef;
+    if (
+      serviceState.metadata.annotations?.[
+        "run.googleapis.com/invoker-iam-disabled"
+      ] === "true" ||
+      !serviceState.status.traffic.some(
+        ({ tag, revisionName: name }) =>
+          tag === plan.tag && name === revisionName
+      ) ||
+      !revision.status.conditions.some(
+        ({ type, status }) => type === "Ready" && status === "True"
+      ) ||
+      revision.spec.serviceAccountName !== plan.runtimeEmail ||
+      container?.image !== plan.image ||
+      database?.name !== "workspace-nightly-database" ||
+      database.key !== plan.secrets[0]?.version ||
+      policy.bindings?.some(
+        ({ members }) =>
+          members.includes("allUsers") ||
+          members.includes("allAuthenticatedUsers")
+      ) ||
+      !policy.bindings?.some(
+        ({ role, members }) =>
+          role === "roles/run.invoker" &&
+          members.includes(`serviceAccount:${invoker}`)
+      )
+    ) {
+      throw new Error(
+        `The ${service} revision, database binding or IAM differs from the nightly deployment plan`
+      );
+    }
   };
-  deploy(tasksService, { WORKSPACE_SERVICE_ROLE: "tasks-worker" });
-  deploy(schedulerService, {
+  deploy(tasksService, plan.tasksInvokerEmail, {
+    WORKSPACE_SERVICE_ROLE: "tasks-worker",
+  });
+  deploy(schedulerService, plan.schedulerInvokerEmail, {
     WORKSPACE_SERVICE_ROLE: "scheduler-worker",
     WORKSPACE_SCHEDULER_AUDIENCE: plan.schedulerOrigin,
     WORKSPACE_SCHEDULER_INVOKER_EMAIL: plan.schedulerInvokerEmail,

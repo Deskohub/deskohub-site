@@ -48,16 +48,89 @@ test("rejects unpinned bindings and cross-project deployment inputs", () => {
   ).toThrow("sandbox service account");
 });
 
+const fixtureGcloud =
+  (
+    plan: ReturnType<typeof nightlyWorkerPlan>,
+    calls: string[][],
+    options: {
+      pendingTask?: boolean;
+      queue?: { state: string; httpTarget?: { uriOverride: object } };
+      revisionDatabaseVersion?: string;
+    } = {}
+  ) =>
+  (args: string[]) => {
+    calls.push(args);
+    const [product, kind, command, target] = args;
+    const result = <A>(value: A) => ({
+      exitCode: 0,
+      stdout: JSON.stringify(value),
+      stderr: "",
+    });
+    if (product === "tasks" && kind === "list") {
+      return {
+        exitCode: 0,
+        stdout: options.pendingTask ? "pending-task" : "",
+        stderr: "",
+      };
+    }
+    if (product === "tasks" && kind === "queues" && command === "describe") {
+      return options.queue
+        ? result(options.queue)
+        : { exitCode: 1, stdout: "", stderr: "NOT_FOUND: queue" };
+    }
+    if (kind === "services" && command === "describe") {
+      return result({
+        metadata: {},
+        status: {
+          traffic: [{ tag: plan.tag, revisionName: `${target}-${plan.tag}` }],
+        },
+      });
+    }
+    if (kind === "revisions") {
+      return result({
+        spec: {
+          serviceAccountName: plan.runtimeEmail,
+          containers: [
+            {
+              image: plan.image,
+              env: [
+                {
+                  name: "DATABASE_URL",
+                  valueFrom: {
+                    secretKeyRef: {
+                      name: "workspace-nightly-database",
+                      key: options.revisionDatabaseVersion ?? "23",
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        status: { conditions: [{ type: "Ready", status: "True" }] },
+      });
+    }
+    if (command === "get-iam-policy") {
+      return result({
+        bindings: [
+          {
+            role: "roles/run.invoker",
+            members: [
+              `serviceAccount:${target === "workspace-tasks-nightly" ? plan.tasksInvokerEmail : plan.schedulerInvokerEmail}`,
+            ],
+          },
+        ],
+      });
+    }
+    return result({});
+  };
+
 test("provisions the queue once and deploys tasks before the scheduler with the same image and binding", () => {
   const plan = nightlyWorkerPlan(inputs);
   const calls: string[][] = [];
-  deployNightlyWorkers(plan, (args) => {
-    calls.push(args);
-    return args[2] === "describe"
-      ? { exitCode: 1, stdout: "", stderr: "NOT_FOUND: queue" }
-      : { exitCode: 0, stdout: "", stderr: "" };
-  });
-  const [, queue, tasks, scheduler] = calls;
+  deployNightlyWorkers(plan, fixtureGcloud(plan, calls));
+  const queue = calls.find((args) => args[2] === "create");
+  const [tasks, scheduler] = calls.filter((args) => args[1] === "deploy");
   expect(queue?.slice(0, 4)).toEqual([
     "tasks",
     "queues",
@@ -99,20 +172,44 @@ test("provisions the queue once and deploys tasks before the scheduler with the 
 test("reuses a running queue and fails before deploying if queue routing can override per-task URLs", () => {
   const plan = nightlyWorkerPlan(inputs);
   const calls: string[][] = [];
-  deployNightlyWorkers(plan, (args) => {
-    calls.push(args);
-    return { exitCode: 0, stdout: '{"state":"RUNNING"}', stderr: "" };
-  });
-  expect(calls.map((args) => args.slice(0, 2))).toEqual([
-    ["tasks", "queues"],
-    ["run", "deploy"],
-    ["run", "deploy"],
-  ]);
+  deployNightlyWorkers(
+    plan,
+    fixtureGcloud(plan, calls, {
+      queue: { state: "RUNNING" },
+    })
+  );
+  expect(calls.some((args) => args[2] === "create")).toBe(false);
   expect(() =>
-    deployNightlyWorkers(plan, () => ({
-      exitCode: 0,
-      stdout: '{"state":"RUNNING","httpTarget":{"uriOverride":{}}}',
-      stderr: "",
-    }))
+    deployNightlyWorkers(
+      plan,
+      fixtureGcloud(plan, [], {
+        queue: { state: "RUNNING", httpTarget: { uriOverride: {} } },
+      })
+    )
   ).toThrow("per-task HTTP target");
+});
+
+test("rejects a worker revision connected to a different database secret version", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  expect(() =>
+    deployNightlyWorkers(
+      plan,
+      fixtureGcloud(plan, [], { revisionDatabaseVersion: "24" })
+    )
+  ).toThrow("database binding");
+});
+
+test("refuses to roll over a generation with outstanding tasks", () => {
+  const calls: string[][] = [];
+  const plan = nightlyWorkerPlan(inputs);
+  expect(() =>
+    deployNightlyWorkers(
+      plan,
+      fixtureGcloud(plan, calls, {
+        queue: { state: "RUNNING" },
+        pendingTask: true,
+      })
+    )
+  ).toThrow("still has queued work");
+  expect(calls.some((args) => args[1] === "deploy")).toBe(false);
 });
