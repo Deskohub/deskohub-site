@@ -842,6 +842,34 @@ describe("workspace production release checks", () => {
     expect(environment.persisted).toContain("promotion_state=rejected\n");
   });
 
+  test("defers an HTTP 408 to the coordinated rollback owner", async () => {
+    const environment = promotionEnvironment();
+    environment.setPostStatus(408);
+    mockGlobalFetch(environment.mockFetch);
+    const rollback = mock((_: string) => Promise.resolve());
+
+    await expect(
+      promote(
+        environment,
+        {
+          recordedBaseline: {
+            id: "dpl_baseline",
+            url: "https://workspace-baseline.vercel.app",
+          },
+        },
+        { rollback }
+      )
+    ).rejects.toThrow("requires rollback");
+
+    expect(environment.persisted).toContain(
+      "promotion_state=possibly-started\n"
+    );
+    expect(environment.persisted).toContain(
+      "promotion_state=recovery-needed\n"
+    );
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
   test("does not declare promotion while the custom production domain still serves the baseline", async () => {
     const environment = promotionEnvironment();
     environment.serveAliasUntil(30_000);

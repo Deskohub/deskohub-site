@@ -36,8 +36,12 @@ describe("deploy-workspace-production workflow", () => {
       "vercel-baseline",
       "gcp-baseline",
     ]);
-    expect(doc.jobs["gcp-stage"].needs).toBe("vercel-build");
+    expect(doc.jobs["gcp-stage"].needs).toEqual([
+      "vercel-baseline",
+      "vercel-build",
+    ]);
     expect(doc.jobs["migrate-and-verify"].needs).toEqual([
+      "vercel-baseline",
       "vercel-build",
       "gcp-stage",
     ]);
@@ -45,9 +49,9 @@ describe("deploy-workspace-production workflow", () => {
       "needs.gcp-stage.result == 'success'"
     );
     expect(doc.jobs["migrate-and-verify"].if).toContain(
-      "needs.gcp-stage.result == 'skipped' && vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY != 'true'"
+      "needs.gcp-stage.result == 'skipped' && needs.vercel-baseline.outputs.backend-deploy == 'false'"
     );
-    expect(cutover.needs).toBe("migrate-and-verify");
+    expect(cutover.needs).toEqual(["vercel-baseline", "migrate-and-verify"]);
     expect(cutover.if).toContain(
       "needs.migrate-and-verify.result == 'success'"
     );
@@ -120,7 +124,7 @@ describe("deploy-workspace-production workflow", () => {
     const probe = stepByName("Probe staged deployment auth readiness");
     const promote = stepByName("Promote the staged Vercel deployment");
     expect(probe.env?.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT).toBe(
-      `\${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}`
+      `\${{ needs.vercel-baseline.outputs.email-transport }}`
     );
     expect(probe["continue-on-error"]).toBeUndefined();
     expect(promote.if).toBe("success() && !cancelled()");
@@ -184,6 +188,7 @@ describe("deploy-workspace-production workflow", () => {
 
   test("promotes Cloud Run, verifies both providers, and commits before IndexNow", () => {
     const ordered = [
+      "Verify the Vercel inputs before any promotion",
       "Promote the staged Cloud Run release",
       "Verify promoted Cloud Run health before Vercel cutover",
       "Promote the staged Vercel deployment",
@@ -207,6 +212,18 @@ describe("deploy-workspace-production workflow", () => {
   });
 
   test("reserves time for both cutover finalizers", () => {
+    for (const step of cutover.steps ?? []) {
+      if (step.uses || step.run?.match(/\b(bun|curl)\b/)) {
+        expect(step["timeout-minutes"], step.name ?? step.uses).toBeGreaterThan(
+          0
+        );
+      }
+    }
+    expect(
+      stepByName("Restore and verify the recorded Vercel baseline")[
+        "timeout-minutes"
+      ]
+    ).toBeGreaterThan(20);
     const boundedStepMinutes = (cutover.steps ?? []).reduce(
       (total, step) => total + (step["timeout-minutes"] ?? 0),
       0
