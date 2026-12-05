@@ -79,6 +79,7 @@ export const initialE2EPaymentProvider = (
 
 const e2eEnvironmentSchema = Schema.Struct({
   CI: optionalNonEmptyString,
+  CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: optionalNonEmptyString,
   DATABASE_URL: nonEmptyString,
   DOTYPOS_API_URL: url,
   DOTYPOS_BRANCH_ID: toEnvironmentSchema(DotyposBranchIdSchema),
@@ -157,6 +158,8 @@ export const makeE2EEnvironment = (
     },
     runtimeEnv: {
       CI: runtimeEnvironment.CI,
+      CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:
+        runtimeEnvironment.CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE,
       DATABASE_URL: runtimeEnvironment.DATABASE_URL,
       DOTYPOS_API_URL: runtimeEnvironment.DOTYPOS_API_URL,
       DOTYPOS_BRANCH_ID: runtimeEnvironment.DOTYPOS_BRANCH_ID,

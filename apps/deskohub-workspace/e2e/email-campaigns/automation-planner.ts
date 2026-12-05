@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { Effect } from "effect";
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
 import { type WorkspaceE2EError, workspaceE2EError } from "../errors";
@@ -37,28 +39,48 @@ export const resolveAutomationPlanner = (
   return { origin, invoker };
 };
 
+const execFileAsync = promisify(execFile);
+
 const googleIdentityToken = async (invoker: string, signal: AbortSignal) => {
-  const command = Bun.spawn(
-    [
-      "gcloud",
-      "auth",
-      "print-identity-token",
-      `--impersonate-service-account=${invoker}`,
-      `--audiences=${schedulerAudience}`,
-      "--include-email",
-      "--quiet",
-    ],
-    { stdout: "pipe", stderr: "ignore", signal }
+  const { stdout } = await execFileAsync(
+    "gcloud",
+    ["auth", "print-access-token", "--quiet"],
+    { signal }
   );
-  const [output, status] = await Promise.all([
-    new Response(command.stdout).text(),
-    command.exited,
-  ]);
-  const token = output.trim();
-  if (status !== 0 || !token) {
+  const accessToken = stdout.trim();
+  if (!accessToken) {
+    throw new Error("Google access token unavailable");
+  }
+  addRedaction(accessToken, true);
+
+  const response = await fetch(
+    `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(invoker)}:generateIdToken`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ audience: schedulerAudience, includeEmail: true }),
+      redirect: "error",
+      signal,
+    }
+  );
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
     throw new Error("Google identity token mint failed");
   }
-  return token;
+  const payload: unknown = await response.json();
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    !("token" in payload) ||
+    typeof payload.token !== "string" ||
+    !payload.token.trim()
+  ) {
+    throw new Error("Google identity token unavailable");
+  }
+  return payload.token;
 };
 
 /** Calls the same planner route as Cloud Scheduler, with its Google identity. */
