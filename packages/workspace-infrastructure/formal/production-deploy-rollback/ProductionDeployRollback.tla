@@ -1,0 +1,127 @@
+---- MODULE ProductionDeployRollback ----
+CONSTANT Fault
+VARIABLES phase, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed
+vars == <<phase, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
+VC == "Vercel"
+GCP == "GCP"
+Baseline(side) == IF side = GCP /\ mode = "first" THEN "absent" ELSE "previous"
+Sides == IF mode = "disabled" THEN {VC} ELSE {VC, GCP}
+
+Init ==
+  /\ phase = "prepare"
+  /\ mode \in {"disabled", "existing", "first"}
+  /\ migrated = FALSE
+  /\ staged = FALSE
+  /\ attempted = {}
+  /\ live = [side \in {VC, GCP} |-> Baseline(side)]
+  /\ healthy = FALSE
+  /\ checked = FALSE
+  /\ restoreFailed = {}
+
+\* Typecheck, capture baselines, build Vercel staging and the immutable GCP image.
+\* With existing GCP, stage at zero traffic and check candidate health.
+\* A first GCP deployment leaves the service absent until PromoteGCP.
+Prepare ==
+  /\ phase = "prepare"
+  /\ phase' = "migrate"
+  /\ live' = IF Fault = "earlyTraffic" THEN [live EXCEPT ![VC] = "candidate"] ELSE live
+  /\ UNCHANGED <<mode, migrated, staged, attempted, healthy, checked, restoreFailed>>
+
+Migrate ==
+  /\ phase = "migrate"
+  /\ phase' = "stageVercel"
+  /\ migrated' = TRUE
+  /\ UNCHANGED <<mode, staged, attempted, live, healthy, checked, restoreFailed>>
+
+ProbeStagedVercel ==
+  /\ phase = "stageVercel"
+  /\ phase' = IF mode = "disabled" THEN "promoteVercel" ELSE "promoteGCP"
+  /\ staged' = TRUE
+  /\ UNCHANGED <<mode, migrated, attempted, live, healthy, checked, restoreFailed>>
+
+PromoteGCP ==
+  /\ phase = "promoteGCP"
+  /\ phase' = "checkGCP"
+  /\ attempted' = attempted \cup {GCP}
+  /\ live' = [live EXCEPT ![GCP] = "candidate"]
+  /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
+
+CheckGCP ==
+  /\ phase = "checkGCP"
+  /\ phase' = "promoteVercel"
+  /\ healthy' = TRUE
+  /\ UNCHANGED <<mode, migrated, staged, attempted, live, checked, restoreFailed>>
+
+PromoteVercel ==
+  /\ phase = "promoteVercel"
+  /\ phase' = "smoke"
+  /\ attempted' = attempted \cup {VC}
+  /\ live' = [live EXCEPT ![VC] = "candidate"]
+  /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
+
+Smoke ==
+  /\ phase = "smoke"
+  /\ phase' = "released"
+  /\ checked' = (Fault # "skipSmoke")
+  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, restoreFailed>>
+
+\* A reported failure, timeout or cancellation can leave a promotion applied.
+\* Record either outcome as attempted so recovery examines that side.
+Fail ==
+  /\ phase \in {"prepare", "migrate", "stageVercel", "promoteGCP", "checkGCP", "promoteVercel", "smoke"}
+  /\ phase' = IF Fault = "silentFailure" /\ attempted # {} THEN "restored" ELSE "recover"
+  /\ LET side == IF phase = "promoteGCP" THEN GCP ELSE VC IN
+       IF phase \in {"promoteGCP", "promoteVercel"}
+       THEN /\ attempted' = attempted \cup {side}
+            /\ live' \in {live, [live EXCEPT ![side] = "candidate"]}
+       ELSE UNCHANGED <<attempted, live>>
+  /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
+
+\* Each pending side gets its own restore outcome, even after another fails.
+\* A restore that cannot be verified may still have applied.
+Restore ==
+  /\ phase = "recover"
+  /\ \E side \in attempted:
+       /\ attempted' = attempted \ {side}
+       /\ \/ /\ live' = [live EXCEPT ![side] =
+                          IF Fault = "wrongBaseline" THEN "wrongRevision" ELSE Baseline(side)]
+             /\ UNCHANGED restoreFailed
+          \/ /\ live' \in {live, [live EXCEPT ![side] = Baseline(side)]}
+             /\ restoreFailed' = restoreFailed \cup {side}
+  /\ UNCHANGED <<phase, mode, migrated, staged, healthy, checked>>
+
+ReportRecovery ==
+  /\ phase = "recover"
+  /\ attempted = {}
+  /\ phase' = IF restoreFailed = {} THEN "restored" ELSE "recoveryNeeded"
+  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
+
+Done ==
+  /\ phase \in {"released", "restored", "recoveryNeeded"}
+  /\ Fault # "deadlock"
+  /\ UNCHANGED vars
+
+Next == Prepare \/ Migrate \/ ProbeStagedVercel \/ PromoteGCP \/ CheckGCP
+        \/ PromoteVercel \/ Smoke \/ Fail \/ Restore \/ ReportRecovery \/ Done
+
+NoPreMigrationLiveTraffic ==
+  ~migrated => \A side \in Sides: live[side] # "candidate"
+
+NoSilentBrokenOrSplitTerminalState ==
+  /\ phase = "released" => \A side \in Sides: live[side] = "candidate"
+  /\ phase = "restored" =>
+       /\ restoreFailed = {}
+       /\ attempted = {}
+       /\ \A side \in Sides: live[side] # "candidate"
+  /\ phase = "recoveryNeeded" => attempted = {} /\ restoreFailed # {}
+
+NoPromotedUntestedRelease ==
+  /\ (live[VC] = "candidate" /\ phase \notin {"recover", "recoveryNeeded"}) =>
+       staged /\ (mode = "disabled" \/ healthy)
+  /\ phase = "released" => checked
+
+RollbackTargetsRecordedBaseline ==
+  \A side \in Sides:
+    /\ live[side] \in {Baseline(side), "candidate"}
+    /\ (phase = "restored") => live[side] = Baseline(side)
+====
