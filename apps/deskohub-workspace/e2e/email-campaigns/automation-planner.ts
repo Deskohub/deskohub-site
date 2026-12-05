@@ -1,72 +1,98 @@
 import { Effect } from "effect";
-import { isWorkspaceDeploymentOrigin } from "../config";
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
 import { type WorkspaceE2EError, workspaceE2EError } from "../errors";
 import { pollUntil } from "../polling";
 import { addRedaction } from "../redaction";
 
-/** The automation engine's planner, the route Vercel Cron calls in production. */
 export const automationPlannerPath = "/api/cron/workspace/email-automations";
 
+const schedulerAudience =
+  "https://workspace-scheduler-nightly-759037106024.europe-west1.run.app";
+const schedulerOriginPattern =
+  /^https:\/\/g-[0-9a-f]{16}---workspace-scheduler-nightly-759037106024\.europe-west1\.run\.app$/;
 const plannerOperation = "run the email automation planner";
 
-export type WorkspaceE2ECronSecret = { readonly value: string };
-
-/**
- * The Preview deployment's `CRON_SECRET`. Vercel runs cron jobs only for
- * production deployments, so on a preview nothing ticks the automation
- * planner unless the runner calls it the way Vercel Cron would. The value is
- * Preview-only: Production has its own `CRON_SECRET`, so this secret cannot
- * plan anything there. The journey fails closed instead of skipping.
- */
-export const resolveWorkspaceE2ECronSecret = (
-  environment: Pick<WorkspaceE2EEnvironment, "WORKSPACE_E2E_CRON_SECRET">
-): WorkspaceE2ECronSecret => {
-  const value = environment.WORKSPACE_E2E_CRON_SECRET;
-  if (!value) {
+export const resolveAutomationPlanner = (
+  environment: Pick<
+    WorkspaceE2EEnvironment,
+    | "WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN"
+    | "WORKSPACE_E2E_AUTOMATION_INVOKER"
+  >
+) => {
+  const origin = environment.WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN;
+  const invoker = environment.WORKSPACE_E2E_AUTOMATION_INVOKER;
+  if (
+    !origin ||
+    !schedulerOriginPattern.test(origin) ||
+    !invoker ||
+    !/^workspace-nightly-[a-z0-9-]+@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/.test(
+      invoker
+    )
+  ) {
     throw workspaceE2EError(
-      "WORKSPACE_E2E_CRON_SECRET must hold the Preview deployment's CRON_SECRET. Provision it as a secret of the protected workspace-checkout-e2e GitHub Actions environment, copied from the deskohub-workspace Vercel project's Preview-only CRON_SECRET (never the Production value), before running the automation journey",
-      { operation: "configure the workspace e2e automation planner" }
+      "The nightly automation journey requires a tagged sandbox scheduler origin and its sandbox invoker",
+      { operation: plannerOperation }
     );
   }
-  addRedaction(value, true);
-  return { value };
+  return { origin, invoker };
 };
 
-/**
- * Runs one planner tick through the production cron route, authorized as
- * Vercel Cron authorizes it. The request goes outside Playwright, so no trace
- * records its headers, and a failure reports only the HTTP status. Only an
- * immutable Workspace deployment origin receives the protection bypass.
- */
+const googleIdentityToken = async (invoker: string, signal: AbortSignal) => {
+  const command = Bun.spawn(
+    [
+      "gcloud",
+      "auth",
+      "print-identity-token",
+      `--impersonate-service-account=${invoker}`,
+      `--audiences=${schedulerAudience}`,
+      "--include-email",
+      "--quiet",
+    ],
+    { stdout: "pipe", stderr: "ignore", signal }
+  );
+  const [output, status] = await Promise.all([
+    new Response(command.stdout).text(),
+    command.exited,
+  ]);
+  const token = output.trim();
+  if (status !== 0 || !token) {
+    throw new Error("Google identity token mint failed");
+  }
+  return token;
+};
+
+/** Calls the same planner route as Cloud Scheduler, with its Google identity. */
 export const tickAutomationPlanner = (input: {
-  readonly bypassSecret: string | undefined;
-  readonly cronSecret: WorkspaceE2ECronSecret;
+  readonly target: ReturnType<typeof resolveAutomationPlanner>;
   readonly fetch?: typeof fetch;
-  readonly origin: string;
+  readonly identityToken?: typeof googleIdentityToken;
   readonly timeoutMs: number;
 }): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
-    const headers: Record<string, string> = {
-      authorization: `Bearer ${input.cronSecret.value}`,
-    };
-    if (input.bypassSecret && isWorkspaceDeploymentOrigin(input.origin)) {
-      headers["x-vercel-protection-bypass"] = input.bypassSecret;
-    }
     const response = yield* Effect.tryPromise({
       catch: () =>
-        workspaceE2EError("The email automation planner request failed", {
+        workspaceE2EError("The sandbox automation planner request failed", {
           operation: plannerOperation,
         }),
-      try: (signal) =>
-        (input.fetch ?? fetch)(new URL(automationPlannerPath, input.origin), {
-          headers,
-          redirect: "manual",
-          signal: AbortSignal.any([
-            signal,
-            AbortSignal.timeout(input.timeoutMs),
-          ]),
-        }),
+      try: async (signal) => {
+        const deadline = AbortSignal.any([
+          signal,
+          AbortSignal.timeout(input.timeoutMs),
+        ]);
+        const token = await (input.identityToken ?? googleIdentityToken)(
+          input.target.invoker,
+          deadline
+        );
+        addRedaction(token, true);
+        return (input.fetch ?? fetch)(
+          new URL(automationPlannerPath, input.target.origin),
+          {
+            headers: { authorization: `Bearer ${token}` },
+            redirect: "manual",
+            signal: deadline,
+          }
+        );
+      },
     });
     yield* Effect.promise(async () => {
       await response.body?.cancel().catch(() => undefined);
