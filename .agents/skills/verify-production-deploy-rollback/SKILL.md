@@ -48,7 +48,7 @@ If status shows a pending Cloud Run restore, compare its operation, target relea
 
 ## Scratch check
 
-Temporarily disabling the real Cloud Run rollback step with `if: always() && false` made the workflow contract test fail in the verification runner. Restoring the original condition returns both the workflow check and TLC to green.
+Temporarily appending `&& false` to the real Cloud Run rollback condition made the workflow contract test fail in the verification runner. Restoring the original condition returns both the workflow check and TLC to green.
 
 ## Keeping the model synchronized
 

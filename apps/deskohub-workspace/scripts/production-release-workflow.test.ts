@@ -169,12 +169,22 @@ describe("deploy-workspace-production workflow", () => {
       expect(restore["continue-on-error"]).toBeUndefined();
       expect(restore["timeout-minutes"]).toBeGreaterThan(0);
     }
-    expect(vercelRestore.if).toContain("promotion_state == 'possibly-started'");
-    expect(vercelRestore.if).toContain("promotion_state == 'recovery-needed'");
-    expect(vercelRestore.if).toContain("outputs.promoted == 'true'");
+    const restoresUnverified =
+      "always() && steps.verified.outcome != 'success'";
+    expect(vercelRestore.if?.replaceAll(/\s+/g, " ")).toBe(
+      [
+        restoresUnverified,
+        "&& (steps.promote-vercel.outputs.promotion_state == 'possibly-started'",
+        "|| steps.promote-vercel.outputs.promotion_state == 'recovery-needed'",
+        "|| steps.promote-vercel.outputs.promoted == 'true')",
+      ].join(" ")
+    );
     expect(vercelRestore.run).toContain("workspace-vercel-baseline.json");
-    expect(gcpRestore.if).toContain("outputs.possibly_started == 'true'");
-    expect(gcpRestore.if).not.toContain("restore-vercel");
+    const gcpRecoveryCondition = `${restoresUnverified} && steps.promote-gcp.outputs.possibly_started == 'true'`;
+    expect(gcpRestore.if?.replaceAll(/\s+/g, " ")).toBe(gcpRecoveryCondition);
+    expect(
+      stepByName("Refresh production Google Cloud credentials for recovery").if
+    ).toBe(gcpRestore.if);
     expect(gcpRestore.run).toContain("workspace-gcp-baseline.json");
     expect(gcpRestore.run).toContain("workspace-gcp-staged.json");
 
