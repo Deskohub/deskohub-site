@@ -333,6 +333,55 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     expect(await fixture.deliveryState()).toBe("failed");
   });
 
+  test("preserves historical fulfillment when a refreshed delivery bounces", async () => {
+    const fixture = await setup();
+    fixture.change({
+      startDate: start.add({ hours: 24 }).toString(),
+      endDate: end.add({ hours: 24 }).toString(),
+    });
+    await fixture.reconcile();
+    const deliveryId = EmailDeliveryIdSchema.make(
+      "refreshed-then-bounced-delivery"
+    );
+    await fixture.run(
+      Effect.gen(function* () {
+        const ledger = yield* FulfillmentLedger;
+        const claimed = yield* ledger.claimPaidFulfillment({
+          id: fixture.id,
+          staleProcessingBefore: now,
+        });
+        if (!claimed?.fulfilledAt || !claimed.accessDeliveryRefreshAt)
+          throw new Error("Missing refresh claim");
+        yield* ledger
+          .markAwaitingCustomerEmailDelivery({
+            id: fixture.id,
+            customerEmailDeliveryId: deliveryId,
+            expectedActiveCustomerEmailDeliveryId: null,
+          })
+          .pipe(
+            Effect.provideService(
+              AccessDeliveryRefresh,
+              claimed.accessDeliveryRefreshAt
+            )
+          );
+        const bounced = yield* ledger.markCustomerEmailDeliveryFailed({
+          customerEmailDeliveryId: deliveryId,
+          failureCode: "fulfillment_email_failed",
+          failedAt: now,
+        });
+        expect(bounced).toMatchObject({
+          fulfillmentState: "failed",
+          fulfilledAt: claimed.fulfilledAt,
+        });
+        const delivered = yield* ledger.markCustomerEmailDeliveryFulfilled({
+          customerEmailDeliveryId: deliveryId,
+          fulfilledAt: now.add({ seconds: 1 }),
+        });
+        expect(delivered?.fulfillmentState).toBe("fulfilled");
+      })
+    );
+  });
+
   test.each(["Dotypos", "Workspace"])(
     "invalidates an issued grant after cancellation in %s",
     async (source) => {

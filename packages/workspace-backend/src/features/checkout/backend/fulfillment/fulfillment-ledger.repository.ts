@@ -515,7 +515,9 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               fulfillmentState: "failed",
-              fulfilledAt: null,
+              // A bounce of a refreshed link cannot erase an earlier
+              // completion of the reservation itself.
+              fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is null then null else ${workspaceReservations.fulfilledAt} end`,
               fulfillmentFailedAt: input.failedAt,
               fulfillmentFailureCode: input.failureCode,
               updatedAt: Temporal.Now.instant(),

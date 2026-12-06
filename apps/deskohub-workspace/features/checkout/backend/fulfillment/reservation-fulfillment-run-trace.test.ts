@@ -1301,14 +1301,28 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
     `);
   });
 
-  test("settles a refreshed delivery receipt without counting an already fulfilled booking again", async () => {
+  test("recovers a bounced refresh without counting an already fulfilled booking again", async () => {
     const refreshed = {
       ...awaitingOrder,
       fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
       accessDeliveryRefreshAt: Temporal.Instant.from("2026-11-27T19:31:00Z"),
     };
+    const failedAt = deliveryReport.occurredAt.subtract({ seconds: 1 });
+    const bounced = {
+      ...bouncedReservationFixture(refreshed, failedAt),
+      fulfilledAt: refreshed.fulfilledAt,
+    };
+    const failure = await recordDelivery(
+      {
+        findByActiveCustomerEmailDeliveryId: succeed(refreshed),
+        markCustomerEmailDeliveryFailed: succeed(bounced),
+      },
+      { outcome: "bounced", occurredAt: failedAt }
+    );
+    expect(outcomeOf(failure.exit)).toBe("applied");
+
     const { exit, trace } = await recordDelivery({
-      findByActiveCustomerEmailDeliveryId: succeed(refreshed),
+      findByActiveCustomerEmailDeliveryId: succeed(bounced),
       markCustomerEmailDeliveryFulfilled: succeed(refreshed),
     });
     expect(outcomeOf(exit)).toBe("applied");
@@ -1316,6 +1330,9 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
       trace.some((event) =>
         event.includes("ledger.markCustomerEmailDeliveryFulfilled")
       )
+    ).toBe(true);
+    expect(
+      trace.some((event) => event.includes("invoices.issueAfterFulfillment"))
     ).toBe(true);
     expect(
       trace.some((event) =>
