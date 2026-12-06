@@ -725,6 +725,19 @@ describe("workspace E2E workflow", () => {
     );
   });
 
+  test("builds the nightly worker image without attestations", () => {
+    const deploy = stepByName(
+      "Deploy exact-SHA nightly workers under the database lease"
+    );
+
+    expect(deploy.run).toMatch(
+      /docker buildx build(?:[^\n]*\\\n)*[^\n]*--provenance=false\b/
+    );
+    expect(deploy.run).toMatch(
+      /docker buildx build(?:[^\n]*\\\n)*[^\n]*--sbom=false\b/
+    );
+  });
+
   test("passes allocated shard and provider coordination through Turborepo", () => {
     const turbo = readJsonFile(
       E2ETaskTurboConfig,
