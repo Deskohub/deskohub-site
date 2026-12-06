@@ -1,13 +1,20 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { createServer, type ServerResponse } from "node:http";
 import {
   NexiCorrelationIdSchema,
   NexiOrderIdSchema,
   NexiService,
 } from "@deskohub/nexi";
-import { type Duration, Effect, Exit, Fiber, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import {
+  ConfigProvider,
+  type Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import type { env } from "@/env";
 import { makeWorkspaceNexiLayer } from "./nexi.config";
@@ -16,24 +23,30 @@ import { makeWorkspaceNexiLayer } from "./nexi.config";
  * Requests a hosted payment page from the configured client while Nexi
  * answers only once `answerAfter` has passed on the test clock.
  */
-const requestHostedPageAnsweredAfter = (
+const requestHostedPageAnsweredAfter = async (
   deploymentEnvironment: (typeof env)["VERCEL_ENV"],
   answerAfter: Duration.Input
-) =>
-  Effect.gen(function* () {
-    let answer: ((response: Response) => void) | undefined;
-    const fetch = (_input: RequestInfo | URL, init?: RequestInit) =>
-      new Promise<Response>((resolve, reject) => {
-        answer = resolve;
-        init?.signal?.addEventListener("abort", () =>
-          reject(init.signal?.reason)
-        );
-      });
+) => {
+  const requestReceived = Promise.withResolvers<ServerResponse>();
+  const server = createServer((request, response) => {
+    request.resume();
+    request.once("end", () => requestReceived.resolve(response));
+  });
 
-    const nexi = yield* NexiService;
-    const request = yield* Effect.forkChild(
-      nexi
-        .createHostedPaymentPage({
+  await new Promise<void>((ready, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", ready);
+  });
+
+  try {
+    const { port } = Schema.decodeUnknownSync(
+      Schema.Struct({ port: Schema.Number })
+    )(server.address());
+
+    return await Effect.gen(function* () {
+      const nexi = yield* NexiService;
+      const request = yield* Effect.forkChild(
+        nexi.createHostedPaymentPage({
           orderId: Schema.decodeUnknownSync(NexiOrderIdSchema)("order-id"),
           correlationId: Schema.decodeUnknownSync(NexiCorrelationIdSchema)(
             "correlation-id"
@@ -45,22 +58,51 @@ const requestHostedPageAnsweredAfter = (
           cancelUrl: "https://example.test/cancel",
           notificationUrl: "https://example.test/webhook",
         })
-        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch))
+      );
+      const response = yield* Effect.raceFirst(
+        Effect.promise(() => requestReceived.promise),
+        Fiber.await(request).pipe(
+          Effect.flatMap((exit) =>
+            Effect.die(
+              new Error("Nexi request ended before reaching the server", {
+                cause: exit,
+              })
+            )
+          )
+        )
+      );
+      yield* TestClock.adjust(answerAfter);
+      response.writeHead(200, {
+        "content-type": "application/json",
+        connection: "close",
+      });
+      response.end(
+        JSON.stringify({
+          hostedPage: "https://pay.example.test",
+          securityToken: "security-token",
+        })
+      );
+      return yield* Fiber.await(request);
+    }).pipe(
+      Effect.provide(makeWorkspaceNexiLayer(deploymentEnvironment)),
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            NEXI_API_ORIGIN: `http://127.0.0.1:${port}`,
+            NEXI_API_KEY: "test-key",
+          })
+        )
+      ),
+      Effect.provide(TestClock.layer()),
+      Effect.runPromise
     );
-    yield* TestClock.adjust(answerAfter);
-    expect(answer).toBeDefined();
-    answer?.(
-      Response.json({
-        hostedPage: "https://pay.example.test",
-        securityToken: "security-token",
-      })
-    );
-    return yield* Fiber.await(request);
-  }).pipe(
-    Effect.provide(makeWorkspaceNexiLayer(deploymentEnvironment)),
-    Effect.provide(TestClock.layer()),
-    Effect.runPromise
-  );
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
+};
 
 describe("Workspace Nexi client", () => {
   test("times a production request out at 5 seconds", async () => {
