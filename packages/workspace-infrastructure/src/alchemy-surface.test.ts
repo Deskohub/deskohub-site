@@ -249,7 +249,7 @@ describe("Alchemy beta.87 surface", () => {
       // Mobile updates grants plus one enqueuer grant per queue producer.
       "GCP.IAM.Member": 13,
       "GCP.CloudTasks.Queue": 7,
-      "GCP.CloudScheduler.Job": 11,
+      "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
     });
     // The publisher and API reader grants name the declared bucket's output.

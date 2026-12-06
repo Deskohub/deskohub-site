@@ -1,12 +1,14 @@
-import type { DotyposReservationId } from "@deskohub/dotypos";
-import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
+import type { DotyposReservationId } from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 import { Effect, Layer } from "effect";
 import { after } from "next/server";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { env } from "@/env";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
-import { ReservationAccessService } from "@/features/reservation-access/backend/reservation-access.service";
+import {
+  ReservationAccessService,
+  reconcileReservationAccess,
+} from "@/features/reservation-access/backend/reservation-access.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { defineWorkspaceTask } from "@/shared/backend/workspace-effect";
 import { createReservationWebhook } from "./handler";

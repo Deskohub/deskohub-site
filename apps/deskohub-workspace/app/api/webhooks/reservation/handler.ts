@@ -1,8 +1,8 @@
+import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
   type DotyposReservationId,
   DotyposReservationIdSchema,
-} from "@deskohub/dotypos";
-import { isMatchingSecret } from "@deskohub/secret-comparison";
+} from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 import { Result, Schema } from "effect";
 
 const reservationIdPattern = /^-?\d{1,19}$/;

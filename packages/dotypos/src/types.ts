@@ -2,6 +2,10 @@ import {
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/dotypos-customer-id";
+import {
+  type DotyposReservationId,
+  DotyposReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 import { Schema } from "effect";
 import {
   type CreateReservationRequest,
@@ -65,11 +69,10 @@ export {
   DotyposCustomerIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/dotypos-customer-id";
 
-export const DotyposReservationIdSchema = dotyposOpaqueId(
-  "DotyposReservationId",
-  "Opaque identifier assigned to a Dotypos reservation."
-);
-export type DotyposReservationId = typeof DotyposReservationIdSchema.Type;
+export {
+  type DotyposReservationId,
+  DotyposReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 
 export const DotyposTableIdSchema = dotyposOpaqueId(
   "DotyposTableId",
