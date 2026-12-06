@@ -45,6 +45,19 @@ const routeFileExists = (pathname: string) =>
   existsSync(new URL(`../../app${pathname}/route.ts`, import.meta.url));
 
 describe("agentInterfacesMarkdown", () => {
+  test("gives an example request that posts a JSON-RPC tools/list to the MCP endpoint", () => {
+    const example = render().match(/```sh\n([\s\S]*?)\n```/)?.[1];
+    const body = example?.match(/-d '([^']+)'/)?.[1];
+
+    expect(example).toContain(`curl -X POST ${workspaceSiteOrigin}/api/mcp`);
+    expect(example).toContain("Accept: application/json, text/event-stream");
+    expect(JSON.parse(body ?? "null")).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+  });
+
   test("lists every published tool under its access, from the definitions", () => {
     const markdown = render();
 

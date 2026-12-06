@@ -12,6 +12,7 @@ import {
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import {
   type MarkdownBlocks,
+  markdownCode,
   markdownHeading,
   markdownInlineCode,
   markdownLink,
@@ -149,6 +150,20 @@ export const agentInterfacesMarkdown = (
         " (RFC 8414) lists its endpoints."
       ),
     ]),
+    markdownParagraph(
+      "Example: list the tools, without signing in. Add an ",
+      markdownInlineCode("Authorization: Bearer <access token>"),
+      " header to call a signed-in tool."
+    ),
+    markdownCode(
+      [
+        `curl -X POST ${mcpServerUrl} \\`,
+        "  -H 'Content-Type: application/json' \\",
+        "  -H 'Accept: application/json, text/event-stream' \\",
+        `  -d '${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}'`,
+      ].join("\n"),
+      "sh"
+    ),
     markdownHeading(3, agentInterfacesSubheadings.httpApi),
     markdownList([
       markdownListItem(

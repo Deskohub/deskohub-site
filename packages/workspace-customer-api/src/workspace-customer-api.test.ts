@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Context, Option, Schema } from "effect";
 import { HttpApi, type HttpApiGroup, OpenApi } from "effect/http-api";
+import { CustomerAuthApi } from "./customer-auth-api";
 import { CustomerBookingSelection } from "./customer-booking-selection";
 import {
   CustomerBookedSelection,
@@ -280,6 +281,38 @@ describe("WorkspaceCustomerApi", () => {
     expect(Schema.decodeUnknownSync(legacyContract)(activePeople)).toEqual(
       legacyPeople
     );
+  });
+
+  test("describes every operation with a unique operationId", () => {
+    const methods = [
+      "get",
+      "put",
+      "post",
+      "delete",
+      "options",
+      "head",
+      "patch",
+      "trace",
+    ] as const;
+    const operations = [
+      OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable),
+      OpenApi.fromApi(CustomerAuthApi),
+    ]
+      .flatMap((spec) => Object.values(spec.paths))
+      .flatMap((path) => [
+        ...methods.flatMap((method) => path[method] ?? []),
+        ...Object.values(path["x-oai-additionalOperations"] ?? {}),
+      ]);
+    const operationIds = operations.map(({ operationId }) => operationId);
+
+    expect(operations.length).toBeGreaterThan(0);
+    expect(operationIds.filter((id) => !id?.trim())).toEqual([]);
+    expect(new Set(operationIds).size).toBe(operationIds.length);
+    expect(
+      operations
+        .filter(({ description }) => !description?.trim())
+        .map(({ operationId }) => operationId)
+    ).toEqual([]);
   });
 
   test("keeps its recorded OpenAPI document", async () => {

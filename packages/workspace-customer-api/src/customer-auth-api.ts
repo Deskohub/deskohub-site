@@ -4,6 +4,7 @@ import {
   HttpApiEndpoint,
   HttpApiGroup,
   HttpApiSchema,
+  OpenApi,
 } from "effect/http-api";
 import { CustomerAccountId } from "./customer-session";
 
@@ -141,13 +142,19 @@ export const CustomerAuthEndpoints = HttpApiGroup.make("auth")
       /** Null when the request carries no valid session. */
       success: Schema.NullOr(CustomerAuthSession),
       error: customerAuthRejections,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns the signed-in customer's session and user, or null when the request carries no valid session."
+    )
   )
   .add(
     HttpApiEndpoint.post("signOut", "/sign-out", {
       success: Schema.Struct({ success: Schema.Boolean }),
       error: customerAuthRejections,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Signs the customer out and ends the current session."
+    )
   )
   .add(
     HttpApiEndpoint.post("updatePasskey", "/passkey/update-passkey", {
@@ -157,14 +164,20 @@ export const CustomerAuthEndpoints = HttpApiGroup.make("auth")
       }),
       success: Schema.Struct({ passkey: CustomerAuthPasskey }),
       error: customerAuthRejections,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Renames one of the signed-in customer's passkeys."
+    )
   )
   .add(
     HttpApiEndpoint.post("deletePasskey", "/passkey/delete-passkey", {
       payload: ById,
       success: Schema.Struct({ status: Schema.Boolean }),
       error: customerAuthRejections,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Deletes one of the signed-in customer's passkeys."
+    )
   )
   .add(
     /** Disconnects an AI assistant: `id` is the consent's. */
@@ -172,7 +185,10 @@ export const CustomerAuthEndpoints = HttpApiGroup.make("auth")
       payload: ById,
       success: HttpApiSchema.Empty(200),
       error: customerAuthRejections,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Disconnects an AI assistant by revoking the OAuth consent the customer granted it."
+    )
   )
   .prefix("/api/auth");
 
