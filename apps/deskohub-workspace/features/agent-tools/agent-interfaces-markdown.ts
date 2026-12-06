@@ -5,6 +5,10 @@ import {
   customerAgentDiscoveryPaths,
   customerMcpServerPath,
 } from "@/features/account/customer-agent-routes";
+import {
+  apiCatalogPath,
+  openApiDocumentPath,
+} from "@/features/customer-api/api-catalog";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import {
   type MarkdownBlocks,
@@ -35,6 +39,7 @@ export const agentInterfacesHeading = "AI agents";
 /** The section's parts, each under its own heading. */
 export const agentInterfacesSubheadings = {
   mcpServer: "MCP server",
+  httpApi: "HTTP API",
   publicTools: "Public tools",
   signedInTools: "Signed-in tools",
   siteTools: "WebMCP site tools",
@@ -142,6 +147,19 @@ export const agentInterfacesMarkdown = (
           "metadata"
         ),
         " (RFC 8414) lists its endpoints."
+      ),
+    ]),
+    markdownHeading(3, agentInterfacesSubheadings.httpApi),
+    markdownList([
+      markdownListItem(
+        "Customer HTTP API: ",
+        markdownLink(
+          getWorkspaceCanonicalUrl(openApiDocumentPath),
+          "OpenAPI document"
+        ),
+        "; the ",
+        markdownLink(getWorkspaceCanonicalUrl(apiCatalogPath), "API catalog"),
+        " (RFC 9727) lists every API."
       ),
     ]),
     ...toolSection(
