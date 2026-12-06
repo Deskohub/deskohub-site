@@ -78,7 +78,6 @@ export const getLocalBusinessStructuredData = ({
       "@type": "ContactPoint",
       contactType: "customer service",
       email: contact.infoEmail,
-      availableLanguage: [...locales],
     },
     image,
     logo: getWorkspaceCanonicalUrl("/favicon.png"),
