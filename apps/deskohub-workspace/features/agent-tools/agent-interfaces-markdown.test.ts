@@ -10,6 +10,7 @@ import {
   agentInterfacesMarkdown,
   agentInterfacesSubheadings,
   type DescribedAgentTool,
+  whenToUseItems,
 } from "./agent-interfaces-markdown";
 import { prepareReservationToolName } from "./webmcp/prepare-reservation-site-tool-description";
 
@@ -45,6 +46,20 @@ const routeFileExists = (pathname: string) =>
   existsSync(new URL(`../../app${pathname}/route.ts`, import.meta.url));
 
 describe("agentInterfacesMarkdown", () => {
+  test("starts each when-to-use job from a published tool", () => {
+    const markdown = render();
+    const published = customerAgentCatalog.published.tools.map(
+      ({ name }) => name
+    );
+    const suggested = whenToUseItems.flatMap(({ tool }) =>
+      tool ? [tool] : []
+    );
+
+    expect(markdown).toContain(`### ${agentInterfacesSubheadings.whenToUse}`);
+    expect(suggested.length).toBeGreaterThan(0);
+    for (const tool of suggested) expect(published).toContain(tool);
+  });
+
   test("lists every published tool under its access, from the definitions", () => {
     const markdown = render();
 

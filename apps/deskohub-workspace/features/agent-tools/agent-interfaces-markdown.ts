@@ -34,11 +34,60 @@ export const agentInterfacesHeading = "AI agents";
 
 /** The section's parts, each under its own heading. */
 export const agentInterfacesSubheadings = {
+  whenToUse: "When to use",
   mcpServer: "MCP server",
   publicTools: "Public tools",
   signedInTools: "Signed-in tools",
   siteTools: "WebMCP site tools",
 } as const;
+
+/**
+ * The jobs Deskohub Workspace suits, each with the tool an agent starts
+ * from, and the jobs it does not.
+ */
+export const whenToUseItems: ReadonlyArray<{
+  readonly job: string;
+  readonly tool?: string;
+}> = [
+  {
+    job: "A customer needs a desk for a day in Prague, near Palmovka (Prague 8): an Open Space desk, or a Reserved Desk with coffee and optional monitors.",
+    tool: "list_offerings",
+  },
+  {
+    job: "A customer needs a meeting room for a meeting, interview, or workshop, by the hour or for a whole day.",
+    tool: "check_availability",
+  },
+  {
+    job: "A small team needs a Team Table for a few hours.",
+    tool: "check_availability",
+  },
+  {
+    job: "A customer wants an exact price for a date and selection before deciding.",
+    tool: "get_quote",
+  },
+  {
+    job: "A signed-in customer wants to book: hold the selection and hand them the pay_url.",
+    tool: "start_reservation",
+  },
+  {
+    job: "A signed-in customer asks about their own bookings.",
+    tool: "list_my_reservations",
+  },
+  {
+    job: "Not a fit: paying for, cancelling, or changing a booking, which the customer does on the website, or a space outside Prague.",
+  },
+];
+
+const whenToUseMarkdown = (): MarkdownBlocks => [
+  markdownHeading(3, agentInterfacesSubheadings.whenToUse),
+  markdownList(
+    whenToUseItems.map(({ job, tool }) =>
+      tool
+        ? markdownListItem(job, " Start with ", markdownInlineCode(tool), ".")
+        : markdownListItem(job)
+    )
+  ),
+];
 
 const toolItem = (tool: DescribedAgentTool): ListItem =>
   markdownListItem(
@@ -106,7 +155,7 @@ const siteToolsMarkdown = ({
       );
 
 /**
- * The `llms.txt` section on the agent interfaces: the MCP server and how to
+ * The `llms.txt` section on the agent interfaces: when to use them, the MCP server and how to
  * sign in, its tools by who may call them, and the WebMCP site tools. The
  * tools come from the definitions the server publishes.
  */
@@ -119,6 +168,7 @@ export const agentInterfacesMarkdown = (
   return [
     markdownHeading(2, agentInterfacesHeading),
     markdownParagraph(guidance),
+    ...whenToUseMarkdown(),
     markdownHeading(3, agentInterfacesSubheadings.mcpServer),
     markdownList([
       markdownListItem(
