@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { locales } from "@/features/i18n";
+import {
+  type PublicPagePathname,
+  publicPagePathnames,
+} from "@/features/public-pages/public-pages";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import { markdownLinkUrls } from "@/shared/markdown/markdown.test-utils";
 import { workspaceSiteOrigin } from "@/shared/utils/site-constants";
@@ -10,17 +14,34 @@ import {
   agentInterfacesMarkdown,
   agentInterfacesSubheadings,
   type DescribedAgentTool,
+  whenToUseJobs,
 } from "./agent-interfaces-markdown";
 import { prepareReservationToolName } from "./webmcp/prepare-reservation-site-tool-description";
 
-const render = (interfaces: Partial<AgentInterfaces> = {}) =>
+const render = (
+  interfaces: Partial<AgentInterfaces> = {},
+  pages: ReadonlyArray<PublicPagePathname> = publicPagePathnames
+) =>
   serializeMarkdown(
-    agentInterfacesMarkdown({
-      ...customerAgentCatalog.published,
-      siteToolsRelease: "on",
-      ...interfaces,
-    })
+    agentInterfacesMarkdown(
+      {
+        ...customerAgentCatalog.published,
+        siteToolsRelease: "on",
+        ...interfaces,
+      },
+      pages
+    )
   );
+
+/** The list lines under the when-to-use subheading. */
+const whenToUseSection = (markdown: string) => {
+  const lines = markdown.split("\n");
+  const start = lines.indexOf(`### ${agentInterfacesSubheadings.whenToUse}`);
+  const end = lines.findIndex(
+    (line, index) => index > start && line.startsWith("#")
+  );
+  return lines.slice(start + 1, end).filter((line) => line.startsWith("- "));
+};
 
 /** The tool names listed under a subheading, in order. */
 const listedTools = (markdown: string, subheading: string) => {
@@ -45,6 +66,29 @@ const routeFileExists = (pathname: string) =>
   existsSync(new URL(`../../app${pathname}/route.ts`, import.meta.url));
 
 describe("agentInterfacesMarkdown", () => {
+  test("starts each when-to-use job from a published tool, for published pages only", () => {
+    const published = customerAgentCatalog.published.tools.map(
+      ({ name }) => name
+    );
+    const suggested = (pages: ReadonlyArray<PublicPagePathname>) =>
+      whenToUseSection(render({}, pages)).flatMap((line) =>
+        [...line.matchAll(/`([^`]+)`/g)].map(([, name]) => name)
+      );
+    const tableJobs = whenToUseJobs.filter(
+      ({ page }) => page === "/reservation/table"
+    ).length;
+
+    const all = suggested(publicPagePathnames);
+    expect(all.length).toBe(whenToUseJobs.length);
+    for (const tool of all) expect(published).toContain(tool);
+    expect(tableJobs).toBeGreaterThan(0);
+    expect(
+      suggested(
+        publicPagePathnames.filter((page) => page !== "/reservation/table")
+      ).length
+    ).toBe(whenToUseJobs.length - tableJobs);
+  });
+
   test("gives an example request that posts a JSON-RPC tools/list to the MCP endpoint", () => {
     const example = render().match(/```sh\n([\s\S]*?)\n```/)?.[1];
     const body = example?.match(/-d '([^']+)'/)?.[1];
