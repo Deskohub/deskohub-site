@@ -28,6 +28,7 @@ import {
   createCustomerEmailRecoveryIdempotencyKey,
 } from "./customer-email-idempotency-key";
 import {
+  AccessDeliveryRefresh,
   FulfillmentLedger,
   fulfillmentEmailFailureCode,
 } from "./fulfillment-ledger.repository";
@@ -742,20 +743,19 @@ export class ReservationFulfillment extends Context.Service<
           claimed.activeCustomerEmailDeliveryId || claimed.fulfilledAt
             ? null
             : yield* describeReservationAuthor(claimed);
+        const previousDeliveryKey = claimed.activeCustomerEmailDeliveryId
+          ? createCustomerEmailRecoveryIdempotencyKey(
+              claimed.activeCustomerEmailDeliveryId
+            )
+          : createCustomerEmailInitialIdempotencyKey(reservationForDelivery.id);
         return yield* reservationEmails
           .sendPaidReservationEmails({
             reservation: reservationForDelivery,
             customerEmailLocale: input.customerEmailLocale,
             author,
-            customerEmailIdempotencyKey: claimed.activeCustomerEmailDeliveryId
-              ? createCustomerEmailRecoveryIdempotencyKey(
-                  claimed.activeCustomerEmailDeliveryId
-                )
-              : claimed.fulfilledAt
-                ? `${createCustomerEmailInitialIdempotencyKey(reservationForDelivery.id)}-refresh-${claimed.fulfilledAt.epochMilliseconds}`
-                : createCustomerEmailInitialIdempotencyKey(
-                    reservationForDelivery.id
-                  ),
+            customerEmailIdempotencyKey: claimed.accessDeliveryRefreshAt
+              ? `${previousDeliveryKey}-refresh-${claimed.accessDeliveryRefreshAt.epochNanoseconds}`
+              : previousDeliveryKey,
           })
           .pipe(
             Effect.catch((cause) =>
@@ -844,6 +844,12 @@ export class ReservationFulfillment extends Context.Service<
       }) {
         yield* Effect.logInfo("Paid reservation email flow started");
         const reservationForDelivery = yield* loadReservationForDelivery(input);
+        if (reservationForDelivery.providerStatus !== "CONFIRMED") {
+          return yield* failFulfillment({
+            orderId: input.orderId,
+            failureCode: "dotypos_reservation_unfulfillable",
+          });
+        }
         yield* issueCustomerAccessCode({
           orderId: input.orderId,
           reservationForDelivery,
@@ -1004,6 +1010,17 @@ export class ReservationFulfillment extends Context.Service<
         return appliedDelivery;
       });
 
+      const catchUnexpectedFailure = (orderId: WorkspaceReservationId) =>
+        Effect.catch((cause: unknown) =>
+          cause instanceof WorkspacePaidFulfillmentError
+            ? Effect.fail(cause)
+            : failFulfillment({
+                orderId,
+                failureCode: "fulfillment_completion_failed",
+                cause,
+              })
+        );
+
       return ReservationFulfillment.of({
         run: Effect.fn("workspacePaidFulfillment.fulfillPaidOrder")(
           function* (orderId) {
@@ -1061,23 +1078,18 @@ export class ReservationFulfillment extends Context.Service<
             }
             yield* Effect.logInfo("Paid fulfillment claim succeeded");
 
-            yield* confirmClaimedReservation({
-              orderId: input.orderId,
-              claimed,
-            });
-            yield* deliverPaidReservation({ orderId: input.orderId, claimed });
+            yield* confirmClaimedReservation({ orderId, claimed }).pipe(
+              Effect.andThen(deliverPaidReservation({ orderId, claimed })),
+              catchUnexpectedFailure(orderId),
+              Effect.provideService(
+                AccessDeliveryRefresh,
+                claimed.accessDeliveryRefreshAt ?? null
+              )
+            );
           },
           (effect, orderId) =>
             effect.pipe(
-              Effect.catch((cause) =>
-                Predicate.isTagged(cause, "WorkspacePaidFulfillmentError")
-                  ? Effect.fail(cause)
-                  : failFulfillment({
-                      orderId,
-                      failureCode: "fulfillment_completion_failed",
-                      cause,
-                    })
-              ),
+              catchUnexpectedFailure(orderId),
               Effect.scoped,
               Effect.annotateLogs({ orderId })
             )

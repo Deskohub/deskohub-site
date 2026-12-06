@@ -176,6 +176,8 @@ export const workspaceReservations = pgTable(
     activeCustomerEmailDeliveryOpenSpaceTables: text(
       "active_customer_email_delivery_open_space_tables"
     ),
+    /** Identifies the access refresh generation used by customer email sends. */
+    accessDeliveryRefreshAt: instant("access_delivery_refresh_at"),
     reservationDetails: jsonb("reservation_details").notNull(),
     /**
      * For an Office or Team Table with a people list, whether its contact

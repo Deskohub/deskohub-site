@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_reservations" ADD COLUMN "access_delivery_refresh_at" timestamp with time zone;

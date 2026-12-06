@@ -194,6 +194,8 @@ export interface IReservationAccessRepository {
     readonly reservationId: WorkspaceReservationId;
     readonly failureCode: string;
     readonly failedAt: Temporal.Instant;
+    readonly expectedIssued?: ReservationAccessBounds &
+      Pick<ReservationAccessGrant, "providerCredentialId" | "issuedAt">;
   }) => Effect.Effect<void, ReservationAccessStorageError>;
   /**
    * Records a reservation span that moved within the hours its issued
@@ -432,29 +434,32 @@ export class ReservationAccessRepository extends Context.Service<
         return grant ?? null;
       });
 
-      // Keep the accepted delivery ID as the previous generation's fence and
-      // idempotency key. Older deliveries only recorded their completion time.
+      // A schedule change starts a new customer delivery generation, even
+      // if an earlier sender has already claimed the old one.
       const reopenAccessDelivery = (
         db: WorkspaceTransaction["Service"]["db"],
         reservationId: WorkspaceReservationId
-      ) =>
-        db
+      ) => {
+        const now = Temporal.Now.instant();
+        return db
           .update(workspaceReservations)
           .set({
             fulfillmentState: "not_started",
-            updatedAt: Temporal.Now.instant(),
+            accessDeliveryRefreshAt: now,
+            activeCustomerEmailDeliveryId: null,
+            activeCustomerEmailDeliveryLocale: null,
+            activeCustomerEmailDeliveryOpenSpaceTables: null,
+            updatedAt: now,
           })
           .where(
             and(
               eq(workspaceReservations.id, reservationId),
               eq(workspaceReservations.reservationState, "confirmed"),
-              isNull(workspaceReservations.passId),
-              inArray(workspaceReservations.fulfillmentState, [
-                "fulfilled",
-                "awaiting_delivery",
-              ])
+              eq(workspaceReservations.paymentState, "paid"),
+              isNull(workspaceReservations.passId)
             )
           );
+      };
 
       return ReservationAccessRepository.of({
         findByReservationId,
@@ -468,6 +473,22 @@ export class ReservationAccessRepository extends Context.Service<
             yield* transaction(
               Effect.gen(function* () {
                 const { db } = yield* WorkspaceTransaction;
+                const [issued] = input.replacingIssued
+                  ? yield* db
+                      .select({ id: reservationAccessGrants.id })
+                      .from(reservationAccessGrants)
+                      .where(
+                        and(
+                          eq(
+                            reservationAccessGrants.workspaceReservationId,
+                            input.reservationId
+                          ),
+                          eq(reservationAccessGrants.state, "issued"),
+                          hasBounds(input.replacingIssued)
+                        )
+                      )
+                      .for("update")
+                  : [];
                 const [changed] = yield* db
                   .insert(reservationAccessGrants)
                   .values(newPendingGrant(id, input))
@@ -504,7 +525,7 @@ export class ReservationAccessRepository extends Context.Service<
                     ),
                   })
                   .returning({ id: reservationAccessGrants.id });
-                if (changed && input.replacingIssued) {
+                if (changed && issued) {
                   yield* reopenAccessDelivery(db, input.reservationId);
                 }
               })
@@ -709,16 +730,28 @@ export class ReservationAccessRepository extends Context.Service<
               .where(
                 and(
                   eq(reservationAccessGrants.id, input.id),
-                  or(
-                    eq(reservationAccessGrants.state, "issued"),
-                    and(
-                      eq(reservationAccessGrants.state, "provisioning"),
-                      lte(
-                        reservationAccessGrants.provisioningStartedAt,
-                        input.failedAt
+                  input.expectedIssued
+                    ? and(
+                        eq(reservationAccessGrants.state, "issued"),
+                        hasBounds(input.expectedIssued),
+                        sql`${reservationAccessGrants.providerCredentialId} is not distinct from ${input.expectedIssued.providerCredentialId}`,
+                        input.expectedIssued.issuedAt === null
+                          ? isNull(reservationAccessGrants.issuedAt)
+                          : eq(
+                              reservationAccessGrants.issuedAt,
+                              input.expectedIssued.issuedAt
+                            )
                       )
-                    )
-                  )
+                    : or(
+                        eq(reservationAccessGrants.state, "issued"),
+                        and(
+                          eq(reservationAccessGrants.state, "provisioning"),
+                          lte(
+                            reservationAccessGrants.provisioningStartedAt,
+                            input.failedAt
+                          )
+                        )
+                      )
                 )
               )
               .pipe(

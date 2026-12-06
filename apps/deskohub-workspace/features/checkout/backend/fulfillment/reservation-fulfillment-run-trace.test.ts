@@ -855,6 +855,28 @@ describe("ReservationFulfillment.run trace", () => {
     `);
   });
 
+  test("does not issue or email access for a booking cancelled in Dotypos", async () => {
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(succeed(resendDeliveryId));
+    const { exit, trace } = await runFulfillment(
+      deliveringCollaborators({
+        reservationService: {
+          getReservation: succeed({
+            ...reservationForDelivery,
+            providerStatus: "CANCELLED",
+          }),
+        },
+        emails: { sendPaidReservationEmails },
+      })
+    );
+    expect(failureCodeOf(exit)).toBe("dotypos_reservation_unfulfillable");
+    expect(sendPaidReservationEmails).not.toHaveBeenCalled();
+    expect(
+      trace.some((event) => event.includes("resolveCustomerAccessCode"))
+    ).toBe(false);
+  });
+
   test("uses a fresh customer delivery key for previously fulfilled access without a recorded delivery ID", async () => {
     const fulfilledAt = Temporal.Instant.from("2026-11-24T12:43:47Z");
     const sendPaidReservationEmails = mock<
@@ -863,7 +885,11 @@ describe("ReservationFulfillment.run trace", () => {
     await runFulfillment(
       deliveringCollaborators({
         ledger: {
-          claimPaidFulfillment: succeed({ ...claimedOrder, fulfilledAt }),
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            fulfilledAt,
+            accessDeliveryRefreshAt: fulfilledAt,
+          }),
         },
         emails: { sendPaidReservationEmails },
       })
@@ -871,7 +897,7 @@ describe("ReservationFulfillment.run trace", () => {
     expect(sendPaidReservationEmails).toHaveBeenCalledWith(
       expect.objectContaining({
         author: null,
-        customerEmailIdempotencyKey: `workspace-paid-reservation-access-reservation-id-refresh-${fulfilledAt.epochMilliseconds}`,
+        customerEmailIdempotencyKey: `workspace-paid-reservation-access-reservation-id-refresh-${fulfilledAt.epochNanoseconds}`,
       })
     );
   });

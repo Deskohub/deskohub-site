@@ -29,11 +29,22 @@ export const reconcileReservationAccess = Effect.fn(
 
   // A bookable AlgoPIN window spans at most 28 days. Include reservations
   // that started within that window and are still active in Dotypos.
-  const upcoming = yield* dotypos.listReservations({
-    startsAtOrAfter: now
-      .subtract({ hours: maximumHourlyAlgoPinDurationHours })
-      .toString(),
-  });
+  const upcoming = yield* dotypos
+    .listReservations({
+      startsAtOrAfter: now
+        .subtract({ hours: maximumHourlyAlgoPinDurationHours })
+        .toString(),
+    })
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          "Could not discover moved Dotypos bookings; checking known grants",
+          {
+            reason: cause._tag,
+          }
+        ).pipe(Effect.as([]))
+      )
+    );
   const activeIds = upcoming.flatMap((record) => {
     if (!record.id || record.status !== "CONFIRMED") return [];
     const { end } = decodeBookedReservation(record);
@@ -50,8 +61,11 @@ export const reconcileReservationAccess = Effect.fn(
       fulfillmentState: workspaceReservations.fulfillmentState,
       grantId: reservationAccessGrants.id,
       grantState: reservationAccessGrants.state,
-      startsAt: reservationAccessGrants.scheduledAccessStartsAt,
-      endsAt: reservationAccessGrants.accessEndsAt,
+      scheduledAccessStartsAt: reservationAccessGrants.scheduledAccessStartsAt,
+      accessStartsAt: reservationAccessGrants.accessStartsAt,
+      accessEndsAt: reservationAccessGrants.accessEndsAt,
+      providerCredentialId: reservationAccessGrants.providerCredentialId,
+      issuedAt: reservationAccessGrants.issuedAt,
     })
     .from(reservationAccessGrants)
     .innerJoin(
@@ -80,7 +94,17 @@ export const reconcileReservationAccess = Effect.fn(
   const bookings = yield* dotypos.getReservationsByIds(
     rows.flatMap(({ dotyposId, reservationState }) =>
       dotyposId && reservationState === "confirmed" ? [dotyposId] : []
-    )
+    ),
+    {
+      concurrency: 3,
+      onBatchFailure: (cause) =>
+        Effect.logWarning(
+          "Dotypos reservation access batch could not be loaded",
+          {
+            reason: cause._tag,
+          }
+        ),
+    }
   );
 
   yield* Effect.forEach(
@@ -91,7 +115,7 @@ export const reconcileReservationAccess = Effect.fn(
         const pinMayStillWork =
           row.grantState === "issued" &&
           Temporal.Instant.compare(
-            getIgloohomeAccessEnd(row.endsAt).toInstant(),
+            getIgloohomeAccessEnd(row.accessEndsAt).toInstant(),
             now
           ) > 0;
         if (
@@ -106,13 +130,22 @@ export const reconcileReservationAccess = Effect.fn(
               reservationId: row.reservationId,
               failureCode: "dotypos_reservation_cancelled",
               failedAt: now,
+              expectedIssued: row,
             });
           }
           return;
         }
+        if (!record) {
+          return yield* Effect.logWarning(
+            "Reservation access booking was absent from the Dotypos read",
+            {
+              reservationId: row.reservationId,
+            }
+          );
+        }
         // Pass access resolves and validates the entitlement's day bounds
         // on demand. A changed provider booking cannot move that entitlement.
-        if (record?.status !== "CONFIRMED" || row.passId) return;
+        if (record.status !== "CONFIRMED" || row.passId) return;
         const interval = decodeBookedReservation(record).occupiedInterval;
         if (Option.isNone(interval)) return;
         const { startsAt, endsAt } = interval.value;
@@ -123,13 +156,15 @@ export const reconcileReservationAccess = Effect.fn(
               reservationId: row.reservationId,
               failureCode: "dotypos_reservation_ended",
               failedAt: now,
+              expectedIssued: row,
             });
           }
           return;
         }
 
         const timingChanged =
-          !row.startsAt.equals(startsAt) || !row.endsAt.equals(endsAt);
+          !row.scheduledAccessStartsAt.equals(startsAt) ||
+          !row.accessEndsAt.equals(endsAt);
         if (timingChanged || row.grantState !== "issued") {
           yield* access.issueForReservation({
             reservationId: row.reservationId,

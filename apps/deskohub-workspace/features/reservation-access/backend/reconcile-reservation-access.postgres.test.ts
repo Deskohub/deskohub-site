@@ -7,12 +7,17 @@ import {
   type DotyposReservation,
   DotyposService,
 } from "@deskohub/dotypos";
+import { EmailDeliveryIdSchema } from "@deskohub/email";
 import {
   AlgoPinSchema,
   IgloohomePinIdSchema,
   IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
+import {
+  AccessDeliveryRefresh,
+  FulfillmentLedger,
+} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -81,6 +86,7 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     const deliver = mock((_id: WorkspaceReservationId) => Effect.void);
     const layer = Layer.mergeAll(
       ReservationAccessService.Default,
+      FulfillmentLedger.Default,
       Layer.mock(ReservationFulfillment, { run: deliver }),
       Layer.mock(DotyposService, {
         listReservations: () => Effect.succeed([booking]),
@@ -95,10 +101,11 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       Layer.provideMerge(database.layer)
     );
     const run = <A, E>(
-      effect: Effect.Effect<A, E, Layer.Success<typeof layer>>
+      effect: Effect.Effect<A, E, Layer.Success<typeof layer>>,
+      at = now
     ) =>
       Effect.runPromise(
-        TestClock.setTime(now.epochMilliseconds).pipe(
+        TestClock.setTime(at.epochMilliseconds).pipe(
           Effect.andThen(effect),
           Effect.provide(TestClock.layer()),
           Effect.provide(layer)
@@ -123,7 +130,8 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       reject: () => {
         reject = true;
       },
-      reconcile: () => run(reconcileReservationAccess(now)),
+      reconcile: (at = now) => run(reconcileReservationAccess(at), at),
+      run,
       grant: () =>
         run(
           Effect.flatMap(ReservationAccessService, (access) =>
@@ -172,6 +180,126 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       expect(fixture.issue).toHaveBeenCalledTimes(issuances);
     }
   );
+
+  test("finds a booking moved later after its old grant ended", async () => {
+    const fixture = await setup();
+    const movedStart = start.add({ hours: 24 });
+    const movedEnd = end.add({ hours: 24 });
+    fixture.change({
+      startDate: movedStart.toString(),
+      endDate: movedEnd.toString(),
+    });
+    await fixture.reconcile(end.add({ hours: 2 }));
+    expect(await fixture.grant()).toMatchObject({
+      state: "issued",
+      accessStartsAt: movedStart,
+    });
+    expect(fixture.issue).toHaveBeenCalledTimes(2);
+  });
+
+  test("does not retire a newer grant from a stale cancellation snapshot", async () => {
+    const fixture = await setup();
+    const old = await fixture.grant();
+    if (!old) throw new Error("Missing initial grant");
+    const movedStart = start.add({ hours: 24 });
+    fixture.change({
+      startDate: movedStart.toString(),
+      endDate: end.add({ hours: 24 }).toString(),
+    });
+    await fixture.reconcile();
+    await fixture.run(
+      Effect.flatMap(ReservationAccessRepository, (repository) =>
+        repository.markUncertain({
+          id: old.id,
+          reservationId: fixture.id,
+          expectedIssued: old,
+          failureCode: "dotypos_reservation_cancelled",
+          failedAt: now,
+        })
+      )
+    );
+    expect(await fixture.grant()).toMatchObject({
+      state: "issued",
+      accessStartsAt: movedStart,
+    });
+  });
+
+  test("an in-flight sender cannot settle the next delivery generation", async () => {
+    const fixture = await setup();
+    await database.pool.query(
+      "update workspace_reservations set fulfillment_state = 'processing' where id = $1",
+      [fixture.id]
+    );
+    fixture.change({
+      startDate: start.add({ hours: 24 }).toString(),
+      endDate: end.add({ hours: 24 }).toString(),
+    });
+    await fixture.reconcile();
+    const claimed = await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.claimPaidFulfillment({
+          id: fixture.id,
+          staleProcessingBefore: now,
+        })
+      )
+    );
+    expect(claimed?.accessDeliveryRefreshAt).toBeInstanceOf(Temporal.Instant);
+    const oldDelivery = EmailDeliveryIdSchema.make(
+      "old-customer-access-delivery"
+    );
+    const newDelivery = EmailDeliveryIdSchema.make(
+      "new-customer-access-delivery"
+    );
+    const settle = (
+      deliveryId: typeof oldDelivery,
+      refreshAt: Temporal.Instant | null
+    ) =>
+      fixture.run(
+        Effect.flatMap(FulfillmentLedger, (ledger) =>
+          ledger.markAwaitingCustomerEmailDelivery({
+            id: fixture.id,
+            customerEmailDeliveryId: deliveryId,
+            expectedActiveCustomerEmailDeliveryId: null,
+          })
+        ).pipe(Effect.provideService(AccessDeliveryRefresh, refreshAt))
+      );
+    await expect(settle(oldDelivery, null)).rejects.toMatchObject({
+      _tag: "WorkspaceReservationDeliveryGenerationSupersededError",
+    });
+    await settle(newDelivery, claimed?.accessDeliveryRefreshAt ?? null);
+    expect(await fixture.deliveryState()).toBe("awaiting_delivery");
+  });
+
+  test("a webhook for superseded access cannot fulfill a failed refresh", async () => {
+    const fixture = await setup();
+    const oldDelivery = EmailDeliveryIdSchema.make(
+      "old-customer-access-webhook"
+    );
+    await database.pool.query(
+      "update workspace_reservations set active_customer_email_delivery_id = $1 where id = $2",
+      [oldDelivery, fixture.id]
+    );
+    fixture.change({
+      startDate: start.add({ hours: 24 }).toString(),
+      endDate: end.add({ hours: 24 }).toString(),
+    });
+    await fixture.reconcile();
+    const previousFailure = now.subtract({ minutes: 1 });
+    await database.pool.query(
+      "update workspace_reservations set fulfillment_state = 'failed', fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_failed_at = $1 where id = $2",
+      [previousFailure.toString(), fixture.id]
+    );
+    const applied = await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.markCustomerEmailDeliveryFulfilled({
+          customerEmailDeliveryId: oldDelivery,
+          fulfilledAt: now,
+        })
+      )
+    );
+    expect(applied).toBeNull();
+    expect(await fixture.deliveryState()).toBe("failed");
+  });
 
   test.each(["Dotypos", "Workspace"])(
     "invalidates an issued grant after cancellation in %s",

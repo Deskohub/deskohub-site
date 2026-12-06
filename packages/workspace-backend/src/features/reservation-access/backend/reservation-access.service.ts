@@ -279,6 +279,7 @@ export class ReservationAccessService extends Context.Service<
               id: existingGrant.id,
               reservationId: input.reservationId,
               failureCode: "reservation_access_device_changed",
+              expectedIssued: existingGrant,
               failedAt: Temporal.Now.instant(),
             })
             .pipe(
@@ -532,6 +533,7 @@ export class ReservationAccessService extends Context.Service<
                   id: existingGrant.id,
                   reservationId: input.reservationId,
                   failureCode: cause.refusal ?? "invalid_replacement_interval",
+                  expectedIssued: existingGrant,
                   failedAt: Temporal.Now.instant(),
                 })
               : Effect.void
