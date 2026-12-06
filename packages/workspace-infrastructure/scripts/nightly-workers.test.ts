@@ -67,6 +67,7 @@ const fixtureGcloud =
       pendingTask?: boolean;
       queue?: { state: string; httpTarget?: { uriOverride: object } };
       revisionDatabaseVersion?: string;
+      revisionDatabaseName?: string;
     } = {}
   ) =>
   (args: string[]) => {
@@ -93,7 +94,13 @@ const fixtureGcloud =
       return result({
         metadata: {},
         status: {
-          traffic: [{ tag: plan.tag, revisionName: `${target}-${plan.tag}` }],
+          traffic: [
+            {
+              tag: plan.tag,
+              revisionName: `${target}-${plan.tag}`,
+              latestRevision: true,
+            },
+          ],
         },
       });
     }
@@ -103,13 +110,15 @@ const fixtureGcloud =
           serviceAccountName: plan.runtimeEmail,
           containers: [
             {
-              image: plan.image,
+              image: plan.image.split("@")[0],
               env: [
                 {
                   name: "DATABASE_URL",
                   valueFrom: {
                     secretKeyRef: {
-                      name: "workspace-nightly-database",
+                      name:
+                        options.revisionDatabaseName ??
+                        "workspace-nightly-database",
                       key: options.revisionDatabaseVersion ?? "23",
                     },
                   },
@@ -118,7 +127,10 @@ const fixtureGcloud =
             },
           ],
         },
-        status: { conditions: [{ type: "Ready", status: "True" }] },
+        status: {
+          imageDigest: plan.image,
+          conditions: [{ type: "Ready", status: "True" }],
+        },
       });
     }
     if (command === "get-iam-policy") {
@@ -207,7 +219,7 @@ test("rejects a worker revision connected to a different database secret version
       plan,
       fixtureGcloud(plan, [], { revisionDatabaseVersion: "24" })
     )
-  ).toThrow("database binding");
+  ).toThrow("database-secret-version (expected 23, got 24)");
 });
 
 test("refuses to roll over a generation with outstanding tasks", () => {
@@ -231,4 +243,73 @@ test("refuses to roll over a generation with outstanding tasks", () => {
       })
     )
   ).toThrow("still has queued work");
+});
+
+test.each(["759037106024", "deskohub-workspace-sandbox"])(
+  "accepts a qualified database secret in %s",
+  (secretProject) => {
+    const plan = nightlyWorkerPlan(inputs);
+    deployNightlyWorkers(
+      plan,
+      fixtureGcloud(plan, [], {
+        revisionDatabaseName: `projects/${secretProject}/secrets/workspace-nightly-database`,
+      })
+    );
+  }
+);
+
+test("reports both database mismatches for a foreign project and version", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  expect(() =>
+    deployNightlyWorkers(
+      plan,
+      fixtureGcloud(plan, [], {
+        revisionDatabaseName:
+          "projects/foreign/secrets/workspace-nightly-database",
+        revisionDatabaseVersion: "24",
+      })
+    )
+  ).toThrow(
+    /database-secret-name.*projects\/foreign\/secrets\/workspace-nightly-database.*database-secret-version/
+  );
+});
+
+test("reports a safe gcloud status without exposing the command output", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  const fixture = fixtureGcloud(plan, []);
+  expect(() =>
+    deployNightlyWorkers(plan, (args) => {
+      if (args[1] === "deploy") {
+        return {
+          exitCode: 1,
+          stdout: "",
+          stderr:
+            "Deploying...\nERROR: PERMISSION_DENIED https://user:password@example.com/?token=private",
+        };
+      }
+      return fixture(args);
+    })
+  ).toThrow(
+    /^gcloud could not deploy workspace-tasks-nightly \(exit 1\): PERMISSION_DENIED$/
+  );
+});
+
+test("retries a transient Cloud Run IAM write without deploying again", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  const calls: string[][] = [];
+  const fixture = fixtureGcloud(plan, calls);
+  let retried = false;
+  deployNightlyWorkers(plan, (args) => {
+    if (
+      !retried &&
+      args[2] === "add-iam-policy-binding" &&
+      args[3] === "workspace-tasks-nightly"
+    ) {
+      retried = true;
+      return { exitCode: 1, stdout: "", stderr: "ERROR: ABORTED" };
+    }
+    return fixture(args);
+  });
+  expect(retried).toBe(true);
+  expect(calls.filter((args) => args[1] === "deploy")).toHaveLength(2);
 });
