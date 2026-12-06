@@ -867,7 +867,7 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
     })
       .annotate(
         OpenApi.Description,
-        "Returns a new checkout for a reservation whose payment failed; call submitCheckout with it to pay."
+        "Prepares a new checkout for the same order after its payment failed. Submit a ready checkout with submitCheckout; for price_review, call acceptCheckoutPriceChange first."
       )
       .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )

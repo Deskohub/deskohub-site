@@ -702,7 +702,7 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
     })
       .annotate(
         OpenApi.Description,
-        "Syncs analytics consent between this device and the account: records the device's choice and returns the account's grant or withdrawal for the device to apply."
+        "Syncs analytics consent between this device and the account: records the device's choice when it sends one, and returns unchanged, or a grant or withdrawal from the account for the device to apply."
       )
       .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )

@@ -284,26 +284,25 @@ describe("WorkspaceCustomerApi", () => {
   });
 
   test("describes every operation with a unique operationId", () => {
-    const isOperation = (
-      value: unknown
-    ): value is OpenApi.OpenAPISpecOperation =>
-      typeof value === "object" && value !== null && "responses" in value;
+    const methods = [
+      "get",
+      "put",
+      "post",
+      "delete",
+      "options",
+      "head",
+      "patch",
+      "trace",
+    ] as const;
     const operations = [
       OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable),
       OpenApi.fromApi(CustomerAuthApi),
     ]
       .flatMap((spec) => Object.values(spec.paths))
-      .flatMap((path) =>
-        Object.values(path).flatMap((value) =>
-          isOperation(value)
-            ? [value]
-            : typeof value === "object" &&
-                value !== null &&
-                !Array.isArray(value)
-              ? Object.values(value).filter(isOperation)
-              : []
-        )
-      );
+      .flatMap((path) => [
+        ...methods.flatMap((method) => path[method] ?? []),
+        ...Object.values(path["x-oai-additionalOperations"] ?? {}),
+      ]);
     const operationIds = operations.map(({ operationId }) => operationId);
 
     expect(operations.length).toBeGreaterThan(0);
