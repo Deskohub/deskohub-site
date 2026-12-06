@@ -310,7 +310,11 @@ test("updates the branch tag from A to B without moving untagged traffic", () =>
     expect(() =>
       verifyPreviewRouting(role, readback(role, b), b)
     ).not.toThrow();
-    expect(service.template.containers[0]?.resources.limits.memory).toBe("1Gi");
+    expect(service.template.containers[0]?.resources).toEqual({
+      limits: { memory: "1Gi" },
+      cpuIdle: true,
+      startupCpuBoost: true,
+    });
     const [runtimeAccount] = service.template.serviceAccount.split("@");
     expect(runtimeAccount?.length).toBeLessThanOrEqual(30);
   }

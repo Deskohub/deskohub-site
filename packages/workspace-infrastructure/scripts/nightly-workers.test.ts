@@ -178,6 +178,9 @@ test("provisions the queue once and deploys tasks before the scheduler with the 
     expect(command).toContain("--no-allow-unauthenticated");
     expect(command).toContain("--invoker-iam-check");
     expect(command).toContain("--timeout=300s");
+    expect(command).toContain("--memory=1Gi");
+    expect(command).toContain("--cpu-throttling");
+    expect(command).toContain("--cpu-boost");
     expect(command).toContain(`--revision-suffix=${plan.tag}`);
     expect(command).toContain(`--tag=${plan.tag}`);
     expect(command?.find((arg) => arg.startsWith("--set-secrets="))).toContain(
