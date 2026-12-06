@@ -178,6 +178,12 @@ export const workspaceReservations = pgTable(
     ),
     /** Identifies the access refresh generation used by customer email sends. */
     accessDeliveryRefreshAt: instant("access_delivery_refresh_at"),
+    /** A refresh superseded a customer send accepted by its email provider. */
+    accessDeliveryRefreshAfterAccepted: boolean(
+      "access_delivery_refresh_after_accepted"
+    )
+      .notNull()
+      .default(false),
     reservationDetails: jsonb("reservation_details").notNull(),
     /**
      * For an Office or Team Table with a people list, whether its contact

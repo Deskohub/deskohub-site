@@ -56,7 +56,10 @@ const runMutation = (
   mutation: Parameters<ReservationAccessAdministration["Service"]["mutate"]>[0],
   grant: ReservationAccessGrant = baseGrant,
   fulfillment = Effect.void,
-  target = Effect.succeed(reservation),
+  target: Effect.Effect<
+    typeof reservation,
+    WorkspaceReservationDetailsError
+  > = Effect.succeed(reservation),
   resume = false
 ) => {
   const issueForReservation = mock(() =>
@@ -68,8 +71,11 @@ const runMutation = (
     })
   );
   const fulfillPaidOrder = mock(() => fulfillment);
-  const confirmProviderCredentialRemoved = mock(() =>
-    Effect.succeed({ ...grant, state: "failed" as const })
+  const confirmProviderCredentialRemoved = mock(
+    (
+      _reservationId: typeof reservationId,
+      stateAfterRemoval: "expired" | "failed" = "failed"
+    ) => Effect.succeed({ ...grant, state: stateAfterRemoval })
   );
   let loadCount = 0;
   const loadGrant = mock(() =>
@@ -200,6 +206,37 @@ describe("ReservationAccessAdministration", () => {
       reservationId
     );
   });
+
+  test.each([false, true])(
+    "confirms removal without reissuing if a booking was cancelled after ambiguous issuance (resumed: %s)",
+    async (resume) => {
+      const harness = runMutation(
+        {
+          kind: "confirm-provider-credential-removed",
+          providerCredentialRemoved: true,
+          reservationId,
+        },
+        {
+          ...baseGrant,
+          state: resume ? "failed" : "uncertain",
+          failureCode: resume
+            ? "provider_credential_removed"
+            : "provider_outcome_ambiguous",
+        },
+        Effect.void,
+        Effect.fail(
+          new WorkspaceReservationDetailsError({
+            reservationId,
+            errorCode: "reservation_access_unavailable",
+            message: "The booking has been cancelled.",
+          })
+        ),
+        resume
+      );
+      expect(await harness.result).toMatchObject({ state: "expired" });
+      expect(harness.issueForReservation).not.toHaveBeenCalled();
+    }
+  );
 
   test("returns issued access for a repeated recovery request", async () => {
     const harness = runMutation(

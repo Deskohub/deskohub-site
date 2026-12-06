@@ -64,6 +64,7 @@ const reservation: WorkspaceReservation = {
   fulfillmentState: "fulfilled",
   activePaymentAttemptId: attemptId,
   accessDeliveryRefreshAt: null,
+  accessDeliveryRefreshAfterAccepted: false,
   activeCustomerEmailDeliveryId: null,
   activeCustomerEmailDeliveryLocale: null,
   activeCustomerEmailDeliveryOpenSpaceTables: null,

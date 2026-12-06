@@ -877,6 +877,26 @@ describe("ReservationFulfillment.run trace", () => {
     ).toBe(false);
   });
 
+  test("refreshing an accepted delivery never looks up an author to notify again", async () => {
+    const describe = mock(() => Effect.succeed(new Map()));
+    const { exit } = await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            accessDeliveryRefreshAt: Temporal.Instant.from(
+              "2026-11-24T12:43:47Z"
+            ),
+            accessDeliveryRefreshAfterAccepted: true,
+          }),
+        },
+        authors: { describe },
+      })
+    );
+    expect(failureCodeOf(exit)).toBeUndefined();
+    expect(describe).not.toHaveBeenCalled();
+  });
+
   test("uses a fresh customer delivery key for previously fulfilled access without a recorded delivery ID", async () => {
     const fulfilledAt = Temporal.Instant.from("2026-11-24T12:43:47Z");
     const sendPaidReservationEmails = mock<

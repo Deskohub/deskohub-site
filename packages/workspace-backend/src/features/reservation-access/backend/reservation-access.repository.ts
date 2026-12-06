@@ -223,6 +223,7 @@ export interface IReservationAccessRepository {
     readonly reservationId: WorkspaceReservationId;
     readonly reconciledAt: Temporal.Instant;
     readonly provisioningStaleBefore: Temporal.Instant;
+    readonly stateAfterRemoval?: "expired" | "failed";
   }) => Effect.Effect<ReservationAccessGrant, ReservationAccessStorageError>;
   /** In the caller's transaction: locks the reservation's grant, if it has one. */
   readonly lockForReservation: (
@@ -446,6 +447,7 @@ export class ReservationAccessRepository extends Context.Service<
           .set({
             fulfillmentState: "not_started",
             accessDeliveryRefreshAt: now,
+            accessDeliveryRefreshAfterAccepted: sql`${workspaceReservations.accessDeliveryRefreshAfterAccepted} or ${workspaceReservations.activeCustomerEmailDeliveryId} is not null`,
             activeCustomerEmailDeliveryId: null,
             activeCustomerEmailDeliveryLocale: null,
             activeCustomerEmailDeliveryOpenSpaceTables: null,
@@ -821,9 +823,7 @@ export class ReservationAccessRepository extends Context.Service<
           const [grant] = yield* db
             .update(reservationAccessGrants)
             .set({
-              state: sql`case when ${reservationAccessGrants.failureCode} in (
-                'dotypos_reservation_cancelled', 'dotypos_reservation_ended', 'reservation-ended'
-              ) then 'expired' else 'failed' end`,
+              state: input.stateAfterRemoval ?? "failed",
               providerCredentialId: null,
               provisioningStartedAt: null,
               issuedAt: null,
@@ -839,6 +839,15 @@ export class ReservationAccessRepository extends Context.Service<
                 ),
                 or(
                   eq(reservationAccessGrants.state, "uncertain"),
+                  input.stateAfterRemoval === "expired"
+                    ? and(
+                        eq(reservationAccessGrants.state, "failed"),
+                        eq(
+                          reservationAccessGrants.failureCode,
+                          "provider_credential_removed"
+                        )
+                      )
+                    : undefined,
                   and(
                     eq(reservationAccessGrants.state, "provisioning"),
                     lte(

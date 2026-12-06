@@ -48,6 +48,10 @@ export function ReservationAccessAdministration({
     );
   }
 
+  const refreshIssued = grant.state === "issued";
+  const accessActionLabel = refreshIssued
+    ? m.administrationReservationAccessRefresh({}, { locale })
+    : m.administrationReservationAccessRetry({}, { locale });
   const needsProviderReconciliation =
     needsReservationAccessReconciliation(grant);
   // A stale provisioning attempt needs the same reconciliation as an
@@ -89,13 +93,13 @@ export function ReservationAccessAdministration({
         <StatusBadge tone={status.tone}>
           {status.label({}, { locale })}
         </StatusBadge>
-        {(grant.state === "issued" || canRetryReservationAccess(grant)) && (
+        {(refreshIssued || canRetryReservationAccess(grant)) && (
           <Button
             disabled={isExecuting}
             onClick={() => {
               setError(null);
               execute({
-                kind: grant.state === "issued" ? "reissue" : "retry-failed",
+                kind: refreshIssued ? "reissue" : "retry-failed",
                 reservationId,
               });
             }}
@@ -104,9 +108,7 @@ export function ReservationAccessAdministration({
           >
             {isExecuting
               ? m.administrationReservationAccessRetrying({}, { locale })
-              : grant.state === "issued"
-                ? m.administrationReservationAccessRefresh({}, { locale })
-                : m.administrationReservationAccessRetry({}, { locale })}
+              : accessActionLabel}
           </Button>
         )}
       </div>

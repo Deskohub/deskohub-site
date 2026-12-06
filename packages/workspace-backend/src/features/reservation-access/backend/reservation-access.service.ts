@@ -138,7 +138,8 @@ export interface IReservationAccessService {
     ReservationAccessIssuanceError
   >;
   readonly confirmProviderCredentialRemoved: (
-    reservationId: WorkspaceReservationId
+    reservationId: WorkspaceReservationId,
+    stateAfterRemoval?: "expired" | "failed"
   ) => Effect.Effect<ReservationAccessGrant, ReservationAccessIssuanceError>;
   readonly issueForReservation: (
     input: ReservationAccessRequest
@@ -590,11 +591,15 @@ export class ReservationAccessService extends Context.Service<
                 })
             )
           ),
-        confirmProviderCredentialRemoved: (reservationId) => {
+        confirmProviderCredentialRemoved: (
+          reservationId,
+          stateAfterRemoval
+        ) => {
           const reconciledAt = Temporal.Now.instant();
           return repository
             .reconcileUncertain({
               reservationId,
+              ...(stateAfterRemoval && { stateAfterRemoval }),
               reconciledAt,
               provisioningStaleBefore: reconciledAt.subtract({
                 milliseconds:

@@ -141,7 +141,7 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       confirmRemoved: () =>
         run(
           Effect.flatMap(ReservationAccessService, (access) =>
-            access.confirmProviderCredentialRemoved(id)
+            access.confirmProviderCredentialRemoved(id, "expired")
           )
         ),
       deliveryState: async () =>
@@ -183,6 +183,11 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
 
   test("finds a booking moved later after its old grant ended", async () => {
     const fixture = await setup();
+    await fixture.reconcile(end.add({ minutes: 1 }));
+    expect(await fixture.grant()).toMatchObject({
+      state: "issued",
+      accessEndsAt: end,
+    });
     const movedStart = start.add({ hours: 24 });
     const movedEnd = end.add({ hours: 24 });
     fixture.change({
@@ -284,6 +289,15 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       endDate: end.add({ hours: 24 }).toString(),
     });
     await fixture.reconcile();
+    const [refresh] = (
+      await database.pool.query<{
+        access_delivery_refresh_after_accepted: boolean;
+      }>(
+        "select access_delivery_refresh_after_accepted from workspace_reservations where id = $1",
+        [fixture.id]
+      )
+    ).rows;
+    expect(refresh?.access_delivery_refresh_after_accepted).toBe(true);
     const previousFailure = now.subtract({ minutes: 1 });
     await database.pool.query(
       "update workspace_reservations set fulfillment_state = 'failed', fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_failed_at = $1 where id = $2",

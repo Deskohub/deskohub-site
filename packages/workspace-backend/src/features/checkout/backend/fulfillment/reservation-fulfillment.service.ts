@@ -5,7 +5,7 @@ import {
 } from "@deskohub/email";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Data, Effect, Layer, Match, Predicate } from "effect";
+import { Context, Data, Effect, Layer, Match } from "effect";
 import { deploymentStageConfig } from "../../../../shared/deployment/deployment-stage.config";
 import { CustomerEmailLocaleService } from "../../../account/backend/customer-email-locale.service";
 import { ReservationAuthorDirectory } from "../../../account/backend/reservation-author-directory.service";
@@ -740,7 +740,9 @@ export class ReservationFulfillment extends Context.Service<
         // email alone, so the author never gets a duplicate once the
         // provider's idempotency window has passed.
         const author =
-          claimed.activeCustomerEmailDeliveryId || claimed.fulfilledAt
+          claimed.activeCustomerEmailDeliveryId ||
+          claimed.fulfilledAt ||
+          claimed.accessDeliveryRefreshAfterAccepted
             ? null
             : yield* describeReservationAuthor(claimed);
         const previousDeliveryKey = claimed.activeCustomerEmailDeliveryId

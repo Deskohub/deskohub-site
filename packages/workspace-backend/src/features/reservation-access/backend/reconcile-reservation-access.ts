@@ -149,8 +149,11 @@ export const reconcileReservationAccess = Effect.fn(
         const interval = decodeBookedReservation(record).occupiedInterval;
         if (Option.isNone(interval)) return;
         const { startsAt, endsAt } = interval.value;
+        const timingChanged =
+          !row.scheduledAccessStartsAt.equals(startsAt) ||
+          !row.accessEndsAt.equals(endsAt);
         if (Temporal.Instant.compare(endsAt, now) <= 0) {
-          if (pinMayStillWork) {
+          if (timingChanged && pinMayStillWork) {
             yield* grants.markUncertain({
               id: row.grantId,
               reservationId: row.reservationId,
@@ -162,9 +165,6 @@ export const reconcileReservationAccess = Effect.fn(
           return;
         }
 
-        const timingChanged =
-          !row.scheduledAccessStartsAt.equals(startsAt) ||
-          !row.accessEndsAt.equals(endsAt);
         if (timingChanged || row.grantState !== "issued") {
           yield* access.issueForReservation({
             reservationId: row.reservationId,
