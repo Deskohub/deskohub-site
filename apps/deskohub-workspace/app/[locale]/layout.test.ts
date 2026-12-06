@@ -174,7 +174,7 @@ describe("localized route layout", () => {
       .map((child) => child.props);
 
     expect(links).toContainEqual(
-      expect.objectContaining({ rel: "alternate", href: "/llms.txt" })
+      expect.objectContaining({ rel: "service-doc", href: "/llms.txt" })
     );
   });
 
