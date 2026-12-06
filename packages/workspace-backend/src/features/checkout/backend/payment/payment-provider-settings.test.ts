@@ -1,8 +1,14 @@
 import { expect, test } from "bun:test";
-import { ConfigProvider, Effect } from "effect";
+import { NetworkError, NexiService } from "@deskohub/nexi";
+import { testEmailAddress } from "@deskohub/test-email";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { ConfigProvider, Effect, Layer } from "effect";
+import { makeNexiPaymentProvider } from "./nexi-payment-provider";
 import {
   checkoutPaymentProviderMode,
   paymentProviderSettings,
+  selectCheckoutPaymentProvider,
 } from "./payment-provider-selection";
 
 const withEnvironment = <A, E>(
@@ -58,4 +64,72 @@ test.each([
   expect(await withEnvironment(checkoutPaymentProviderMode, configured)).toBe(
     "nexi"
   );
+});
+
+test("a rejected Nexi connection only selects mock for a synthetic retry on a protected preview", async () => {
+  const syntheticCustomer = {
+    name: "Synthetic customer",
+    email: testEmailAddress("delivered+provider-selection"),
+  };
+  const error = await Effect.runPromise(
+    Effect.gen(function* () {
+      const adapter = yield* makeNexiPaymentProvider(undefined);
+      const prepared = yield* adapter.prepareSession({
+        amount: { value: 100, currency: "CZK", exponent: 2 },
+        customer: syntheticCustomer,
+        locale: "en-US",
+        correlationId: "test-correlation",
+        notificationUrl: "https://example.test/notify",
+        resultUrl: "https://example.test/result",
+        cancelUrl: "https://example.test/cancel",
+      });
+      return yield* Effect.flip(prepared.create);
+    }).pipe(
+      Effect.provide(
+        Layer.mock(NexiService, {
+          createHostedPaymentPage: () =>
+            Effect.fail(
+              new NetworkError({
+                message: "connection refused",
+                requestNotSent: true,
+              })
+            ),
+        })
+      )
+    )
+  );
+  expect(error.creationRejection?.providerStatus).toBe(
+    NEXI_HPP_REQUEST_NOT_SENT_STATUS
+  );
+  const retry = {
+    id: paymentAttemptIdSchema.make("test-attempt"),
+    provider: "nexi",
+    state: "failed",
+    failureCode: error.creationRejection?.failureCode ?? null,
+  } as const;
+  const environment = {
+    ...protectedPreview,
+    WORKSPACE_PAYMENT_PROVIDER: "fallback",
+  };
+  const previewMode = await withEnvironment(
+    checkoutPaymentProviderMode,
+    environment
+  );
+  const productionMode = await withEnvironment(checkoutPaymentProviderMode, {
+    ...environment,
+    VERCEL_ENV: "production",
+  });
+  expect(
+    selectCheckoutPaymentProvider(previewMode, syntheticCustomer, retry)
+  ).toBe("mock");
+  expect(
+    selectCheckoutPaymentProvider(
+      previewMode,
+      { name: "Customer", email: testEmailAddress("customer") },
+      retry
+    )
+  ).toBe("nexi");
+  expect(
+    selectCheckoutPaymentProvider(productionMode, syntheticCustomer, retry)
+  ).toBe("nexi");
 });

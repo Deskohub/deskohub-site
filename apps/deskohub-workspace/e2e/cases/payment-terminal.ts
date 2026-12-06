@@ -13,7 +13,7 @@ import type {
 import type { WorkspaceE2EStepRunner } from "../case-runner";
 import {
   prepareCheckoutPaymentAttempt,
-  submitPaymentAndWaitForHostedPage,
+  submitPaymentWithConnectionFallback,
 } from "../checkout/payment";
 import {
   retryPaymentInPlace,
@@ -295,7 +295,7 @@ const injectPaymentTerminalState = (
           execute: Effect.gen(function* () {
             const browser = yield* openSession;
             const { checkoutPage, provider } =
-              yield* submitPaymentAndWaitForHostedPage({
+              yield* submitPaymentWithConnectionFallback(orderId, {
                 config,
                 session: browser,
               });

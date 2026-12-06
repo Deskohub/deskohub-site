@@ -14,7 +14,7 @@ import {
   DotyposUnavailable,
   dotyposApiTimeoutDefaultMilliseconds,
 } from "@deskohub/dotypos";
-import { ExternalAPIError, NexiService } from "@deskohub/nexi";
+import { ExternalAPIError, NetworkError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -3833,28 +3833,55 @@ describe("CheckoutService", () => {
     expect(harness.updateReservation).toHaveBeenCalledTimes(1);
   });
 
-  test("retains an ambiguous HPP creation attempt for reconciliation", async () => {
-    const createHostedPaymentPage = mock(() =>
-      Effect.fail(
-        new ExternalAPIError({
-          service: "Nexi",
-          operation: "createHostedPaymentPage",
-          statusCode: 503,
-          message: "provider outcome unknown",
-        })
-      )
-    );
+  test("marks a Nexi connection refusal as a failed payment eligible for mock retry", async () => {
+    const orderId = "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54";
     const harness = await createCheckoutHarness({
-      orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
-      createHostedPaymentPage,
+      orderId,
+      createHostedPaymentPage: mock(() =>
+        Effect.fail(
+          new NetworkError({
+            message: "connection refused",
+            requestNotSent: true,
+          })
+        )
+      ),
     });
 
     await Effect.runPromise(Effect.flip(harness.effect));
 
-    expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
-    expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(1);
-    expect(harness.updateReservation).toHaveBeenCalledTimes(1);
+    expect(harness.markTerminalForReservation).toHaveBeenCalledWith({
+      id: `attempt-${orderId}`,
+      orderId,
+      state: "failed",
+      failureCode: "workspace_e2e_nexi_fallback_eligible",
+      providerStatus: "hpp_request_not_sent",
+    });
   });
+
+  test.each([
+    new ExternalAPIError({
+      service: "Nexi",
+      operation: "createHostedPaymentPage",
+      statusCode: 503,
+      message: "provider outcome unknown",
+    }),
+    new NetworkError({ message: "provider timed out" }),
+  ])(
+    "retains an ambiguous HPP creation attempt for reconciliation (%s)",
+    async (failure) => {
+      const createHostedPaymentPage = mock(() => Effect.fail(failure));
+      const harness = await createCheckoutHarness({
+        orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
+        createHostedPaymentPage,
+      });
+
+      await Effect.runPromise(Effect.flip(harness.effect));
+
+      expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
+      expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(1);
+      expect(harness.updateReservation).toHaveBeenCalledTimes(1);
+    }
+  );
 
   test("returns refreshed pricing when code claim admission loses a race", async () => {
     const requestedCode = canonicalCode("CAMPAIGN10");

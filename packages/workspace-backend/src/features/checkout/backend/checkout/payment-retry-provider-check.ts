@@ -1,4 +1,7 @@
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import {
+  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { Context, Effect, Layer } from "effect";
 import type { WorkspaceReservation } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -35,7 +38,11 @@ interface IPaymentRetryProviderCheck {
   readonly check: (input: {
     readonly attempt: Pick<
       PaymentAttempt,
-      "provider" | "providerOrderId" | "failureCode" | "amount"
+      | "provider"
+      | "providerOrderId"
+      | "failureCode"
+      | "lastProviderStatus"
+      | "amount"
     >;
     readonly reservation: Pick<WorkspaceReservation, "correlationId">;
   }) => Effect.Effect<PaymentRetryProviderState, PaymentRetryUnavailableError>;
@@ -83,15 +90,21 @@ export class PaymentRetryProviderCheck extends Context.Service<
                 message: "The original payment provider is inactive.",
               });
             }
+            const markedForFallback =
+              attempt.provider === "nexi" &&
+              attempt.failureCode === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE;
+            if (
+              markedForFallback &&
+              attempt.lastProviderStatus === NEXI_HPP_REQUEST_NOT_SENT_STATUS
+            ) {
+              return "ended_unpaid" as const;
+            }
             const lookup = lookupFor(attempt.provider);
             if (!lookup) {
               return yield* new PaymentRetryUnavailableError({
                 message: "The original payment provider is inactive.",
               });
             }
-            const markedForFallback =
-              attempt.provider === "nexi" &&
-              attempt.failureCode === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE;
             const order = yield* lookup({
               providerOrderId: attempt.providerOrderId,
               correlationId: reservation.correlationId,

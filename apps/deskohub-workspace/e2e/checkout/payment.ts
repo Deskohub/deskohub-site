@@ -1,3 +1,7 @@
+import {
+  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { Locator, Page } from "@playwright/test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import {
@@ -24,6 +28,7 @@ import {
   type WorkspaceE2EError,
   withoutWorkspaceE2ETimeout,
 } from "../errors";
+import { readCheckoutRow } from "../integrations/database";
 import { pollUntil } from "../polling";
 import { addRedaction, redact } from "../redaction";
 import {
@@ -43,6 +48,7 @@ import {
 } from "./mock-payment-url";
 import type { NexiHostedNavigation } from "./nexi-hosted-page-ownership";
 import { nexiReviewReadyUrl } from "./nexi-review-navigation";
+import { retryPaymentInPlace } from "./payment-retry";
 import {
   prepareReservationForm,
   type ReservationFormPreparation,
@@ -653,6 +659,84 @@ export const submitPaymentAndWaitForHostedPage = ({
       url: hostedPaymentUrl,
     } satisfies HostedPaymentPage;
   });
+
+/** The order's status page, in the locale and origin of its Pay page. */
+export const getOrderStatusPageUrl = (
+  checkoutPageUrl: string | undefined,
+  orderId: WorkspaceReservationId
+) =>
+  tryWorkspaceE2ESync("build the order's status page URL", () => {
+    const payUrl = parseUrl(checkoutPageUrl ?? "");
+    const locale = payUrl?.pathname.split("/")[1];
+    assert(payUrl && locale, "the checkout pay page URL has no locale");
+    return new URL(
+      `/${locale}/reservation/status/${orderId}`,
+      payUrl.origin
+    ).toString();
+  });
+
+/** On a protected preview, retry the same order once when Nexi never received the request. */
+export const submitPaymentWithConnectionFallback = (
+  orderId: WorkspaceReservationId,
+  options: Parameters<typeof submitPaymentAndWaitForHostedPage>[0]
+) => {
+  const { config, session } = options;
+  const launch = submitPaymentAndWaitForHostedPage(options);
+  if (
+    config.paymentProvider !== "fallback" ||
+    options.paymentProvider === "mock"
+  ) {
+    return launch;
+  }
+  return Effect.gen(function* () {
+    const previousAttemptId = (yield* readCheckoutRow(orderId))
+      ?.payment_attempt_id;
+    const payUrl = yield* readPageUrl(session);
+    const connectionFailure = pollUntil(
+      readCheckoutRow(orderId).pipe(
+        Effect.map((row) =>
+          row?.payment_attempt_id &&
+          row.payment_attempt_id !== previousAttemptId &&
+          row.provider === "nexi" &&
+          row.payment_attempt_state === "failed" &&
+          row.payment_failure_code === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE &&
+          row.last_provider_status === NEXI_HPP_REQUEST_NOT_SENT_STATUS
+            ? row
+            : undefined
+        )
+      ),
+      {
+        intervalMs: workspaceE2EPollIntervalMs.browser,
+        label: "Nexi connection failure",
+        timeoutMs: config.timeouts.providerTransition,
+      }
+    );
+    const hosted = yield* Effect.raceFirst(
+      launch,
+      connectionFailure.pipe(
+        Effect.as(undefined),
+        Effect.catch(() => Effect.never)
+      )
+    );
+    if (hosted) return hosted;
+
+    const statusUrl = yield* getOrderStatusPageUrl(payUrl, orderId);
+    yield* openPage(session, config, statusUrl, {
+      timeoutMs: config.timeouts.browserNavigation,
+    });
+    yield* retryPaymentInPlace({
+      label: "Nexi connection failure",
+      orderId,
+      session,
+      timeouts: config.timeouts,
+    });
+    return yield* submitPaymentAndWaitForHostedPage({
+      config,
+      paymentProvider: "mock",
+      session,
+    });
+  });
+};
 
 export const waitForReturnedPaymentTabToClose = ({
   hostedPaymentPage: { checkoutPage, page },

@@ -64,6 +64,34 @@ describe("mapNexiClientError", () => {
     }
   });
 
+  test.each([
+    [
+      Object.assign(new TypeError("fetch failed"), { code: "ECONNREFUSED" }),
+      true,
+    ],
+    [new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }), true],
+    [new TypeError("fetch failed", { cause: { code: "EHOSTUNREACH" } }), true],
+    [
+      new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }),
+      undefined,
+    ],
+    [
+      new TypeError("fetch failed", { cause: { code: "ETIMEDOUT" } }),
+      undefined,
+    ],
+  ] as const)(
+    "identifies connection establishment errors (%s)",
+    (cause, expected) => {
+      const failure = new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({ request, cause }),
+      });
+      const error = expectNetworkError(
+        mapNexiClientError(failure, "Create hosted payment page")
+      );
+      expect(error.requestNotSent).toBe(expected);
+    }
+  );
+
   test("reads the provider error body from an HTTP status failure", () => {
     const failure = new HttpClientError.HttpClientError({
       reason: new HttpClientError.StatusCodeError({

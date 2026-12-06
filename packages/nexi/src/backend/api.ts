@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
+  FetchHttpClient,
   HttpClient,
   type HttpClientError,
   HttpClientRequest,
@@ -115,7 +116,13 @@ const makeNexiGeneratedClient = Effect.gen(function* () {
   return {
     createHostedPaymentPage: ({ correlationId, payload }) =>
       runNexiRequest(
-        clientFor(correlationId).createHostedPaymentPage({ payload }),
+        clientFor(correlationId)
+          .createHostedPaymentPage({ payload })
+          .pipe(
+            Effect.provideService(FetchHttpClient.RequestInit, {
+              redirect: "error",
+            })
+          ),
         "Create hosted payment page"
       ),
     getOrder: ({ correlationId, orderId }) =>
@@ -156,6 +163,22 @@ export const mapNexiClientError = (
     ? toInvalidResponseError(operation)
     : mapHttpClientError(error, operation);
 
+const connectionFailure = Schema.Struct({
+  code: Schema.Literals([
+    "ECONNREFUSED",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "UND_ERR_CONNECT_TIMEOUT",
+  ]),
+});
+
+// Bun reports the code directly. Node fetch wraps it in a cause.
+const isConnectionEstablishmentFailure = Schema.is(
+  Schema.Union([connectionFailure, Schema.Struct({ cause: connectionFailure })])
+);
+
 const toInvalidResponseError = (operation: string) =>
   new ExternalAPIError({
     service: "Nexi",
@@ -164,8 +187,8 @@ const toInvalidResponseError = (operation: string) =>
   });
 
 /**
- * A transport or URL failure never reached Nexi; any other HTTP client
- * failure carries the provider's error body in its description. The
+ * Transport errors can occur before or after sending a request. HTTP
+ * response errors carry the provider's error body in their description. The
  * provider's status, message (else its first error's description), and
  * errors (else its error code, else the reason's cause) take precedence.
  */
@@ -181,6 +204,10 @@ const mapHttpClientError = (
     return new NetworkError({
       message: "Failed to connect to Nexi",
       url: error.request.url,
+      ...(Predicate.isTagged(reason, "TransportError") &&
+        isConnectionEstablishmentFailure(reason.cause) && {
+          requestNotSent: true as const,
+        }),
       cause: error,
     });
   }

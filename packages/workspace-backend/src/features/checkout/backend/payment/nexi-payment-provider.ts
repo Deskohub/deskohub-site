@@ -10,6 +10,10 @@ import {
   NexiService,
   summarizeNexiRefunds,
 } from "@deskohub/nexi";
+import {
+  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { hasProviderPaymentActivity } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { Effect, Schema } from "effect";
 import { CheckoutError } from "../checkout/checkout-error";
@@ -85,10 +89,18 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
                   status >= 400 &&
                   status < 500 &&
                   ![408, 409, 425, 429].includes(status);
+                const requestNotSent =
+                  cause._tag === "NetworkError" && cause.requestNotSent;
                 return new PaymentProviderError({
                   message: "Nexi hosted payment page creation failed.",
                   cause,
                   transportErrorTag: cause._tag,
+                  ...(requestNotSent && {
+                    creationRejection: {
+                      failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+                      providerStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+                    },
+                  }),
                   ...(rejected && {
                     creationRejection: {
                       failureCode: "nexi_hpp_create_failed",

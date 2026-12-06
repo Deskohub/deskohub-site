@@ -11,6 +11,7 @@ import {
   NexiRuntimeConfig,
   NexiService,
 } from "@deskohub/nexi";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { Effect, Layer, type Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
@@ -30,6 +31,7 @@ const check = (
     provider: "nexi",
     providerOrderId,
     failureCode: null,
+    lastProviderStatus: null,
     amount,
   }
 ) =>
@@ -75,6 +77,7 @@ const fallbackAttempt = {
   provider: "nexi",
   providerOrderId,
   failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  lastProviderStatus: null,
   amount,
 } satisfies RetryAttempt;
 const reportedAmount = {
@@ -330,5 +333,19 @@ describe("PaymentRetryProviderCheck", () => {
     expect(await check(error, fallbackAttempt)).toMatchObject({
       failure: expect.any(PaymentRetryUnavailableError),
     });
+  });
+});
+
+test("retries a Nexi request that never connected without querying the unavailable provider", async () => {
+  const nexiDown = new NetworkError({ message: "provider unavailable" });
+  expect(
+    await check(nexiDown, {
+      ...fallbackAttempt,
+      lastProviderStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+    })
+  ).toMatchObject({ success: "ended_unpaid" });
+
+  expect(await check(nexiDown, fallbackAttempt)).toMatchObject({
+    failure: { _tag: "PaymentRetryUnavailableError" },
   });
 });

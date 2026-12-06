@@ -116,6 +116,7 @@ describe("NexiService hosted payment pages", () => {
     );
 
     const call = firstFetchCall(fetchMock);
+    expect(call[1]?.redirect).toBe("error");
     expect(getUrl(call)).toBe(
       "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/orders/hpp"
     );

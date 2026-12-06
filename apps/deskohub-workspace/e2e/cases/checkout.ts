@@ -46,8 +46,9 @@ import {
   nexiSandboxRetryDelayMs,
 } from "../checkout/nexi-sandbox-retry";
 import {
+  getOrderStatusPageUrl,
   type HostedPaymentPage,
-  submitPaymentAndWaitForHostedPage,
+  submitPaymentWithConnectionFallback,
   submitReservationForPayPage,
 } from "../checkout/payment";
 import { retryPaymentInPlace } from "../checkout/payment-retry";
@@ -538,10 +539,10 @@ const openHostedCheckout = (
   options: HostedCheckoutPaymentOptions,
   paymentProvider: E2EPaymentProvider,
   suffix: "-retry" | "-mock-fallback" | undefined
-): Effect.Effect<OpenedHostedCheckout, WorkspaceE2EError> => {
+): Effect.Effect<OpenedHostedCheckout, WorkspaceE2EError, E2EDatabase> => {
   const { config, data, openSession, outcome } = options;
   return Effect.flatMap(openSession, (browser) => {
-    const launch = submitPaymentAndWaitForHostedPage({
+    const launch = submitPaymentWithConnectionFallback(options.orderId, {
       config,
       paymentProvider,
       session: browser,
@@ -662,21 +663,6 @@ const restartSandboxRejectedPayment = (
       timeouts: config.timeouts,
     });
     return true;
-  });
-
-/** The order's status page, in the locale and origin of its Pay page. */
-const getOrderStatusPageUrl = (
-  checkoutPageUrl: string,
-  orderId: CheckoutRow["reservation_id"]
-) =>
-  tryWorkspaceE2ESync("build the order's status page URL", () => {
-    const payUrl = parseUrl(checkoutPageUrl);
-    const locale = payUrl?.pathname.split("/")[1];
-    assert(payUrl && locale, "the checkout pay page URL has no locale");
-    return new URL(
-      `/${locale}/reservation/status/${orderId}`,
-      payUrl.origin
-    ).toString();
   });
 
 /**

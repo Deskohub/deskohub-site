@@ -1,4 +1,5 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type {
   OrderId,
@@ -207,7 +208,11 @@ export const makeStartPaymentSession = (
               if (transition.changed) {
                 yield* analytics.paymentFailed({
                   attempt: transition.attempt,
-                  failureReason: cause.creationRejection.failureCode,
+                  failureReason:
+                    cause.creationRejection.failureCode ===
+                    NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+                      ? "nexi_hpp_request_not_sent"
+                      : cause.creationRejection.failureCode,
                   timestamp: transition.timestamp,
                 });
               }
