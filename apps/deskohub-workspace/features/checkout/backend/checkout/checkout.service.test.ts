@@ -3877,6 +3877,7 @@ describe("CheckoutService", () => {
         state: "failed",
         failureCode,
         fromAttemptStates: ["created"],
+        requireTransition: true,
         providerStatus: "hpp_request_not_sent",
       });
     }

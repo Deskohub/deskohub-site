@@ -154,7 +154,7 @@ describe.skipIf(!testDatabase)(
       });
     });
 
-    test("an exact transition cannot mark an already-failed attempt as fallback eligible", async () => {
+    test("a late Nexi connection refusal preserves the original terminal reason and provider status", async () => {
       const { attempt, reservation } = await Effect.runPromise(
         admitReferralNexiPayment(testDatabase)
       );
@@ -167,13 +167,15 @@ describe.skipIf(!testDatabase)(
         transitions.markTerminal({
           ...payment,
           failureCode: "nexi_provider_failure",
+          providerStatus: "DECLINED",
         })
       );
       const marked = await runTransitions((transitions) =>
         transitions.markTerminal({
           ...payment,
           failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
-          fromAttemptStates: ["pending"],
+          fromAttemptStates: ["created"],
+          providerStatus: "hpp_request_not_sent",
           requireTransition: true,
         })
       );
@@ -182,6 +184,13 @@ describe.skipIf(!testDatabase)(
         _tag: "Failure",
         failure: { _tag: "PaymentLifecycleStateError" },
       });
+      const [storedAttempt] = await Effect.runPromise(
+        testDatabase.db
+          .select({ status: paymentAttempts.lastProviderStatus })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, attempt.id))
+      );
+      expect(storedAttempt?.status).toBe("DECLINED");
       expect(await readStates(attempt.id)).toMatchObject({
         attempt_failure_code: "nexi_provider_failure",
         release_reason: "nexi_provider_failure",

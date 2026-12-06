@@ -221,7 +221,10 @@ export const makeStartPaymentSession = (
                   ? NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
                   : failureCode,
                 providerStatus,
-                ...(requestNotSent && { fromAttemptStates: ["created"] }),
+                ...(requestNotSent && {
+                  fromAttemptStates: ["created"],
+                  requireTransition: true,
+                }),
               });
               if (transition.changed) {
                 yield* analytics.paymentFailed({
