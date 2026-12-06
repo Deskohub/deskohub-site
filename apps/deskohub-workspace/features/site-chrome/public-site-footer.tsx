@@ -177,6 +177,13 @@ export async function PublicSiteFooter({
                 {m.footerAiAssistantsLink({}, { locale })}
               </Link>
               <Link
+                href={`${localePath}/developers`}
+                prefetch={false}
+                className="transition-colors hover:text-sunset-yellow"
+              >
+                {m.footerDevelopersLink({}, { locale })}
+              </Link>
+              <Link
                 href={`${localePath}/android`}
                 prefetch={false}
                 className="transition-colors hover:text-sunset-yellow"

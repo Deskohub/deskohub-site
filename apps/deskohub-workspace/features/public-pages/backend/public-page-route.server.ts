@@ -58,12 +58,16 @@ export const publicPageMetadata =
   (pathname: PublicPagePathname) => async (): Promise<Metadata> =>
     runWithRequestLocale(async (locale) => {
       await requirePublishedPublicPage(pathname);
-      const { title, description, article } = publicPageDefinitions[pathname];
+      const { title, absoluteTitle, description, article } =
+        publicPageDefinitions[pathname];
+      const localizedTitle = title({}, { locale });
 
       return createPublicPageMetadata({
         locale,
         pathname,
-        title: { page: title({}, { locale }) },
+        title: absoluteTitle
+          ? { absolute: localizedTitle }
+          : { page: localizedTitle },
         description: description?.({}, { locale }),
         type: article ? "article" : "website",
       });

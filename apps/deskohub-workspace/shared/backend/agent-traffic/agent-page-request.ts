@@ -42,6 +42,7 @@ const agentPageRoutes = {
   "/[locale]/cookie-policy": true,
   "/[locale]/coworking": true,
   "/[locale]/cookie-settings": true,
+  "/[locale]/developers": true,
   "/[locale]/dotypos-tables": true,
   "/[locale]/email-preview/contact-business": true,
   "/[locale]/email-preview/contact-confirmation": true,

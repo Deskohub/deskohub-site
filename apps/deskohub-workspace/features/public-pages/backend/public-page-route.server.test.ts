@@ -97,7 +97,7 @@ beforeEach(() => {
 });
 
 describe("public page metadata", () => {
-  for (const { pathname, title, article } of publicPages) {
+  for (const { pathname, title, absoluteTitle, article } of publicPages) {
     const suffix = pathname === "/" ? "" : pathname;
 
     for (const locale of locales) {
@@ -108,7 +108,10 @@ describe("public page metadata", () => {
           .add("office-page")
           .add("team-table-page");
         const metadata = await pageMetadata(pathname);
-        const documentTitle = `${title({}, { locale })} | ${workspaceSiteConstants.brand.name}`;
+        const localizedTitle = title({}, { locale });
+        const documentTitle = absoluteTitle
+          ? localizedTitle
+          : `${localizedTitle} | ${workspaceSiteConstants.brand.name}`;
 
         expect(metadata.robots).toBeUndefined();
         expect(metadata.title).toBe(documentTitle);
