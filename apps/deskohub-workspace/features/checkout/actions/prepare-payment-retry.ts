@@ -43,7 +43,7 @@ const preparePaymentRetryAction = defineWorkspaceAction(
       yield* currentRequestHeaders,
       input.locale
     );
-    const { mockEnabled } = yield* paymentProviderSettings;
+    const { mockEnabled, mode } = yield* paymentProviderSettings;
     const { result, invalidated } = yield* withWorkspaceRpcClient(
       caller,
       preview,
@@ -52,6 +52,8 @@ const preparePaymentRetryAction = defineWorkspaceAction(
           orderId: input.orderId,
           release,
           ...(mockEnabled && { mockPayments: true as const }),
+          ...(mockEnabled &&
+            mode === "fallback" && { connectionFallback: true as const }),
         }),
       "protected-reservation",
       "40 seconds"

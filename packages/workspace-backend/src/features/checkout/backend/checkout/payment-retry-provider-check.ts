@@ -1,5 +1,6 @@
 import {
   NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
   NEXI_HPP_REQUEST_NOT_SENT_STATUS,
 } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { Context, Effect, Layer } from "effect";
@@ -9,6 +10,7 @@ import {
   type PaymentProviderAdapter,
   PaymentProviders,
 } from "../payment/payment-provider";
+import { checkoutPaymentProviderMode } from "../payment/payment-provider-selection";
 import type { PaymentAttempt } from "../repositories/payment-attempt.repository";
 import { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
 
@@ -42,6 +44,8 @@ interface IPaymentRetryProviderCheck {
       | "providerOrderId"
       | "failureCode"
       | "lastProviderStatus"
+      | "securityToken"
+      | "providerRedirectUrl"
       | "amount"
     >;
     readonly reservation: Pick<WorkspaceReservation, "correlationId">;
@@ -63,7 +67,8 @@ export class PaymentRetryProviderCheck extends Context.Service<
         providers.activeProviders.includes(provider)
           ? providers.forAttempt(provider).lookup
           : undefined
-    )
+    ),
+    Effect.map(checkoutPaymentProviderMode, (mode) => mode === "fallback")
   );
 
   static withLookup<E, R>(
@@ -73,12 +78,16 @@ export class PaymentRetryProviderCheck extends Context.Service<
       ) => PaymentProviderAdapter["lookup"] | undefined,
       E,
       R
-    >
+    >,
+    allowConnectionFallback: Effect.Effect<boolean, E, R> = Effect.succeed(
+      false
+    )
   ) {
     return Layer.effect(
       PaymentRetryProviderCheck,
       Effect.gen(function* () {
         const lookupFor = yield* loadLookup;
+        const connectionFallback = yield* allowConnectionFallback;
         return PaymentRetryProviderCheck.of({
           check: Effect.fn("PaymentRetryProviderCheck.check")(function* ({
             attempt,
@@ -93,10 +102,15 @@ export class PaymentRetryProviderCheck extends Context.Service<
             const markedForFallback =
               attempt.provider === "nexi" &&
               attempt.failureCode === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE;
-            if (
-              markedForFallback &&
-              attempt.lastProviderStatus === NEXI_HPP_REQUEST_NOT_SENT_STATUS
-            ) {
+            const requestNotSent =
+              attempt.provider === "nexi" &&
+              (markedForFallback ||
+                attempt.failureCode ===
+                  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE) &&
+              attempt.lastProviderStatus === NEXI_HPP_REQUEST_NOT_SENT_STATUS &&
+              attempt.securityToken === null &&
+              attempt.providerRedirectUrl === null;
+            if (connectionFallback && markedForFallback && requestNotSent) {
               return "ended_unpaid" as const;
             }
             const lookup = lookupFor(attempt.provider);
@@ -110,14 +124,18 @@ export class PaymentRetryProviderCheck extends Context.Service<
               correlationId: reservation.correlationId,
               ...(markedForFallback && { expectedAmount: attempt.amount }),
             }).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new PaymentRetryUnavailableError({
-                    message: "The payment provider could not be asked.",
-                    cause,
-                  })
+              Effect.catch((cause) =>
+                requestNotSent && cause.notFound
+                  ? Effect.undefined
+                  : Effect.fail(
+                      new PaymentRetryUnavailableError({
+                        message: "The payment provider could not be asked.",
+                        cause,
+                      })
+                    )
               )
             );
+            if (!order) return "ended_unpaid" as const;
             const canRetry = markedForFallback
               ? order.canFallback
               : order.canRetry;

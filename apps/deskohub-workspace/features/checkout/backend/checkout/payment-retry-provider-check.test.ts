@@ -11,8 +11,11 @@ import {
   NexiRuntimeConfig,
   NexiService,
 } from "@deskohub/nexi";
-import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
-import { Effect, Layer, type Schema } from "effect";
+import {
+  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { ConfigProvider, Effect, Layer, type Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { PaymentRetryProviderCheck } from "./payment-retry-provider-check";
@@ -32,8 +35,11 @@ const check = (
     providerOrderId,
     failureCode: null,
     lastProviderStatus: null,
+    securityToken: null,
+    providerRedirectUrl: null,
     amount,
-  }
+  },
+  connectionFallback = false
 ) =>
   checkWithNexi(
     Layer.mock(NexiService, {
@@ -53,10 +59,15 @@ const check = (
               ...order,
             }),
     }),
-    attempt
+    attempt,
+    connectionFallback
   );
 
-const checkWithNexi = (nexi: Layer.Layer<NexiService>, attempt: RetryAttempt) =>
+const checkWithNexi = (
+  nexi: Layer.Layer<NexiService>,
+  attempt: RetryAttempt,
+  connectionFallback = false
+) =>
   PaymentRetryProviderCheck.pipe(
     Effect.flatMap((providerCheck) =>
       providerCheck.check({
@@ -69,6 +80,19 @@ const checkWithNexi = (nexi: Layer.Layer<NexiService>, attempt: RetryAttempt) =>
         Layer.provide(PaymentProvidersFromNexi.pipe(Layer.provide(nexi)))
       )
     ),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown(
+          connectionFallback
+            ? {
+                VERCEL_ENV: "preview",
+                WORKSPACE_PAYMENT_PROVIDER: "fallback",
+                VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic",
+              }
+            : { VERCEL_ENV: "preview", WORKSPACE_PAYMENT_PROVIDER: "nexi" }
+        ).pipe(ConfigProvider.orElse(ConfigProvider.fromEnv()))
+      )
+    ),
     Effect.result,
     Effect.runPromise
   );
@@ -78,6 +102,8 @@ const fallbackAttempt = {
   providerOrderId,
   failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
   lastProviderStatus: null,
+  securityToken: null,
+  providerRedirectUrl: null,
   amount,
 } satisfies RetryAttempt;
 const reportedAmount = {
@@ -336,16 +362,51 @@ describe("PaymentRetryProviderCheck", () => {
   });
 });
 
-test("retries a Nexi request that never connected without querying the unavailable provider", async () => {
-  const nexiDown = new NetworkError({ message: "provider unavailable" });
-  expect(
-    await check(nexiDown, {
-      ...fallbackAttempt,
-      lastProviderStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-    })
-  ).toMatchObject({ success: "ended_unpaid" });
+const requestNotSentAttempt = {
+  ...fallbackAttempt,
+  lastProviderStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+};
 
-  expect(await check(nexiDown, fallbackAttempt)).toMatchObject({
+test("only bypasses Nexi lookup for an unattached request on fallback Preview", async () => {
+  const nexiDown = new NetworkError({ message: "provider unavailable" });
+  expect(await check(nexiDown, requestNotSentAttempt, true)).toMatchObject({
+    success: "ended_unpaid",
+  });
+
+  for (const result of [
+    await check(nexiDown, requestNotSentAttempt),
+    await check(nexiDown, fallbackAttempt, true),
+    await check(
+      nexiDown,
+      {
+        ...requestNotSentAttempt,
+        providerRedirectUrl: "https://example.test/hosted",
+      },
+      true
+    ),
+  ]) {
+    expect(result).toMatchObject({
+      failure: { _tag: "PaymentRetryUnavailableError" },
+    });
+  }
+});
+
+test("production requires Nexi to confirm that the unattached order is missing", async () => {
+  const attempt = {
+    ...requestNotSentAttempt,
+    failureCode: NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
+  };
+  const missing = new ExternalAPIError({
+    service: "Nexi",
+    operation: "getOrder",
+    statusCode: 404,
+  });
+  expect(await check(missing, attempt)).toMatchObject({
+    success: "ended_unpaid",
+  });
+  expect(
+    await check(missing, { ...attempt, securityToken: "synthetic-token" })
+  ).toMatchObject({
     failure: { _tag: "PaymentRetryUnavailableError" },
   });
 });

@@ -615,6 +615,7 @@
         "@deskohub/i18n": "workspace:*",
         "@deskohub/provider-request": "workspace:*",
         "@deskohub/secret-comparison": "workspace:*",
+        "@effect/platform-node": "4.1.4",
         "effect": "4.1.4",
       },
       "devDependencies": {

@@ -64,6 +64,7 @@ export const PreparePayStateRequest = Schema.Struct({
 export const PreparePaymentRetryRequest = Schema.Struct({
   orderId: Schema.NonEmptyString,
   mockPayments: Schema.optionalKey(Schema.Literal(true)),
+  connectionFallback: Schema.optionalKey(Schema.Literal(true)),
   release: PreparePayStateRequest.fields.release,
 });
 

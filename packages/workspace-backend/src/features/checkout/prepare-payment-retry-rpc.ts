@@ -8,7 +8,7 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Match, Schema } from "effect";
+import { Config, Effect, Layer, Match, Schema } from "effect";
 import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -64,12 +64,14 @@ export const paymentRetryServices = <
 >({
   release,
   mockPayments,
+  connectionFallback,
   authorize,
   authentication,
   cleanup,
 }: {
   readonly release: (typeof PreparePaymentRetryRequest.Type)["release"];
   readonly mockPayments: boolean;
+  readonly connectionFallback?: boolean;
   readonly authorize: Effect.Effect<AuthorizePaymentRetry, never, R>;
   /** The customer the retry's discounts and referral read. */
   readonly authentication: Layer.Layer<
@@ -110,7 +112,18 @@ export const paymentRetryServices = <
         PaymentRetryProviderCheck.withLookup(
           checkoutProviderLookup(mockPayments).pipe(
             Effect.map(({ lookup }) => lookup)
-          )
+          ),
+          Config.String("WORKSPACE_DEPLOYMENT_STAGE")
+            .pipe(
+              Config.withDefault(""),
+              Effect.map(
+                (stage) =>
+                  stage === "preview" &&
+                  mockPayments &&
+                  connectionFallback === true
+              )
+            )
+            .pipe(Effect.catch(() => Effect.succeed(false)))
         ),
         AttemptPromotionCodesRepository.Default,
         CustomerAccountLinkRepository.Default,
@@ -161,6 +174,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
         paymentRetryServices({
           release: input.release,
           mockPayments: input.mockPayments === true,
+          connectionFallback: input.connectionFallback === true,
           authorize: reservationPaymentAuthorization,
           authentication: checkoutAccountAuthentication,
           cleanup: collectHoldCleanup(schedules),

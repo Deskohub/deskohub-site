@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { NetworkError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import {
+  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { makeNexiPaymentProvider } from "./nexi-payment-provider";
 import {
@@ -101,11 +105,14 @@ test("a rejected Nexi connection only selects mock for a synthetic retry on a pr
   expect(error.creationRejection?.providerStatus).toBe(
     NEXI_HPP_REQUEST_NOT_SENT_STATUS
   );
+  expect(error.creationRejection?.failureCode).toBe(
+    NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE
+  );
   const retry = {
     id: paymentAttemptIdSchema.make("test-attempt"),
     provider: "nexi",
     state: "failed",
-    failureCode: error.creationRejection?.failureCode ?? null,
+    failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
   } as const;
   const environment = {
     ...protectedPreview,

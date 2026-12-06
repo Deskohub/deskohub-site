@@ -91,6 +91,7 @@ import {
 } from "../fulfillment/reservation-fulfillment.service";
 import { pendingNexiAttemptFixture } from "../holds/reservation-hold-cleanup.test-utils";
 import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
+import { PaymentProviders } from "../payment/payment-provider";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import type {
   IPaymentAttemptRepository,
@@ -643,6 +644,7 @@ type CheckoutHarnessOptions = {
     IPaymentLifecycleRepository["completeInternalPayment"]
   >;
   readonly createHostedPaymentPage?: Mock<CreateHostedPage>;
+  readonly connectionFallback?: boolean;
   readonly run?: Mock<ReservationFulfillment["Service"]["run"]>;
   readonly accountAuthority?: CustomerAccountSectionsFixture;
   readonly returnTarget?: PaymentReturnTarget;
@@ -937,8 +939,22 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
             accountAuthority.layer,
             CheckoutPricingServiceMock(paymentPricing),
             Layer.mock(DotyposService, dotypos),
-            PaymentProvidersFromNexi.pipe(
-              Layer.provide(Layer.mock(NexiService, nexi))
+            Layer.effect(
+              PaymentProviders,
+              Effect.map(PaymentProviders, (providers) => ({
+                ...providers,
+                selectForCustomer: (customer, retry) =>
+                  options.connectionFallback &&
+                  retry?.failureCode === "workspace_e2e_nexi_fallback_eligible"
+                    ? Effect.succeed("mock")
+                    : providers.selectForCustomer(customer, retry),
+              }))
+            ).pipe(
+              Layer.provide(
+                PaymentProvidersFromNexi.pipe(
+                  Layer.provide(Layer.mock(NexiService, nexi))
+                )
+              )
             ),
             Layer.mock(WorkspaceReservationRepository, reservations),
             Layer.mock(PaymentAttemptRepository, paymentAttempts),
@@ -3833,30 +3849,38 @@ describe("CheckoutService", () => {
     expect(harness.updateReservation).toHaveBeenCalledTimes(1);
   });
 
-  test("marks a Nexi connection refusal as a failed payment eligible for mock retry", async () => {
-    const orderId = "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54";
-    const harness = await createCheckoutHarness({
-      orderId,
-      createHostedPaymentPage: mock(() =>
-        Effect.fail(
-          new NetworkError({
-            message: "connection refused",
-            requestNotSent: true,
-          })
-        )
-      ),
-    });
+  test.each([
+    [false, "nexi_hpp_request_not_sent"],
+    [true, "workspace_e2e_nexi_fallback_eligible"],
+  ] as const)(
+    "marks a Nexi connection refusal with fallback eligibility %s",
+    async (connectionFallback, failureCode) => {
+      const orderId = "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54";
+      const harness = await createCheckoutHarness({
+        orderId,
+        connectionFallback,
+        createHostedPaymentPage: mock(() =>
+          Effect.fail(
+            new NetworkError({
+              message: "connection refused",
+              requestNotSent: true,
+            })
+          )
+        ),
+      });
 
-    await Effect.runPromise(Effect.flip(harness.effect));
+      await Effect.runPromise(Effect.flip(harness.effect));
 
-    expect(harness.markTerminalForReservation).toHaveBeenCalledWith({
-      id: `attempt-${orderId}`,
-      orderId,
-      state: "failed",
-      failureCode: "workspace_e2e_nexi_fallback_eligible",
-      providerStatus: "hpp_request_not_sent",
-    });
-  });
+      expect(harness.markTerminalForReservation).toHaveBeenCalledWith({
+        id: `attempt-${orderId}`,
+        orderId,
+        state: "failed",
+        failureCode,
+        fromAttemptStates: ["created"],
+        providerStatus: "hpp_request_not_sent",
+      });
+    }
+  );
 
   test.each([
     new ExternalAPIError({
@@ -3866,6 +3890,11 @@ describe("CheckoutService", () => {
       message: "provider outcome unknown",
     }),
     new NetworkError({ message: "provider timed out" }),
+    new ExternalAPIError({
+      service: "Nexi",
+      operation: "createHostedPaymentPage",
+      statusCode: 421,
+    }),
   ])(
     "retains an ambiguous HPP creation attempt for reconciliation (%s)",
     async (failure) => {
@@ -3873,6 +3902,7 @@ describe("CheckoutService", () => {
       const harness = await createCheckoutHarness({
         orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
         createHostedPaymentPage,
+        connectionFallback: true,
       });
 
       await Effect.runPromise(Effect.flip(harness.effect));

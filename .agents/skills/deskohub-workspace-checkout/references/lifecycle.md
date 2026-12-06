@@ -203,8 +203,11 @@ In `fallback` mode a fresh checkout uses Nexi. Ordinary Try Again can admit
 one mock successor for a synthetic customer on that protected preview. The
 signed retry state must identify the newest terminal Nexi attempt, which must
 carry `workspace_e2e_nexi_fallback_eligible`. A hosted-page request proven
-to have failed before connecting records `hpp_request_not_sent` and needs
-no Nexi lookup. For other attempts with the marker, Nexi must report the
+to have failed before connecting records `hpp_request_not_sent`. A marked
+attempt with no attached page or token needs no Nexi lookup in protected
+preview fallback mode. Otherwise the attempt uses the ordinary Nexi retry
+check. A missing Nexi order permits retry only with that pre-connection
+evidence and neither a hosted page nor a token. For other attempts with the marker, Nexi must report the
 expected order ID, amount, and currency, an empty operations list, and no
 payment activity. Admission checks that the checkout is still unpaid, has no
 unresolved recovery, and still has the marked attempt as its newest attempt.
@@ -225,7 +228,7 @@ applying the shared payment lifecycle.
 ### Nexi session creation
 
 - Meeting-room checkout stays eligible after its start until its exclusive end. Check the end at reservation submission and immediately before creating any payment attempt. Returning an already-created matching active session is recovery, not initiation: return it before the end check, and never use recovery to create a replacement.
-- A definitive HPP rejection or pre-connection failure marks the attempt failed and releases its claim atomically. HPP creation disables redirects so a connection failure applies to the original request. A connection reset, a request timeout, or any other ambiguous outcome keeps the attempt and claim so the active attempt blocks a second charge.
+- A definitive HPP rejection or pre-connection failure marks the attempt failed and releases its claim atomically. HPP creation sends one Node HTTP request without following redirects or replaying a 421 response. Only verified connection establishment failures can terminalize an attempt that is still `created`. A connection reset, a request timeout, or any other ambiguous outcome keeps the attempt and claim so the active attempt blocks a second charge.
 - Nexi has no idempotency key for `POST /orders/hpp`, and `GET /orders/{orderId}` returns no hosted page. Never resend HPP creation automatically. An attempt still `created` without a security token never showed a payment page.
 - Once the pending attempt exists, HPP creation and attachment run uninterruptibly, so the action deadline ends the submit only before the attempt exists or after attachment. A retried submit reuses the attached session.
 

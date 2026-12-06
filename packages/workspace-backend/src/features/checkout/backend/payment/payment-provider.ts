@@ -1,5 +1,4 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import type { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Context, Data, type Duration, type Effect } from "effect";
@@ -102,9 +101,7 @@ export class PaymentProviderError extends Data.TaggedError(
   readonly transportErrorTag?: string;
   readonly invalidInput?: boolean;
   readonly creationRejection?: {
-    readonly failureCode:
-      | ProviderPaymentFailureCode
-      | typeof NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE;
+    readonly failureCode: ProviderPaymentFailureCode;
     readonly providerStatus: string;
   };
 }> {}

@@ -64,21 +64,19 @@ describe("mapNexiClientError", () => {
     }
   });
 
+  const refused = { code: "ECONNREFUSED", syscall: "connect" };
+
   test.each([
-    [
-      Object.assign(new TypeError("fetch failed"), { code: "ECONNREFUSED" }),
-      true,
-    ],
-    [new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }), true],
-    [new TypeError("fetch failed", { cause: { code: "EHOSTUNREACH" } }), true],
-    [
-      new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }),
-      undefined,
-    ],
-    [
-      new TypeError("fetch failed", { cause: { code: "ETIMEDOUT" } }),
-      undefined,
-    ],
+    [refused, true],
+    [{ code: "ENOTFOUND", syscall: "getaddrinfo" }, true],
+    [{ code: "EHOSTUNREACH", syscall: "connect" }, true],
+    [{ code: "EHOSTUNREACH", syscall: "write" }, undefined],
+    [{ code: "ENETUNREACH", syscall: "write" }, undefined],
+    [{ code: "ECONNRESET", syscall: "read" }, undefined],
+    [{ code: "ETIMEDOUT", syscall: "read" }, undefined],
+    [{ code: "UND_ERR_CONNECT_TIMEOUT" }, true],
+    [new AggregateError([refused, refused]), true],
+    [new AggregateError([refused, { code: "ECONNRESET" }]), undefined],
   ] as const)(
     "identifies connection establishment errors (%s)",
     (cause, expected) => {
@@ -86,9 +84,14 @@ describe("mapNexiClientError", () => {
         reason: new HttpClientError.TransportError({ request, cause }),
       });
       const error = expectNetworkError(
-        mapNexiClientError(failure, "Create hosted payment page")
+        mapNexiClientError(failure, "Create hosted payment page", true)
       );
       expect(error.requestNotSent).toBe(expected);
+      expect(
+        expectNetworkError(
+          mapNexiClientError(failure, "Create hosted payment page")
+        ).requestNotSent
+      ).toBeUndefined();
     }
   );
 
@@ -105,7 +108,7 @@ describe("mapNexiClientError", () => {
       mapNexiClientError(failure, "Get order")
     );
 
-    expect(error.statusCode).toBe(422);
+    expect(error.statusCode).toBe(400);
     expect(error.message).toBe("Provider rejected");
     expect(error.cause).toEqual([{ description: "Invalid amount" }]);
   });
