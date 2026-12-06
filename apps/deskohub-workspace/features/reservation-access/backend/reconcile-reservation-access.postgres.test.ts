@@ -298,6 +298,24 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       )
     ).rows;
     expect(refresh?.access_delivery_refresh_after_accepted).toBe(true);
+    fixture.change({
+      startDate: start.add({ hours: 48 }).toString(),
+      endDate: end.add({ hours: 48 }).toString(),
+    });
+    await fixture.reconcile();
+    const [laterRefresh] = (
+      await database.pool.query<{
+        access_delivery_refresh_after_accepted: boolean;
+        active_customer_email_delivery_id: string | null;
+      }>(
+        "select access_delivery_refresh_after_accepted, active_customer_email_delivery_id from workspace_reservations where id = $1",
+        [fixture.id]
+      )
+    ).rows;
+    expect(laterRefresh).toMatchObject({
+      access_delivery_refresh_after_accepted: true,
+      active_customer_email_delivery_id: null,
+    });
     const previousFailure = now.subtract({ minutes: 1 });
     await database.pool.query(
       "update workspace_reservations set fulfillment_state = 'failed', fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_failed_at = $1 where id = $2",

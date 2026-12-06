@@ -238,6 +238,77 @@ describe("ReservationAccessAdministration", () => {
     }
   );
 
+  test.each([false, true])(
+    "expires access after confirmed removal for an ended confirmed booking (resumed: %s)",
+    async (resume) => {
+      const harness = runMutation(
+        {
+          kind: "confirm-provider-credential-removed",
+          providerCredentialRemoved: true,
+          reservationId,
+        },
+        {
+          ...baseGrant,
+          state: resume ? "failed" : "uncertain",
+          failureCode: resume
+            ? "provider_credential_removed"
+            : "provider_outcome_ambiguous",
+        },
+        Effect.void,
+        Effect.succeed({
+          reservedFrom: Temporal.Instant.from("2000-01-01T10:00:00Z"),
+          reservedUntil: Temporal.Instant.from("2000-01-01T12:00:00Z"),
+        }),
+        resume
+      );
+      expect(await harness.result).toMatchObject({ state: "expired" });
+      expect(harness.issueForReservation).not.toHaveBeenCalled();
+    }
+  );
+
+  test("keeps removal confirmable after a temporary eligibility read failure", async () => {
+    const mutation = {
+      kind: "confirm-provider-credential-removed",
+      providerCredentialRemoved: true,
+      reservationId,
+    } as const;
+    const uncertain = {
+      ...baseGrant,
+      state: "uncertain" as const,
+      failureCode: "provider_outcome_ambiguous",
+    };
+    const failed = runMutation(
+      mutation,
+      uncertain,
+      Effect.void,
+      Effect.fail(
+        new WorkspaceReservationDetailsError({
+          reservationId,
+          errorCode: "dotypos_reservation_load_failed",
+          message: "Fixture provider unavailable",
+        })
+      )
+    );
+    await expect(failed.result).rejects.toMatchObject({
+      reason: "retryable_failure",
+    });
+    expect(failed.confirmProviderCredentialRemoved).not.toHaveBeenCalled();
+
+    const retry = runMutation(
+      mutation,
+      uncertain,
+      Effect.void,
+      Effect.fail(
+        new WorkspaceReservationDetailsError({
+          reservationId,
+          errorCode: "reservation_access_unavailable",
+          message: "Fixture booking cancelled",
+        })
+      )
+    );
+    expect(await retry.result).toMatchObject({ state: "expired" });
+  });
+
   test("returns issued access for a repeated recovery request", async () => {
     const harness = runMutation(
       { kind: "retry-failed", reservationId },
