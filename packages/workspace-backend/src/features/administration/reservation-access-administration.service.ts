@@ -50,7 +50,8 @@ interface IReservationAccessAdministration {
     ReservationAccessAdministrationError
   >;
   readonly resumeInterruptedMutation: (
-    reservationId: WorkspaceReservationId
+    reservationId: WorkspaceReservationId,
+    refreshIssued?: boolean
   ) => Effect.Effect<
     ReservationAccessGrant,
     ReservationAccessAdministrationError
@@ -157,7 +158,7 @@ export class ReservationAccessAdministration extends Context.Service<
         ),
         resumeInterruptedMutation: Effect.fn(
           "ReservationAccessAdministration.resumeInterruptedMutation"
-        )(function* (reservationId) {
+        )(function* (reservationId, refreshIssued = false) {
           const grant = yield* access
             .loadGrant(reservationId)
             .pipe(mapRetryableFailure);
@@ -167,7 +168,9 @@ export class ReservationAccessAdministration extends Context.Service<
               message: "The reservation access grant was not found.",
             });
           }
-          if (grant.state === "issued") return grant;
+          if (grant.state === "issued") {
+            return refreshIssued ? yield* recover(reservationId) : grant;
+          }
           if (grant.state !== "failed" && grant.state !== "pending") {
             return yield* invalidState(
               "Interrupted access recovery requires operator reconciliation."
@@ -194,8 +197,10 @@ export class ReservationAccessAdministration extends Context.Service<
       this,
       (run) => ({
         mutate: (mutation) => run((instance) => instance.mutate(mutation)),
-        resumeInterruptedMutation: (reservationId) =>
-          run((instance) => instance.resumeInterruptedMutation(reservationId)),
+        resumeInterruptedMutation: (reservationId, refreshIssued) =>
+          run((instance) =>
+            instance.resumeInterruptedMutation(reservationId, refreshIssued)
+          ),
       }),
       implementation
     );

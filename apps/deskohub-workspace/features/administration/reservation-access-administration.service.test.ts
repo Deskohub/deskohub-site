@@ -85,7 +85,10 @@ const runMutation = (
     result: Effect.gen(function* () {
       const administration = yield* ReservationAccessAdministration;
       return yield* resume
-        ? administration.resumeInterruptedMutation(mutation.reservationId)
+        ? administration.resumeInterruptedMutation(
+            mutation.reservationId,
+            mutation.kind === "reissue"
+          )
         : administration.mutate(mutation);
     }).pipe(
       Effect.provide(
@@ -126,19 +129,25 @@ describe("ReservationAccessAdministration", () => {
     expect(harness.confirmProviderCredentialRemoved).not.toHaveBeenCalled();
   });
 
-  test("refreshes issued access using the current reservation window", async () => {
-    const harness = runMutation(
-      { kind: "reissue", reservationId },
-      { ...baseGrant, state: "issued" }
-    );
-    expect((await harness.result).state).toBe("issued");
-    expect(harness.issueForReservation).toHaveBeenCalledWith({
-      reservationId,
-      reservedFrom: reservation.reservedFrom,
-      reservedUntil: reservation.reservedUntil,
-    });
-    expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
-  });
+  test.each([false, true])(
+    "refreshes issued access using the current reservation window (resumed: %s)",
+    async (resume) => {
+      const harness = runMutation(
+        { kind: "reissue", reservationId },
+        { ...baseGrant, state: "issued" },
+        Effect.void,
+        Effect.succeed(reservation),
+        resume
+      );
+      expect((await harness.result).state).toBe("issued");
+      expect(harness.issueForReservation).toHaveBeenCalledWith({
+        reservationId,
+        reservedFrom: reservation.reservedFrom,
+        reservedUntil: reservation.reservedUntil,
+      });
+      expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
+    }
+  );
 
   test("retries a pending grant whose issuance never ran, as a restored reservation's", async () => {
     const harness = runMutation(

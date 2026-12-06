@@ -1581,6 +1581,7 @@ export type AdministrationReservationAccessGrant =
 
 export const AdministrationReservationAccessMutation = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("retry-failed") }),
+  Schema.Struct({ kind: Schema.Literal("reissue") }),
   Schema.Struct({
     kind: Schema.Literal("confirm-provider-credential-removed"),
     providerCredentialRemoved: Schema.Literal(true),
@@ -1595,6 +1596,10 @@ export const reservationAccessMutationOperations = {
   discriminator: "kind",
   operations: {
     "retry-failed": destructiveOperation({
+      idempotent: true,
+      preview: readPreview("administration.getReservation"),
+    }),
+    reissue: destructiveOperation({
       idempotent: true,
       preview: readPreview("administration.getReservation"),
     }),

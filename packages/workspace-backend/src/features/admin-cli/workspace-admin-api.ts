@@ -361,7 +361,10 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               })
               .pipe(Effect.map(toCliReservationAccessGrant)),
             resume: reservationAccess
-              .resumeInterruptedMutation(params.reservationId)
+              .resumeInterruptedMutation(
+                params.reservationId,
+                payload.mutation.kind === "reissue"
+              )
               .pipe(Effect.map(toCliReservationAccessGrant)),
             recovery: reservationAccessRecovery,
             inProgressMessage:
