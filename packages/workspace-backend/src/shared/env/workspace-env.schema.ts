@@ -219,6 +219,7 @@ export const dotyposEnvSchema = Schema.Struct({
   DOTYPOS_CLOUD_ID: nonEmptyStringSchema,
   DOTYPOS_EMPLOYEE_ID: nonEmptyStringSchema,
   DOTYPOS_REFRESH_TOKEN: nonEmptyStringSchema,
+  DOTYPOS_RESERVATION_WEBHOOK_SECRET: optionalNonEmptyStringSchema,
 });
 
 /** The Google Calendar connection and calendar variables. */

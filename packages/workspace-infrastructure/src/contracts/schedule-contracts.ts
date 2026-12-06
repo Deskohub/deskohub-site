@@ -29,12 +29,6 @@ export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
     attemptDeadline: Duration.seconds(300),
   },
   {
-    jobId: "workspace-reservation-access",
-    handlerPath: "/api/cron/workspace/reservation-access",
-    schedule: "*/5 * * * *",
-    attemptDeadline: Duration.seconds(300),
-  },
-  {
     jobId: "workspace-reservation-invitees",
     handlerPath: "/api/cron/workspace/reservation-invitees",
     schedule: "47 * * * *",

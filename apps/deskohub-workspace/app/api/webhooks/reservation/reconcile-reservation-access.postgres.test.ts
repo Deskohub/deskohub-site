@@ -5,6 +5,7 @@ import {
   DotyposBranchIdSchema,
   DotyposCloudIdSchema,
   type DotyposReservation,
+  DotyposReservationIdSchema,
   DotyposService,
 } from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
@@ -23,10 +24,11 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
+import { ReservationAccessService } from "@/features/reservation-access/backend/reservation-access.service";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { ReservationAccessRepository } from "./reservation-access.repository";
-import { ReservationAccessService } from "./reservation-access.service";
+import { createReservationWebhook } from "./handler";
 
 const database = await connectWorkspacePostgresTestDatabase();
 const now = Temporal.Instant.from("2099-12-01T10:00:00Z");
@@ -47,9 +49,15 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     );
   });
 
+  let nextDotyposId = 800_000_000 + Math.floor(Math.random() * 100_000_000);
   const setup = async () => {
     const { id, dotyposReservationId } = await Effect.runPromise(
       workspaceFixtures(database.db).reservation({
+        overrides: {
+          dotyposReservationId: DotyposReservationIdSchema.make(
+            String(nextDotyposId++)
+          ),
+        },
         stage: {
           reservation: "confirmed",
           payment: "paid",
@@ -84,15 +92,16 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
           })
     );
     const deliver = mock((_id: WorkspaceReservationId) => Effect.void);
+    const getReservationsByIds = mock((ids: readonly (typeof booking.id)[]) =>
+      Effect.succeed(
+        new Map(ids.includes(booking.id) ? [[booking.id, booking]] : [])
+      )
+    );
     const layer = Layer.mergeAll(
       ReservationAccessService.Default,
       FulfillmentLedger.Default,
       Layer.mock(ReservationFulfillment, { run: deliver }),
-      Layer.mock(DotyposService, {
-        listReservations: () => Effect.succeed([booking]),
-        getReservationsByIds: () =>
-          Effect.succeed(new Map([[booking.id, booking]])),
-      })
+      Layer.mock(DotyposService, { getReservationsByIds })
     ).pipe(
       Layer.provideMerge(ReservationAccessRepository.WithSecureRandom),
       Layer.provide(
@@ -120,6 +129,29 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
         })
       )
     );
+    const deliverWebhook = async (
+      at = now,
+      callbackId = dotyposReservationId
+    ) => {
+      const tasks: Promise<void>[] = [];
+      const post = createReservationWebhook("fixture-secret", (ids) => {
+        for (const id of ids)
+          tasks.push(
+            run(reconcileReservationAccess(id, at).pipe(Effect.ignore), at)
+          );
+      });
+      const response = await post(
+        new Request(
+          "https://workspace.example/api/webhooks/reservation?secret=fixture-secret",
+          {
+            method: "POST",
+            body: JSON.stringify([{ reservationid: callbackId, status: 0 }]),
+          }
+        )
+      );
+      expect(response.status).toBe(202);
+      await Promise.all(tasks);
+    };
     return {
       id,
       issue,
@@ -130,7 +162,8 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       reject: () => {
         reject = true;
       },
-      reconcile: (at = now) => run(reconcileReservationAccess(at), at),
+      reconcile: deliverWebhook,
+      getReservationsByIds,
       run,
       grant: () =>
         run(
@@ -153,6 +186,14 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
         ).rows[0]?.fulfillment_state,
     };
   };
+
+  test("ignores an unknown Workspace reservation", async () => {
+    const fixture = await setup();
+    await fixture.reconcile(now, DotyposReservationIdSchema.make("-1"));
+    expect(fixture.getReservationsByIds).not.toHaveBeenCalled();
+    expect(fixture.issue).toHaveBeenCalledTimes(1);
+    expect(fixture.deliver).not.toHaveBeenCalled();
+  });
 
   test.each([
     { label: "an earlier date", hours: -24, minutes: 0, issuances: 2 },

@@ -260,7 +260,6 @@ describe("schedule contracts", () => {
         ])
       )
     ).toMatchObject({
-      "workspace-reservation-access": "300s",
       "workspace-reservation-invitees": "60s",
       "workspace-reservation-invitee-notices": "60s",
       "workspace-payment-refunds": "300s",

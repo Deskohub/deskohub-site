@@ -132,11 +132,3 @@ export const WorkerReservationFulfillmentLive =
     Layer.provide(WorkspaceDotyposLayer),
     Layer.provide(WorkspaceServerAnalyticsLayer)
   );
-
-export const WorkerReservationAccessReconciliationLive = Layer.mergeAll(
-  WorkspaceDatabase.Default,
-  WorkspaceDotyposLayer,
-  AccessRepositoryLive,
-  ReservationAccessLive,
-  WorkerReservationFulfillmentLive
-);

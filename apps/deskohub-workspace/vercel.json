@@ -46,10 +46,6 @@
       "schedule": "17 3 * * *"
     },
     {
-      "path": "/api/cron/workspace/reservation-access",
-      "schedule": "*/5 * * * *"
-    },
-    {
       "path": "/api/cron/workspace/reservation-invitees",
       "schedule": "47 * * * *"
     },
