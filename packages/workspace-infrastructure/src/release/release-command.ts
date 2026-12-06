@@ -7,6 +7,7 @@ import { Command, Flag } from "effect/cli";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   configuredWorkspaceStack,
@@ -22,10 +23,16 @@ import {
   releaseRecordLocation,
 } from "./gcs-release-store";
 import {
+  applyReleaseFoundation,
+  CoordinatedReleaseState,
   deliverRelease,
+  promoteRelease,
   recoverRelease,
+  releaseBaseline,
+  restoreCoordinatedRelease,
   restoreRelease,
   runStack,
+  stageRelease,
 } from "./release-delivery";
 import { GitSha, ReleaseId } from "./release-record";
 import { ReleaseRecordStore } from "./release-record-store";
@@ -37,16 +44,129 @@ export class ReleaseStack extends Context.Service<
   WorkspaceStackConfig
 >()("@deskohub/workspace-infrastructure/ReleaseStack") {}
 
-/** What a release command prints: its delivery, recovery or record readout. */
 type ReleaseCommandOutput =
-  | Effect.Success<ReturnType<typeof deliverRelease>>
-  | Effect.Success<ReturnType<typeof restoreRelease>>
+  | Effect.Success<ReturnType<typeof stageRelease>>
+  | Effect.Success<ReturnType<typeof promoteRelease>>
+  | Effect.Success<typeof releaseBaseline>
   | Effect.Success<ReturnType<typeof recoverRelease>>
   | { readonly cleared: Effect.Success<ReturnType<typeof unlockReleaseWriter>> }
   | ReturnType<typeof describeStoredRecord>;
 
 const printJson = (value: ReleaseCommandOutput) =>
   Console.log(JSON.stringify(value, null, 2));
+
+const generationFlag = Flag.Int("expected-generation");
+const releaseIdFlag = Flag.String("release-id");
+
+const stageCommand = Command.make(
+  "stage",
+  {
+    sha: Flag.String("sha"),
+    imageDigest: Flag.String("image-digest"),
+    expectedGeneration: generationFlag,
+  },
+  Effect.fn("WorkspaceReleaseCommand.stage")(function* ({
+    sha,
+    imageDigest,
+    expectedGeneration,
+  }) {
+    yield* printJson(
+      yield* stageRelease(yield* ReleaseStack, {
+        sha: yield* Schema.decodeEffect(GitSha)(sha),
+        imageDigest: yield* Schema.decodeEffect(ImageDigest)(imageDigest),
+        expectedGeneration,
+      })
+    );
+  })
+);
+
+const promoteCommand = Command.make(
+  "promote",
+  { releaseId: releaseIdFlag, expectedGeneration: generationFlag },
+  Effect.fn("WorkspaceReleaseCommand.promote")(function* ({
+    releaseId,
+    expectedGeneration,
+  }) {
+    yield* printJson(
+      yield* promoteRelease(yield* ReleaseStack, {
+        releaseId: yield* Schema.decodeEffect(ReleaseId)(releaseId),
+        expectedGeneration,
+      })
+    );
+  })
+);
+
+const baselineCommand = Command.make("baseline", {}, () =>
+  Effect.flatMap(releaseBaseline, printJson)
+);
+
+const foundationCommand = Command.make("foundation", {}, () =>
+  Effect.flatMap(ReleaseStack, applyReleaseFoundation)
+);
+
+const Baseline = Schema.Struct({
+  generation: Schema.Int,
+  active: Schema.NullOr(
+    Schema.Struct({
+      releaseId: ReleaseId,
+      revision: Schema.String,
+      imageDigest: ImageDigest,
+    })
+  ),
+});
+const Staged = Schema.Struct({ generation: Schema.Int, releaseId: ReleaseId });
+const readJson = (path: string) =>
+  Effect.tryPromise({
+    try: (): Promise<unknown> => Bun.file(path).json(),
+    catch: () =>
+      new CoordinatedReleaseState({
+        reason: "Could not read release evidence JSON",
+      }),
+  });
+
+const readCutoverEvidence = Effect.fn(
+  "WorkspaceReleaseCommand.readCutoverEvidence"
+)(function* (baselinePath: string, stagedPath: string) {
+  const baseline = yield* Schema.decodeUnknownEffect(Baseline)(
+    yield* readJson(baselinePath)
+  );
+  const staged = yield* Schema.decodeUnknownEffect(Staged)(
+    yield* readJson(stagedPath)
+  );
+  if (staged.generation !== baseline.generation + 1) {
+    return yield* new CoordinatedReleaseState({
+      reason:
+        "The staged release generation does not follow the recorded baseline",
+    });
+  }
+  return { baseline, staged };
+});
+
+const verifyCutoverEvidenceCommand = Command.make(
+  "verify-cutover-evidence",
+  {
+    baseline: Flag.String("baseline"),
+    staged: Flag.String("staged"),
+  },
+  Effect.fn("WorkspaceReleaseCommand.verifyCutoverEvidence")(function* ({
+    baseline,
+    staged,
+  }) {
+    const evidence = yield* readCutoverEvidence(baseline, staged);
+    const live = yield* releaseBaseline;
+    const captured = evidence.baseline.active;
+    if (
+      live.generation !== evidence.staged.generation ||
+      live.active?.releaseId !== captured?.releaseId ||
+      live.active?.revision !== captured?.revision ||
+      live.active?.imageDigest !== captured?.imageDigest
+    ) {
+      return yield* new CoordinatedReleaseState({
+        reason: "Cloud Run differs from the recorded rollback evidence",
+      });
+    }
+  })
+);
 
 const deliverCommand = Command.make(
   "deliver",
@@ -78,25 +198,50 @@ const deliverCommand = Command.make(
 const restoreCommand = Command.make(
   "restore",
   {
-    releaseId: Flag.String("release-id").pipe(
-      Flag.withDescription("The previous or still-compatible release to serve")
-    ),
-    expectedGeneration: Flag.Int("expected-generation").pipe(
-      Flag.withDescription(
-        "The record generation `status` showed; a newer decision refuses the restore"
-      )
-    ),
+    releaseId: Flag.optional(releaseIdFlag),
+    expectedGeneration: Flag.optional(generationFlag),
+    baseline: Flag.optional(Flag.String("baseline")),
+    staged: Flag.optional(Flag.String("staged")),
   },
   Effect.fn("WorkspaceReleaseCommand.restore")(function* ({
     releaseId,
     expectedGeneration,
+    baseline,
+    staged,
   }) {
-    const input = {
-      releaseId: yield* Schema.decodeEffect(ReleaseId)(releaseId),
-      expectedGeneration,
-    };
     const config = yield* ReleaseStack;
-    yield* printJson(yield* restoreRelease(config, input));
+    if (
+      Option.isSome(baseline) &&
+      Option.isSome(staged) &&
+      Option.isNone(releaseId) &&
+      Option.isNone(expectedGeneration)
+    ) {
+      yield* printJson(
+        yield* restoreCoordinatedRelease(
+          config,
+          yield* readCutoverEvidence(baseline.value, staged.value)
+        )
+      );
+      return;
+    }
+    if (
+      Option.isNone(baseline) &&
+      Option.isNone(staged) &&
+      Option.isSome(releaseId) &&
+      Option.isSome(expectedGeneration)
+    ) {
+      yield* printJson(
+        yield* restoreRelease(config, {
+          releaseId: yield* Schema.decodeEffect(ReleaseId)(releaseId.value),
+          expectedGeneration: expectedGeneration.value,
+        })
+      );
+      return;
+    }
+    return yield* new CoordinatedReleaseState({
+      reason:
+        "Use --baseline and --staged together, or --release-id and --expected-generation together",
+    });
   })
 ).pipe(
   Command.withDescription(
@@ -164,6 +309,11 @@ export const releaseCommand = Command.make("workspace-release").pipe(
   ),
   Command.withSubcommands([
     deliverCommand,
+    baselineCommand,
+    foundationCommand,
+    stageCommand,
+    promoteCommand,
+    verifyCutoverEvidenceCommand,
     restoreCommand,
     recoverCommand,
     stackCommand(

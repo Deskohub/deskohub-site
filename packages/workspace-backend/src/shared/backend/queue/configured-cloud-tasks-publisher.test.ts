@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
+import { ConfigProvider, Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { ConfiguredCloudTasksPublisher } from "./configured-cloud-tasks-publisher";
+import { QueuePublisher } from "./queue-publisher";
+
+const automation = "workspace-email-automation-unit";
+const nightly = "workspace-email-automation-unit-nightly";
+const audience = "https://worker.example.test";
+const workerOrigin =
+  "https://g-0123456789abcdef---workspace-tasks-preview-123456789012.europe-west1.run.app";
+
+const invokerEmail = testEmailAddress("invoker");
+
+const publish = async (
+  topic: string,
+  config: Record<string, string | undefined> = {}
+) => {
+  const requests: { endpoint: string; body: unknown }[] = [];
+  const fetch = Object.assign(
+    async (url: RequestInfo | URL, init?: RequestInit) => {
+      const endpoint = String(url);
+      if (new URL(endpoint).hostname === "metadata.google.internal") {
+        return Response.json({ access_token: "test-token", expires_in: 3600 });
+      }
+      requests.push({
+        endpoint,
+        body: JSON.parse(await new Response(init?.body).text()),
+      });
+      return Response.json({});
+    },
+    { preconnect: globalThis.fetch.preconnect }
+  );
+  const result = await Effect.flatMap(QueuePublisher, (publisher) =>
+    publisher.publish({
+      topic,
+      message: { version: 1 },
+      options: { idempotencyKey: "test-publication" },
+    })
+  ).pipe(
+    Effect.provide(ConfiguredCloudTasksPublisher),
+    Effect.provideService(FetchHttpClient.Fetch, fetch),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          WORKSPACE_TASKS_PROJECT_ID: "test-project",
+          WORKSPACE_TASKS_LOCATION: "europe-west1",
+          WORKSPACE_TASKS_AUDIENCE: audience,
+          WORKSPACE_TASKS_INVOKER_EMAIL: invokerEmail,
+          WORKSPACE_DEPLOYMENT_STAGE: "preview",
+          ...config,
+        })
+      )
+    ),
+    Effect.result,
+    Effect.runPromise
+  );
+  return { requests, result };
+};
+
+test("a preview automation task uses the nightly queue and the tagged worker URL", async () => {
+  const { requests, result } = await publish(automation, {
+    WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  });
+  const queue = `projects/test-project/locations/europe-west1/queues/${nightly}`;
+  expect(result._tag).toBe("Success");
+  expect(requests).toEqual([
+    {
+      endpoint: `https://cloudtasks.googleapis.com/v2/${queue}/tasks`,
+      body: {
+        task: {
+          name: expect.stringMatching(new RegExp(`^${queue}/tasks/`)),
+          httpRequest: {
+            url: `${workerOrigin}/api/queues/workspace/email-automation-unit`,
+            httpMethod: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: Buffer.from('{"version":1}').toString("base64"),
+            oidcToken: {
+              audience,
+              serviceAccountEmail: invokerEmail,
+            },
+          },
+        },
+      },
+    },
+  ]);
+});
+
+test("automation defaults to its logical topic and the override leaves other queues alone", async () => {
+  const otherTopic = "workspace-paid-fulfillment";
+  const standard = await publish(automation);
+  const other = await publish(otherTopic, {
+    WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  });
+  expect(standard.requests[0]?.endpoint).toEndWith(
+    `/queues/${automation}/tasks`
+  );
+  expect(other.requests[0]?.endpoint).toEndWith(`/queues/${otherTopic}/tasks`);
+});
+
+test.each([
+  {
+    WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: "another-queue",
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  },
+  {
+    WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+    WORKSPACE_DEPLOYMENT_STAGE: "production",
+  },
+  { WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly },
+])("rejects an invalid nightly automation destination %#", async (config) => {
+  const { requests, result } = await publish(automation, config);
+  expect(result._tag).toBe("Failure");
+  expect(requests).toEqual([]);
+});

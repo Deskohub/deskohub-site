@@ -29,6 +29,7 @@ set -euo pipefail
 printf '%s\\n' "$*" >> "$GH_FIXTURES/calls.log"
 path=""
 previous=""
+filter=""
 fields=()
 for arg in "$@"; do
   case "$arg" in
@@ -36,6 +37,9 @@ for arg in "$@"; do
   esac
   if [[ "$previous" == "-f" || "$previous" == "-F" ]]; then
     fields+=("$arg")
+  fi
+  if [[ "$previous" == "--jq" ]]; then
+    filter="$arg"
   fi
   previous="$arg"
 done
@@ -55,6 +59,8 @@ if [[ " $* " == *" --slurp "* ]]; then
   printf '['
   cat "$file"
   printf ']'
+elif [[ -n "$filter" ]]; then
+  jq -r "$filter" "$file"
 else
   cat "$file"
 fi

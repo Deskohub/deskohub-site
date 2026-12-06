@@ -259,6 +259,7 @@ export interface StackRun {
   readonly writer: Option.Option<Redacted.Redacted<string>>;
   /** Set only by a fenced release apply; null for a plain run. */
   readonly generation: number | null;
+  readonly restoreAbsence?: boolean;
 }
 
 /**
@@ -291,6 +292,15 @@ export const declareRecordedWorkspaceServices = Effect.fn(
   }
   // A teardown removes every service, even one a pre-rename record names.
   if (held.lock.operation === "destroy") {
+    return undefined;
+  }
+  if (
+    run.restoreAbsence &&
+    held.lock.operation === "restore" &&
+    run.generation !== null &&
+    record.previous === null &&
+    (record.active === null || record.pendingApply === null)
+  ) {
     return undefined;
   }
   // Declaring nothing from a lost record would delete the live services.

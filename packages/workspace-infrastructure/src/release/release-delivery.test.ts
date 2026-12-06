@@ -34,12 +34,16 @@ import {
 import { requireRecordCoversLiveService } from "./live-release-services";
 import {
   deliverRelease,
+  promoteRelease,
   type ReleaseReadbackPolicy,
   readFencedReleaseRecord,
   recoverRelease,
+  releaseBaseline,
+  restoreCoordinatedRelease,
   restoreRelease,
   runStack,
   stackRunRecord,
+  stageRelease,
 } from "./release-delivery";
 import {
   ReleaseServiceApply,
@@ -223,6 +227,12 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
             );
             return;
           }
+          if (request.scope === "absence") {
+            api = null;
+            visible = null;
+            workerDigest = null;
+            return;
+          }
           const props = apiServiceProps(config, declaring, yield* DateTime.now);
           if (props === undefined) {
             return;
@@ -251,8 +261,8 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
                 ImageDigest.make(image.slice(image.indexOf("@") + 1))
             );
           }
-          // Workers run the serving release's image, like the stack declares.
-          if (!faults.staleWorkers) {
+          // The candidate apply selects only the API and its dependencies.
+          if (request.scope !== "candidate" && !faults.staleWorkers) {
             workerDigest =
               (record.pendingApply?.target ?? record.active)?.imageDigest ??
               null;
@@ -261,6 +271,7 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
             revision: entry.revision ?? "",
             percent: entry.percent ?? 0,
             tag: entry.tag,
+            uri: `https://${entry.tag}---workspace-api.example.test`,
           }));
           const splitPercent = (index: number, percent: number) => {
             if (index === 0) {
@@ -2199,5 +2210,97 @@ describe("release plan after a release command", () => {
         stack: deployedStack,
       });
     }
+  });
+});
+
+describe("coordinated release", () => {
+  test("verifies the tagged candidate while the baseline stays live", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide } = yield* setup();
+        yield* provide(
+          deliverRelease(
+            sandboxConfig,
+            { sha: shaA, imageDigest: digestA },
+            policy
+          )
+        );
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaB,
+              imageDigest: digestB,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        expect(staged.candidateUrl).toContain("---workspace-api.example.test");
+        const during = yield* provide(releaseBaseline);
+        expect(during.active?.releaseId).toBe(baseline.active?.releaseId);
+        expect(during.readback).toEqual(baseline.readback);
+        yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          )
+        );
+        yield* provide(
+          restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+        );
+        const restored = yield* provide(releaseBaseline);
+        expect(restored.active?.releaseId).toBe(baseline.active?.releaseId);
+      })
+    );
+  });
+
+  test("stages the first image without a service and restores verified absence after promotion", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, applies } = yield* setup();
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaA,
+              imageDigest: digestA,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        expect(staged.candidateUrl).toBeNull();
+        expect(applies).toEqual([]);
+
+        const promoted = yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          )
+        );
+        expect(promoted.releaseId).toBe(staged.releaseId);
+
+        yield* provide(
+          restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+        );
+        const restored = yield* provide(releaseBaseline);
+        expect(restored.active).toBeNull();
+        expect(restored.readback.every(({ traffic }) => traffic === null)).toBe(
+          true
+        );
+        expect(applies).toEqual([2, 3]);
+      })
+    );
   });
 });

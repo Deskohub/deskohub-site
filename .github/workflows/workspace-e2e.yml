@@ -765,6 +765,7 @@ jobs:
       needs.resolve-target.outputs.eligible == 'true' &&
       needs.resolve-target.outputs.deployment == 'success' &&
       needs.resolve-target.outputs.run_e2e == 'true' &&
+      needs.resolve-target.outputs.nightly != 'true' &&
       (needs.resolve-target.outputs.backend_preview != 'true' || needs.resolve-backend-preview.result == 'success')
     # Keyed by PR and SHA, so only a duplicate run for the same SHA cancels
     # this one. Runs for different SHAs never cancel each other: a run can
@@ -790,7 +791,7 @@ jobs:
     outputs:
       release_outcome: ${{ steps.release.outcome }}
       shard: ${{ steps.lease.outputs.shard }}
-    env:
+    env: &workspace-e2e-env
       NEXI_API_ORIGIN: https://xpaysandbox.nexigroup.com/api/phoenix-0.0/psp
       NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
       TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
@@ -800,7 +801,7 @@ jobs:
       WORKSPACE_E2E_PAYMENT_PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.payment_provider != 'repository-default' && inputs.payment_provider || vars.WORKSPACE_E2E_PAYMENT_PROVIDER || 'nexi' }}
       WORKSPACE_E2E_PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
 
-    steps:
+    steps: &workspace-e2e-steps
       # Runs for every SHA of a PR share its Neon preview branch, so a run
       # whose head was superseded before this job started must not lease a
       # shard or migrate. cancel-superseded-run cancels it; this step holds
@@ -999,6 +1000,47 @@ jobs:
         if: needs.resolve-target.outputs.install_webkit == 'true' || steps.flow-support.outputs.supported != 'true'
         uses: ./.workspace-e2e-coordinator/.github/actions/restore-playwright-webkit
 
+      - name: Verify the immutable nightly preview
+        if: needs.resolve-target.outputs.nightly == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKSPACE_E2E_VERCEL_TOKEN: ${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}
+          WORKSPACE_E2E_VERCEL_PROJECT: ${{ vars.WORKSPACE_E2E_VERCEL_PROJECT }}
+          PREVIEW_BRANCH: ${{ needs.resolve-target.outputs.head_ref }}
+        run: |
+          set -euo pipefail
+          # A queued or retried run can resolve its target before the nightly
+          # branch moves. Recheck under the database lease before migrating.
+          branch_sha="$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            "repos/$GITHUB_REPOSITORY/git/ref/heads/$PREVIEW_BRANCH" \
+            --jq '.object.sha')"
+          if [[ "$branch_sha" != "$TARGET_SHA" ]]; then
+            echo "The nightly branch moved while this run waited for the preview database lease" >&2
+            exit 1
+          fi
+
+          # The preview database is chosen by branch name, and a commit of
+          # main could be built on another branch too. Before any browser
+          # action, a nightly run proves Vercel built its target from the
+          # nightly branch. It reads the deployment here, where the token is.
+          deployment="$(curl --fail --silent --max-time 30 \
+            -H "Authorization: Bearer $WORKSPACE_E2E_VERCEL_TOKEN" \
+            "https://api.vercel.com/v13/deployments/${WORKSPACE_E2E_BASE_URL#https://}")" || {
+            echo "Could not read the nightly preview deployment from Vercel" >&2
+            exit 1
+          }
+          if ! jq -e \
+            --arg project "$WORKSPACE_E2E_VERCEL_PROJECT" \
+            --arg ref "$PREVIEW_BRANCH" \
+            --arg sha "$TARGET_SHA" \
+            '.projectId == $project and .target != "production" and
+              .meta.githubCommitRef == $ref and .meta.githubCommitSha == $sha' \
+            <<<"$deployment" >/dev/null; then
+            echo "The nightly preview was not built from the nightly branch at the target SHA" >&2
+            exit 1
+          fi
+
       - name: Resolve Neon branch backing the preview
         id: preview-database
         working-directory: .workspace-e2e-coordinator
@@ -1092,6 +1134,30 @@ jobs:
       - name: Install repository dependencies
         run: bun install --frozen-lockfile
 
+      - name: Authenticate the nightly worker deployer
+        id: nightly-deployer-auth
+        if: needs.resolve-target.outputs.nightly == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: deskohub-workspace-sandbox
+          workload_identity_provider: ${{ vars.WORKSPACE_NIGHTLY_WIF_PROVIDER }}
+          service_account: workspace-nightly-deployer@deskohub-workspace-sandbox.iam.gserviceaccount.com
+
+      - name: Set up gcloud for the nightly workers
+        if: needs.resolve-target.outputs.nightly == 'true'
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Fence previous nightly workers before migration
+        if: needs.resolve-target.outputs.nightly == 'true'
+        env:
+          NIGHTLY_DATABASE_LEASE_HELD: ${{ steps.lease.outputs.shard != '' && 'true' || '' }}
+          NIGHTLY_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+        run: |
+          set -euo pipefail
+          [[ "$NIGHTLY_DATABASE_LEASE_HELD" == true ]]
+          printf '%s' "$NIGHTLY_DATABASE_URL" | bun apps/deskohub-workspace/scripts/workspace-nightly-worker-database.ts fence
+          bun packages/workspace-infrastructure/scripts/nightly-workers.ts check-queue
+
       - name: Migrate preview database
         if: needs.resolve-target.outputs.recover_unlimited_run == ''
         working-directory: apps/deskohub-workspace
@@ -1151,13 +1217,73 @@ jobs:
         working-directory: apps/deskohub-workspace
         run: bun ./node_modules/@playwright/test/cli.js install --with-deps webkit
 
+      - name: Deploy exact-SHA nightly workers under the database lease
+        id: deploy-nightly-workers
+        if: needs.resolve-target.outputs.nightly_cases == 'true'
+        env:
+          NIGHTLY_DATABASE_LEASE_HELD: ${{ steps.lease.outputs.shard != '' && 'true' || '' }}
+          NIGHTLY_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+          NIGHTLY_COMMIT_SHA: ${{ needs.resolve-target.outputs.sha }}
+          NIGHTLY_PUBLIC_ORIGIN: ${{ needs.resolve-target.outputs.url }}
+          NIGHTLY_SIGNING_VERSION: ${{ vars.NIGHTLY_SIGNING_VERSION }}
+          PREVIEW_DOTYPOS_API_URL_VERSION: ${{ vars.PREVIEW_DOTYPOS_API_URL_VERSION }}
+          PREVIEW_DOTYPOS_BRANCH_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_BRANCH_ID_VERSION }}
+          PREVIEW_DOTYPOS_CLIENT_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_CLIENT_ID_VERSION }}
+          PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION: ${{ vars.PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION }}
+          PREVIEW_DOTYPOS_CLOUD_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_CLOUD_ID_VERSION }}
+          PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION }}
+          PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION: ${{ vars.PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_SALES_ID_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_SALES_ID_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION }}
+        run: |
+          set -euo pipefail
+          [[ "$NIGHTLY_DATABASE_LEASE_HELD" == true ]]
+          [[ "$(git rev-parse HEAD)" == "$NIGHTLY_COMMIT_SHA" ]]
+          registry=europe-west1-docker.pkg.dev
+          image="$registry/deskohub-workspace-sandbox/workspace-backend-preview/backend-nightly"
+          gcloud auth configure-docker "$registry" --quiet
+          git archive "$NIGHTLY_COMMIT_SHA" | docker buildx build \
+            --platform linux/amd64 --target production \
+            --provenance=false --sbom=false \
+            --file apps/deskohub-workspace-api/Dockerfile \
+            --metadata-file "$RUNNER_TEMP/workspace-nightly-image.json" \
+            --tag "$image:$NIGHTLY_COMMIT_SHA" --push -
+          NIGHTLY_IMAGE_DIGEST="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/workspace-nightly-image.json")"
+          version="$(printf '%s' "$NIGHTLY_DATABASE_URL" |
+            bun apps/deskohub-workspace/scripts/workspace-nightly-worker-database.ts open |
+            gcloud secrets versions add workspace-nightly-database \
+            --project=deskohub-workspace-sandbox --data-file=- --format='value(name)')"
+          NIGHTLY_DATABASE_VERSION="${version##*/}"
+          echo "database_version=$NIGHTLY_DATABASE_VERSION" >> "$GITHUB_OUTPUT"
+          export NIGHTLY_IMAGE_DIGEST NIGHTLY_DATABASE_VERSION
+          unset NIGHTLY_DATABASE_URL
+          deployment="$(bun packages/workspace-infrastructure/scripts/nightly-workers.ts deploy)"
+          {
+            echo "scheduler_origin=$(jq -er .schedulerTaggedOrigin <<<"$deployment")"
+            echo "scheduler_invoker=$(jq -er .schedulerInvokerEmail <<<"$deployment")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate the nightly E2E runner
+        id: nightly-runner-auth
+        if: needs.resolve-target.outputs.nightly_cases == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: deskohub-workspace-sandbox
+          workload_identity_provider: ${{ vars.WORKSPACE_NIGHTLY_WIF_PROVIDER }}
+          service_account: workspace-nightly-e2e@deskohub-workspace-sandbox.iam.gserviceaccount.com
+          export_environment_variables: false
+
       - name: Run checkout E2E
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           WORKSPACE_E2E_BETTER_AUTH_SECRETS: ${{ secrets[needs.resolve-target.outputs.backend_preview == 'true' && 'WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS' || 'WORKSPACE_E2E_BETTER_AUTH_SECRETS'] }}
           WORKSPACE_E2E_BACKEND_PREVIEW_REVISION: ${{ needs.resolve-backend-preview.outputs.revision }}
-          WORKSPACE_E2E_CRON_SECRET: ${{ secrets.WORKSPACE_E2E_CRON_SECRET }}
+          WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN: ${{ steps.deploy-nightly-workers.outputs.scheduler_origin }}
+          WORKSPACE_E2E_AUTOMATION_INVOKER: ${{ steps.deploy-nightly-workers.outputs.scheduler_invoker }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.nightly-runner-auth.outputs.credentials_file_path }}
           WORKSPACE_E2E_FLOWS: ${{ needs.resolve-target.outputs.flows }}
           # Set only for a validated nightly target that asked for them.
           WORKSPACE_E2E_NIGHTLY_CASES: ${{ needs.resolve-target.outputs.nightly == 'true' && needs.resolve-target.outputs.nightly_cases == 'true' && 'true' || '' }}
@@ -1185,32 +1311,8 @@ jobs:
           WORKSPACE_E2E_RECOVER_UNLIMITED_RUN: ${{ needs.resolve-target.outputs.recover_unlimited_run }}
           WORKSPACE_E2E_RECOVERY_GITHUB_TOKEN: ${{ needs.resolve-target.outputs.recover_unlimited_run != '' && github.token || '' }}
           WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.campaign_screenshots && 'true' || '' }}
-          NIGHTLY_TARGET: ${{ needs.resolve-target.outputs.nightly }}
-          PREVIEW_BRANCH: ${{ needs.resolve-target.outputs.head_ref }}
         run: |
           set -euo pipefail
-          # The preview database is chosen by branch name, and a commit of
-          # main could be built on another branch too. Before any browser
-          # action, a nightly run proves Vercel built its target from the
-          # nightly branch. It reads the deployment here, where the token is.
-          if [[ "$NIGHTLY_TARGET" == "true" ]]; then
-            deployment="$(curl --fail --silent --max-time 30 \
-              -H "Authorization: Bearer $WORKSPACE_E2E_VERCEL_TOKEN" \
-              "https://api.vercel.com/v13/deployments/${WORKSPACE_E2E_BASE_URL#https://}")" || {
-              echo "Could not read the nightly preview deployment from Vercel" >&2
-              exit 1
-            }
-            if ! jq -e \
-              --arg project "$WORKSPACE_E2E_VERCEL_PROJECT" \
-              --arg ref "$PREVIEW_BRANCH" \
-              --arg sha "$TARGET_SHA" \
-              '.projectId == $project and .target != "production" and
-                .meta.githubCommitRef == $ref and .meta.githubCommitSha == $sha' \
-              <<<"$deployment" >/dev/null; then
-              echo "The nightly preview was not built from the nightly branch at the target SHA" >&2
-              exit 1
-            fi
-          fi
           if [[ -n "${WORKSPACE_E2E_RECOVER_UNLIMITED_RUN:-}" ]]; then
             bun turbo i18n:compile --filter=deskohub-workspace
             bun --cwd apps/deskohub-workspace --no-orphans --no-env-file --conditions=react-server e2e/playwright-checkout/unlimited-pass-cleanup.ts
@@ -1279,17 +1381,63 @@ jobs:
           DOTYPOS_BRANCH_ID: ${{ secrets.WORKSPACE_E2E_DOTYPOS_BRANCH_ID }}
           DOTYPOS_EMPLOYEE_ID: ${{ secrets.WORKSPACE_E2E_DOTYPOS_EMPLOYEE_ID }}
         run: bun --cwd apps/deskohub-workspace e2e:account-state
+      - name: Fence nightly workers before releasing the database
+        id: fence-nightly-workers
+        if: always() && needs.resolve-target.outputs.nightly == 'true' && steps.lease.outputs.shard != '' && steps.preview-database.outputs.direct_url != ''
+        env:
+          NIGHTLY_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NIGHTLY_DATABASE_URL" | bun apps/deskohub-workspace/scripts/workspace-nightly-worker-database.ts fence
+
+      - name: Retire fenced nightly work
+        if: always() && steps.fence-nightly-workers.outcome == 'success' && steps.nightly-deployer-auth.outcome == 'success'
+        env:
+          NIGHTLY_DATABASE_LEASE_HELD: ${{ steps.lease.outputs.shard != '' && 'true' || '' }}
+          NIGHTLY_DATABASE_VERSION: ${{ steps.deploy-nightly-workers.outputs.database_version }}
+        run: |
+          set -euo pipefail
+          if [[ "$NIGHTLY_DATABASE_VERSION" =~ ^[1-9][0-9]*$ ]]; then
+            gcloud secrets versions disable "$NIGHTLY_DATABASE_VERSION" --secret=workspace-nightly-database --project=deskohub-workspace-sandbox --quiet
+          fi
+          bun packages/workspace-infrastructure/scripts/nightly-workers.ts purge-queue
+
       # Also frees the branch's preview database. It runs after a
       # cancellation too; if it can't, the next acquisition reclaims the
       # lease once GitHub reports this attempt completed.
       - name: Release date shard
         id: release
-        if: always() && steps.lease.outputs.shard != ''
+        if: always() && steps.lease.outputs.shard != '' && (needs.resolve-target.outputs.nightly != 'true' || steps.preview-database.outputs.direct_url == '' || steps.fence-nightly-workers.outcome == 'success')
         uses: ./.workspace-e2e-coordinator/.github/actions/workspace-e2e-allocation
         with:
           mode: release
           token: ${{ github.token }}
           database-url: ${{ secrets.WORKSPACE_E2E_COORDINATOR_DATABASE_URL }}
+
+  test-nightly-e2e:
+    needs: [resolve-target, fill-bun-package-cache, resolve-backend-preview]
+    if: >-
+      !cancelled() && needs.resolve-target.result == 'success' &&
+      needs.fill-bun-package-cache.result == 'success' &&
+      needs.resolve-target.outputs.eligible == 'true' &&
+      needs.resolve-target.outputs.deployment == 'success' &&
+      needs.resolve-target.outputs.run_e2e == 'true' &&
+      needs.resolve-target.outputs.nightly == 'true' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (needs.resolve-target.outputs.backend_preview != 'true' || needs.resolve-backend-preview.result == 'success')
+    concurrency:
+      group: workspace-e2e-nightly-workers
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    environment: workspace-nightly-e2e
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    env: *workspace-e2e-env
+    steps: *workspace-e2e-steps
 
   # Cancels this run once a newer head of its PR is pushed, so the run stops
   # itself instead of a newer run cancelling it. Cancellation is not

@@ -16,6 +16,7 @@ export interface ObservedTrafficStatus {
   readonly revision: string;
   readonly percent: number;
   readonly tag?: string | undefined;
+  readonly uri?: string;
 }
 
 /** The fields of a live Cloud Run service the stack checks after apply. */

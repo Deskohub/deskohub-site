@@ -79,6 +79,7 @@ export const initialE2EPaymentProvider = (
 
 const e2eEnvironmentSchema = Schema.Struct({
   CI: optionalNonEmptyString,
+  CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: optionalNonEmptyString,
   DATABASE_URL: nonEmptyString,
   DOTYPOS_API_URL: url,
   DOTYPOS_BRANCH_ID: toEnvironmentSchema(DotyposBranchIdSchema),
@@ -108,7 +109,8 @@ const e2eEnvironmentSchema = Schema.Struct({
   VERCEL_AUTOMATION_BYPASS_SECRET: optionalNonEmptyString,
   WORKSPACE_E2E_BETTER_AUTH_SECRETS: optionalNonEmptyString,
   WORKSPACE_E2E_BACKEND_PREVIEW_REVISION: optionalNonEmptyString,
-  WORKSPACE_E2E_CRON_SECRET: optionalNonEmptyString,
+  WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN: optionalNonEmptyString,
+  WORKSPACE_E2E_AUTOMATION_INVOKER: optionalNonEmptyString,
   WORKSPACE_E2E_VERCEL_TOKEN: optionalNonEmptyString,
   WORKSPACE_E2E_VERCEL_PROJECT: optionalNonEmptyString,
   WORKSPACE_E2E_EXECUTION_CONTEXT: toEnvironmentSchema(
@@ -156,6 +158,8 @@ export const makeE2EEnvironment = (
     },
     runtimeEnv: {
       CI: runtimeEnvironment.CI,
+      CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:
+        runtimeEnvironment.CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE,
       DATABASE_URL: runtimeEnvironment.DATABASE_URL,
       DOTYPOS_API_URL: runtimeEnvironment.DOTYPOS_API_URL,
       DOTYPOS_BRANCH_ID: runtimeEnvironment.DOTYPOS_BRANCH_ID,
@@ -183,7 +187,10 @@ export const makeE2EEnvironment = (
         runtimeEnvironment.WORKSPACE_E2E_BETTER_AUTH_SECRETS,
       WORKSPACE_E2E_BACKEND_PREVIEW_REVISION:
         runtimeEnvironment.WORKSPACE_E2E_BACKEND_PREVIEW_REVISION,
-      WORKSPACE_E2E_CRON_SECRET: runtimeEnvironment.WORKSPACE_E2E_CRON_SECRET,
+      WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN:
+        runtimeEnvironment.WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN,
+      WORKSPACE_E2E_AUTOMATION_INVOKER:
+        runtimeEnvironment.WORKSPACE_E2E_AUTOMATION_INVOKER,
       WORKSPACE_E2E_VERCEL_TOKEN: runtimeEnvironment.WORKSPACE_E2E_VERCEL_TOKEN,
       WORKSPACE_E2E_VERCEL_PROJECT:
         runtimeEnvironment.WORKSPACE_E2E_VERCEL_PROJECT,

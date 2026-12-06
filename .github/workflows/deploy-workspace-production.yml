@@ -23,15 +23,86 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-backend:
-    if: github.ref == 'refs/heads/main' && github.ref_protected && vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY == 'true'
+  vercel-baseline:
+    if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    environment: Production – deskohub-workspace-site
+    outputs:
+      backend-deploy: ${{ steps.release-modes.outputs.backend-deploy }}
+      email-transport: ${{ steps.release-modes.outputs.email-transport }}
+    env: &vercel-env
+      VERCEL_ORG_ID: team_MgMQ4MEWijWnYa1R48C2JU5e
+      VERCEL_PROJECT_ID: prj_7FliQBcbBiBwGaO2JLrigicnXCRd
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+    steps:
+      - &checkout
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &setup-bun
+        timeout-minutes: 3
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - &install
+        timeout-minutes: 7
+        run: bun install --frozen-lockfile
+
+      - name: Record release modes
+        id: release-modes
+        env:
+          BACKEND_DEPLOY: ${{ vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY }}
+          EMAIL_TRANSPORT: ${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}
+        run: |
+          set -euo pipefail
+          case "$BACKEND_DEPLOY" in true|false|"") ;; *) exit 1 ;; esac
+          case "$EMAIL_TRANSPORT" in rpc|local|"") ;; *) exit 1 ;; esac
+          echo "backend-deploy=${BACKEND_DEPLOY:-false}" >> "$GITHUB_OUTPUT"
+          echo "email-transport=${EMAIL_TRANSPORT:-local}" >> "$GITHUB_OUTPUT"
+
+      - name: Typecheck Workspace
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+        run: bun turbo typecheck --filter=deskohub-workspace
+
+      - name: Verify the production baseline before building
+        id: rollback-target
+        working-directory: apps/deskohub-workspace
+        run: bun scripts/production-release.ts resolve-previous
+
+      - name: Record Vercel rollback identity
+        env:
+          BASELINE_URL: ${{ steps.rollback-target.outputs.previous_url }}
+          BASELINE_ID: ${{ steps.rollback-target.outputs.baseline_id }}
+        run: |
+          set -euo pipefail
+          [[ -n "$BASELINE_URL" ]]
+          jq -n --arg url "$BASELINE_URL" --arg id "$BASELINE_ID"             '{baselineUrl: $url, baselineId: $id}' > "$RUNNER_TEMP/workspace-vercel-baseline.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: workspace-vercel-baseline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-vercel-baseline.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gcp-baseline:
+    needs: vercel-baseline
+    if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: workspace-gcp-production
-    permissions:
+    permissions: &gcp-permissions
       contents: read
       id-token: write
-    env:
+    env: &gcp-env
       GOOGLE_PROJECT_ID: deskohub-workspace-production
       API_ORIGIN: https://workspace-api-967395433381.europe-west1.run.app
       GCP_PRODUCTION_STATE_BUCKET: ${{ vars.GCP_PRODUCTION_STATE_BUCKET }}
@@ -81,17 +152,12 @@ jobs:
       POSTHOG_INGEST_HOST: ${{ vars.POSTHOG_INGEST_HOST }}
       NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${{ vars.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *setup-bun
+      - *install
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - run: bun install --frozen-lockfile
-
-      - name: Verify the approved production deployment target
+      - &verify-gcp
+        name: Verify the approved production deployment target
         env:
           WIF_PROVIDER: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
           DEPLOYER: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
@@ -101,16 +167,95 @@ jobs:
           [[ "$DEPLOYER" == "workspace-deployer@${GOOGLE_PROJECT_ID}.iam.gserviceaccount.com" ]]
           [[ "$GCP_PRODUCTION_STATE_BUCKET" == "${GOOGLE_PROJECT_ID}-workspace-state" ]]
 
-      - name: Authenticate to production Google Cloud
+      - &authenticate-gcp
+        name: Authenticate to production Google Cloud
         id: gcp
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
+        timeout-minutes: 2
+        uses: &production-access-action google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with: &production-access-inputs
           project_id: deskohub-workspace-production
           workload_identity_provider: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
           token_format: access_token
           access_token_lifetime: 3600s
           create_credentials_file: false
+
+      - name: Capture the live Cloud Run rollback baseline
+        id: baseline
+        timeout-minutes: 10
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          bun run --silent release baseline > "$RUNNER_TEMP/workspace-gcp-baseline.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: workspace-gcp-baseline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-gcp-baseline.json
+          if-no-files-found: error
+          retention-days: 7
+
+  vercel-build:
+    needs: [vercel-baseline, gcp-baseline]
+    if: >-
+      !cancelled() && needs.vercel-baseline.result == 'success' &&
+      (needs.gcp-baseline.result == 'success' ||
+        (needs.gcp-baseline.result == 'skipped' && needs.vercel-baseline.outputs.backend-deploy == 'false'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: Production – deskohub-workspace-site
+    env: *vercel-env
+    steps:
+      - *checkout
+      - *setup-bun
+      - *install
+
+      - name: Build staged production deployment
+        id: deploy
+        working-directory: apps/deskohub-workspace
+        run: bun scripts/production-build.ts
+
+      - name: Record staged Vercel deployment identity
+        env:
+          STAGED_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          [[ -n "$STAGED_URL" ]]
+          jq -n --arg url "$STAGED_URL" '{url: $url}' > "$RUNNER_TEMP/workspace-vercel-staged.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: workspace-vercel-staged-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-vercel-staged.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gcp-stage:
+    needs: [vercel-baseline, vercel-build]
+    if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: workspace-gcp-production
+    permissions: *gcp-permissions
+    env: *gcp-env
+    steps:
+      - *checkout
+      - *setup-bun
+      - *install
+      - *verify-gcp
+      - *authenticate-gcp
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 3
+        with:
+          name: workspace-gcp-baseline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
 
       - name: Verify authenticated cache invalidation readiness
         if: vars.WORKSPACE_CACHE_INVALIDATION_ENABLED == 'true'
@@ -141,7 +286,7 @@ jobs:
           set -euo pipefail
           WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
           export WORKSPACE_STACK_CONFIG
-          bun run release deploy
+          bun run release foundation
 
       - name: Build and push the checked-out commit
         id: image
@@ -164,7 +309,9 @@ jobs:
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-      - name: Deliver the immutable backend release
+      - name: Stage the immutable Cloud Run release
+        id: stage
+        timeout-minutes: 10
         working-directory: packages/workspace-infrastructure
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
@@ -173,75 +320,73 @@ jobs:
           set -euo pipefail
           WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
           export WORKSPACE_STACK_CONFIG
-          bun run release deliver --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST"
+          baseline="$RUNNER_TEMP/workspace-gcp-baseline.json"
+          bun run --silent release stage --sha "$GITHUB_SHA" --image-digest "$IMAGE_DIGEST" \
+            --expected-generation "$(jq -er .generation "$baseline")" > "$RUNNER_TEMP/workspace-gcp-staged.json"
+          staged="$RUNNER_TEMP/workspace-gcp-staged.json"
+          if jq -e 'has("active") and .active == null' "$baseline" > /dev/null; then
+            jq -e 'has("candidateUrl") and .candidateUrl == null' "$staged" > /dev/null
+            candidate_url=""
+          else
+            candidate_url="$(jq -er '.candidateUrl | select(type == "string" and startswith("https://"))' "$staged")"
+          fi
+          echo "candidate_url=$candidate_url" >> "$GITHUB_OUTPUT"
 
-      - name: Mint an ID token for the deployed service
+      - name: Mint a health check token for Cloud Run
         id: health-auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
+        if: steps.stage.outputs.candidate_url != ''
+        timeout-minutes: 2
+        uses: &health-auth-action google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with: &health-auth-inputs
           workload_identity_provider: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
           token_format: id_token
           id_token_audience: ${{ env.API_ORIGIN }}
           create_credentials_file: false
 
-      - name: Verify anonymous denial and authenticated health
+      - name: Verify zero-traffic candidate health
+        if: steps.stage.outputs.candidate_url != ''
+        timeout-minutes: 2
         env:
+          HEALTH_ORIGIN: ${{ steps.stage.outputs.candidate_url }}
           API_ID_TOKEN: ${{ steps.health-auth.outputs.id_token }}
-        run: |
+        run: &verify-cloud-run-health |
           set -euo pipefail
-          anonymous_status="$(curl --silent --show-error --max-time 30 --output /dev/null \
-            --write-out '%{http_code}' "$API_ORIGIN/health")"
+          anonymous_status="$(curl --silent --show-error --max-time 30 --output /dev/null             --write-out '%{http_code}' "$HEALTH_ORIGIN/health")"
           [[ "$anonymous_status" == 403 ]]
-          health="$(curl --silent --show-error --fail --max-time 30 \
-            --header "Authorization: Bearer $API_ID_TOKEN" "$API_ORIGIN/health")"
-          [[ "$health" == ok ]]
+          health_file="$(mktemp)"
+          trap 'rm -f "$health_file"' EXIT
+          authenticated_status="$(curl --silent --show-error --max-time 30             --header "Authorization: Bearer $API_ID_TOKEN" --output "$health_file"             --write-out '%{http_code}' "$HEALTH_ORIGIN/health")"
+          [[ "$authenticated_status" == 200 && "$(cat "$health_file")" == ok ]]
 
-  deploy:
-    needs: deploy-backend
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: workspace-gcp-staged-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-gcp-staged.json
+          if-no-files-found: error
+          retention-days: 7
+
+  migrate-and-verify:
+    needs: [vercel-baseline, vercel-build, gcp-stage]
     if: >-
-      always() && github.ref == 'refs/heads/main' &&
-      (needs.deploy-backend.result == 'success' ||
-        (needs.deploy-backend.result == 'skipped' &&
-          vars.WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY != 'true'))
+      !cancelled() && needs.vercel-build.result == 'success' &&
+      (needs.gcp-stage.result == 'success' ||
+        (needs.gcp-stage.result == 'skipped' && needs.vercel-baseline.outputs.backend-deploy == 'false'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    environment:
-      name: Production – deskohub-workspace-site
-      url: ${{ steps.deploy.outputs.url }}
-    env:
-      VERCEL_ORG_ID: team_MgMQ4MEWijWnYa1R48C2JU5e
-      VERCEL_PROJECT_ID: prj_7FliQBcbBiBwGaO2JLrigicnXCRd
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
+    timeout-minutes: 30
+    environment: Production – deskohub-workspace-site
+    env: *vercel-env
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *setup-bun
+      - *install
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 3
         with:
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - run: bun install --frozen-lockfile
-
-      # The Vercel build only builds. Pull request CI typechecks each head,
-      # but main's merge result is checked here before it can ship.
-      - name: Typecheck Workspace
-        env:
-          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-        run: bun turbo typecheck --filter=deskohub-workspace
-
-      - name: Verify the production baseline before building
-        id: rollback-target
-        working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts resolve-previous
-
-      - name: Build staged production deployment
-        id: deploy
-        working-directory: apps/deskohub-workspace
-        run: bun scripts/production-build.ts
+          name: workspace-vercel-staged-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
 
       - name: Migrate production database
         working-directory: apps/deskohub-workspace
@@ -265,45 +410,215 @@ jobs:
       - name: Probe staged deployment auth readiness
         env:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: ${{ vars.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT }}
+          WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: ${{ needs.vercel-baseline.outputs.email-transport }}
         working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts probe --url "${{ steps.deploy.outputs.url }}"
+        run: bun scripts/production-release.ts probe --url "$(jq -er .url "$RUNNER_TEMP/workspace-vercel-staged.json")"
 
       - name: Verify staged workspace crons
         working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts verify-staged-crons --url "${{ steps.deploy.outputs.url }}"
+        run: bun scripts/production-release.ts verify-staged-crons --url "$(jq -er .url "$RUNNER_TEMP/workspace-vercel-staged.json")"
 
-      - name: Promote production deployment
-        id: promote
+  cutover:
+    needs: [vercel-baseline, migrate-and-verify]
+    # Keep the running job alive so ordinary cancellation reaches both finalizers.
+    if: always() && needs.migrate-and-verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 135
+    environment: ${{ needs.vercel-baseline.outputs.backend-deploy == 'true' && 'workspace-gcp-production' || 'Production – deskohub-workspace-site' }}
+    permissions: *gcp-permissions
+    env: *gcp-env
+    steps:
+      - *checkout
+      - *setup-bun
+      - *install
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 3
+        with:
+          pattern: workspace-vercel-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+
+      - name: Verify the approved production deployment target
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_PRODUCTION_WIF_PROVIDER }}
+          DEPLOYER: ${{ vars.GCP_PRODUCTION_DEPLOY_SA }}
+        run: |
+          set -euo pipefail
+          [[ "$WIF_PROVIDER" == "projects/967395433381/locations/global/workloadIdentityPools/workspace-production-github/providers/deskohub-workspace" ]]
+          [[ "$DEPLOYER" == "workspace-deployer@${GOOGLE_PROJECT_ID}.iam.gserviceaccount.com" ]]
+          [[ "$GCP_PRODUCTION_STATE_BUCKET" == "${GOOGLE_PROJECT_ID}-workspace-state" ]]
+
+      - name: Authenticate to production Google Cloud
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        id: gcp
+        timeout-minutes: 2
+        uses: *production-access-action
+        with: *production-access-inputs
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 3
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        with:
+          pattern: workspace-gcp-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+
+      - name: Verify the Vercel inputs before any promotion
+        timeout-minutes: 3
         working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts promote --url "${{ steps.deploy.outputs.url }}"
+        env: *vercel-env
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/workspace-vercel-baseline.json"
+          bun scripts/production-release.ts verify-cutover-inputs \
+            --url "$(jq -er '.url | select(length > 0)' "$RUNNER_TEMP/workspace-vercel-staged.json")" \
+            --baseline-url "$(jq -er '.baselineUrl | select(length > 0)' "$baseline")" \
+            --baseline-id "$(jq -er '.baselineId | strings' "$baseline")"
 
-      - name: Verify canonical production smoke and cron convergence
-        id: canonical-smoke
-        if: always() && steps.promote.outputs.promoted == 'true'
+      - name: Promote the staged Cloud Run release
+        id: promote-gcp
+        if: success() && !cancelled() && needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 12
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          staged="$RUNNER_TEMP/workspace-gcp-staged.json"
+          baseline="$RUNNER_TEMP/workspace-gcp-baseline.json"
+          release_id="$(jq -er .releaseId "$staged")"
+          generation="$(jq -er .generation "$staged")"
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          bun run release verify-cutover-evidence --baseline "$baseline" --staged "$staged"
+          echo "possibly_started=true" >> "$GITHUB_OUTPUT"
+          bun run release promote --expected-generation "$generation" --release-id "$release_id"
+
+      - name: Mint a health check token for Cloud Run
+        id: health-auth
+        timeout-minutes: 2
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        uses: *health-auth-action
+        with: *health-auth-inputs
+
+      - name: Verify promoted Cloud Run health before Vercel cutover
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 2
+        env:
+          HEALTH_ORIGIN: ${{ env.API_ORIGIN }}
+          API_ID_TOKEN: ${{ steps.health-auth.outputs.id_token }}
+        run: *verify-cloud-run-health
+
+      - name: Promote the staged Vercel deployment
+        id: promote-vercel
+        if: success() && !cancelled()
+        timeout-minutes: 15
         working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts verify-canonical --id "${{ steps.promote.outputs.promoted_id }}"
+        env: *vercel-env
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/workspace-vercel-baseline.json"
+          bun scripts/production-release.ts promote \
+            --url "$(jq -er .url "$RUNNER_TEMP/workspace-vercel-staged.json")" \
+            --baseline-url "$(jq -er .baselineUrl "$baseline")" \
+            --baseline-id "$(jq -er .baselineId "$baseline")"
 
-      - name: Restore the pre-request production baseline
+      - name: Verify canonical Vercel smoke and cron convergence
+        id: smoke-vercel
+        timeout-minutes: 25
+        working-directory: apps/deskohub-workspace
+        env:
+          VERCEL_ORG_ID: team_MgMQ4MEWijWnYa1R48C2JU5e
+          VERCEL_PROJECT_ID: prj_7FliQBcbBiBwGaO2JLrigicnXCRd
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: ${{ needs.vercel-baseline.outputs.email-transport }}
+          PROMOTED_ID: ${{ steps.promote-vercel.outputs.promoted_id }}
+        run: bun scripts/production-release.ts verify-canonical --id "$PROMOTED_ID"
+
+      - name: Mint a fresh token for canonical Cloud Run health
+        id: canonical-health-auth
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 2
+        uses: *health-auth-action
+        with: *health-auth-inputs
+
+      - name: Verify canonical Cloud Run health
+        id: smoke-gcp
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 2
+        env:
+          HEALTH_ORIGIN: ${{ env.API_ORIGIN }}
+          API_ID_TOKEN: ${{ steps.canonical-health-auth.outputs.id_token }}
+        run: *verify-cloud-run-health
+
+      - name: Commit the verified production cutover
+        id: verified
+        if: >-
+          success() && steps.smoke-vercel.outcome == 'success' &&
+          (needs.vercel-baseline.outputs.backend-deploy == 'false' ||
+            steps.smoke-gcp.outcome == 'success')
+        run: "true"
+
+      # These finalizers must remain independent so both providers are tried
+      # even when one rollback fails. Reserve job time for both to finish.
+      - name: Restore and verify the recorded Vercel baseline
+        id: restore-vercel
+        if: >-
+          always() && steps.verified.outcome != 'success' &&
+          (steps.promote-vercel.outputs.promotion_state == 'possibly-started' ||
+            steps.promote-vercel.outputs.promotion_state == 'recovery-needed' ||
+            steps.promote-vercel.outputs.promoted == 'true')
+        timeout-minutes: 25
+        working-directory: apps/deskohub-workspace
+        env: *vercel-env
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/workspace-vercel-baseline.json"
+          bun scripts/production-release.ts rollback \
+            --url "$(jq -er .baselineUrl "$baseline")" \
+            --id "$(jq -er .baselineId "$baseline")"
+
+      - name: Refresh production Google Cloud credentials for recovery
+        id: recovery-auth
+        if: &restore-gcp-condition >-
+          always() && steps.verified.outcome != 'success' &&
+          steps.promote-gcp.outputs.possibly_started == 'true'
+        timeout-minutes: 2
+        uses: *production-access-action
+        with: *production-access-inputs
+
+      - name: Restore and verify the recorded Cloud Run baseline
+        id: restore-gcp
+        if: *restore-gcp-condition
+        timeout-minutes: 12
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.recovery-auth.outputs.access_token || steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          bun run release restore \
+            --baseline "$RUNNER_TEMP/workspace-gcp-baseline.json" \
+            --staged "$RUNNER_TEMP/workspace-gcp-staged.json"
+
+      - name: Report an unverified production rollback
         if: >-
           always() &&
-          (steps.promote.outputs.promotion_state == 'possibly-started' ||
-            steps.promote.outputs.promotion_state == 'recovery-needed' ||
-            (steps.promote.outputs.promoted == 'true' &&
-              (steps.canonical-smoke.outcome != 'success' || cancelled())))
-        working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts rollback --url "${{ steps.promote.outputs.baseline_url }}" --id "${{ steps.promote.outputs.baseline_id }}"
-
-      - name: Fail the release after rollback
-        if: always() && (failure() || cancelled())
+          (steps.restore-vercel.outcome == 'failure' || steps.restore-vercel.outcome == 'cancelled' ||
+            steps.restore-gcp.outcome == 'failure' || steps.restore-gcp.outcome == 'cancelled')
         run: |
-          echo "The production release failed around promotion; production must never keep a promoted untested release" >&2
+          echo "::error title=recovery-needed::A production rollback did not verify. Reconcile both providers against the recorded deployment identities."
           exit 1
 
-      # Runs after the recovery steps have settled, so neither a failed ping
-      # nor a cancellation during it can fail or roll back the release.
+      - name: Fail an uncommitted production cutover
+        if: always() && steps.verified.outcome != 'success'
+        run: exit 1
+
       - name: Submit published pages to IndexNow
-        if: steps.canonical-smoke.outcome == 'success'
+        if: steps.verified.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 2
         working-directory: apps/deskohub-workspace
