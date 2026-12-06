@@ -214,27 +214,32 @@ const ServiceReadback = Schema.Struct({
 });
 const RevisionReadback = Schema.Struct({
   spec: Schema.Struct({
-    serviceAccountName: Schema.String,
+    serviceAccountName: Schema.optional(Schema.String),
     containers: Schema.Array(
       Schema.Struct({
         image: Schema.String,
-        env: Schema.Array(
-          Schema.Struct({
-            name: Schema.String,
-            valueFrom: Schema.optional(
-              Schema.Struct({
-                secretKeyRef: Schema.Struct({
-                  name: Schema.String,
-                  key: Schema.String,
-                }),
-              })
-            ),
-          })
+        env: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              name: Schema.String,
+              valueFrom: Schema.optional(
+                Schema.Struct({
+                  secretKeyRef: Schema.optional(
+                    Schema.Struct({
+                      name: Schema.String,
+                      key: Schema.String,
+                    })
+                  ),
+                })
+              ),
+            })
+          )
         ),
       })
     ),
   }),
   status: Schema.Struct({
+    imageDigest: Schema.optional(Schema.String),
     conditions: Schema.Array(
       Schema.Struct({ type: Schema.String, status: Schema.String })
     ),
@@ -266,6 +271,46 @@ const gcloud: Gcloud = (args) => {
   };
 };
 
+const gcloudErrorLine = (stderr: string) => {
+  const lines = stderr.trim().split(/\r?\n/);
+  const line =
+    lines.find((entry) => entry.trimStart().startsWith("ERROR:")) ?? lines[0];
+  return line?.replace(/[\w+.-]+:\/\/\S+/g, "") ?? "";
+};
+
+const httpErrorStatus = (line: string) =>
+  line.match(/\bHTTP(?:Error|\s+status)?\s+([45][0-9]{2})\b/i)?.[1];
+
+const gcloudErrorDetail = (stderr: string) => {
+  // Free-form stderr can include request values. Keep only known error labels.
+  const line = gcloudErrorLine(stderr);
+  const status = httpErrorStatus(line);
+  const reason = line
+    .match(
+      /\b(?:ABORTED|UNAVAILABLE|DEADLINE_EXCEEDED|RESOURCE_EXHAUSTED|PERMISSION_DENIED|NOT_FOUND|INVALID_ARGUMENT|UNAUTHENTICATED|FAILED_PRECONDITION|INTERNAL|permission denied|does not have permission|backend temporarily overloaded)\b/i
+    )?.[0]
+    .toUpperCase();
+  return [status && `HTTP ${status}`, reason].filter(Boolean).join(" ");
+};
+
+const isTransientGcloudError = (stderr: string) => {
+  const line = gcloudErrorLine(stderr);
+  const status = httpErrorStatus(line);
+  if (status) {
+    return /^(?:429|500|502|503|504)$/.test(status);
+  }
+  return /\b(?:ABORTED|UNAVAILABLE|DEADLINE_EXCEEDED|RESOURCE_EXHAUSTED)\b/i.test(
+    line
+  );
+};
+
+const displayReadback = (value: string | undefined, format: RegExp) => {
+  if (value === undefined) {
+    return "missing";
+  }
+  return format.test(value) ? value : "invalid";
+};
+
 const nightlyGcloud = (run: Gcloud) => {
   const scoped = (args: string[], locationFlag: string) =>
     run([
@@ -276,7 +321,10 @@ const nightlyGcloud = (run: Gcloud) => {
     ]);
   const requireSuccess = (result: ReturnType<Gcloud>, action: string) => {
     if (result.exitCode !== 0) {
-      throw new Error(`gcloud could not ${action} (exit ${result.exitCode})`);
+      const detail = gcloudErrorDetail(result.stderr);
+      throw new Error(
+        `gcloud could not ${action} (exit ${result.exitCode})${detail ? `: ${detail}` : ""}`
+      );
     }
     return result.stdout;
   };
@@ -405,7 +453,7 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
       ),
       `deploy ${service}`
     );
-    requireSuccess(
+    const grantInvocation = () =>
       scoped(
         [
           "run",
@@ -417,9 +465,13 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
           `--member=serviceAccount:${invoker}`,
         ],
         "region"
-      ),
-      `grant invocation of ${service}`
-    );
+      );
+    let grant = grantInvocation();
+    if (grant.exitCode !== 0 && isTransientGcloudError(grant.stderr)) {
+      Bun.sleepSync(1000);
+      grant = grantInvocation();
+    }
+    requireSuccess(grant, `grant invocation of ${service}`);
 
     const readback = <A>(
       schema: Schema.Decoder<A>,
@@ -455,36 +507,86 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
       `read the ${service} IAM policy`
     );
     const container = revision.spec.containers[0];
-    const database = container?.env.find(({ name }) => name === "DATABASE_URL")
+    const database = container?.env?.find(({ name }) => name === "DATABASE_URL")
       ?.valueFrom?.secretKeyRef;
+    const secretName = "workspace-nightly-database";
+    const secretVersion = plan.secrets[0]?.version;
+    const acceptedSecretNames = [
+      secretName,
+      `projects/${projectNumber}/secrets/${secretName}`,
+      `projects/${project}/secrets/${secretName}`,
+    ];
+    const traffic = serviceState.status.traffic;
+    const taggedRevision = traffic.find(({ tag }) => tag === plan.tag);
+    const revisionTags = traffic
+      .filter(
+        ({ revisionName: name, tag }) =>
+          name === revisionName && tag !== undefined
+      )
+      .map(({ tag }) => displayReadback(tag, /^[a-z0-9-]{1,63}$/));
+    const image = container?.image;
+    const resolvedImage = image?.includes("@")
+      ? image
+      : revision.status.imageDigest;
+    const mismatches: string[] = [];
     if (
       serviceState.metadata.annotations?.[
         "run.googleapis.com/invoker-iam-disabled"
-      ] === "true" ||
-      !serviceState.status.traffic.some(
-        ({ tag, revisionName: name }) =>
-          tag === plan.tag && name === revisionName
-      ) ||
+      ] === "true"
+    ) {
+      mismatches.push("invoker-iam-disabled");
+    }
+    if (taggedRevision?.revisionName !== revisionName) {
+      mismatches.push(
+        `traffic-tag (expected ${plan.tag} on ${revisionName}, got tags ${revisionTags.join(", ") || "missing"} on expected revision and revision ${displayReadback(taggedRevision?.revisionName, /^[a-z0-9-]{1,63}$/)} for expected tag)`
+      );
+    }
+    if (
       !revision.status.conditions.some(
         ({ type, status }) => type === "Ready" && status === "True"
-      ) ||
-      revision.spec.serviceAccountName !== plan.runtimeEmail ||
-      container?.image !== plan.image ||
-      database?.name !== "workspace-nightly-database" ||
-      database.key !== plan.secrets[0]?.version ||
+      )
+    ) {
+      mismatches.push("revision-ready");
+    }
+    if (revision.spec.serviceAccountName !== plan.runtimeEmail) {
+      mismatches.push(
+        `service-account (expected ${plan.runtimeEmail}, got ${displayReadback(revision.spec.serviceAccountName, /^[a-z0-9.-]+@[a-z0-9.-]+\.gserviceaccount\.com$/)})`
+      );
+    }
+    if (resolvedImage !== plan.image) {
+      mismatches.push("image");
+    }
+    if (!database || !acceptedSecretNames.includes(database.name)) {
+      mismatches.push(
+        `database-secret-name (expected ${acceptedSecretNames.join(" or ")}, got ${displayReadback(database?.name, /^(?:projects\/[a-z0-9-]+\/secrets\/)?[\w-]{1,255}$/)})`
+      );
+    }
+    if (!database || database.key !== secretVersion) {
+      mismatches.push(
+        `database-secret-version (expected ${secretVersion}, got ${displayReadback(database?.key, /^(?:[0-9]+|[a-z][a-z0-9_-]{0,62})$/i)})`
+      );
+    }
+    if (
       policy.bindings?.some(
         ({ members }) =>
           members.includes("allUsers") ||
           members.includes("allAuthenticatedUsers")
-      ) ||
+      )
+    ) {
+      mismatches.push("public-iam");
+    }
+    if (
       !policy.bindings?.some(
         ({ role, members }) =>
           role === "roles/run.invoker" &&
           members.includes(`serviceAccount:${invoker}`)
       )
     ) {
+      mismatches.push("invoker-iam");
+    }
+    if (mismatches.length > 0) {
       throw new Error(
-        `The ${service} revision, database binding or IAM differs from the nightly deployment plan`
+        `The ${service} readback differs from the nightly deployment plan: ${mismatches.join("; ")}`
       );
     }
   };
