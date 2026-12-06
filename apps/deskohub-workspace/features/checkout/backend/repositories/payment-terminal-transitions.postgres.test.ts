@@ -2,13 +2,20 @@ import { standaloneReservationOrderId } from "@/features/reservation/reservation
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { makeMockPaymentProvider } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
-import type {
-  PaymentAttemptState,
-  PaymentState,
-  ReferralInvitationClaimState,
-  ReservationState,
+import {
+  mockPaymentSessions,
+  type PaymentAttemptState,
+  type PaymentState,
+  paymentAttempts,
+  type ReferralInvitationClaimState,
+  type ReservationState,
 } from "@/db/schema";
+import { getPaymentTerminalScenarios } from "@/e2e/cases/payment-terminal";
+import { markPaymentTerminalForE2E } from "@/e2e/integrations/database";
+import { E2EDatabase } from "@/e2e/integrations/database.service";
 import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import {
   connectWorkspacePostgresTestDatabase,
@@ -91,6 +98,59 @@ describe.skipIf(!testDatabase)(
         reservation_state: "held",
         claim_state: "released",
         release_reason: "synthetic_terminal_failure",
+      });
+    });
+
+    test("the cancellation fixture makes a mock successor safe to retry", async () => {
+      const { attempt, reservation } = await Effect.runPromise(
+        admitReferralNexiPayment(testDatabase)
+      );
+      const paymentId = `mock-${attempt.id}`;
+      const [, scenario] = getPaymentTerminalScenarios("mock");
+
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* testDatabase.db.insert(mockPaymentSessions).values({
+            paymentId,
+            capabilityHash: "synthetic-hash",
+            amountMinor: attempt.amount.value,
+            currency: attempt.amount.currency,
+            returnUrl: "https://example.test/return",
+          });
+          yield* testDatabase.db
+            .update(paymentAttempts)
+            .set({ provider: "mock", providerOrderId: paymentId })
+            .where(eq(paymentAttempts.id, attempt.id));
+
+          const mock = yield* makeMockPaymentProvider(Effect.succeed(true));
+          const payment = {
+            providerOrderId: paymentId,
+            correlationId: reservation.correlationId,
+          };
+          const before = yield* mock.lookup(payment);
+          const row = yield* markPaymentTerminalForE2E(
+            reservation.id,
+            {
+              payment_attempt_id: attempt.id,
+              provider: "mock",
+              provider_order_id: paymentId,
+            },
+            scenario
+          );
+          const after = yield* mock.lookup(payment);
+          return { row, before, after };
+        }).pipe(
+          Effect.provideService(E2EDatabase, { db: testDatabase.db }),
+          Effect.provide(testDatabase.layer)
+        )
+      );
+
+      expect(result.before.canRetry).toBe(false);
+      expect(result.after.canRetry).toBe(true);
+      expect(result.row).toMatchObject({
+        payment_attempt_state: "cancelled",
+        payment_failure_code: "workspace_e2e_mock_cancelled",
+        last_provider_status: "cancelled",
       });
     });
 

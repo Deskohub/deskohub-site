@@ -703,7 +703,9 @@ export const submitPaymentWithConnectionFallback = (
           row.last_provider_status === NEXI_HPP_REQUEST_NOT_SENT_STATUS
             ? row
             : undefined
-        )
+        ),
+        // The next poll can observe the terminal attempt after a transient read failure.
+        Effect.catch(() => Effect.undefined)
       ),
       {
         intervalMs: workspaceE2EPollIntervalMs.browser,
@@ -731,9 +733,8 @@ export const submitPaymentWithConnectionFallback = (
       timeouts: config.timeouts,
     });
     return yield* submitPaymentAndWaitForHostedPage({
-      config,
+      ...options,
       paymentProvider: "mock",
-      session,
     });
   });
 };

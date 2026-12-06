@@ -346,13 +346,21 @@ const preparePaymentTerminalState = ({
       }
     );
     state.checkoutRow = providerSessionRow;
+    const providerScenario = {
+      ...scenario,
+      ...paymentTerminalContract(providerSessionRow.provider, scenario.trigger),
+    };
     const checkoutRow = yield* markPaymentTerminalForE2E(
       orderId,
-      providerSessionRow.payment_attempt_id,
-      scenario
+      providerSessionRow,
+      providerScenario
     );
     state.checkoutRow = checkoutRow;
-    yield* assertPaymentTerminalRow(checkoutRow, scenario, paymentProvider);
+    yield* assertPaymentTerminalRow(
+      checkoutRow,
+      providerScenario,
+      paymentProvider
+    );
   });
 
 /** Waits until a newer attempt than the failed one paid the same order. */
