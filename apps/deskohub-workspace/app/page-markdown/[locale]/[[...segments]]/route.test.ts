@@ -176,10 +176,27 @@ describe("public page Markdown route", () => {
     const response = await getMarkdown("en-US", ["meeting-room"]);
 
     expect(response.status).toBe(404);
-    expect(response.headers.get("content-type") ?? "").not.toContain(
-      "markdown"
+    expect(response.headers.get("content-type")).toBe(
+      "text/markdown; charset=utf-8"
     );
   });
+
+  test.each(["en-US", "cs-CZ"] as const)(
+    "answers a %s path no page serves with a Markdown 404 linking llms.txt",
+    async (locale) => {
+      const response = await getMarkdown(locale, ["no-such-page"]);
+      const markdown = await response.text();
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type")).toBe(
+        "text/markdown; charset=utf-8"
+      );
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+      expect(markdown).toStartWith(`# ${m.notFoundTitle({}, { locale })}\n`);
+      expect(markdown).toContain("(https://workspace.deskohub.cz/llms.txt)");
+      expect(markdown).toContain("(https://workspace.deskohub.cz/sitemap.xml)");
+    }
+  );
 
   test("the released Team Table route serves its rates and the closed route returns 404", async () => {
     const segments = ["reservation", "table"];

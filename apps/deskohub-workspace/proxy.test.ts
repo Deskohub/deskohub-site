@@ -1910,8 +1910,8 @@ describe("page Markdown negotiation", () => {
     "/en-US/reservation/status/019edbcf-5026-7ecc-821b-eda46998eaaa",
     "/en-US/logo",
     "/en-US/cookie-settings",
-    "/en-US/testing",
-    "/en-US/unknown-page",
+    "/en-US/account/data-export",
+    "/en-US/marketing-preferences/access",
   ])("never rewrites %s, which is not a public page", async (path) => {
     const response = await proxy(
       new NextRequest(`https://workspace.example${path}`, {
@@ -1921,6 +1921,34 @@ describe("page Markdown negotiation", () => {
 
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(varyOf(response)).not.toContain("accept");
+  });
+
+  test.each([
+    ["/en-US/unknown-page", "/page-markdown/en-US/unknown-page"],
+    ["/cs-CZ/faq/extra", "/page-markdown/cs-CZ/faq/extra"],
+  ])(
+    "rewrites %s, which no page serves, to its Markdown 404 at %s",
+    async (path, rewrite) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/markdown", "accept-language": "cs" },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite")).toBe(
+        `https://workspace.example${rewrite}`
+      );
+    }
+  );
+
+  test("leaves a path no page serves as HTML when HTML is preferred", async () => {
+    const response = await proxy(
+      new NextRequest("https://workspace.example/en-US/unknown-page", {
+        headers: { accept: "text/html" },
+      })
+    );
+
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
   });
 
   test("never rewrites the administration", async () => {

@@ -36,3 +36,10 @@ export const getPageMarkdownRoutePath = (
   locale: Locale,
   pathname: PublicPagePathname
 ) => `${pageMarkdownRoutePrefix}${prefixPathnameWithLocale(pathname, locale)}`;
+
+/**
+ * Where the proxy rewrites a Markdown request for a localized pathname no
+ * page serves, which answers with a Markdown 404.
+ */
+export const getUnmatchedPageMarkdownRoutePath = (localizedPathname: string) =>
+  `${pageMarkdownRoutePrefix}${localizedPathname}`;

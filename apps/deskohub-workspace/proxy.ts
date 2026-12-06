@@ -32,6 +32,7 @@ import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-acce
 import {
   findLocalizedPublicPage,
   getPageMarkdownRoutePath,
+  getUnmatchedPageMarkdownRoutePath,
   prefersMarkdown,
 } from "@/features/public-pages/page-markdown-negotiation";
 import {
@@ -54,6 +55,7 @@ import {
   publicUrl,
   withOrigin,
 } from "./shared/deployment/public-origin";
+import { isUnmatchedLocalePath } from "./shared/utils/locale-routes";
 import { isOpenedFromApp } from "./shared/utils/opened-from-app";
 import { markPrivateResponse } from "./shared/utils/private-response";
 import { workspaceSiteOrigin } from "./shared/utils/site-constants";
@@ -258,7 +260,8 @@ async function localizedPageResponse(
 }
 
 // The URL already names the resolved locale, so the page renders there: as
-// Markdown when a public page's request prefers it, or redirected when it is
+// Markdown when a public page's request prefers it, as a Markdown 404 when
+// no page serves a request that prefers Markdown, or redirected when it is
 // a retired account section link.
 const resolvedLocalePageResponse = (
   request: NextRequest,
@@ -283,6 +286,20 @@ const resolvedLocalePageResponse = (
     return NextResponse.rewrite(
       new URL(
         getPageMarkdownRoutePath(publicPage.locale, publicPage.pathname),
+        request.url
+      )
+    );
+  }
+  // A path no page serves answers an agent with a Markdown 404 instead of
+  // the HTML not-found page.
+  if (
+    requestsPageMarkdown(request) &&
+    isUnmatchedLocalePath(request.nextUrl.pathname)
+  ) {
+    recordAgentPageRequest(request, locale);
+    return NextResponse.rewrite(
+      new URL(
+        getUnmatchedPageMarkdownRoutePath(request.nextUrl.pathname),
         request.url
       )
     );
