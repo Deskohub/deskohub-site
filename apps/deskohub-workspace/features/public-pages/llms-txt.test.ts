@@ -3,6 +3,7 @@ import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent
 import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { agentInterfacesHeading } from "@/features/agent-tools/agent-interfaces-markdown";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
+import { openApiDocumentPath } from "@/features/customer-api/api-catalog";
 import { locales, m } from "@/features/i18n";
 import type { TeamTablePrice } from "@/features/pricing/team-table-price";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
@@ -45,7 +46,12 @@ const sitePagePaths = (urls: ReadonlyArray<string>) =>
   urls
     .filter((url) => url.startsWith("https://"))
     .map((url) => new URL(url).pathname)
-    .filter((path) => !path.startsWith("/api/") && !path.startsWith("/."));
+    .filter(
+      (path) =>
+        !path.startsWith("/api/") &&
+        !path.startsWith("/.") &&
+        path !== openApiDocumentPath
+    );
 
 const headings = (markdown: string, depth: number) =>
   markdown

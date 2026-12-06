@@ -64,6 +64,37 @@ describe("mapNexiClientError", () => {
     }
   });
 
+  const refused = { code: "ECONNREFUSED", syscall: "connect" };
+
+  test.each([
+    [refused, true],
+    [{ code: "ENOTFOUND", syscall: "getaddrinfo" }, true],
+    [{ code: "EHOSTUNREACH", syscall: "connect" }, true],
+    [{ code: "EHOSTUNREACH", syscall: "write" }, undefined],
+    [{ code: "ENETUNREACH", syscall: "write" }, undefined],
+    [{ code: "ECONNRESET", syscall: "read" }, undefined],
+    [{ code: "ETIMEDOUT", syscall: "read" }, undefined],
+    [{ code: "UND_ERR_CONNECT_TIMEOUT" }, true],
+    [new AggregateError([refused, refused]), true],
+    [new AggregateError([refused, { code: "ECONNRESET" }]), undefined],
+  ] as const)(
+    "identifies connection establishment errors (%s)",
+    (cause, expected) => {
+      const failure = new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({ request, cause }),
+      });
+      const error = expectNetworkError(
+        mapNexiClientError(failure, "Create hosted payment page", true)
+      );
+      expect(error.requestNotSent).toBe(expected);
+      expect(
+        expectNetworkError(
+          mapNexiClientError(failure, "Create hosted payment page")
+        ).requestNotSent
+      ).toBeUndefined();
+    }
+  );
+
   test("reads the provider error body from an HTTP status failure", () => {
     const failure = new HttpClientError.HttpClientError({
       reason: new HttpClientError.StatusCodeError({
@@ -77,7 +108,7 @@ describe("mapNexiClientError", () => {
       mapNexiClientError(failure, "Get order")
     );
 
-    expect(error.statusCode).toBe(422);
+    expect(error.statusCode).toBe(400);
     expect(error.message).toBe("Provider rejected");
     expect(error.cause).toEqual([{ description: "Invalid amount" }]);
   });

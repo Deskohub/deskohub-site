@@ -26,6 +26,12 @@ The app's client and data layer are in the `deskohub-mobile` skill
   per-request account and reservation Layers.
 - Route: `app/api/customer/[...path]/route.ts`, through
   `defineWorkspaceHttpApiRoute` (`shared/backend/workspace-http-api-route.ts`).
+- Public description: `features/customer-api/api-catalog.ts` serves the
+  contract's OpenAPI document at `/openapi.json` and the RFC 9727 catalog at
+  `/.well-known/api-catalog`, which `llms.txt` links. The OpenAPI document is
+  generated from the contract, so the golden diff is also the public diff.
+  The catalog lists its items by hand: update it when a public API or its
+  description moves.
 
 ## Adding an endpoint
 
