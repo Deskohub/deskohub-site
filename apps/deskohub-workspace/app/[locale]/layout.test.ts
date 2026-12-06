@@ -169,7 +169,7 @@ describe("localized route layout", () => {
     const head = requireElement<Props>([html.props.children].flat()[0]);
     const links = [head.props.children]
       .flat()
-      .map((child) => requireElement<Record<string, unknown>>(child))
+      .map((child) => requireElement<{ rel?: string; href?: string }>(child))
       .filter((child) => child.type === "link")
       .map((child) => child.props);
 
