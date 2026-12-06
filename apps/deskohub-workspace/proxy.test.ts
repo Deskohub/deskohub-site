@@ -1956,17 +1956,20 @@ describe("page Markdown negotiation", () => {
     );
   });
 
-  test("keeps a known in-app document as its page", async () => {
-    const response = await proxy(
-      new NextRequest("https://workspace.example/en-US/in-app/privacy-policy", {
-        headers: { accept: "text/markdown" },
-      })
-    );
+  test.each(["/en-US/in-app/privacy-policy", "/en-US/in-app/%70rivacy-policy"])(
+    "keeps the known in-app document %s as its page",
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/markdown" },
+        })
+      );
 
-    expect(response.headers.get("x-middleware-rewrite") ?? "").not.toContain(
-      "/page-markdown"
-    );
-  });
+      expect(response.headers.get("x-middleware-rewrite") ?? "").not.toContain(
+        "/page-markdown"
+      );
+    }
+  );
 
   test.each(["/en-US/unknown-page", "/en-US/no-such-page.html"])(
     "varies the HTML 404 of %s on Accept",

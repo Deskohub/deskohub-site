@@ -89,6 +89,15 @@ const matchLocaleRouteHandler = routeTemplateMatcher(
   Struct.keys(localeRouteHandlers)
 );
 
+// Next decodes a segment before the page reads it.
+const decodeSegment = (segment: string) => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
+
 // A page whose route matches but which rejects its parameter answers with
 // the not-found page too.
 const rejectsPageParameter = (
@@ -96,7 +105,7 @@ const rejectsPageParameter = (
   pathname: string
 ) =>
   route === "/[locale]/in-app/[document]" &&
-  !isLegalDocumentKey(pathname.split("/").at(-1) ?? "");
+  !isLegalDocumentKey(decodeSegment(pathname.split("/").at(-1) ?? ""));
 
 /**
  * Whether a localized pathname outside the administration answers with the
