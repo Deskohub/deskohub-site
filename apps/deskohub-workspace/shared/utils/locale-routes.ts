@@ -1,4 +1,5 @@
 import type { localeRouteSegment } from "@deskohub/i18n/locale-routing";
+import { isLegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { Struct } from "effect";
 import type { AppPageRoute, AppRouteHandlerRoute } from "./app-routes";
 import { routeTemplateMatcher } from "./route-template";
@@ -88,10 +89,23 @@ const matchLocaleRouteHandler = routeTemplateMatcher(
   Struct.keys(localeRouteHandlers)
 );
 
+// A page whose route matches but which rejects its parameter answers with
+// the not-found page too.
+const rejectsPageParameter = (
+  route: ReturnType<typeof matchLocalePageRoute>,
+  pathname: string
+) =>
+  route === "/[locale]/in-app/[document]" &&
+  !isLegalDocumentKey(pathname.split("/").at(-1) ?? "");
+
 /**
- * Whether a localized pathname outside the administration reaches only the
- * not-found catch-all: no page and no route handler serves it.
+ * Whether a localized pathname outside the administration answers with the
+ * not-found page: no page or route handler serves it, or the page it matches
+ * rejects its parameter.
  */
-export const isUnmatchedLocalePath = (pathname: string) =>
-  matchLocalePageRoute(pathname) === undefined &&
-  matchLocaleRouteHandler(pathname) === undefined;
+export const isUnmatchedLocalePath = (pathname: string) => {
+  const pageRoute = matchLocalePageRoute(pathname);
+  return pageRoute === undefined
+    ? matchLocaleRouteHandler(pathname) === undefined
+    : rejectsPageParameter(pageRoute, pathname);
+};

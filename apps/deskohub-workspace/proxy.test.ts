@@ -1941,15 +1941,82 @@ describe("page Markdown negotiation", () => {
     }
   );
 
-  test("leaves a path no page serves as HTML when HTML is preferred", async () => {
+  test.each([
+    ["a dotted path", "/en-US/no-such-page.html"],
+    ["an unknown in-app document", "/en-US/in-app/no-such-document"],
+  ])("rewrites %s no page serves to its Markdown 404", async (_case, path) => {
     const response = await proxy(
-      new NextRequest("https://workspace.example/en-US/unknown-page", {
-        headers: { accept: "text/html" },
+      new NextRequest(`https://workspace.example${path}`, {
+        headers: { accept: "text/markdown" },
       })
     );
 
-    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      `https://workspace.example/page-markdown${path}`
+    );
   });
+
+  test("keeps a known in-app document as its page", async () => {
+    const response = await proxy(
+      new NextRequest("https://workspace.example/en-US/in-app/privacy-policy", {
+        headers: { accept: "text/markdown" },
+      })
+    );
+
+    expect(response.headers.get("x-middleware-rewrite") ?? "").not.toContain(
+      "/page-markdown"
+    );
+  });
+
+  test.each(["/en-US/unknown-page", "/en-US/no-such-page.html"])(
+    "varies the HTML 404 of %s on Accept",
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/html" },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+      expect(varyOf(response)).toContain("accept");
+    }
+  );
+
+  test("keeps the Markdown 404 of a private path private", async () => {
+    const path = "/en-US/auth/missing/path";
+    const [html, markdown] = await Promise.all(
+      ["text/html", "text/markdown"].map((accept) =>
+        proxy(
+          new NextRequest(`https://workspace.example${path}`, {
+            headers: { accept },
+          })
+        )
+      )
+    );
+
+    expect(markdown?.headers.get("x-middleware-rewrite")).toBe(
+      `https://workspace.example/page-markdown${path}`
+    );
+    expect(markdown?.headers.get("cache-control")).toBe(
+      html?.headers.get("cache-control")
+    );
+    expect(markdown?.headers.get("cache-control")).toContain("no-store");
+  });
+
+  test.each(["/en-US/admin", "/en-US/admin/bookings"])(
+    "passes a signed-in administration page %s through when Markdown is preferred",
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/markdown", cookie: sessionCookie },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite") ?? "").not.toContain(
+        "/page-markdown"
+      );
+    }
+  );
 
   test("never rewrites the administration", async () => {
     const response = await proxy(
