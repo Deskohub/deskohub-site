@@ -2,6 +2,7 @@ import { Predicate } from "effect";
 import type {
   BlockContent,
   Blockquote,
+  Code,
   Heading,
   InlineCode,
   Link,
@@ -46,6 +47,13 @@ export const markdownStrong = (
 
 export const markdownInlineCode = (value: string): InlineCode => ({
   type: "inlineCode",
+  value,
+});
+
+/** A fenced code block, with its language when it has one. */
+export const markdownCode = (value: string, lang?: string): Code => ({
+  type: "code",
+  lang,
   value,
 });
 

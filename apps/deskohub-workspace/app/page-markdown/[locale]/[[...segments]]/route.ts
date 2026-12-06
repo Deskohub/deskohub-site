@@ -1,7 +1,12 @@
 import { Effect } from "effect";
 import { NextResponse } from "next/server";
 import { loadGlobalRelease } from "@/features/feature-flags/backend/global-release.server";
-import { getWorkspaceAlternates, type Locale } from "@/features/i18n";
+import {
+  baseLocale,
+  getWorkspaceAlternates,
+  isLocale,
+  type Locale,
+} from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
@@ -10,6 +15,7 @@ import {
   decidePublicPageMarkdownReleases,
   renderPublicPageMarkdown,
 } from "@/features/public-pages/backend/public-page-markdown.server";
+import { renderNotFoundMarkdown } from "@/features/public-pages/not-found-markdown";
 import { findLocalizedPublicPage } from "@/features/public-pages/page-markdown-negotiation";
 import type { PublicPagePathname } from "@/features/public-pages/public-pages";
 import {
@@ -36,11 +42,20 @@ const markdownHeaders = (locale: Locale, pathname: PublicPagePathname) => ({
   "X-Robots-Tag": "noindex",
 });
 
-const notFound = () =>
-  new NextResponse(null, {
-    status: 404,
-    headers: { "X-Robots-Tag": "noindex" },
-  });
+// A path with no published page, including one the proxy found no page for,
+// answers with a Markdown 404 that points to the pages that exist.
+const notFound = (locale: string) =>
+  new NextResponse(
+    renderNotFoundMarkdown(isLocale(locale) ? locale : baseLocale),
+    {
+      status: 404,
+      headers: {
+        "Content-Type": markdownContentType,
+        Vary: "Accept",
+        "X-Robots-Tag": "noindex",
+      },
+    }
+  );
 
 /**
  * A public page as Markdown. The proxy rewrites a page request whose `Accept`
@@ -59,11 +74,11 @@ export const GET = defineWorkspaceRoute(
     function* (_request: Request, { params }: PageMarkdownRouteContext) {
       const { locale, segments = [] } = yield* Effect.promise(() => params);
       const page = findLocalizedPublicPage(["", locale, ...segments].join("/"));
-      if (!page) return notFound();
+      if (!page) return notFound(locale);
 
       const releases = yield* decidePublicPageMarkdownReleases;
       if (!releases.publishedPathnames.includes(page.pathname)) {
-        return notFound();
+        return notFound(locale);
       }
 
       const markdown = yield* Effect.tryPromise(async () => {
