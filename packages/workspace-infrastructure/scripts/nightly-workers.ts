@@ -271,19 +271,37 @@ const gcloud: Gcloud = (args) => {
   };
 };
 
-const transientGcloudError =
-  /\b(?:ABORTED|UNAVAILABLE|DEADLINE_EXCEEDED|RESOURCE_EXHAUSTED)\b/i;
+const gcloudErrorLine = (stderr: string) => {
+  const lines = stderr.trim().split(/\r?\n/);
+  const line =
+    lines.find((entry) => entry.trimStart().startsWith("ERROR:")) ?? lines[0];
+  return line?.replace(/[\w+.-]+:\/\/\S+/g, "") ?? "";
+};
+
+const httpErrorStatus = (line: string) =>
+  line.match(/\bHTTP(?:Error|\s+status)?\s+([45][0-9]{2})\b/i)?.[1];
 
 const gcloudErrorDetail = (stderr: string) => {
   // Free-form stderr can include request values. Keep only known error labels.
-  const lines = stderr.trim().split(/\r?\n/);
-  const line = lines.find((entry) => entry.startsWith("ERROR:")) ?? lines[0];
-  return line
-    ?.replace(/[\w+.-]+:\/\/\S+/g, "")
+  const line = gcloudErrorLine(stderr);
+  const status = httpErrorStatus(line);
+  const reason = line
     .match(
-      /\b(?:ABORTED|UNAVAILABLE|DEADLINE_EXCEEDED|RESOURCE_EXHAUSTED|PERMISSION_DENIED|NOT_FOUND|INVALID_ARGUMENT|UNAUTHENTICATED|FAILED_PRECONDITION|INTERNAL)\b/i
+      /\b(?:ABORTED|UNAVAILABLE|DEADLINE_EXCEEDED|RESOURCE_EXHAUSTED|PERMISSION_DENIED|NOT_FOUND|INVALID_ARGUMENT|UNAUTHENTICATED|FAILED_PRECONDITION|INTERNAL|permission denied|does not have permission|backend temporarily overloaded)\b/i
     )?.[0]
     .toUpperCase();
+  return [status && `HTTP ${status}`, reason].filter(Boolean).join(" ");
+};
+
+const isTransientGcloudError = (stderr: string) => {
+  const line = gcloudErrorLine(stderr);
+  const status = httpErrorStatus(line);
+  if (status) {
+    return /^(?:429|500|502|503|504)$/.test(status);
+  }
+  return /\b(?:ABORTED|UNAVAILABLE|DEADLINE_EXCEEDED|RESOURCE_EXHAUSTED)\b/i.test(
+    line
+  );
 };
 
 const displayReadback = (value: string | undefined, format: RegExp) => {
@@ -449,7 +467,7 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
         "region"
       );
     let grant = grantInvocation();
-    if (grant.exitCode !== 0 && transientGcloudError.test(grant.stderr)) {
+    if (grant.exitCode !== 0 && isTransientGcloudError(grant.stderr)) {
       Bun.sleepSync(1000);
       grant = grantInvocation();
     }
@@ -500,9 +518,12 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
     ];
     const traffic = serviceState.status.traffic;
     const taggedRevision = traffic.find(({ tag }) => tag === plan.tag);
-    const revisionTag = traffic.find(
-      ({ revisionName: name }) => name === revisionName
-    )?.tag;
+    const revisionTags = traffic
+      .filter(
+        ({ revisionName: name, tag }) =>
+          name === revisionName && tag !== undefined
+      )
+      .map(({ tag }) => displayReadback(tag, /^[a-z0-9-]{1,63}$/));
     const image = container?.image;
     const resolvedImage = image?.includes("@")
       ? image
@@ -517,7 +538,7 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
     }
     if (taggedRevision?.revisionName !== revisionName) {
       mismatches.push(
-        `traffic-tag (expected ${plan.tag} on ${revisionName}, got tag ${displayReadback(revisionTag, /^[a-z0-9-]{1,63}$/)} on expected revision and revision ${displayReadback(taggedRevision?.revisionName, /^[a-z0-9-]{1,63}$/)} for expected tag)`
+        `traffic-tag (expected ${plan.tag} on ${revisionName}, got tags ${revisionTags.join(", ") || "missing"} on expected revision and revision ${displayReadback(taggedRevision?.revisionName, /^[a-z0-9-]{1,63}$/)} for expected tag)`
       );
     }
     if (
@@ -542,7 +563,7 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
     }
     if (!database || database.key !== secretVersion) {
       mismatches.push(
-        `database-secret-version (expected ${secretVersion}, got ${displayReadback(database?.key, /^(?:[0-9]+|latest)$/)})`
+        `database-secret-version (expected ${secretVersion}, got ${displayReadback(database?.key, /^(?:[0-9]+|[a-z][a-z0-9_-]{0,62})$/i)})`
       );
     }
     if (

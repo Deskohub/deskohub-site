@@ -65,6 +65,7 @@ const fixtureGcloud =
     calls: string[][],
     options: {
       pendingTask?: boolean;
+      pinnedSpecImage?: boolean;
       queue?: { state: string; httpTarget?: { uriOverride: object } };
       revisionDatabaseVersion?: string;
       revisionDatabaseName?: string;
@@ -110,7 +111,9 @@ const fixtureGcloud =
           serviceAccountName: plan.runtimeEmail,
           containers: [
             {
-              image: plan.image.split("@")[0],
+              image: options.pinnedSpecImage
+                ? plan.image
+                : plan.image.split("@")[0],
               env: [
                 {
                   name: "DATABASE_URL",
@@ -128,7 +131,7 @@ const fixtureGcloud =
           ],
         },
         status: {
-          imageDigest: plan.image,
+          imageDigest: options.pinnedSpecImage ? undefined : plan.image,
           conditions: [{ type: "Ready", status: "True" }],
         },
       });
@@ -266,11 +269,11 @@ test("reports both database mismatches for a foreign project and version", () =>
       fixtureGcloud(plan, [], {
         revisionDatabaseName:
           "projects/foreign/secrets/workspace-nightly-database",
-        revisionDatabaseVersion: "24",
+        revisionDatabaseVersion: "stable",
       })
     )
   ).toThrow(
-    /database-secret-name.*projects\/foreign\/secrets\/workspace-nightly-database.*database-secret-version/
+    /database-secret-name.*projects\/foreign\/secrets\/workspace-nightly-database.*database-secret-version.*got stable/
   );
 });
 
@@ -284,13 +287,13 @@ test("reports a safe gcloud status without exposing the command output", () => {
           exitCode: 1,
           stdout: "",
           stderr:
-            "Deploying...\nERROR: PERMISSION_DENIED https://user:password@example.com/?token=private",
+            "Deploying...\nERROR: HTTPError 403: Permission denied https://user:password@example.com/?token=private",
         };
       }
       return fixture(args);
     })
   ).toThrow(
-    /^gcloud could not deploy workspace-tasks-nightly \(exit 1\): PERMISSION_DENIED$/
+    /^gcloud could not deploy workspace-tasks-nightly \(exit 1\): HTTP 403 PERMISSION DENIED$/
   );
 });
 
@@ -306,10 +309,90 @@ test("retries a transient Cloud Run IAM write without deploying again", () => {
       args[3] === "workspace-tasks-nightly"
     ) {
       retried = true;
-      return { exitCode: 1, stdout: "", stderr: "ERROR: ABORTED" };
+      return {
+        exitCode: 1,
+        stdout: "",
+        stderr: "ERROR: HTTPError 503: Backend temporarily overloaded",
+      };
     }
     return fixture(args);
   });
   expect(retried).toBe(true);
   expect(calls.filter((args) => args[1] === "deploy")).toHaveLength(2);
+});
+
+test("stops after the second transient IAM error", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  const fixture = fixtureGcloud(plan, []);
+  let grants = 0;
+  expect(() =>
+    deployNightlyWorkers(plan, (args) => {
+      if (
+        args[2] === "add-iam-policy-binding" &&
+        args[3] === "workspace-tasks-nightly"
+      ) {
+        grants++;
+        return { exitCode: 1, stdout: "", stderr: "ERROR: ABORTED" };
+      }
+      return fixture(args);
+    })
+  ).toThrow("grant invocation of workspace-tasks-nightly (exit 1): ABORTED");
+  expect(grants).toBe(2);
+});
+
+test("reports all readback mismatches and finds tags after untagged traffic", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  const fixture = fixtureGcloud(plan, []);
+  const revision = `workspace-tasks-nightly-${plan.tag}`;
+  expect(() =>
+    deployNightlyWorkers(plan, (args) => {
+      const result = fixture(args);
+      if (args[0] !== "run") {
+        return result;
+      }
+      if (args[1] === "services" && args[2] === "describe") {
+        result.stdout = JSON.stringify({
+          metadata: {
+            annotations: { "run.googleapis.com/invoker-iam-disabled": "true" },
+          },
+          status: {
+            traffic: [
+              { revisionName: revision },
+              { revisionName: revision, tag: "previous-generation" },
+              { revisionName: "other-revision", tag: plan.tag },
+            ],
+          },
+        });
+      }
+      if (args[1] === "revisions") {
+        result.stdout = JSON.stringify({
+          spec: {
+            containers: [
+              {
+                image: "wrong-image",
+                env: [{ name: "DATABASE_URL", value: "private-value" }],
+              },
+            ],
+          },
+          status: { conditions: [{ type: "Ready", status: "False" }] },
+        });
+      }
+      if (args[2] === "get-iam-policy") {
+        result.stdout = JSON.stringify({
+          bindings: [{ role: "roles/run.invoker", members: ["allUsers"] }],
+        });
+      }
+      return result;
+    })
+  ).toThrow(
+    /^(?!.*private-value).*invoker-iam-disabled.*traffic-tag.*previous-generation.*other-revision.*revision-ready.*service-account.*image.*database-secret-name.*database-secret-version.*public-iam.*invoker-iam$/
+  );
+});
+
+test("accepts an exact digest-pinned image in the revision spec", () => {
+  const plan = nightlyWorkerPlan(inputs);
+  deployNightlyWorkers(
+    plan,
+    fixtureGcloud(plan, [], { pinnedSpecImage: true })
+  );
 });
