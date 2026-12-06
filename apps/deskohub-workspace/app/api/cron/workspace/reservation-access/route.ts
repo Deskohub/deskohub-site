@@ -1,9 +1,11 @@
-import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
-import { ReservationAccessRepository } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
-import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
+import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
+import {
+  ReservationAccessService,
+  reconcileReservationAccess,
+} from "@/features/reservation-access/backend/reservation-access.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { reservationInvalidationTags } from "@/shared/backend/queue/frontend-invalidation-client";
 import { defineWorkspaceCron } from "@/shared/backend/service-route";
