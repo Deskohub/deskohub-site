@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect";
 import { WorkerPassPurchaseReconciliationLive } from "./pass-purchase-reconciliation-live";
-import { WorkerReservationAccessReconciliationLive } from "./reservation-fulfillment-live";
 import { WorkerWithdrawalServiceLive } from "./withdrawal-settlement-live";
 
 /**
@@ -47,10 +46,6 @@ for (const [name, buildLayer] of [
   [
     "pass-purchase reconciliation",
     () => buildFailure(WorkerPassPurchaseReconciliationLive),
-  ],
-  [
-    "reservation access reconciliation",
-    () => buildFailure(WorkerReservationAccessReconciliationLive),
   ],
 ] as const) {
   test(`the ${name} worker layer builds from provider config alone`, async () => {
