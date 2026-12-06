@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
+  legacySeedRolesFrom,
   PreviewServiceReadback,
   type PreviewSnapshot,
   previewSnapshotFence,
@@ -496,7 +497,11 @@ const deploy = async (pilot: Pilot) => {
   const target = parse(
     PreviewTarget,
     "Invalid preview database secret version"
-  )({ ...candidate, databaseVersion });
+  )({
+    ...candidate,
+    databaseVersion,
+    legacySeedRoles: legacySeedRolesFrom(services),
+  });
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
   await checkPrivateServices();

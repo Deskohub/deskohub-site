@@ -122,12 +122,20 @@ export const PreviewCandidate = Schema.Struct({
 export const PreviewTarget = Schema.Struct({
   ...PreviewCandidate.fields,
   databaseVersion: PreviewNumber,
+  legacySeedRoles: Schema.optionalKey(
+    Schema.Array(Schema.Literals(previewRoles))
+  ),
 });
 export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewPilot = (pr: string) => `p${pr}`;
 
 const previewApiMaxInstances = 3;
+const previewContainerResources = {
+  limits: { memory: "1Gi" },
+  cpuIdle: true,
+  startupCpuBoost: true,
+};
 
 export const previewTargetGeneration = (target: PreviewTarget) =>
   sha256Hex(
@@ -151,11 +159,20 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
     ])
   ).slice(0, 32);
 
-export const previewSeedRevision = (role: PreviewRole) =>
+export const legacyPreviewSeedRevision = (role: PreviewRole) =>
   `${previewServices[role]}-seed`;
 
+export const previewSeedRevision = (
+  role: PreviewRole,
+  target?: PreviewTarget
+) =>
+  target?.legacySeedRoles?.includes(role)
+    ? legacyPreviewSeedRevision(role)
+    : `${previewServices[role]}-seed-v2`;
+
+// A template change needs a fresh revision while existing worker URLs stay valid.
 export const previewRevision = (role: PreviewRole, target: PreviewTarget) =>
-  `${previewServices[role]}-g-${previewTargetGeneration(target).slice(0, 16)}`;
+  `${previewServices[role]}-${previewWorkerTag(target)}-v2`;
 
 export const previewWorkerTag = (target: PreviewTarget) =>
   `g-${previewTargetGeneration(target).slice(0, 16)}`;
@@ -340,7 +357,7 @@ export const previewServiceProps = (
 ) => {
   const serviceId = previewServices[role];
   const maxInstanceCount = role === "api" ? previewApiMaxInstances : 1;
-  const seed = previewSeedRevision(role);
+  const seed = previewSeedRevision(role, target);
   const labels: Record<string, string> = target
     ? {
         [previewPilotLabel]: previewPilot(target.pr),
@@ -370,11 +387,7 @@ export const previewServiceProps = (
           image: target?.image ?? seedImage,
           env: target ? targetEnvironment(role, target) : [],
           ports: [{ containerPort: 8080 }],
-          resources: {
-            limits: { memory: "1Gi" },
-            cpuIdle: true,
-            startupCpuBoost: true,
-          },
+          resources: previewContainerResources,
           startupProbe: target
             ? { httpGet: { path: "/healthz", port: 8080 } }
             : undefined,
