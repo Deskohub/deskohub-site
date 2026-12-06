@@ -6,6 +6,7 @@ import {
   customerMcpServerPath,
 } from "@/features/account/customer-agent-routes";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
+import type { PublicPagePathname } from "@/features/public-pages/public-pages";
 import {
   type MarkdownBlocks,
   markdownHeading,
@@ -42,24 +43,30 @@ export const agentInterfacesSubheadings = {
 } as const;
 
 /**
- * The jobs Deskohub Workspace suits, each with the tool an agent starts
- * from, and the jobs it does not.
+ * A job Deskohub Workspace suits, the tool an agent starts it with, and the
+ * reservation page that must be published for the job to be offered.
  */
-export const whenToUseItems: ReadonlyArray<{
+interface WhenToUseJob {
   readonly job: string;
-  readonly tool?: string;
-}> = [
+  readonly tool: string;
+  readonly page?: PublicPagePathname;
+}
+
+export const whenToUseJobs: ReadonlyArray<WhenToUseJob> = [
   {
     job: "A customer needs a desk for a day in Prague, near Palmovka (Prague 8): an Open Space desk, or a Reserved Desk with coffee and optional monitors.",
     tool: "list_offerings",
+    page: "/reservation/cowork",
   },
   {
     job: "A customer needs a meeting room for a meeting, interview, or workshop, by the hour or for a whole day.",
     tool: "check_availability",
+    page: "/reservation/meeting-room",
   },
   {
     job: "A small team needs a Team Table for a few hours.",
     tool: "check_availability",
+    page: "/reservation/table",
   },
   {
     job: "A customer wants an exact price for a date and selection before deciding.",
@@ -73,20 +80,22 @@ export const whenToUseItems: ReadonlyArray<{
     job: "A signed-in customer asks about their own bookings.",
     tool: "list_my_reservations",
   },
-  {
-    job: "Not a fit: paying for, cancelling, or changing a booking, which the customer does on the website, or a space outside Prague.",
-  },
 ];
 
-const whenToUseMarkdown = (): MarkdownBlocks => [
+const whenToUseMarkdown = (
+  pages: ReadonlyArray<PublicPagePathname>
+): MarkdownBlocks => [
   markdownHeading(3, agentInterfacesSubheadings.whenToUse),
-  markdownList(
-    whenToUseItems.map(({ job, tool }) =>
-      tool
-        ? markdownListItem(job, " Start with ", markdownInlineCode(tool), ".")
-        : markdownListItem(job)
-    )
-  ),
+  markdownList([
+    ...whenToUseJobs
+      .filter(({ page }) => page === undefined || pages.includes(page))
+      .map(({ job, tool }) =>
+        markdownListItem(job, " Start with ", markdownInlineCode(tool), ".")
+      ),
+    markdownListItem(
+      "Not a fit: paying, which the customer does on the website, or a space outside Prague. For changing or cancelling a booking, point the customer to the website's FAQ, which explains what is possible."
+    ),
+  ]),
 ];
 
 const toolItem = (tool: DescribedAgentTool): ListItem =>
@@ -160,7 +169,9 @@ const siteToolsMarkdown = ({
  * tools come from the definitions the server publishes.
  */
 export const agentInterfacesMarkdown = (
-  interfaces: AgentInterfaces
+  interfaces: AgentInterfaces,
+  /** The published public pages, which decide the jobs offered. */
+  pages: ReadonlyArray<PublicPagePathname>
 ): MarkdownBlocks => {
   const mcpServerUrl = getWorkspaceCanonicalUrl(customerMcpServerPath);
   const { tools, guidance } = interfaces;
@@ -168,7 +179,7 @@ export const agentInterfacesMarkdown = (
   return [
     markdownHeading(2, agentInterfacesHeading),
     markdownParagraph(guidance),
-    ...whenToUseMarkdown(),
+    ...whenToUseMarkdown(pages),
     markdownHeading(3, agentInterfacesSubheadings.mcpServer),
     markdownList([
       markdownListItem(

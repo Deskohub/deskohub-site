@@ -129,6 +129,6 @@ export const llmsTxtMarkdown = ({
   ...topicSections.flatMap(
     topicSectionBlocks(pages, offerings, teamTablePrices)
   ),
-  ...agentInterfacesMarkdown(agentInterfaces),
+  ...agentInterfacesMarkdown(agentInterfaces, pages),
   ...topicSectionBlocks(pages, offerings, teamTablePrices)(optionalSection),
 ];
