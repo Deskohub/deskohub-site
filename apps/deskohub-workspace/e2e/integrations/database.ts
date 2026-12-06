@@ -37,6 +37,7 @@ import {
   discountCodeRedemptions,
   latePaymentRecoveries,
   legalEvidenceEvents,
+  mockPaymentSessions,
   paymentAttempts,
   referralAttributions,
   referralInvitationClaims,
@@ -1002,12 +1003,16 @@ export const readCleanupCheckoutRows = (
 
 export const markPaymentTerminalForE2E = (
   orderId: WorkspaceReservationId,
-  paymentAttemptId: PaymentAttemptId,
+  session: Pick<
+    HostedProviderSessionRow,
+    "payment_attempt_id" | "provider" | "provider_order_id"
+  >,
   scenario: PaymentTerminalScenario
 ): Effect.Effect<CheckoutRow, WorkspaceE2EError, E2EDatabase> =>
   Effect.gen(function* () {
     const { db } = yield* E2EDatabase;
     const { failureCode } = scenario;
+    const paymentAttemptId = session.payment_attempt_id;
     const providerOperationId = NexiOperationIdSchema.make(
       `workspace-e2e-${scenario.state}-${orderId}`
     );
@@ -1017,7 +1022,7 @@ export const markPaymentTerminalForE2E = (
       "mark payment attempt terminal state",
       db.transaction(
         Effect.fnUntraced(function* (tx) {
-          yield* tx
+          const [attempt] = yield* tx
             .update(paymentAttempts)
             .set({
               state: scenario.state,
@@ -1030,15 +1035,41 @@ export const markPaymentTerminalForE2E = (
               and(
                 eq(paymentAttempts.id, paymentAttemptId),
                 eq(paymentAttempts.workspaceReservationId, orderId),
+                eq(paymentAttempts.provider, session.provider),
+                eq(paymentAttempts.providerOrderId, session.provider_order_id),
                 inArray(paymentAttempts.state, [
                   "created",
                   "pending",
                   scenario.state,
                 ])
               )
-            );
+            )
+            .returning({ id: paymentAttempts.id });
+          assert(
+            attempt,
+            "hosted attempt no longer matches the terminal fixture"
+          );
 
-          yield* tx
+          if (session.provider === "mock") {
+            const [cancelledSession] = yield* tx
+              .update(mockPaymentSessions)
+              .set({
+                cancelledAt: sql`coalesce(${mockPaymentSessions.cancelledAt}, ${now.toString()}::timestamptz)`,
+              })
+              .where(
+                and(
+                  eq(mockPaymentSessions.paymentId, session.provider_order_id),
+                  eq(mockPaymentSessions.outcome, "pending")
+                )
+              )
+              .returning({ id: mockPaymentSessions.paymentId });
+            assert(
+              cancelledSession,
+              "pending mock session missing for cancellation"
+            );
+          }
+
+          const [reservation] = yield* tx
             .update(workspaceReservations)
             .set({
               paymentState: scenario.state,
@@ -1058,7 +1089,12 @@ export const markPaymentTerminalForE2E = (
                   scenario.state,
                 ])
               )
-            );
+            )
+            .returning({ id: workspaceReservations.id });
+          assert(
+            reservation,
+            "terminal fixture requires the active attempt on a held reservation"
+          );
         })
       )
     );

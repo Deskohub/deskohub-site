@@ -7,7 +7,7 @@ import type { WorkspaceE2EStepRunner } from "../case-runner";
 import { completeHostedPayment } from "../checkout/hosted-payment";
 import {
   prepareCheckoutPaymentAttempt,
-  submitPaymentAndWaitForHostedPage,
+  submitPaymentWithConnectionFallback,
 } from "../checkout/payment";
 import type { ReservationFormPreparation } from "../checkout/reservation-form-preparation";
 import type { DatasourceConfig, WorkspaceE2EConfig } from "../config";
@@ -109,7 +109,10 @@ export const executeLatePaymentRecovery = ({
         Effect.gen(function* () {
           const hostedPaymentPage = yield* runStep({
             execute: Effect.flatMap(openSession, (browser) =>
-              submitPaymentAndWaitForHostedPage({ config, session: browser })
+              submitPaymentWithConnectionFallback(orderId, {
+                config,
+                session: browser,
+              })
             ),
             id: "start-late-payment",
             timeoutMs: config.timeouts.providerTransition,

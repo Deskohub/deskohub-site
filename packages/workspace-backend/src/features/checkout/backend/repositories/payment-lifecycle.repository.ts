@@ -246,6 +246,7 @@ export interface IPaymentLifecycleRepository {
      * session has been attached to it.
      */
     readonly fromAttemptStates?: readonly NonTerminalPaymentAttemptState[];
+    readonly requireTransition?: boolean;
   }) => Effect.Effect<
     PaymentLifecycleTransition,
     PaymentLifecycleRepositoryError

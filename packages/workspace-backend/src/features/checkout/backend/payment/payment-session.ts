@@ -1,4 +1,8 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import {
+  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type {
   OrderId,
@@ -198,16 +202,34 @@ export const makeStartPaymentSession = (
                 );
                 return;
               }
+              const { failureCode, providerStatus } = cause.creationRejection;
+              const requestNotSent =
+                failureCode === NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE;
+              const fallback =
+                requestNotSent &&
+                (yield* providers.selectForCustomer(input.customer, {
+                  id: attempt.id,
+                  provider,
+                  state: "failed",
+                  failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+                })) === "mock";
               const transition = yield* handler.markTerminal({
                 id: attempt.id,
                 orderId: input.orderId,
                 state: "failed",
-                ...cause.creationRejection,
+                failureCode: fallback
+                  ? NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+                  : failureCode,
+                providerStatus,
+                ...(requestNotSent && {
+                  fromAttemptStates: ["created"],
+                  requireTransition: true,
+                }),
               });
               if (transition.changed) {
                 yield* analytics.paymentFailed({
                   attempt: transition.attempt,
-                  failureReason: cause.creationRejection.failureCode,
+                  failureReason: failureCode,
                   timestamp: transition.timestamp,
                 });
               }
