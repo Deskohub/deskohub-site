@@ -1246,6 +1246,7 @@ jobs:
           gcloud auth configure-docker "$registry" --quiet
           git archive "$NIGHTLY_COMMIT_SHA" | docker buildx build \
             --platform linux/amd64 --target production \
+            --provenance=false --sbom=false \
             --file apps/deskohub-workspace-api/Dockerfile \
             --metadata-file "$RUNNER_TEMP/workspace-nightly-image.json" \
             --tag "$image:$NIGHTLY_COMMIT_SHA" --push -
