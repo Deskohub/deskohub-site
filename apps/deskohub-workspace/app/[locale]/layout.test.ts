@@ -157,6 +157,27 @@ describe("localized route layout", () => {
     expect(first.type).toBe(TemporalLoader);
   });
 
+  test("links llms.txt, the agent and developer documentation, from every page", async () => {
+    const { default: LocaleLayout } = await import("./layout");
+    type Props = { children?: ReactNode };
+    const html = requireElement<Props>(
+      await LocaleLayout({
+        children: page,
+        params: Promise.resolve({ locale: "cs-CZ" }),
+      })
+    );
+    const head = requireElement<Props>([html.props.children].flat()[0]);
+    const links = [head.props.children]
+      .flat()
+      .map((child) => requireElement<Record<string, unknown>>(child))
+      .filter((child) => child.type === "link")
+      .map((child) => child.props);
+
+    expect(links).toContainEqual(
+      expect.objectContaining({ rel: "alternate", href: "/llms.txt" })
+    );
+  });
+
   test("sets a text font stack only where the script needs one, and the language name faces everywhere", async () => {
     const { default: LocaleLayout } = await import("./layout");
     const render = async (locale: string) =>
