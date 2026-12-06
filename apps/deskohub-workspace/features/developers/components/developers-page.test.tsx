@@ -57,6 +57,8 @@ test.each([
     const locale = "en-US";
     const page = render(<DevelopersPage locale={locale} />);
     const statuses = page.getAllByRole("status");
+    const toast = document.querySelector("[data-toast]");
+    expect(toast?.parentElement === document.body).toBe(true);
     expect(statuses.every((status) => status.textContent === "")).toBe(true);
 
     fireEvent.click(
@@ -70,6 +72,7 @@ test.each([
       expect(statuses.map((status) => status.textContent)).toContain(
         message({}, { locale })
       );
+      expect(document.querySelector("[data-toast]") === toast).toBe(true);
     });
   }
 );
