@@ -1,6 +1,5 @@
 import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
 import { isEndedUnpaidPaymentState } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { hasReservationIntervalEnded } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
@@ -52,6 +51,7 @@ import {
   getPayStateCheckoutView,
   type PayStateCheckoutView,
 } from "./pay-state-checkout-view";
+import { getSubmittedCodeMetadata } from "./pay-state-contract";
 import {
   toPayStateHoldExpiresAt,
   withPayStateHoldExpiry,
@@ -234,42 +234,19 @@ export const makeCheckoutPaymentRetry = <R>(
         } as const;
       });
 
-      /**
-       * Prices the rebuilt order now: an entered code the attempt was priced
-       * with is applied again as if entered, and the rest is affirmed as payment
-       * affirms a signed price. A code that no longer applies is left out, and
-       * any change asks the customer to accept it.
-       */
+      /** Affirms the failed attempt's price with the discounts it had applied. */
       const issuePayState = Effect.fnUntraced(function* (input: {
         readonly fresh: BuildSignedPayStateInput;
-        readonly enteredCode: CanonicalPromotionCode | undefined;
         readonly dotyposCustomerId: DotyposCustomerId;
       }) {
-        const { fresh, enteredCode } = input;
+        const { fresh } = input;
         const candidate = yield* buildSignedPayState(fresh);
         const pricingInput = {
           ...candidate,
-          bookedAt: yield* currentInstant,
+          bookedAt: PayState.bookedAt(candidate),
           dotyposCustomerId: input.dotyposCustomerId,
           locale: fresh.locale,
         };
-        if (enteredCode !== undefined) {
-          const applied = yield* pricing
-            .applyDiscountCode({ ...pricingInput, submittedCode: enteredCode })
-            .pipe(
-              Effect.map(Option.some),
-              Effect.catchTag("PromotionCodeUnavailableError", () =>
-                Effect.succeed(Option.none())
-              )
-            );
-          if (Option.isSome(applied)) {
-            return yield* PayState.reissue(candidate, {
-              kind: "code_entered",
-              code: enteredCode,
-              verdict: applied.value,
-            });
-          }
-        }
         const verdict = yield* pricing.affirmForPayment(pricingInput);
         return verdict.status === "affirmed"
           ? yield* PayState.issue(fresh)
@@ -450,13 +427,16 @@ export const makeCheckoutPaymentRetry = <R>(
             binding: "order",
             retriedAttemptId: attempt.id,
             ...pricing.value,
+            ...getSubmittedCodeMetadata({
+              submittedCode: codes.enteredCode?.code,
+              submittedCodeDiscountId: codes.enteredCode?.discountId,
+            }),
             ...(codes.referralCode !== undefined && {
               referralCode: codes.referralCode,
             }),
           };
           const issued = yield* issuePayState({
             fresh,
-            enteredCode: codes.enteredCode,
             dotyposCustomerId: order.dotyposCustomerId,
           }).pipe(
             provideSealedStateKeys,

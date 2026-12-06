@@ -1,10 +1,14 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
+import type {
+  CanonicalPromotionCode,
+  DiscountId,
+} from "@deskohub/workspace-domain/features/discounts/contracts";
 import { eq } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
+  discountApplications,
   discountCodeRedemptions,
   discountCodes,
   promotionCodes,
@@ -19,7 +23,10 @@ import {
  * discount code or voucher, and the referral code of an invitation.
  */
 type AttemptPromotionCodes = {
-  readonly enteredCode?: CanonicalPromotionCode;
+  readonly enteredCode?: {
+    readonly code: CanonicalPromotionCode;
+    readonly discountId: DiscountId;
+  };
   readonly referralCode?: CanonicalPromotionCode;
 };
 
@@ -40,8 +47,15 @@ export class AttemptPromotionCodesRepository extends Context.Service<
 
       const findDiscountCode = (paymentAttemptId: PaymentAttemptId) =>
         db
-          .select({ code: discountCodes.code })
+          .select({
+            code: discountCodes.code,
+            discountId: discountApplications.publicDiscountId,
+          })
           .from(discountCodeRedemptions)
+          .innerJoin(
+            discountApplications,
+            eq(discountApplications.id, discountCodeRedemptions.applicationId)
+          )
           .innerJoin(
             discountCodes,
             eq(discountCodes.id, discountCodeRedemptions.codeId)
@@ -51,8 +65,15 @@ export class AttemptPromotionCodesRepository extends Context.Service<
 
       const findVoucherCode = (paymentAttemptId: PaymentAttemptId) =>
         db
-          .select({ code: promotionCodes.code })
+          .select({
+            code: promotionCodes.code,
+            discountId: discountApplications.publicDiscountId,
+          })
           .from(voucherRedemptions)
+          .innerJoin(
+            discountApplications,
+            eq(discountApplications.id, voucherRedemptions.applicationId)
+          )
           .innerJoin(vouchers, eq(vouchers.id, voucherRedemptions.voucherId))
           .innerJoin(
             promotionCodes,
@@ -83,7 +104,7 @@ export class AttemptPromotionCodesRepository extends Context.Service<
                 findVoucherCode(paymentAttemptId),
                 findReferralCode(paymentAttemptId),
               ]);
-            const enteredCode = discountCode?.code ?? voucherCode?.code;
+            const enteredCode = discountCode ?? voucherCode;
             return {
               ...(enteredCode !== undefined && { enteredCode }),
               ...(referral !== undefined && { referralCode: referral.code }),

@@ -15,6 +15,7 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
+import { discountIdSchema } from "@/features/discounts/contracts";
 import {
   canonicalPromotionCodeSchema,
   discountCodeIdSchema,
@@ -25,6 +26,8 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { AttemptPromotionCodesRepository } from "./attempt-promotion-codes.repository";
+
+const applicationDiscountId = discountIdSchema.make("synthetic-discount");
 
 const postgres = await connectWorkspacePostgresTestDatabase();
 
@@ -122,7 +125,7 @@ describe.skipIf(!postgres)(
             paymentAttemptId: input.paymentAttemptId,
             workspaceReservationId: input.reservationId,
             sequence: 0,
-            publicDiscountId: "synthetic-discount",
+            publicDiscountId: applicationDiscountId,
             label: "Synthetic discount",
             adjustment: { kind: "percentage", basisPoints: 1000 },
             productIdentity: { kind: "cowork", tier: "basic" },
@@ -176,7 +179,7 @@ describe.skipIf(!postgres)(
       await claimCode({ ...attempt, code });
 
       expect(await find(attempt.paymentAttemptId)).toEqual({
-        enteredCode: code,
+        enteredCode: { code, discountId: applicationDiscountId },
       });
     });
 
