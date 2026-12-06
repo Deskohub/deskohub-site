@@ -73,7 +73,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns the signed-in customer's account state: profile, billing details and what the account still needs before booking."
       }
     },
     "/api/customer/account/profile": {
@@ -144,6 +145,7 @@
             }
           }
         },
+        "description": "Updates the signed-in customer's profile and billing details.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -232,6 +234,7 @@
             }
           }
         },
+        "description": "Completes the profile of a newly signed-in customer so the account can book.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -312,6 +315,7 @@
             }
           }
         },
+        "description": "Saves the signed-in customer's preferred language.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -412,6 +416,7 @@
             }
           }
         },
+        "description": "Uploads a new profile picture for the signed-in customer.",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -500,7 +505,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Removes the signed-in customer's profile picture."
       }
     },
     "/api/customer/account/passkeys": {
@@ -573,7 +579,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the signed-in customer's registered passkeys."
       }
     },
     "/api/customer/account/assistant-connections": {
@@ -636,7 +643,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the AI assistants the signed-in customer has connected to the account."
       }
     },
     "/api/customer/account/marketing-preferences": {
@@ -706,7 +714,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns the signed-in customer's marketing email preferences."
       },
       "put": {
         "tags": ["account"],
@@ -775,6 +784,7 @@
             }
           }
         },
+        "description": "Saves the signed-in customer's marketing email preferences.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -855,6 +865,7 @@
             }
           }
         },
+        "description": "Syncs analytics consent between this device and the account: records the device's choice when it sends one, and returns unchanged, or a grant or withdrawal from the account for the device to apply.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -934,7 +945,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns the signed-in customer's saved analytics preference."
       },
       "put": {
         "tags": ["account"],
@@ -1003,6 +1015,7 @@
             }
           }
         },
+        "description": "Saves the signed-in customer's analytics preference.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1092,7 +1105,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns the signed-in customer's referral code and referral rewards."
       }
     },
     "/api/customer/account/referrals/signup-acknowledgement": {
@@ -1165,7 +1179,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Marks the referral notice shown after sign-up as seen."
       }
     },
     "/api/customer/account/data-export": {
@@ -1245,7 +1260,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns an archive of the signed-in customer's personal data, assembled for this request only."
       }
     },
     "/api/customer/account/deletion": {
@@ -1306,6 +1322,7 @@
             }
           }
         },
+        "description": "Requests deletion of the signed-in customer's account.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1394,7 +1411,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the signed-in customer's current and past reservations."
       }
     },
     "/api/customer/reservations/invitations": {
@@ -1463,7 +1481,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the reservations the signed-in customer was invited to by email."
       }
     },
     "/api/customer/reservations/establishment": {
@@ -1523,7 +1542,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns where the booked space is: its address, position and map links."
       }
     },
     "/api/customer/reservations/{orderId}/status": {
@@ -1602,7 +1622,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns a reservation's current payment and booking status, refreshing the order first."
       }
     },
     "/api/customer/reservations/{orderId}/payment-page": {
@@ -1692,6 +1713,7 @@
             }
           }
         },
+        "description": "Returns the payment page of a reservation that is not paid yet.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1791,6 +1813,7 @@
             }
           }
         },
+        "description": "Prepares a new checkout for the same order after its payment failed. Submit a ready checkout with submitCheckout; for price_review, call acceptCheckoutPriceChange first.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1911,7 +1934,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns whether the customer may withdraw from a reservation and what would be refunded."
       },
       "post": {
         "tags": ["reservations"],
@@ -2026,6 +2050,7 @@
             }
           }
         },
+        "description": "Withdraws from a reservation under the consumer withdrawal right.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2124,7 +2149,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns a reservation's door code and access window."
       }
     },
     "/api/customer/reservations/{orderId}/invitees/{inviteeId}/invitation": {
@@ -2221,7 +2247,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Resends a reservation invitation email to one invitee."
       }
     },
     "/api/customer/reservations/{orderId}/invoice": {
@@ -2320,7 +2347,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Downloads a reservation's invoice as a PDF."
       }
     },
     "/api/customer/booking/offerings": {
@@ -2389,7 +2417,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the bookable products with their options and prices in the requested language."
       }
     },
     "/api/customer/booking/availability": {
@@ -2550,7 +2579,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns the unavailable dates and the selection constraints for a booking selection."
       }
     },
     "/api/customer/booking/availability/meeting-room-start-times": {
@@ -2645,7 +2675,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the meeting room's free start times on a date for a duration."
       }
     },
     "/api/customer/booking/availability/meeting-room-dates": {
@@ -2740,7 +2771,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the dates on which the meeting room has no free time."
       }
     },
     "/api/customer/booking/quote": {
@@ -2949,7 +2981,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Prices a booking selection without holding it."
       }
     },
     "/api/customer/booking/legal-documents": {
@@ -3018,7 +3051,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the legal documents a customer accepts when paying, at their current versions."
       }
     },
     "/api/customer/booking/checkouts": {
@@ -3146,6 +3180,7 @@
             }
           }
         },
+        "description": "Holds a quoted booking selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3256,6 +3291,7 @@
             }
           }
         },
+        "description": "Applies a discount code to a checkout.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3346,6 +3382,7 @@
             }
           }
         },
+        "description": "Removes the discount code from a checkout.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3436,6 +3473,7 @@
             }
           }
         },
+        "description": "Accepts a changed price on a checkout so it can be submitted.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3556,6 +3594,7 @@
             }
           }
         },
+        "description": "Submits a checkout and returns the payment page URL, a paid result when nothing is left to pay, or a price review when the price changed.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3644,7 +3683,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the signed-in customer's issued invoices."
       }
     },
     "/api/customer/invoices/{invoiceId}/pdf": {
@@ -3743,7 +3783,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Downloads an issued invoice as a PDF."
       }
     },
     "/api/customer/invoices/{invoiceId}/corrective-document/pdf": {
@@ -3842,7 +3883,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Downloads the credit note of a cancelled invoice as a PDF."
       }
     },
     "/api/customer/companies/{companyId}": {
@@ -3948,7 +3990,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Looks up a Czech company's billing details in the public business registry (ARES) by its company ID."
       }
     },
     "/api/customer/passes/catalog": {
@@ -4028,7 +4071,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the passes the signed-in customer can buy."
       }
     },
     "/api/customer/passes": {
@@ -4117,7 +4161,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the signed-in customer's passes."
       }
     },
     "/api/customer/passes/options": {
@@ -4240,7 +4285,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns which of the signed-in customer's passes can pay for a booking on a date."
       }
     },
     "/api/customer/passes/{passId}/access": {
@@ -4336,7 +4382,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns an Unlimited pass's access state; an available pass includes its door code and, when assigned, its desk."
       }
     },
     "/api/customer/passes/reservation-funding": {
@@ -4440,7 +4487,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns which of the given reservations were paid with Entry pack entries."
       }
     },
     "/api/customer/passes/{passId}/invitation": {
@@ -4537,7 +4585,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Queues the invitation email for a pass given to someone else again, or reports that it can't be sent."
       }
     },
     "/api/customer/passes/unlimited/start-dates": {
@@ -4641,7 +4690,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the dates an Unlimited pass can start on."
       }
     },
     "/api/customer/passes/purchases": {
@@ -4729,6 +4779,7 @@
             }
           }
         },
+        "description": "Starts a pass purchase for the signed-in customer and returns its order.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4849,7 +4900,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns the status of a pass purchase order."
       }
     },
     "/api/customer/passes/purchases/{orderId}/payment": {
@@ -4953,6 +5005,7 @@
             }
           }
         },
+        "description": "Submits a pass purchase. Returns a hosted payment redirect, a paid or pending result, or changed pricing or terms to review before submitting again.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5059,6 +5112,7 @@
             }
           }
         },
+        "description": "Recalculates an unpaid pass purchase's quote with the submitted discount code; omitting the code removes it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5137,7 +5191,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the bookable Team Table products in the requested language."
       }
     },
     "/api/customer/booking/team-table/availability": {
@@ -5260,7 +5315,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the dates on which Team Table has no free time for a seat count."
       }
     },
     "/api/customer/booking/team-table/slots": {
@@ -5375,7 +5431,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Lists the free Team Table time slots on a date for a seat count."
       }
     },
     "/api/customer/booking/team-table/quote": {
@@ -5516,7 +5573,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Prices a Team Table selection without holding it."
       }
     },
     "/api/customer/booking/team-table/checkouts": {
@@ -5644,6 +5702,7 @@
             }
           }
         },
+        "description": "Holds a Team Table selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5732,7 +5791,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns a Team Table reservation's status."
       }
     },
     "/api/customer/reservations/{orderId}/invitations": {
@@ -5831,6 +5891,7 @@
             }
           }
         },
+        "description": "Invites people by email to a Team Table reservation.",
         "requestBody": {
           "content": {
             "application/json": {

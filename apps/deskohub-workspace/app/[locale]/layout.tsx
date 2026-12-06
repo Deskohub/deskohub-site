@@ -107,6 +107,10 @@ export default async function LocaleLayout({
     >
       <head>
         <TemporalLoader />
+        {/* Points agents and developers from every page, the home page
+            included, to llms.txt: the site's pages and its MCP server, with
+            its sign-in and tools. */}
+        <link rel="service-doc" href="/llms.txt" />
       </head>
       <body>
         <RouteLocaleProvider locale={locale}>{children}</RouteLocaleProvider>

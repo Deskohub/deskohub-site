@@ -4,6 +4,7 @@ import {
   HttpApiEndpoint,
   HttpApiGroup,
   HttpApiSchema,
+  OpenApi,
 } from "effect/http-api";
 import { CustomerAccountLinkRequired, Money } from "./customer-account-api";
 import {
@@ -157,7 +158,10 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
     query: Schema.Struct({ locale: CustomerLocale }),
     success: CustomerTeamTableOfferings,
     error: CustomerServiceUnavailable.schema,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the bookable Team Table products in the requested language."
+  ),
   HttpApiEndpoint.get("getAvailability", "/booking/team-table/availability", {
     query: Schema.Struct({
       seats: seatsFromQuery,
@@ -167,13 +171,19 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
     headers: replacementHeaders,
     success: CustomerTeamTableCalendar,
     error: bookingErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the dates on which Team Table has no free time for a seat count."
+  ),
   HttpApiEndpoint.get("getSlots", "/booking/team-table/slots", {
     query: Schema.Struct({ date: CustomerPlainDate, seats: seatsFromQuery }),
     headers: replacementHeaders,
     success: CustomerTeamTableSlots,
     error: bookingErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the free Team Table time slots on a date for a seat count."
+  ),
   HttpApiEndpoint.get("getQuote", "/booking/team-table/quote", {
     query: Schema.Struct({
       ...Struct.omit(CustomerTeamTableSelection.fields, ["family"]),
@@ -182,7 +192,10 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
     }),
     success: CustomerTeamTableQuote,
     error: [...bookingErrors, CustomerSelectionUnavailable.schema],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Prices a Team Table selection without holding it."
+  ),
   HttpApiEndpoint.post("createCheckout", "/booking/team-table/checkouts", {
     payload: CreateCustomerTeamTableCheckout,
     headers: RememberedReferralHeaders,
@@ -194,12 +207,20 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
       CustomerQuoteExpired.schema,
       CustomerAccountLinkRequired.schema,
     ],
-  }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
+  })
+    .annotate(
+      OpenApi.Description,
+      "Holds a Team Table selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead."
+    )
+    .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
   HttpApiEndpoint.get("getStatus", "/reservations/:orderId/team-table/status", {
     params: orderParams,
     success: CustomerTeamTableStatus,
     error: orderErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns a Team Table reservation's status."
+  ),
   HttpApiEndpoint.post("addInvitees", "/reservations/:orderId/invitations", {
     params: orderParams,
     payload: Schema.Struct({
@@ -210,5 +231,10 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
     }),
     success: Schema.Struct({ added: Schema.Int }),
     error: [...orderErrors, CustomerTeamTableInvitationRejected.schema],
-  }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+  })
+    .annotate(
+      OpenApi.Description,
+      "Invites people by email to a Team Table reservation."
+    )
+    .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
 );
