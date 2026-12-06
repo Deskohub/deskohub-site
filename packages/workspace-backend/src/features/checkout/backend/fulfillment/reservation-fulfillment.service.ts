@@ -145,6 +145,7 @@ type FulfillmentCompletion<TransitionError> =
   | {
       readonly kind: "transition";
       readonly fulfilledAt: Temporal.Instant;
+      readonly recordAnalytics: boolean;
       readonly transition: (
         fulfilledAt: Temporal.Instant
       ) => Effect.Effect<FulfilledOrder | null, TransitionError>;
@@ -358,10 +359,12 @@ export class ReservationFulfillment extends Context.Service<
           return "unchanged";
         }
 
-        yield* checkoutAnalytics.reservationFulfilled({
-          reservation: fulfilled,
-          timestamp: completion.fulfilledAt,
-        });
+        if (completion.recordAnalytics) {
+          yield* checkoutAnalytics.reservationFulfilled({
+            reservation: fulfilled,
+            timestamp: completion.fulfilledAt,
+          });
+        }
         yield* issueInvoice(fulfilled);
         return "completed";
       });
@@ -789,6 +792,8 @@ export class ReservationFulfillment extends Context.Service<
             {
               kind: "transition",
               fulfilledAt: Temporal.Now.instant(),
+              recordAnalytics:
+                !claimed.accessDeliveryRefreshAt || !claimed.fulfilledAt,
               // The ledger fails when the fence moved nothing, so success
               // means this run moved the claimed order to fulfilled.
               transition: (fulfilledAt) =>
@@ -931,6 +936,9 @@ export class ReservationFulfillment extends Context.Service<
             : {
                 kind: "transition",
                 fulfilledAt: report.occurredAt,
+                recordAnalytics:
+                  !reservation.accessDeliveryRefreshAt ||
+                  !reservation.fulfilledAt,
                 transition: (fulfilledAt) =>
                   ledger
                     .markCustomerEmailDeliveryFulfilled({

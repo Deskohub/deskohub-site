@@ -1004,6 +1004,31 @@ describe("ReservationFulfillment.run trace", () => {
     `);
   });
 
+  test("delivers refreshed access without counting an already fulfilled booking again", async () => {
+    const { exit, trace } = await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+            accessDeliveryRefreshAt: Temporal.Instant.from(
+              "2026-11-27T19:31:00Z"
+            ),
+          }),
+        },
+      })
+    );
+    expect(exit._tag).toBe("Success");
+    expect(trace.some((event) => event.includes("ledger.markFulfilled"))).toBe(
+      true
+    );
+    expect(
+      trace.some((event) =>
+        event.includes("checkoutAnalytics.reservationFulfilled")
+      )
+    ).toBe(false);
+  });
+
   test("completes a production fulfillment accepted by the console provider", async () => {
     const { exit, trace } = await runFulfillment(
       deliveringCollaborators({
@@ -1274,6 +1299,29 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
         "Warn Resend webhook reservation tag did not match the active delivery (workspaceReservationId=other-reservation-id) {} in reservationFulfillment.recordDelivery",
       ]
     `);
+  });
+
+  test("settles a refreshed delivery receipt without counting an already fulfilled booking again", async () => {
+    const refreshed = {
+      ...awaitingOrder,
+      fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+      accessDeliveryRefreshAt: Temporal.Instant.from("2026-11-27T19:31:00Z"),
+    };
+    const { exit, trace } = await recordDelivery({
+      findByActiveCustomerEmailDeliveryId: succeed(refreshed),
+      markCustomerEmailDeliveryFulfilled: succeed(refreshed),
+    });
+    expect(outcomeOf(exit)).toBe("applied");
+    expect(
+      trace.some((event) =>
+        event.includes("ledger.markCustomerEmailDeliveryFulfilled")
+      )
+    ).toBe(true);
+    expect(
+      trace.some((event) =>
+        event.includes("checkoutAnalytics.reservationFulfilled")
+      )
+    ).toBe(false);
   });
 
   test("retries the invoice of an already fulfilled reservation on a delivered report", async () => {
