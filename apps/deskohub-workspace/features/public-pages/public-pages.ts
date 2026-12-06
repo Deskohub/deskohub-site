@@ -18,6 +18,7 @@ export const publicPagePathnames = [
   "/contact",
   "/faq",
   "/ai-assistants",
+  "/developers",
   "/android",
   "/pricing",
   "/meeting-room",

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +23,7 @@ const fixturePath = fileURLToPath(
 );
 const workspaceRoot = resolve(import.meta.dir, "..");
 
-// Every registry page in both locales, rendered the way the production
+// Every registry page in every locale, rendered the way the production
 // sitemap renders it, including the hreflang alternates.
 const canonicalPages = publicPages.flatMap(({ pathname }) =>
   locales.map((locale) => {
@@ -49,6 +55,8 @@ const submit = async ({
 }) => {
   recordDirectory = mkdtempSync(join(tmpdir(), "indexnow-"));
   const recordFile = join(recordDirectory, "requests.jsonl");
+  const sitemapFile = join(recordDirectory, "sitemap.xml");
+  writeFileSync(sitemapFile, sitemap);
   const result = await runCommand(
     [process.execPath, "--preload", fixturePath, scriptPath],
     {
@@ -56,7 +64,7 @@ const submit = async ({
       env: {
         ...process.env,
         INDEXNOW_FIXTURE_RECORD: recordFile,
-        INDEXNOW_FIXTURE_SITEMAP: sitemap,
+        INDEXNOW_FIXTURE_SITEMAP_FILE: sitemapFile,
         INDEXNOW_FIXTURE_SITEMAP_STATUS: sitemapStatus,
         INDEXNOW_FIXTURE_STATUS: indexNowStatus,
       },
@@ -73,7 +81,7 @@ const submit = async ({
 };
 
 describe("submit-indexnow", () => {
-  test("submits the canonical sitemap pages of both locales with the served key", async () => {
+  test("submits the canonical sitemap pages of every locale with the served key", async () => {
     const result = await submit({ indexNowStatus: "200" });
 
     expect(result.exitCode).toBe(0);

@@ -4,6 +4,7 @@ import { aiAssistantsPageMarkdown } from "@/features/ai-assistants/ai-assistants
 import { contactPageMarkdown } from "@/features/contact/contact-page-markdown";
 import { coworkReservationPageMarkdown } from "@/features/cowork/cowork-reservation-page-markdown";
 import { coworkingPageMarkdown } from "@/features/cowork/coworking-page-markdown";
+import { developersPageMarkdown } from "@/features/developers/developers-page-markdown";
 import { faqPageMarkdown } from "@/features/faq/faq-page-markdown";
 import { galleryPageMarkdown } from "@/features/gallery/gallery-page-markdown";
 import type { Locale } from "@/features/i18n";
@@ -98,6 +99,7 @@ export const publicPageMarkdown = {
   "/contact": { topic: "contact", render: contactPageMarkdown },
   "/faq": { topic: "offer", render: faqPageMarkdown },
   "/ai-assistants": { topic: "booking", render: aiAssistantsPageMarkdown },
+  "/developers": { topic: "booking", render: developersPageMarkdown },
   "/android": { topic: "booking", render: androidDownloadPageMarkdown },
   "/pricing": { topic: "prices", render: pricingPageMarkdown },
   "/meeting-room": { topic: "offer", render: meetingRoomPageMarkdown },

@@ -18,11 +18,12 @@ export type PublicPageReleaseGate =
 
 export interface PublicPageDefinition {
   /**
-   * The page's own title, without the site name that the document title
-   * appends: its metadata, its llms.txt link, and a reservation page's h1 and
+   * The page's title for metadata, its llms.txt link, and a reservation page's h1 and
    * Markdown heading. Other pages keep their content heading.
    */
   readonly title: LocalizedCopy;
+  /** The title already includes the site name. */
+  readonly absoluteTitle?: true;
   readonly description?: LocalizedCopy;
   /**
    * The ISO day the page's content last changed, which the sitemap publishes
@@ -91,6 +92,12 @@ export const publicPageDefinitions: Readonly<
     title: m.aiAssistantsMetadataTitle,
     description: m.aiAssistantsMetadataDescription,
     contentDate: "2026-10-22",
+  },
+  "/developers": {
+    title: m.developersTitle,
+    description: m.developersMetadataDescription,
+    contentDate: "2026-12-06",
+    absoluteTitle: true,
   },
   "/android": {
     title: m.androidPageMetadataTitle,

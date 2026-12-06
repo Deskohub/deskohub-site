@@ -180,6 +180,20 @@ beforeEach(() => {
 });
 
 describe("renderPublicPageMarkdown", () => {
+  test("serves the localized developer guide without loading inventory", async () => {
+    const markdown = await renderPublicPageMarkdown(
+      "cs-CZ",
+      "/developers",
+      releases()
+    );
+
+    expect(markdown).toStartWith("# Deskohub Workspace API, MCP a CLI dhw");
+    expect(markdown).toContain(
+      "[Návod k nastavení ChatGPT a Claude](https://workspace.deskohub.cz/ai-assistants)"
+    );
+    expect(inventoryReads).toBe(0);
+  });
+
   test("uses the request's pass decision in the shared pricing render", async () => {
     const closed = await renderPublicPageMarkdown(
       "en-US",

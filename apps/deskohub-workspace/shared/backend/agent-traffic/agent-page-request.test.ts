@@ -4,6 +4,7 @@ import { agentPageRoute } from "./agent-page-request";
 test.each([
   ["/en-US", "/"],
   ["/cs-CZ/", "/"],
+  ["/cs-CZ/developers", "/developers"],
   ["/en-US/reservation/cowork", "/reservation/cowork"],
   ["/cs-CZ/reservation/table", "/reservation/table"],
   ["/en-US/passes/unlimited", "/passes/unlimited"],
