@@ -36,28 +36,40 @@ test.each(locales)("shows the developer interfaces in %s", (locale) => {
   ).toBe(`/${locale}/ai-assistants`);
 });
 
-test("copies the displayed MCP endpoint and announces confirmation", async () => {
-  const writeText = mock(async (_url: string) => {});
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText },
-  });
+test.each([
+  {
+    outcome: "success",
+    failure: false,
+    message: m.agentBookingMcpServerUrlCopied,
+  },
+  { outcome: "failure", failure: true, message: m.agentBookingCopyFailed },
+])(
+  "announces clipboard $outcome in a status region",
+  async ({ failure, message }) => {
+    const writeText = mock(async (_url: string) => {
+      if (failure) throw new Error("Clipboard permission denied");
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
 
-  const locale = "en-US";
-  const page = render(<DevelopersPage locale={locale} />);
-  const toast = page.container.querySelector("[data-toast]");
-  expect(toast?.textContent).toBe("");
+    const locale = "en-US";
+    const page = render(<DevelopersPage locale={locale} />);
+    const statuses = page.getAllByRole("status");
+    expect(statuses.every((status) => status.textContent === "")).toBe(true);
 
-  fireEvent.click(
-    page.getByRole("button", {
-      name: m.agentBookingCopyMcpServerUrl({}, { locale }),
-    })
-  );
-
-  expect(writeText).toHaveBeenCalledWith(customerMcpServerUrl);
-  await waitFor(() => {
-    expect(toast?.textContent).toBe(
-      m.agentBookingMcpServerUrlCopied({}, { locale })
+    fireEvent.click(
+      page.getByRole("button", {
+        name: m.agentBookingCopyMcpServerUrl({}, { locale }),
+      })
     );
-  });
-});
+
+    expect(writeText).toHaveBeenCalledWith(customerMcpServerUrl);
+    await waitFor(() => {
+      expect(statuses.map((status) => status.textContent)).toContain(
+        message({}, { locale })
+      );
+    });
+  }
+);
