@@ -5,6 +5,10 @@ import {
   customerAgentDiscoveryPaths,
   customerMcpServerPath,
 } from "@/features/account/customer-agent-routes";
+import {
+  apiCatalogPath,
+  openApiDocumentPath,
+} from "@/features/customer-api/api-catalog";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import type { PublicPagePathname } from "@/features/public-pages/public-pages";
 import {
@@ -38,6 +42,7 @@ export const agentInterfacesHeading = "AI agents";
 export const agentInterfacesSubheadings = {
   whenToUse: "When to use",
   mcpServer: "MCP server",
+  httpApi: "HTTP API",
   publicTools: "Public tools",
   signedInTools: "Signed-in tools",
   siteTools: "WebMCP site tools",
@@ -220,6 +225,19 @@ export const agentInterfacesMarkdown = (
       ].join("\n"),
       "sh"
     ),
+    markdownHeading(3, agentInterfacesSubheadings.httpApi),
+    markdownList([
+      markdownListItem(
+        "Customer HTTP API: ",
+        markdownLink(
+          getWorkspaceCanonicalUrl(openApiDocumentPath),
+          "OpenAPI document"
+        ),
+        "; the ",
+        markdownLink(getWorkspaceCanonicalUrl(apiCatalogPath), "API catalog"),
+        " (RFC 9727) lists every API."
+      ),
+    ]),
     ...toolSection(
       agentInterfacesSubheadings.publicTools,
       "Any agent may call these, without signing in.",

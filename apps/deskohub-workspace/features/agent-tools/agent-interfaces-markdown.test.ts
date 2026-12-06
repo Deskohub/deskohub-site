@@ -142,7 +142,9 @@ describe("agentInterfacesMarkdown", () => {
   test("links the MCP server and its OAuth discovery on the site origin", () => {
     const urls = markdownLinkUrls(render()).map((url) => new URL(url));
 
-    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.map((url) => url.pathname)).toEqual(
+      expect.arrayContaining(["/openapi.json", "/.well-known/api-catalog"])
+    );
     for (const url of urls) {
       expect(url.origin).toBe(workspaceSiteOrigin);
       expect(routeFileExists(url.pathname)).toBe(true);
