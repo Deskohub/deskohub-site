@@ -287,7 +287,7 @@ export const customerPassPurchaseEndpoints = [
   })
     .annotate(
       OpenApi.Description,
-      "Submits a pass purchase for payment and returns where to pay."
+      "Submits a pass purchase. Returns a hosted payment redirect, a paid or pending result, or changed pricing or terms to review before submitting again."
     )
     .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
   HttpApiEndpoint.patch(
@@ -302,7 +302,7 @@ export const customerPassPurchaseEndpoints = [
   )
     .annotate(
       OpenApi.Description,
-      "Accepts a changed price on a pass purchase before payment."
+      "Recalculates an unpaid pass purchase's quote with the submitted discount code; omitting the code removes it."
     )
     .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
 ] as const;

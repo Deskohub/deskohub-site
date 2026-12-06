@@ -222,7 +222,7 @@ export const customerPassReadEndpoints = [
     error: [...readErrors, CustomerPassNotFound.schema],
   }).annotate(
     OpenApi.Description,
-    "Returns the door code and desk of an Unlimited pass."
+    "Returns an Unlimited pass's access state; an available pass includes its door code and, when assigned, its desk."
   ),
   HttpApiEndpoint.get("getReservationPassFunding", "/reservation-funding", {
     query: {
@@ -237,7 +237,7 @@ export const customerPassReadEndpoints = [
     error: readErrors,
   }).annotate(
     OpenApi.Description,
-    "Returns which passes paid for the given reservations."
+    "Returns which of the given reservations were paid with Entry pack entries."
   ),
   HttpApiEndpoint.post("resendPassInvitation", "/:passId/invitation", {
     params: { passId: CustomerPassId },
@@ -247,6 +247,6 @@ export const customerPassReadEndpoints = [
     error: readErrors,
   }).annotate(
     OpenApi.Description,
-    "Resends the invitation email for a pass given to someone else."
+    "Queues the invitation email for a pass given to someone else again, or reports that it can't be sent."
   ),
 ] as const;

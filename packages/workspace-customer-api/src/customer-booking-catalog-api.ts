@@ -375,7 +375,7 @@ export const customerBookingCatalogEndpoints = [
     ],
   }).annotate(
     OpenApi.Description,
-    "Returns which dates and times are available for a booking selection."
+    "Returns the unavailable dates and the selection constraints for a booking selection."
   ),
   HttpApiEndpoint.get(
     "getMeetingRoomStartTimes",

@@ -173,7 +173,7 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
     error: bookingErrors,
   }).annotate(
     OpenApi.Description,
-    "Returns the dates with free Team Table seats for a seat count."
+    "Lists the dates on which Team Table has no free time for a seat count."
   ),
   HttpApiEndpoint.get("getSlots", "/booking/team-table/slots", {
     query: Schema.Struct({ date: CustomerPlainDate, seats: seatsFromQuery }),
@@ -210,7 +210,7 @@ export const CustomerTeamTableApi = HttpApiGroup.make("teamTable").add(
   })
     .annotate(
       OpenApi.Description,
-      "Holds a Team Table selection for the signed-in customer and returns its checkout."
+      "Holds a Team Table selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead."
     )
     .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
   HttpApiEndpoint.get("getStatus", "/reservations/:orderId/team-table/status", {

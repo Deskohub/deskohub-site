@@ -415,7 +415,7 @@ const createCheckout = HttpApiEndpoint.post("createCheckout", "/checkouts", {
 })
   .annotate(
     OpenApi.Description,
-    "Holds a quoted booking selection for the signed-in customer and returns its checkout."
+    "Holds a quoted booking selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead."
   )
   .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Context, Option, Schema } from "effect";
 import { HttpApi, type HttpApiGroup, OpenApi } from "effect/http-api";
+import { CustomerAuthApi } from "./customer-auth-api";
 import { CustomerBookingSelection } from "./customer-booking-selection";
 import {
   CustomerBookedSelection,
@@ -283,14 +284,30 @@ describe("WorkspaceCustomerApi", () => {
   });
 
   test("describes every operation with a unique operationId", () => {
-    const spec = OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable);
-    const operations = Object.values(spec.paths).flatMap((path) =>
-      (["get", "put", "post", "delete", "patch"] as const).flatMap((method) =>
-        path[method] ? [path[method]] : []
-      )
-    );
+    const isOperation = (
+      value: unknown
+    ): value is OpenApi.OpenAPISpecOperation =>
+      typeof value === "object" && value !== null && "responses" in value;
+    const operations = [
+      OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable),
+      OpenApi.fromApi(CustomerAuthApi),
+    ]
+      .flatMap((spec) => Object.values(spec.paths))
+      .flatMap((path) =>
+        Object.values(path).flatMap((value) =>
+          isOperation(value)
+            ? [value]
+            : typeof value === "object" &&
+                value !== null &&
+                !Array.isArray(value)
+              ? Object.values(value).filter(isOperation)
+              : []
+        )
+      );
     const operationIds = operations.map(({ operationId }) => operationId);
 
+    expect(operations.length).toBeGreaterThan(0);
+    expect(operationIds.filter((id) => !id?.trim())).toEqual([]);
     expect(new Set(operationIds).size).toBe(operationIds.length);
     expect(
       operations

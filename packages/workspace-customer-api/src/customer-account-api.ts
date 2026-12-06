@@ -702,7 +702,7 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
     })
       .annotate(
         OpenApi.Description,
-        "Records the analytics consent the customer chose in the consent banner against the account."
+        "Syncs analytics consent between this device and the account: records the device's choice and returns the account's grant or withdrawal for the device to apply."
       )
       .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )

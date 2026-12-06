@@ -865,7 +865,7 @@
             }
           }
         },
-        "description": "Records the analytics consent the customer chose in the consent banner against the account.",
+        "description": "Syncs analytics consent between this device and the account: records the device's choice and returns the account's grant or withdrawal for the device to apply.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1813,7 +1813,7 @@
             }
           }
         },
-        "description": "Starts a new payment attempt for a reservation whose payment failed.",
+        "description": "Returns a new checkout for a reservation whose payment failed; call submitCheckout with it to pay.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2580,7 +2580,7 @@
             }
           }
         },
-        "description": "Returns which dates and times are available for a booking selection."
+        "description": "Returns the unavailable dates and the selection constraints for a booking selection."
       }
     },
     "/api/customer/booking/availability/meeting-room-start-times": {
@@ -3180,7 +3180,7 @@
             }
           }
         },
-        "description": "Holds a quoted booking selection for the signed-in customer and returns its checkout.",
+        "description": "Holds a quoted booking selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4383,7 +4383,7 @@
             }
           }
         },
-        "description": "Returns the door code and desk of an Unlimited pass."
+        "description": "Returns an Unlimited pass's access state; an available pass includes its door code and, when assigned, its desk."
       }
     },
     "/api/customer/passes/reservation-funding": {
@@ -4488,7 +4488,7 @@
             }
           }
         },
-        "description": "Returns which passes paid for the given reservations."
+        "description": "Returns which of the given reservations were paid with Entry pack entries."
       }
     },
     "/api/customer/passes/{passId}/invitation": {
@@ -4586,7 +4586,7 @@
             }
           }
         },
-        "description": "Resends the invitation email for a pass given to someone else."
+        "description": "Queues the invitation email for a pass given to someone else again, or reports that it can't be sent."
       }
     },
     "/api/customer/passes/unlimited/start-dates": {
@@ -5005,7 +5005,7 @@
             }
           }
         },
-        "description": "Submits a pass purchase for payment and returns where to pay.",
+        "description": "Submits a pass purchase. Returns a hosted payment redirect, a paid or pending result, or changed pricing or terms to review before submitting again.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5112,7 +5112,7 @@
             }
           }
         },
-        "description": "Accepts a changed price on a pass purchase before payment.",
+        "description": "Recalculates an unpaid pass purchase's quote with the submitted discount code; omitting the code removes it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5316,7 +5316,7 @@
             }
           }
         },
-        "description": "Returns the dates with free Team Table seats for a seat count."
+        "description": "Lists the dates on which Team Table has no free time for a seat count."
       }
     },
     "/api/customer/booking/team-table/slots": {
@@ -5702,7 +5702,7 @@
             }
           }
         },
-        "description": "Holds a Team Table selection for the signed-in customer and returns its checkout.",
+        "description": "Holds a Team Table selection for the signed-in customer and returns its checkout; a review account gets payment_disabled with an order ID instead.",
         "requestBody": {
           "content": {
             "application/json": {
