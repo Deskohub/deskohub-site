@@ -1,6 +1,5 @@
 export {
   type CoworkCustomerQuote,
-  type CoworkDiscountCodePriceInput,
   coworkCheckoutPricing,
   quoteCoworkEntryPack,
   quoteCoworkEntryPackForContinue,
