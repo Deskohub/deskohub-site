@@ -612,11 +612,25 @@ describe("post-destroy inventory", () => {
       ),
       listing(
         "^run revisions list",
-        "workspace-api-preview-g-abcdef1234567890\nworkspace-scheduler-preview-seed"
+        "workspace-api-preview-g-abcdef1234567890\nworkspace-tasks-preview-g-fedcba0987654321\nworkspace-scheduler-preview-seed\nworkspace-api-preview-seed-v2"
       ),
       listing("^storage ls -r", emptiedState),
     ];
     expect(inventory(preview).exitCode).toBe(0);
+  });
+
+  test("reports a revision outside the exact preview inventory", () => {
+    const result = inventory([
+      listing(
+        "^run revisions list",
+        "workspace-api-preview-seed-v2\nworkspace-api-preview-seed-v3"
+      ),
+      listing("^storage ls -r", emptiedState),
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(
+      "proof resources remain in run-revisions: workspace-api-preview-seed-v3"
+    );
   });
 
   test("reports a service outside the exact preview inventory", () => {

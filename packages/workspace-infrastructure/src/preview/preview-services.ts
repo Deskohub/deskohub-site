@@ -150,6 +150,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.publicOrigin,
       target.emailApiKeyVersion,
       previewApiMaxInstances,
+      previewContainerResources,
       ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
@@ -170,9 +171,8 @@ export const previewSeedRevision = (
     ? legacyPreviewSeedRevision(role)
     : `${previewServices[role]}-seed-v2`;
 
-// A template change needs a fresh revision while existing worker URLs stay valid.
 export const previewRevision = (role: PreviewRole, target: PreviewTarget) =>
-  `${previewServices[role]}-${previewWorkerTag(target)}-v2`;
+  `${previewServices[role]}-${previewWorkerTag(target)}`;
 
 export const previewWorkerTag = (target: PreviewTarget) =>
   `g-${previewTargetGeneration(target).slice(0, 16)}`;

@@ -369,10 +369,12 @@ test("upgrades an interrupted legacy seed under a fresh revision", () => {
 });
 
 test("retries a legacy target under fresh revisions and keeps the existing seed routes", () => {
+  // The generation produced for b before resource settings entered the hash.
+  const oldWorkerTag = "g-49eb3ca436ec18b9";
   const prior = new Map(
     previewRoles.map((role) => {
       const service = readback(role, b);
-      const oldRevision = `${previewServices[role]}-${previewWorkerTag(b)}`;
+      const oldRevision = `${previewServices[role]}-${oldWorkerTag}`;
       const seedRevision =
         role === "api"
           ? legacyPreviewSeedRevision(role)
@@ -389,6 +391,7 @@ test("retries a legacy target under fresh revisions and keeps the existing seed 
           trafficStatuses: service.trafficStatuses?.map((entry) => ({
             ...entry,
             revision: entry.tag ? oldRevision : seedRevision,
+            tag: role !== "api" && entry.tag ? oldWorkerTag : entry.tag,
           })),
         },
       ] as const;
@@ -402,8 +405,9 @@ test("retries a legacy target under fresh revisions and keeps the existing seed 
     const updated = readback(role, target);
     expect(updated.template?.revision).not.toBe(earlier?.template.revision);
     expect(updated.trafficStatuses?.[0]).toEqual(earlier?.trafficStatuses?.[0]);
-    expect(updated.trafficStatuses?.[1]?.tag).toBe(
-      earlier?.trafficStatuses?.[1]?.tag
+    expect(updated.trafficStatuses?.[1]?.tag).toBe(previewTrafficTag(role, b));
+    expect(updated.template?.revision).toMatch(
+      new RegExp(`^${previewServices[role]}-g-[0-9a-f]{16}$`)
     );
     expect(() => verifyPreviewRouting(role, updated, target)).not.toThrow();
   }
