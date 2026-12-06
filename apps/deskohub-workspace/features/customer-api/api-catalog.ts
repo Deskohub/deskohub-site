@@ -1,7 +1,4 @@
-import {
-  customerApiPathPrefix,
-  WorkspaceCustomerApiWithTeamTable,
-} from "@deskohub/workspace-customer-api";
+import { WorkspaceCustomerApiWithTeamTable } from "@deskohub/workspace-customer-api";
 import { OpenApi } from "effect/http-api";
 import { customerMcpServerPath } from "@/features/account/customer-agent-routes";
 import {
@@ -26,29 +23,24 @@ const customerApiOpenApiDocument = () => ({
 });
 
 /**
- * The RFC 9727 API catalog: the customer HTTP API with its OpenAPI
- * description, and the MCP server.
+ * The RFC 9727 API catalog. Each item is something an agent can fetch: the
+ * customer API's OpenAPI document (the API has no index resource of its
+ * own) and the MCP server.
  */
-const apiCatalog = () => {
-  const openApiUrl = getWorkspaceCanonicalUrl(openApiDocumentPath);
-  const customerApiUrl = getWorkspaceCanonicalUrl(customerApiPathPrefix);
-  const mcpServerUrl = getWorkspaceCanonicalUrl(customerMcpServerPath);
-
-  return {
-    linkset: [
-      {
-        anchor: getWorkspaceCanonicalUrl(apiCatalogPath),
-        item: [{ href: customerApiUrl }, { href: mcpServerUrl }],
-      },
-      {
-        anchor: customerApiUrl,
-        "service-desc": [
-          { href: openApiUrl, type: "application/vnd.oai.openapi+json" },
-        ],
-      },
-    ],
-  };
-};
+const apiCatalog = () => ({
+  linkset: [
+    {
+      anchor: getWorkspaceCanonicalUrl(apiCatalogPath),
+      item: [
+        {
+          href: getWorkspaceCanonicalUrl(openApiDocumentPath),
+          type: "application/json",
+        },
+        { href: getWorkspaceCanonicalUrl(customerMcpServerPath) },
+      ],
+    },
+  ],
+});
 
 export const serveOpenApiDocument = () =>
   markUnindexedResponse(Response.json(customerApiOpenApiDocument()));

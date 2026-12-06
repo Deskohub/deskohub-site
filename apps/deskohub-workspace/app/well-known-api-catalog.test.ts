@@ -18,17 +18,11 @@ describe("API catalog", () => {
         {
           anchor: "https://workspace.deskohub.cz/.well-known/api-catalog",
           item: [
-            { href: "https://workspace.deskohub.cz/api/customer" },
-            { href: "https://workspace.deskohub.cz/api/mcp" },
-          ],
-        },
-        {
-          anchor: "https://workspace.deskohub.cz/api/customer",
-          "service-desc": [
             {
               href: "https://workspace.deskohub.cz/openapi.json",
-              type: "application/vnd.oai.openapi+json",
+              type: "application/json",
             },
+            { href: "https://workspace.deskohub.cz/api/mcp" },
           ],
         },
       ],
