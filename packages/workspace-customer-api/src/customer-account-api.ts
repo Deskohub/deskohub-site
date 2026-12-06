@@ -6,6 +6,7 @@ import {
   HttpApiError,
   HttpApiGroup,
   HttpApiSchema,
+  OpenApi,
 } from "effect/http-api";
 import { CustomerLocale } from "./customer-locale";
 import {
@@ -557,7 +558,10 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
       headers: RememberedReferralHeaders,
       success: CustomerAccountState,
       error: CustomerServiceUnavailable.schema,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns the signed-in customer's account state: profile, billing details and what the account still needs before booking."
+    )
   )
   .add(
     HttpApiEndpoint.put("updateProfile", "/profile", {
@@ -567,7 +571,12 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Updates the signed-in customer's profile and billing details."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     /**
@@ -582,7 +591,12 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Saves the signed-in customer's preferred language."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.post("completeProfile", "/profile", {
@@ -593,7 +607,12 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Completes the profile of a newly signed-in customer so the account can book."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.put("uploadAvatar", "/avatar", {
@@ -605,7 +624,10 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Uploads a new profile picture for the signed-in customer."
+    )
   )
   .add(
     HttpApiEndpoint.delete("removeAvatar", "/avatar", {
@@ -615,7 +637,10 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Removes the signed-in customer's profile picture."
+    )
   )
   .add(
     HttpApiEndpoint.get("listPasskeys", "/passkeys", {
@@ -624,13 +649,19 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerFeatureUnavailable.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the signed-in customer's registered passkeys."
+    )
   )
   .add(
     HttpApiEndpoint.get("listAssistantConnections", "/assistant-connections", {
       success: Schema.Array(CustomerAgentConnection),
       error: CustomerServiceUnavailable.schema,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the AI assistants the signed-in customer has connected to the account."
+    )
   )
   .add(
     HttpApiEndpoint.get("getMarketingPreferences", "/marketing-preferences", {
@@ -639,7 +670,10 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns the signed-in customer's marketing email preferences."
+    )
   )
   .add(
     HttpApiEndpoint.put("saveMarketingPreferences", "/marketing-preferences", {
@@ -650,7 +684,12 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Saves the signed-in customer's marketing email preferences."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.post("syncAnalyticsConsent", "/analytics-consent", {
@@ -660,7 +699,12 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Records the analytics consent the customer chose in the consent banner against the account."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.get("getAnalyticsPreference", "/analytics-preference", {
@@ -669,7 +713,10 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns the signed-in customer's saved analytics preference."
+    )
   )
   .add(
     HttpApiEndpoint.put("saveAnalyticsPreference", "/analytics-preference", {
@@ -679,7 +726,12 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Saves the signed-in customer's analytics preference."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.get("getReferrals", "/referrals", {
@@ -689,7 +741,10 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns the signed-in customer's referral code and referral rewards."
+    )
   )
   .add(
     HttpApiEndpoint.post(
@@ -703,6 +758,9 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
           CustomerServiceUnavailable.schema,
         ],
       }
+    ).annotate(
+      OpenApi.Description,
+      "Marks the referral notice shown after sign-up as seen."
     )
   )
   .add(
@@ -716,19 +774,29 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
         CustomerDataExportUnavailable.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotateMerge(
-      responseHeaders(200, {
-        "Content-Disposition": {
-          description:
-            'Serves the archive as an attachment named by the day it was made, as `attachment; filename="deskohub-account-data-<YYYY-MM-DD>.zip"`.',
-        },
-      })
-    )
+    })
+      .annotate(
+        OpenApi.Description,
+        "Returns an archive of the signed-in customer's personal data, assembled for this request only."
+      )
+      .annotateMerge(
+        responseHeaders(200, {
+          "Content-Disposition": {
+            description:
+              'Serves the archive as an attachment named by the day it was made, as `attachment; filename="deskohub-account-data-<YYYY-MM-DD>.zip"`.',
+          },
+        })
+      )
   )
   .add(
     HttpApiEndpoint.post("requestDeletion", "/deletion", {
       payload: RequestCustomerAccountDeletion,
       success: CustomerAccountDeletionResult,
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Requests deletion of the signed-in customer's account."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .prefix("/account");

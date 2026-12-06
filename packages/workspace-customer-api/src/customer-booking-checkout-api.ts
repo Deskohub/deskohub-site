@@ -1,5 +1,10 @@
 import { Schema } from "effect";
-import { HttpApi, HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiSchema,
+  OpenApi,
+} from "effect/http-api";
 import { CustomerAccountLinkRequired } from "./customer-account-api";
 import {
   CustomerBookingDateOutOfRange,
@@ -407,7 +412,12 @@ const createCheckout = HttpApiEndpoint.post("createCheckout", "/checkouts", {
     CustomerAccountLinkRequired.schema,
     CustomerServiceUnavailable.schema,
   ],
-}).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
+})
+  .annotate(
+    OpenApi.Description,
+    "Holds a quoted booking selection for the signed-in customer and returns its checkout."
+  )
+  .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
 
 /** Applies a discount or referral code to a held checkout. */
 const applyCheckoutDiscountCode = HttpApiEndpoint.post(
@@ -419,7 +429,9 @@ const applyCheckoutDiscountCode = HttpApiEndpoint.post(
     success: CustomerCheckoutDiscountCodeResult,
     error: [CustomerDiscountCodeRejected.schema, ...checkoutStepErrors],
   }
-).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
+)
+  .annotate(OpenApi.Description, "Applies a discount code to a checkout.")
+  .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
 
 /**
  * Removes the entered discount code from a held checkout. When the code was
@@ -435,7 +447,9 @@ const clearCheckoutDiscountCode = HttpApiEndpoint.post(
     success: CustomerCheckout,
     error: [...checkoutStepErrors],
   }
-).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
+)
+  .annotate(OpenApi.Description, "Removes the discount code from a checkout.")
+  .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
 
 /**
  * Accepts the changed price a `price_review` checkout shows. It doesn't
@@ -449,7 +463,12 @@ const acceptCheckoutPriceChange = HttpApiEndpoint.post(
     success: CustomerCheckout,
     error: [...checkoutStepErrors],
   }
-).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
+)
+  .annotate(
+    OpenApi.Description,
+    "Accepts a changed price on a checkout so it can be submitted."
+  )
+  .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
 
 /**
  * Submits a checkout for payment, after checking its consents and the
@@ -469,7 +488,12 @@ const submitCheckout = HttpApiEndpoint.post(
       ...checkoutStepErrors,
     ],
   }
-).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
+)
+  .annotate(
+    OpenApi.Description,
+    "Submits a checkout and returns the payment page URL, a paid result when nothing is left to pay, or a price review when the price changed."
+  )
+  .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions);
 
 /** The booking group's checkout endpoints, in the order a booking calls them. */
 export const customerBookingCheckoutEndpoints = [

@@ -1,5 +1,10 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+import {
+  HttpApiEndpoint,
+  HttpApiGroup,
+  HttpApiSchema,
+  OpenApi,
+} from "effect/http-api";
 import { CustomerAccountLinkRequired } from "./customer-account-api";
 import { CustomerServiceUnavailable } from "./customer-session";
 
@@ -75,6 +80,9 @@ export const CustomerCompaniesApi = HttpApiGroup.make("companies")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Looks up a Czech company's billing details in the public business registry (ARES) by its company ID."
+    )
   )
   .prefix("/companies");

@@ -282,6 +282,23 @@ describe("WorkspaceCustomerApi", () => {
     );
   });
 
+  test("describes every operation with a unique operationId", () => {
+    const spec = OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable);
+    const operations = Object.values(spec.paths).flatMap((path) =>
+      (["get", "put", "post", "delete", "patch"] as const).flatMap((method) =>
+        path[method] ? [path[method]] : []
+      )
+    );
+    const operationIds = operations.map(({ operationId }) => operationId);
+
+    expect(new Set(operationIds).size).toBe(operationIds.length);
+    expect(
+      operations
+        .filter(({ description }) => !description?.trim())
+        .map(({ operationId }) => operationId)
+    ).toEqual([]);
+  });
+
   test("keeps its recorded OpenAPI document", async () => {
     const current = OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable);
     if (process.env.UPDATE_OPENAPI === "1") {

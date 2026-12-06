@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
+import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api";
 import { CustomerAccountLinkRequired, Money } from "./customer-account-api";
 import {
   CustomerBookableCoworkTier,
@@ -194,12 +194,15 @@ export const customerPassReadEndpoints = [
   HttpApiEndpoint.get("listPassOffers", "/catalog", {
     success: CustomerPassCatalog,
     error: readErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the passes the signed-in customer can buy."
+  ),
   HttpApiEndpoint.get("listPasses", "/", {
     query: { locale: Schema.optionalKey(CustomerLocale) },
     success: CustomerPassList,
     error: readErrors,
-  }),
+  }).annotate(OpenApi.Description, "Lists the signed-in customer's passes."),
   HttpApiEndpoint.get("getPassBookingOptions", "/options", {
     query: {
       date: CustomerPlainDate,
@@ -209,12 +212,18 @@ export const customerPassReadEndpoints = [
     },
     success: CustomerPassBookingOptions,
     error: [...readErrors, CustomerBookingSelectionInvalid.schema],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns which of the signed-in customer's passes can pay for a booking on a date."
+  ),
   HttpApiEndpoint.get("getUnlimitedAccess", "/:passId/access", {
     params: { passId: CustomerPassId },
     success: CustomerUnlimitedAccess,
     error: [...readErrors, CustomerPassNotFound.schema],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns the door code and desk of an Unlimited pass."
+  ),
   HttpApiEndpoint.get("getReservationPassFunding", "/reservation-funding", {
     query: {
       orderIds: Schema.Array(CustomerReservationOrderId).check(
@@ -226,12 +235,18 @@ export const customerPassReadEndpoints = [
       entryPackOrderIds: Schema.Array(CustomerReservationOrderId),
     }),
     error: readErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns which passes paid for the given reservations."
+  ),
   HttpApiEndpoint.post("resendPassInvitation", "/:passId/invitation", {
     params: { passId: CustomerPassId },
     success: Schema.Struct({
       status: Schema.Literals(["queued", "unavailable"]),
     }),
     error: readErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Resends the invitation email for a pass given to someone else."
+  ),
 ] as const;

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint } from "effect/http-api";
+import { HttpApiEndpoint, OpenApi } from "effect/http-api";
 import { Money } from "./customer-account-api";
 import {
   CustomerBookableCoworkTier,
@@ -361,7 +361,10 @@ export const customerBookingCatalogEndpoints = [
     query: LocaleQuery,
     success: CustomerBookingOfferings,
     error: CustomerServiceUnavailable.schema,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the bookable products with their options and prices in the requested language."
+  ),
   HttpApiEndpoint.get("getAvailability", "/availability", {
     query: CustomerAvailabilityQuery,
     headers: AvailabilityReplacementHeaders,
@@ -370,7 +373,10 @@ export const customerBookingCatalogEndpoints = [
       CustomerBookingSelectionInvalid.schema,
       CustomerServiceUnavailable.schema,
     ],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns which dates and times are available for a booking selection."
+  ),
   HttpApiEndpoint.get(
     "getMeetingRoomStartTimes",
     "/availability/meeting-room-start-times",
@@ -386,6 +392,9 @@ export const customerBookingCatalogEndpoints = [
         CustomerServiceUnavailable.schema,
       ],
     }
+  ).annotate(
+    OpenApi.Description,
+    "Lists the meeting room's free start times on a date for a duration."
   ),
   HttpApiEndpoint.get(
     "getMeetingRoomUnavailableDates",
@@ -403,6 +412,9 @@ export const customerBookingCatalogEndpoints = [
         CustomerServiceUnavailable.schema,
       ],
     }
+  ).annotate(
+    OpenApi.Description,
+    "Lists the dates on which the meeting room has no free time."
   ),
   HttpApiEndpoint.get("getQuote", "/quote", {
     query: Schema.Struct({
@@ -422,9 +434,15 @@ export const customerBookingCatalogEndpoints = [
       CustomerSelectionUnavailable.schema,
       CustomerServiceUnavailable.schema,
     ],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Prices a booking selection without holding it."
+  ),
   HttpApiEndpoint.get("listLegalDocuments", "/legal-documents", {
     query: LocaleQuery,
     success: CustomerLegalDocuments,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the legal documents a customer accepts when paying, at their current versions."
+  ),
 ] as const;

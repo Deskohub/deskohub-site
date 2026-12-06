@@ -4,6 +4,7 @@ import {
   HttpApiEndpoint,
   HttpApiGroup,
   HttpApiSchema,
+  OpenApi,
 } from "effect/http-api";
 import {
   CustomerAccountLinkRequired,
@@ -792,7 +793,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the signed-in customer's current and past reservations."
+    )
   )
   .add(
     HttpApiEndpoint.get("listInvitedReservations", "/invitations", {
@@ -800,12 +804,18 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
       query: Schema.Struct({ locale: Schema.optionalKey(CustomerLocale) }),
       success: CustomerInvitedReservations,
       error: [CustomerServiceUnavailable.schema],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the reservations the signed-in customer was invited to by email."
+    )
   )
   .add(
     HttpApiEndpoint.get("getEstablishment", "/establishment", {
       success: CustomerEstablishment,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns where the booked space is: its address, position and map links."
+    )
   )
   .add(
     HttpApiEndpoint.get("getReservationStatus", "/:orderId/status", {
@@ -815,7 +825,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerReservationNotFound.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns a reservation's current payment and booking status, refreshing the order first."
+    )
   )
   .add(
     HttpApiEndpoint.post("reopenPaymentPage", "/:orderId/payment-page", {
@@ -827,7 +840,12 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerPaymentPageClosed.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Returns the payment page of a reservation that is not paid yet."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     /**
@@ -846,7 +864,12 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerPaymentRetryRefused.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Starts a new payment attempt for a reservation whose payment failed."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     /**
@@ -865,7 +888,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns whether the customer may withdraw from a reservation and what would be refunded."
+    )
   )
   .add(
     /**
@@ -886,7 +912,12 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Withdraws from a reservation under the consumer withdrawal right."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.get("getReservationAccess", "/:orderId/access", {
@@ -897,7 +928,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccessCodeUnavailable.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns a reservation's door code and access window."
+    )
   )
   .add(
     /**
@@ -916,6 +950,9 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
           CustomerServiceUnavailable.schema,
         ],
       }
+    ).annotate(
+      OpenApi.Description,
+      "Resends a reservation invitation email to one invitee."
     )
   )
   .add(
@@ -927,13 +964,18 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerInvoiceNotIssued.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotateMerge(
-      responseHeaders(200, {
-        "Content-Disposition": {
-          description:
-            'Serves the PDF as an attachment named by the invoice number, as `attachment; filename="<invoice number>.pdf"`.',
-        },
-      })
-    )
+    })
+      .annotate(
+        OpenApi.Description,
+        "Downloads a reservation's invoice as a PDF."
+      )
+      .annotateMerge(
+        responseHeaders(200, {
+          "Content-Disposition": {
+            description:
+              'Serves the PDF as an attachment named by the invoice number, as `attachment; filename="<invoice number>.pdf"`.',
+          },
+        })
+      )
   )
   .prefix("/reservations");
