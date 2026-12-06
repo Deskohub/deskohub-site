@@ -21,6 +21,10 @@ type ReservationAccessAdministrationMutation =
       readonly reservationId: WorkspaceReservationId;
     }
   | {
+      readonly kind: "reissue";
+      readonly reservationId: WorkspaceReservationId;
+    }
+  | {
       readonly kind: "confirm-provider-credential-removed";
       readonly providerCredentialRemoved: true;
       readonly reservationId: WorkspaceReservationId;
@@ -113,6 +117,14 @@ export class ReservationAccessAdministration extends Context.Service<
               });
             }
 
+            if (mutation.kind === "reissue") {
+              if (grant.state !== "issued") {
+                return yield* invalidState(
+                  "Only issued access can be refreshed."
+                );
+              }
+              return yield* recover(mutation.reservationId);
+            }
             if (grant.state === "issued") return grant;
 
             yield* Match.value(mutation).pipe(

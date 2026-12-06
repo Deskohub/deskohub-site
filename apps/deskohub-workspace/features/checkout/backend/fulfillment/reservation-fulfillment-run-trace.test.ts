@@ -855,6 +855,27 @@ describe("ReservationFulfillment.run trace", () => {
     `);
   });
 
+  test("uses a fresh customer delivery key for previously fulfilled access without a recorded delivery ID", async () => {
+    const fulfilledAt = Temporal.Instant.from("2026-11-24T12:43:47Z");
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(succeed(resendDeliveryId));
+    await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({ ...claimedOrder, fulfilledAt }),
+        },
+        emails: { sendPaidReservationEmails },
+      })
+    );
+    expect(sendPaidReservationEmails).toHaveBeenCalledWith(
+      expect.objectContaining({
+        author: null,
+        customerEmailIdempotencyKey: `workspace-paid-reservation-access-reservation-id-refresh-${fulfilledAt.epochMilliseconds}`,
+      })
+    );
+  });
+
   test("re-sends a recovery delivery in its retained locale without the author and fails when the send fails", async () => {
     const sendPaidReservationEmails = mock<
       typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails

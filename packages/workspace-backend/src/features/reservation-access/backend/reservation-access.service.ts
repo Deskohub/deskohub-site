@@ -525,7 +525,29 @@ export class ReservationAccessService extends Context.Service<
         const reused = yield* reuseIssuedForSameHours(existingGrant, input);
         if (reused) return reused;
 
-        const interval = yield* getReservationAccessInterval(input);
+        const interval = yield* getReservationAccessInterval(input).pipe(
+          Effect.tapError((cause) =>
+            existingGrant?.state === "issued"
+              ? repository.markUncertain({
+                  id: existingGrant.id,
+                  reservationId: input.reservationId,
+                  failureCode: cause.refusal ?? "invalid_replacement_interval",
+                  failedAt: Temporal.Now.instant(),
+                })
+              : Effect.void
+          ),
+          Effect.mapError((cause) =>
+            cause instanceof ReservationAccessIssuanceError
+              ? cause
+              : new ReservationAccessIssuanceError({
+                  reservationId: input.reservationId,
+                  outcome: "uncertain",
+                  message:
+                    "The superseded reservation grant could not be retired.",
+                  cause,
+                })
+          )
+        );
         const grant = yield* repository
           .ensure({
             reservationId: input.reservationId,

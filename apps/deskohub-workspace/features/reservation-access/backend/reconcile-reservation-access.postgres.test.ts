@@ -1,0 +1,200 @@
+import "@/shared/testing/workspace-test-env";
+
+import { afterAll, describe, expect, mock, test } from "bun:test";
+import {
+  DotyposBranchIdSchema,
+  DotyposCloudIdSchema,
+  type DotyposReservation,
+  DotyposService,
+} from "@deskohub/dotypos";
+import {
+  AlgoPinSchema,
+  IgloohomePinIdSchema,
+  IgloohomeRequestError,
+  IgloohomeService,
+} from "@deskohub/igloohome";
+import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
+import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
+import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { ReservationAccessRepository } from "./reservation-access.repository";
+import { ReservationAccessService } from "./reservation-access.service";
+
+const database = await connectWorkspacePostgresTestDatabase();
+const now = Temporal.Instant.from("2099-12-01T10:00:00Z");
+const start = Temporal.Instant.from("2099-12-06T09:10:00Z");
+const end = Temporal.Instant.from("2099-12-06T10:50:00Z");
+
+describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
+  if (!database) return;
+  const ids: WorkspaceReservationId[] = [];
+  afterAll(async () => {
+    await database.pool.query(
+      "delete from reservation_access_grants where workspace_reservation_id = any($1)",
+      [ids]
+    );
+    await database.pool.query(
+      "delete from workspace_reservations where id = any($1)",
+      [ids]
+    );
+  });
+
+  const setup = async () => {
+    const { id, dotyposReservationId } = await Effect.runPromise(
+      workspaceFixtures(database.db).reservation({
+        stage: {
+          reservation: "confirmed",
+          payment: "paid",
+          fulfillment: "fulfilled",
+        },
+      })
+    );
+    ids.push(id);
+    if (!dotyposReservationId) throw new Error("Missing fixture booking");
+    let booking: DotyposReservation = {
+      id: dotyposReservationId,
+      _cloudId: DotyposCloudIdSchema.make("test-cloud"),
+      _branchId: DotyposBranchIdSchema.make("test-branch"),
+      startDate: start.toString(),
+      endDate: end.toString(),
+      status: "CONFIRMED",
+      seats: "1",
+    };
+    let reject = false;
+    const issue = mock(() =>
+      reject
+        ? Effect.fail(
+            new IgloohomeRequestError({
+              operation: "issue_hourly_algopin",
+              outcome: "rejected",
+              message: "fixture rejection",
+            })
+          )
+        : Effect.succeed({
+            pin: AlgoPinSchema.make("246813579"),
+            pinId: IgloohomePinIdSchema.make(crypto.randomUUID()),
+          })
+    );
+    const deliver = mock((_id: WorkspaceReservationId) => Effect.void);
+    const layer = Layer.mergeAll(
+      ReservationAccessService.Default,
+      Layer.mock(ReservationFulfillment, { run: deliver }),
+      Layer.mock(DotyposService, {
+        listReservations: () => Effect.succeed([booking]),
+        getReservationsByIds: () =>
+          Effect.succeed(new Map([[booking.id, booking]])),
+      })
+    ).pipe(
+      Layer.provideMerge(ReservationAccessRepository.WithSecureRandom),
+      Layer.provide(
+        Layer.mock(IgloohomeService, { issueHourlyAlgoPin: issue })
+      ),
+      Layer.provideMerge(database.layer)
+    );
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, Layer.Success<typeof layer>>
+    ) =>
+      Effect.runPromise(
+        TestClock.setTime(now.epochMilliseconds).pipe(
+          Effect.andThen(effect),
+          Effect.provide(TestClock.layer()),
+          Effect.provide(layer)
+        )
+      );
+    await run(
+      Effect.flatMap(ReservationAccessService, (access) =>
+        access.issueForReservation({
+          reservationId: id,
+          reservedFrom: start,
+          reservedUntil: end,
+        })
+      )
+    );
+    return {
+      id,
+      issue,
+      deliver,
+      change: (patch: Partial<DotyposReservation>) => {
+        booking = { ...booking, ...patch };
+      },
+      reject: () => {
+        reject = true;
+      },
+      reconcile: () => run(reconcileReservationAccess(now)),
+      grant: () =>
+        run(
+          Effect.flatMap(ReservationAccessService, (access) =>
+            access.loadGrant(id)
+          )
+        ),
+      deliveryState: async () =>
+        (
+          await database.pool.query<{ fulfillment_state: string }>(
+            "select fulfillment_state from workspace_reservations where id = $1",
+            [id]
+          )
+        ).rows[0]?.fulfillment_state,
+    };
+  };
+
+  test.each([
+    { label: "an earlier date", hours: -24, minutes: 0, issuances: 2 },
+    { label: "a later date", hours: 24, minutes: 0, issuances: 2 },
+    { label: "a same-day time change", hours: 0, minutes: 5, issuances: 1 },
+  ])(
+    "refreshes access after moving to $label",
+    async ({ hours, minutes, issuances }) => {
+      const fixture = await setup();
+      const newStart = start.add({ hours, minutes });
+      const newEnd = end.add({ hours, minutes });
+      fixture.change({
+        startDate: newStart.toString(),
+        endDate: newEnd.toString(),
+      });
+      await fixture.reconcile();
+      expect(await fixture.grant()).toMatchObject({
+        state: "issued",
+        accessStartsAt: newStart,
+        accessEndsAt: newEnd,
+      });
+      expect(await fixture.deliveryState()).toBe("not_started");
+      expect(fixture.deliver).toHaveBeenCalledWith(fixture.id);
+      await fixture.reconcile();
+      expect(fixture.issue).toHaveBeenCalledTimes(issuances);
+    }
+  );
+
+  test("invalidates an issued grant when Dotypos cancels the reservation", async () => {
+    const fixture = await setup();
+    fixture.change({ status: "CANCELLED" });
+    await fixture.reconcile();
+    expect(await fixture.grant()).toMatchObject({
+      state: "uncertain",
+      failureCode: "dotypos_reservation_cancelled",
+    });
+    expect(fixture.issue).toHaveBeenCalledTimes(1);
+    expect(fixture.deliver).not.toHaveBeenCalled();
+  });
+
+  test("leaves a retryable grant and a pending delivery after a provider rejection", async () => {
+    const fixture = await setup();
+    fixture.reject();
+    const newStart = start.subtract({ hours: 24 });
+    const newEnd = end.subtract({ hours: 24 });
+    fixture.change({
+      startDate: newStart.toString(),
+      endDate: newEnd.toString(),
+    });
+    await fixture.reconcile();
+    expect(await fixture.grant()).toMatchObject({
+      state: "failed",
+      accessStartsAt: newStart,
+      accessEndsAt: newEnd,
+    });
+    expect(await fixture.deliveryState()).toBe("not_started");
+    expect(fixture.deliver).not.toHaveBeenCalled();
+  });
+});

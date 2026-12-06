@@ -221,8 +221,7 @@ describe("queue contracts", () => {
 });
 
 describe("schedule contracts", () => {
-  test("match the ten Vercel crons and their UTC schedules exactly", () => {
-    expect(vercel.crons).toHaveLength(10);
+  test("match the Vercel crons and their UTC schedules exactly", () => {
     expect(
       workspaceScheduleContracts.map(({ handlerPath, schedule }) => ({
         path: handlerPath,
@@ -261,6 +260,7 @@ describe("schedule contracts", () => {
         ])
       )
     ).toMatchObject({
+      "workspace-reservation-access": "300s",
       "workspace-reservation-invitees": "60s",
       "workspace-reservation-invitee-notices": "60s",
       "workspace-payment-refunds": "300s",

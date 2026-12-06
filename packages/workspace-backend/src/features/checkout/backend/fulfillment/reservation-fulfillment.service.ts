@@ -738,9 +738,10 @@ export class ReservationFulfillment extends Context.Service<
         // only; a recovery delivery after a bounce re-sends the customer's
         // email alone, so the author never gets a duplicate once the
         // provider's idempotency window has passed.
-        const author = claimed.activeCustomerEmailDeliveryId
-          ? null
-          : yield* describeReservationAuthor(claimed);
+        const author =
+          claimed.activeCustomerEmailDeliveryId || claimed.fulfilledAt
+            ? null
+            : yield* describeReservationAuthor(claimed);
         return yield* reservationEmails
           .sendPaidReservationEmails({
             reservation: reservationForDelivery,
@@ -750,9 +751,11 @@ export class ReservationFulfillment extends Context.Service<
               ? createCustomerEmailRecoveryIdempotencyKey(
                   claimed.activeCustomerEmailDeliveryId
                 )
-              : createCustomerEmailInitialIdempotencyKey(
-                  reservationForDelivery.id
-                ),
+              : claimed.fulfilledAt
+                ? `${createCustomerEmailInitialIdempotencyKey(reservationForDelivery.id)}-refresh-${claimed.fulfilledAt.epochMilliseconds}`
+                : createCustomerEmailInitialIdempotencyKey(
+                    reservationForDelivery.id
+                  ),
           })
           .pipe(
             Effect.catch((cause) =>
