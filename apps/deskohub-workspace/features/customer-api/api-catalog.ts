@@ -20,7 +20,7 @@ const apiCatalogProfile = "https://www.rfc-editor.org/info/rfc9727";
  * The customer API's OpenAPI document, the contract the recorded golden
  * pins, with the site's origin as its server.
  */
-export const customerApiOpenApiDocument = () => ({
+const customerApiOpenApiDocument = () => ({
   ...OpenApi.fromApi(WorkspaceCustomerApiWithTeamTable),
   servers: [{ url: workspaceSiteOrigin }],
 });
@@ -29,7 +29,7 @@ export const customerApiOpenApiDocument = () => ({
  * The RFC 9727 API catalog: the customer HTTP API with its OpenAPI
  * description, and the MCP server.
  */
-export const apiCatalog = () => {
+const apiCatalog = () => {
   const openApiUrl = getWorkspaceCanonicalUrl(openApiDocumentPath);
   const customerApiUrl = getWorkspaceCanonicalUrl(customerApiPathPrefix);
   const mcpServerUrl = getWorkspaceCanonicalUrl(customerMcpServerPath);
