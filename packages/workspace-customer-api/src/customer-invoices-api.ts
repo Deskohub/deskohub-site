@@ -1,5 +1,10 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+import {
+  HttpApiEndpoint,
+  HttpApiGroup,
+  HttpApiSchema,
+  OpenApi,
+} from "effect/http-api";
 import { CustomerAccountLinkRequired } from "./customer-account-api";
 import { CustomerPlainDate } from "./customer-booking-selection";
 import { CustomerLocale } from "./customer-locale";
@@ -133,7 +138,10 @@ export const CustomerInvoicesApi = HttpApiGroup.make("invoices")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the signed-in customer's issued invoices."
+    )
   )
   .add(
     HttpApiEndpoint.get("getInvoicePdf", "/:invoiceId/pdf", {
@@ -144,14 +152,16 @@ export const CustomerInvoicesApi = HttpApiGroup.make("invoices")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotateMerge(
-      responseHeaders(200, {
-        "Content-Disposition": {
-          description:
-            'Serves the PDF as an attachment named by the invoice number, as `attachment; filename="<invoice number>.pdf"`.',
-        },
-      })
-    )
+    })
+      .annotate(OpenApi.Description, "Downloads an issued invoice as a PDF.")
+      .annotateMerge(
+        responseHeaders(200, {
+          "Content-Disposition": {
+            description:
+              'Serves the PDF as an attachment named by the invoice number, as `attachment; filename="<invoice number>.pdf"`.',
+          },
+        })
+      )
   )
   .add(
     HttpApiEndpoint.get(
@@ -166,13 +176,18 @@ export const CustomerInvoicesApi = HttpApiGroup.make("invoices")
           CustomerServiceUnavailable.schema,
         ],
       }
-    ).annotateMerge(
-      responseHeaders(200, {
-        "Content-Disposition": {
-          description:
-            'Serves the PDF as an attachment named by the credit note number, as `attachment; filename="<credit note number>.pdf"`.',
-        },
-      })
     )
+      .annotate(
+        OpenApi.Description,
+        "Downloads the credit note of a cancelled invoice as a PDF."
+      )
+      .annotateMerge(
+        responseHeaders(200, {
+          "Content-Disposition": {
+            description:
+              'Serves the PDF as an attachment named by the credit note number, as `attachment; filename="<credit note number>.pdf"`.',
+          },
+        })
+      )
   )
   .prefix("/invoices");

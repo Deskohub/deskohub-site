@@ -1,5 +1,10 @@
 import { Schema } from "effect";
-import { HttpApi, HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiSchema,
+  OpenApi,
+} from "effect/http-api";
 import { CustomerAccountLinkRequired, Money } from "./customer-account-api";
 import { CustomerLegalDocument } from "./customer-booking-catalog-api";
 import {
@@ -251,24 +256,40 @@ export const customerPassPurchaseEndpoints = [
     },
     success: CustomerUnlimitedStartDates,
     error: purchaseErrors,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the dates an Unlimited pass can start on."
+  ),
   HttpApiEndpoint.post("beginPassPurchase", "/purchases", {
     payload: BeginCustomerPassPurchase,
     success: CustomerPassPurchase,
     error: purchaseErrors,
-  }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
+  })
+    .annotate(
+      OpenApi.Description,
+      "Starts a pass purchase for the signed-in customer and returns its order."
+    )
+    .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
   HttpApiEndpoint.get("getPassPurchaseStatus", "/purchases/:orderId", {
     params: { orderId: CustomerPassId },
     query: { locale: Schema.optionalKey(CustomerLocale) },
     success: CustomerPassPurchaseStatus,
     error: [...purchaseErrors, CustomerPassNotFound.schema],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns the status of a pass purchase order."
+  ),
   HttpApiEndpoint.post("submitPassPurchase", "/purchases/:orderId/payment", {
     params: { orderId: CustomerPassId },
     payload: SubmitCustomerPassPurchase,
     success: CustomerPassPayment,
     error: [...purchaseErrors, CustomerPassNotFound.schema],
-  }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
+  })
+    .annotate(
+      OpenApi.Description,
+      "Submits a pass purchase. Returns a hosted payment redirect, a paid or pending result, or changed pricing or terms to review before submitting again."
+    )
+    .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
   HttpApiEndpoint.patch(
     "updatePassPurchasePrice",
     "/purchases/:orderId/price",
@@ -278,5 +299,10 @@ export const customerPassPurchaseEndpoints = [
       success: CustomerPassPurchasePriceUpdate,
       error: purchaseErrors,
     }
-  ).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
+  )
+    .annotate(
+      OpenApi.Description,
+      "Recalculates an unpaid pass purchase's quote with the submitted discount code; omitting the code removes it."
+    )
+    .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions),
 ] as const;
