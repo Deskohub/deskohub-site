@@ -9,6 +9,10 @@ import {
 } from "../../../db/schema";
 import { ReservationFulfillment } from "../../checkout/backend/fulfillment/reservation-fulfillment.service";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
+import {
+  getIgloohomeAccessEnd,
+  maximumHourlyAlgoPinDurationHours,
+} from "./igloohome-access-window";
 import { ReservationAccessRepository } from "./reservation-access.repository";
 import { ReservationAccessService } from "./reservation-access.service";
 
@@ -26,7 +30,9 @@ export const reconcileReservationAccess = Effect.fn(
   // A bookable AlgoPIN window spans at most 28 days. Include reservations
   // that started within that window and are still active in Dotypos.
   const upcoming = yield* dotypos.listReservations({
-    startsAtOrAfter: now.subtract({ hours: 672 }).toString(),
+    startsAtOrAfter: now
+      .subtract({ hours: maximumHourlyAlgoPinDurationHours })
+      .toString(),
   });
   const activeIds = upcoming.flatMap((record) => {
     if (!record.id || record.status !== "CONFIRMED") return [];
@@ -39,6 +45,8 @@ export const reconcileReservationAccess = Effect.fn(
     .select({
       reservationId: workspaceReservations.id,
       dotyposId: workspaceReservations.dotyposReservationId,
+      reservationState: workspaceReservations.reservationState,
+      passId: workspaceReservations.passId,
       fulfillmentState: workspaceReservations.fulfillmentState,
       grantId: reservationAccessGrants.id,
       grantState: reservationAccessGrants.state,
@@ -55,11 +63,14 @@ export const reconcileReservationAccess = Effect.fn(
     )
     .where(
       and(
-        eq(workspaceReservations.reservationState, "confirmed"),
+        inArray(workspaceReservations.reservationState, [
+          "confirmed",
+          "cancelled",
+        ]),
         eq(workspaceReservations.paymentState, "paid"),
         inArray(reservationAccessGrants.state, ["issued", "pending", "failed"]),
         or(
-          gt(reservationAccessGrants.accessEndsAt, now),
+          gt(reservationAccessGrants.accessEndsAt, now.subtract({ hours: 1 })),
           activeIds.length
             ? equalsAny(workspaceReservations.dotyposReservationId, activeIds)
             : undefined
@@ -67,20 +78,29 @@ export const reconcileReservationAccess = Effect.fn(
       )
     );
   const bookings = yield* dotypos.getReservationsByIds(
-    rows.flatMap(({ dotyposId }) => (dotyposId ? [dotyposId] : []))
+    rows.flatMap(({ dotyposId, reservationState }) =>
+      dotyposId && reservationState === "confirmed" ? [dotyposId] : []
+    )
   );
 
   yield* Effect.forEach(
     rows,
     Effect.fnUntraced(
       function* (row) {
-        if (!row.dotyposId) return;
-        const record = bookings.get(row.dotyposId);
-        if (!record) return;
-        if (record.status === "CANCELLED" && row.grantState === "issued") {
-          // A provider cancellation closes the access page immediately. Keep
-          // the grant visible for physical removal until the PIN expires.
-          if (Temporal.Instant.compare(row.endsAt, now) > 0) {
+        const record = row.dotyposId ? bookings.get(row.dotyposId) : undefined;
+        const pinMayStillWork =
+          row.grantState === "issued" &&
+          Temporal.Instant.compare(
+            getIgloohomeAccessEnd(row.endsAt).toInstant(),
+            now
+          ) > 0;
+        if (
+          row.reservationState === "cancelled" ||
+          record?.status === "CANCELLED"
+        ) {
+          // A cancellation closes Workspace access immediately. Keep any
+          // still-live credential visible for physical removal.
+          if (pinMayStillWork) {
             yield* grants.markUncertain({
               id: row.grantId,
               reservationId: row.reservationId,
@@ -90,15 +110,14 @@ export const reconcileReservationAccess = Effect.fn(
           }
           return;
         }
-        if (record.status !== "CONFIRMED") return;
+        // Pass access resolves and validates the entitlement's day bounds
+        // on demand. A changed provider booking cannot move that entitlement.
+        if (record?.status !== "CONFIRMED" || row.passId) return;
         const interval = decodeBookedReservation(record).occupiedInterval;
         if (Option.isNone(interval)) return;
         const { startsAt, endsAt } = interval.value;
         if (Temporal.Instant.compare(endsAt, now) <= 0) {
-          if (
-            row.grantState === "issued" &&
-            Temporal.Instant.compare(row.endsAt, now) > 0
-          ) {
+          if (pinMayStillWork) {
             yield* grants.markUncertain({
               id: row.grantId,
               reservationId: row.reservationId,

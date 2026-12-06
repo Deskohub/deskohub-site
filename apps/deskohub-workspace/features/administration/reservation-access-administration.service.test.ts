@@ -87,7 +87,7 @@ const runMutation = (
       return yield* resume
         ? administration.resumeInterruptedMutation(
             mutation.reservationId,
-            mutation.kind === "reissue"
+            mutation.kind
           )
         : administration.mutate(mutation);
     }).pipe(

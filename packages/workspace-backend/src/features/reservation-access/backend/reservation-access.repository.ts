@@ -13,7 +13,7 @@ import {
   reservationAccessGrantIdSchema,
 } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import { NodeCrypto } from "@effect/platform-node";
-import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import {
@@ -788,7 +788,9 @@ export class ReservationAccessRepository extends Context.Service<
           const [grant] = yield* db
             .update(reservationAccessGrants)
             .set({
-              state: "failed",
+              state: sql`case when ${reservationAccessGrants.failureCode} in (
+                'dotypos_reservation_cancelled', 'dotypos_reservation_ended', 'reservation-ended'
+              ) then 'expired' else 'failed' end`,
               providerCredentialId: null,
               provisioningStartedAt: null,
               issuedAt: null,

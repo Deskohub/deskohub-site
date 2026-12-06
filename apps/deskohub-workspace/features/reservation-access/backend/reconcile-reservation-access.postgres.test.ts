@@ -130,6 +130,12 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
             access.loadGrant(id)
           )
         ),
+      confirmRemoved: () =>
+        run(
+          Effect.flatMap(ReservationAccessService, (access) =>
+            access.confirmProviderCredentialRemoved(id)
+          )
+        ),
       deliveryState: async () =>
         (
           await database.pool.query<{ fulfillment_state: string }>(
@@ -167,17 +173,30 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     }
   );
 
-  test("invalidates an issued grant when Dotypos cancels the reservation", async () => {
-    const fixture = await setup();
-    fixture.change({ status: "CANCELLED" });
-    await fixture.reconcile();
-    expect(await fixture.grant()).toMatchObject({
-      state: "uncertain",
-      failureCode: "dotypos_reservation_cancelled",
-    });
-    expect(fixture.issue).toHaveBeenCalledTimes(1);
-    expect(fixture.deliver).not.toHaveBeenCalled();
-  });
+  test.each(["Dotypos", "Workspace"])(
+    "invalidates an issued grant after cancellation in %s",
+    async (source) => {
+      const fixture = await setup();
+      if (source === "Dotypos") {
+        fixture.change({ status: "CANCELLED" });
+      } else {
+        await database.pool.query(
+          "update workspace_reservations set reservation_state = 'cancelled', reservation_cancelled_at = now() where id = $1",
+          [fixture.id]
+        );
+      }
+      await fixture.reconcile();
+      expect(await fixture.grant()).toMatchObject({
+        state: "uncertain",
+        failureCode: "dotypos_reservation_cancelled",
+      });
+      expect(await fixture.confirmRemoved()).toMatchObject({
+        state: "expired",
+      });
+      expect(fixture.issue).toHaveBeenCalledTimes(1);
+      expect(fixture.deliver).not.toHaveBeenCalled();
+    }
+  );
 
   test("leaves a retryable grant and a pending delivery after a provider rejection", async () => {
     const fixture = await setup();

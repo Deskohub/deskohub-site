@@ -51,7 +51,7 @@ interface IReservationAccessAdministration {
   >;
   readonly resumeInterruptedMutation: (
     reservationId: WorkspaceReservationId,
-    refreshIssued?: boolean
+    kind?: ReservationAccessAdministrationMutation["kind"]
   ) => Effect.Effect<
     ReservationAccessGrant,
     ReservationAccessAdministrationError
@@ -149,16 +149,17 @@ export class ReservationAccessAdministration extends Context.Service<
             );
 
             if (mutation.kind === "confirm-provider-credential-removed") {
-              yield* access
+              const grant = yield* access
                 .confirmProviderCredentialRemoved(mutation.reservationId)
-                .pipe(Effect.asVoid, mapRecoveryFailure);
+                .pipe(mapRecoveryFailure);
+              if (grant.state === "expired") return grant;
             }
             return yield* recover(mutation.reservationId);
           }
         ),
         resumeInterruptedMutation: Effect.fn(
           "ReservationAccessAdministration.resumeInterruptedMutation"
-        )(function* (reservationId, refreshIssued = false) {
+        )(function* (reservationId, kind) {
           const grant = yield* access
             .loadGrant(reservationId)
             .pipe(mapRetryableFailure);
@@ -169,8 +170,13 @@ export class ReservationAccessAdministration extends Context.Service<
             });
           }
           if (grant.state === "issued") {
-            return refreshIssued ? yield* recover(reservationId) : grant;
+            return kind === "reissue" ? yield* recover(reservationId) : grant;
           }
+          if (
+            grant.state === "expired" &&
+            kind === "confirm-provider-credential-removed"
+          )
+            return grant;
           if (grant.state !== "failed" && grant.state !== "pending") {
             return yield* invalidState(
               "Interrupted access recovery requires operator reconciliation."
@@ -197,9 +203,9 @@ export class ReservationAccessAdministration extends Context.Service<
       this,
       (run) => ({
         mutate: (mutation) => run((instance) => instance.mutate(mutation)),
-        resumeInterruptedMutation: (reservationId, refreshIssued) =>
+        resumeInterruptedMutation: (reservationId, kind) =>
           run((instance) =>
-            instance.resumeInterruptedMutation(reservationId, refreshIssued)
+            instance.resumeInterruptedMutation(reservationId, kind)
           ),
       }),
       implementation
