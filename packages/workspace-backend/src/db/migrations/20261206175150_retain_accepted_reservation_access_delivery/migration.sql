@@ -1,1 +1,0 @@
-ALTER TABLE "workspace_reservations" ADD COLUMN "access_delivery_refresh_after_accepted" boolean DEFAULT false NOT NULL;
