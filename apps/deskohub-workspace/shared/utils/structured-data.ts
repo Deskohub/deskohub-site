@@ -74,6 +74,12 @@ export const getLocalBusinessStructuredData = ({
     description: m.landingMetadataDescription({}, { locale }),
     url: getWorkspacePageUrl("/"),
     email: contact.infoEmail,
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer service",
+      email: contact.infoEmail,
+      availableLanguage: [...locales],
+    },
     image,
     logo: getWorkspaceCanonicalUrl("/favicon.png"),
     priceRange,
