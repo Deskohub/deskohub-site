@@ -934,6 +934,7 @@ const roomyLimits: AccountDataExportLimits = {
   passkeys: 50,
   connectedAssistants: 50,
   analyticsConsentDecisions: 50,
+  archiveBytes: 14 * 1024 * 1024,
 };
 
 const syntheticProfile = {
@@ -1838,6 +1839,49 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       });
     }
   );
+
+  describe("the archive byte budget", () => {
+    let customer: SeededCustomer;
+    /** The bytes of the customer's PDFs in an export within the budget. */
+    let documentBytes: number;
+
+    beforeAll(async () => {
+      if (!postgres) return;
+      customer = await seedCustomer(`budget-${crypto.randomUUID()}`);
+      await seedInvoice(customer.customerId);
+      await seedInvoice(customer.customerId);
+      const archive = await archiveFor(customer);
+      documentBytes = archive.manifest.documents
+        .map(({ path }) => archive.entry(path)?.byteLength ?? 0)
+        .reduce((total, bytes) => total + bytes, 0);
+    });
+
+    test("stops rendering the PDFs once they outgrow it", async () => {
+      expect(
+        await failureFor(customer, {
+          ...roomyLimits,
+          archiveBytes: documentBytes - 1,
+        })
+      ).toMatchObject({
+        _tag: "AccountDataExportLoadError",
+        code: "invoice-documents",
+        kind: "over-limit",
+      });
+    });
+
+    test("fails the archive when the PDFs fit but the sections push it over", async () => {
+      expect(
+        await failureFor(customer, {
+          ...roomyLimits,
+          archiveBytes: documentBytes,
+        })
+      ).toMatchObject({
+        _tag: "AccountDataExportLoadError",
+        code: "archive",
+        kind: "over-limit",
+      });
+    });
+  });
 
   type BoundedRead = {
     readonly code: AccountDataExportFailureCode;
