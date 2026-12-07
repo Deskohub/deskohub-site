@@ -51,12 +51,15 @@ describe("AccountDataExport.snapshot over SchemaBinary", () => {
 
   test("still decodes for a website of the first contract, which ignores the additions", () => {
     const bytes = codec.encode(snapshot);
+    if (!(bytes instanceof Uint8Array)) {
+      throw new Error("Expected a binary encoding");
+    }
 
     expect(
       readAccountDataExportBaseline(
         "AccountDataExport.snapshot",
         "success",
-        bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(bytes)
+        bytes
       )
     ).toEqual({
       generatedAt: snapshot.generatedAt,
