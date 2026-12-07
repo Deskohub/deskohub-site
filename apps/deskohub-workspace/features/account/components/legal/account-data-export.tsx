@@ -3,7 +3,10 @@
 import { Data, Effect } from "effect";
 import { ChevronDown, Download, Loader2 } from "lucide-react";
 import { useId, useState } from "react";
-import { accountDataExportSections } from "@/features/account/account-data-export-sections";
+import {
+  accountDataExportDocumentKinds,
+  accountDataExportSections,
+} from "@/features/account/account-data-export-sections";
 import { type Locale, m } from "@/features/i18n";
 import {
   getAttachmentFileName,
@@ -185,6 +188,9 @@ export function AccountDataExport({
           <li className="break-words" key={path}>
             {{
               "identity.json": m.legalScreenExportSectionIdentity,
+              "passkeys.json": m.legalScreenExportSectionPasskeys,
+              "connected-assistants.json":
+                m.legalScreenExportSectionConnectedAssistants,
               "dotypos-profile.json": m.legalScreenExportSectionDotyposProfile,
               "reservation-history.json":
                 m.legalScreenExportSectionReservationHistory,
@@ -198,6 +204,14 @@ export function AccountDataExport({
               "access-grants.json": m.legalScreenExportSectionAccessGrants,
               "withdrawals.json": m.legalScreenExportSectionWithdrawals,
             }[path]({}, { locale })}
+          </li>
+        ))}
+        {accountDataExportDocumentKinds.map(({ kind }) => (
+          <li className="break-words" key={kind}>
+            {{
+              invoice: m.legalScreenExportDocumentInvoices,
+              "corrective-document": m.legalScreenExportDocumentCreditNotes,
+            }[kind]({}, { locale })}
           </li>
         ))}
         <li className="break-words">

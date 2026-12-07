@@ -8,10 +8,12 @@ for the app). What the archive promises customers lives in
 ## Modules
 
 - `features/account/account-data-export-sections.ts`: the client-safe catalog
-  (schema version, manifest path, the ten section paths and their manifest
-  descriptions, the non-atomicity and completeness notes). The UI disclosure
-  and the account E2E import it, and the UI keys its labels by path
-  exhaustively. Bump `accountDataExportSchemaVersion` when a section's
+  (schema version, manifest path, the twelve section paths and their manifest
+  descriptions, the PDF document kinds with their directories and manifest
+  descriptions, the non-atomicity and completeness notes). It re-exports
+  `packages/workspace-domain/src/features/account/account-data-export-sections.ts`.
+  The UI disclosure and the account E2E import it, and the UI keys its labels
+  exhaustively by section path and by document kind. Bump `accountDataExportSchemaVersion` when a section's
   meaning changes; adding or renaming a path is a contract change for the UI
   and E2E.
 - `features/account/backend/account-data-export.service.ts`:
@@ -73,16 +75,27 @@ is customer-or-author.
 
 | Section file | Owner read |
 | --- | --- |
-| `identity.json` | the authorized `CustomerAccountSession` |
+| `identity.json` | the authorized `CustomerAccountSession`, including `localePreference` (`null` when never chosen) |
+| `passkeys.json` | `listAccountExportPasskeys` (`auth.passkey`; name, provider, createdAt) |
+| `connected-assistants.json` | `listAccountExportConnectedAssistants` (`auth.oauth_consent` left-joined with `auth.oauth_client`; host from `customerAgentClientHost`) |
 | `dotypos-profile.json` | `CustomerDotyposAdapter.readCustomerProfile` |
 | `reservation-history.json` | `CustomerBookedReservations.listForCustomer`, each joined to the Workspace record's `product` by `dotyposReservationId` (`null` without a record) |
 | `workspace-reservations.json` | `WorkspaceReservationRepository.listForCustomer` (strict `StoredReservationDetails.decode`) |
 | `payments.json` | `PaymentAttemptRepository.listForReservations`, `LatePaymentRecoveryRepository.listForReservations` |
 | `discount-applications.json` | `DiscountApplicationRepository.listForReservations` |
 | `invoices.json` | `InvoiceRepository.listMetadataForCustomer` (never decrypts), `InvoiceEmailDeliveryRepository.listForCustomer` (customer audience only) |
-| `consents.json` | `MarketingConsentLedger.find`, `LegalEvidenceEventRepository.listForReservations` (stored document hash per event; null-reservation events excluded) |
+| `consents.json` | `MarketingConsentLedger.find`, `AnalyticsConsentLedger.listForAccount({ accountId, limit })` (`analyticsConsentDecisions`: decision, source, decidedAt, locale, documentHash), `LegalEvidenceEventRepository.listForReservations` (stored document hash per event; null-reservation events excluded) |
 | `access-grants.json` | `ReservationAccessRepository.listForReservations` |
 | `withdrawals.json` | `WithdrawalRepository.listRecordsForAccount` (by customer account, not Dotypos customer; no receipt email stored) |
+
+The passkey and assistant readers live in
+`packages/workspace-backend/src/features/account/backend/auth/account-auth-export-records.ts`
+and query the Better Auth tables directly. Never use Better Auth's
+`listPasskeys` or consent readers here: inside the Workspace API container
+they are stubbed to `[]`, so the archive would silently lose both sections in
+the remote transport. Both transports must use the same direct reads. The
+projections never carry public keys, credential ids, counters, tokens, or
+client secrets.
 
 Owner readers select an explicit column allowlist, order deterministically,
 fetch `limit + 1` rows (`readLimitSentinel`), and fail with
@@ -91,6 +104,23 @@ fetch `limit + 1` rows (`readLimitSentinel`), and fail with
 projection, never into an account-side query against another feature's
 tables. Amounts stay `Money` objects in minor units; instants serialize as
 ISO strings.
+
+## Invoice and credit-note documents
+
+`listAccountExportInvoiceDocuments`
+(`packages/workspace-backend/src/features/account/backend/account-export-invoice-documents.ts`)
+reads the customer's visible invoices with the bounded, customer-scoped
+`listBoundedForCustomer({ dotyposCustomerId, limit })` (it decrypts), renders
+each with `renderInvoicePdfFile`, and for each cancelled invoice opens its
+corrective document and renders `renderCorrectiveDocumentPdfFile`. Entries
+are `invoices/<invoiceNumber>.pdf` and
+`corrective-documents/<documentNumber>.pdf`, the directories from
+`accountDataExportDocumentKinds`. The manifest's `documents` array lists
+every PDF entry as `{ path, description }` (the kind's manifest
+description): invoices first, then credit notes, each in invoice issue order,
+oldest first; it is empty for a customer without invoices. A decrypt or
+render failure, or a cancelled invoice without its credit note, fails the
+whole archive with `invoice-documents`; no partial archive is ever built.
 
 ## Export policy
 
@@ -110,8 +140,13 @@ section, never one reservation's share.
 | Invoice deliveries | 500 |
 | Legal evidence events | 2000 |
 | Access grants | 500 |
+| Passkeys | 500 |
+| Connected assistants | 500 |
+| Analytics consent decisions | 2000 |
 
-The profile and the marketing consent are single records.
+The profile and the marketing consent are single records. Invoice and
+credit-note PDFs share the invoices limit: at most 500 invoices, and one
+credit note per cancelled invoice.
 
 ## Failure and retention
 
@@ -119,12 +154,26 @@ The profile and the marketing consent are single records.
   no lock. The archive spans Dotypos and Workspace, so a database snapshot
   would not make it atomic; the manifest's non-atomicity note says so.
 - Any failed read, exceeded limit, or ZIP assembly limit
-  (`buildZipArchive`: 32 entries, 4 MiB per entry, 8 MiB total) fails the
+  (`buildZipArchive`: entries take UTF-8 `string` or `Uint8Array` content;
+  1024 entries, 16 MiB per entry, 64 MiB total uncompressed) fails the
   whole archive with `AccountDataExportLoadError { code, kind }`, where
-  `kind` is `unreadable` or `over-limit`. The service logs only those two
-  fixed values; nothing of the data or the cause.
+  `kind` is `unreadable` or `over-limit`. The v5 codes added
+  `passkeys`, `connected-assistants`, `analytics-consent`, and
+  `invoice-documents`; the records union and the RPC literal list must stay
+  identical. The service logs only the fixed
+  `code` and `kind` values; nothing of the data or the cause.
 - The archive exists only in the request's memory. No job, store, email, or
   signed URL.
+
+## RPC wire
+
+The remote transport reads the snapshot over `AccountDataExport.snapshot`.
+The `passkeys.json` and `connected-assistants.json` section keys and the
+snapshot's `documents` (`[{ path, content: Uint8Array }]`) are optional on
+the wire so website and API can deploy in either order, but the website
+requires them: when any is missing, its remote transport fails the archive
+with `archive` / `unreadable`, so an older API never yields a partial v5
+archive.
 
 ## Route
 
@@ -169,6 +218,13 @@ unavailable.
   passes / limit + 1 fails for every bounded read.
 - A new section or field updates the projection-key assertions in the
   Postgres suite.
+- `features/account/components/legal/account-data-export.test.tsx` expects
+  one disclosure item per section and per document kind, plus the manifest.
+- The account E2E delivery check (`e2e/account/account-data-export.ts`)
+  accepts exactly the manifest, every section, and the manifest's
+  `documents`: each under a known document directory, named `.pdf`, with
+  bytes starting `%PDF`, and the manifest's schema version must match the
+  catalog's.
 - `getDataExport` in `features/customer-api/customer-account-handlers.test.ts`
   runs the real service over the same fakes through the customer API: the
   archive, the request's session, every refusal in

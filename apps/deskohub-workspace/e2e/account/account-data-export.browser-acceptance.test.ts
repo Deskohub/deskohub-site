@@ -40,7 +40,10 @@ const archive = zipSync({
     accountDataExportSections.map(({ path }) => [path, strToU8("[]")])
   ),
   [accountDataExportManifestPath]: strToU8(
-    JSON.stringify({ schemaVersion: accountDataExportSchemaVersion })
+    JSON.stringify({
+      documents: [],
+      schemaVersion: accountDataExportSchemaVersion,
+    })
   ),
 });
 
