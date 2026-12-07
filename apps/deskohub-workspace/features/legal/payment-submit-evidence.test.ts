@@ -11,9 +11,9 @@ import {
 } from "./payment-submit-evidence";
 
 const termsHash =
-  "67c5d2be034d9b9f47799c8437ec7d1f9cf482b031b73fc7b6fb68d04502b415";
+  "f3f7b3b12313833bbbedad6e1db25bc3a786515e8f991efa1587508093632abc";
 const operatingRulesHash =
-  "5f86f935f8d3f4d9bce7c5dc5fc966cf162a6da942a1ffcb0aeba5180d861cbf";
+  "e69886ff907b73eae138a3675b4ae72f32827fdc335c7dc5133830bc388b3d44";
 const acceptedAt = "2026-12-02T10:00:00Z";
 
 // The payment evidence stored for the published documents.

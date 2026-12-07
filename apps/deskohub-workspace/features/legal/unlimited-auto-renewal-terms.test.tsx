@@ -56,18 +56,18 @@ describe.each([
     "cs-CZ",
     "16. Automatické obnovování neomezeného členství",
     {
-      [documentKey]: "2. prosince 2026",
+      [documentKey]: "7. prosince 2026",
       "privacy-policy": "7. prosince 2026",
-      "operating-rules": "1. prosince 2026",
+      "operating-rules": "7. prosince 2026",
     },
   ],
   [
     "en-US",
     "16. Automatic renewal of Unlimited memberships",
     {
-      [documentKey]: "2 December 2026",
+      [documentKey]: "7 December 2026",
       "privacy-policy": "7 December 2026",
-      "operating-rules": "1 December 2026",
+      "operating-rules": "7 December 2026",
     },
   ],
 ] as const)("Unlimited renewal terms in %s", (locale, heading, dates) => {

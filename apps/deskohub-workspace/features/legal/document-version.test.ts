@@ -17,12 +17,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "en-US",
     documentKey: "terms-and-conditions",
-    version: "67c5d2be034d9b9f47799c8437ec7d1f9cf482b031b73fc7b6fb68d04502b415",
+    version: "f3f7b3b12313833bbbedad6e1db25bc3a786515e8f991efa1587508093632abc",
   },
   {
     locale: "en-US",
     documentKey: "operating-rules",
-    version: "5f86f935f8d3f4d9bce7c5dc5fc966cf162a6da942a1ffcb0aeba5180d861cbf",
+    version: "e69886ff907b73eae138a3675b4ae72f32827fdc335c7dc5133830bc388b3d44",
   },
   {
     locale: "en-US",
@@ -42,12 +42,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "cs-CZ",
     documentKey: "terms-and-conditions",
-    version: "6e8cee170e6b8a2dda94ecba03f1673e16faba541d8b5130e5948f39bf638458",
+    version: "ef50e0324dc52d500cc180f4ed07ab309bd13d1367fd9efe52a9d9da9bed98a8",
   },
   {
     locale: "cs-CZ",
     documentKey: "operating-rules",
-    version: "020f57fb4244db86034bb0b56e583e5c618e885c4412ac1dbf6a8e3d31c6c199",
+    version: "3379c38394e22f0a2d5f5e4590a40c8b2ed0ea8b27fe85aa3ae1eadae917293f",
   },
   {
     locale: "cs-CZ",
@@ -67,12 +67,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "de-DE",
     documentKey: "terms-and-conditions",
-    version: "6e031ee4e7375606f06ffc14aa1c7cb74cfdd6a4289420e532a802af8eec9566",
+    version: "02e94bd3ad3e3c520cb6a21a51dd49d68588ca32ea3f21d1ae03419dbc15c19c",
   },
   {
     locale: "de-DE",
     documentKey: "operating-rules",
-    version: "48906c68b945ca70b60185a736546ce136e6f5d28a297d55925bf320252d41ab",
+    version: "02bc84688758e523db81b9297ce1598fa87529ffcc5f44d6782ead0357c5758e",
   },
   {
     locale: "de-DE",
@@ -92,12 +92,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "uk-UA",
     documentKey: "terms-and-conditions",
-    version: "0496c9742c18d2bcb7817bef3efb0e82811b7bd8b161193f0a8d88a46ea792d9",
+    version: "a2632017f2de5c6481ae3b25608ca785727eba77412b1b97922b29ebdb7e071c",
   },
   {
     locale: "uk-UA",
     documentKey: "operating-rules",
-    version: "a7ad893c2a343f3cc8aeb5b6b995559ea8455066605354f6547fc544282a0c74",
+    version: "b53d9fa3ddd551b8be5d5ebba54495dfcf5626be00c8958a96750c4365da90c1",
   },
   {
     locale: "uk-UA",
@@ -117,12 +117,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "sk-SK",
     documentKey: "terms-and-conditions",
-    version: "a617bb5a8f847342ff57c8d1b2ab28e125600faf9be98541e461623a51c20112",
+    version: "e0006958ad05be405663659b7e50e88c35704ca7f24d2030c7a009bda051512e",
   },
   {
     locale: "sk-SK",
     documentKey: "operating-rules",
-    version: "aca4257908aa40ca6aa5c5eed35458a1e157c8ac0197f1b637fd5013e70224da",
+    version: "3eaaa770c5d42b57af4733e4c7de040c848821f7bff680110e1fef9a5c86f743",
   },
   {
     locale: "sk-SK",
@@ -142,12 +142,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "vi-VN",
     documentKey: "terms-and-conditions",
-    version: "a439a51acda7f540626ec60adbee4e16451952c56ab448fdc07753e97d61e835",
+    version: "ebe0e91beb5b9e71332caeb6a854ce4ca3f0144c5a7322de522019658a9e0fb1",
   },
   {
     locale: "vi-VN",
     documentKey: "operating-rules",
-    version: "8bcdf0f34c29b578bf67e5e7485298a0b702e192be3667436709806dd9eddbe1",
+    version: "7453ce68f1ff7631f8b701198a0ede5dd0d44485a9afef2cc1d3d9fb94ec52ca",
   },
   {
     locale: "vi-VN",
@@ -167,12 +167,12 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "hi-IN",
     documentKey: "terms-and-conditions",
-    version: "80d33524a5280aca831e8aa7d9e8d637682734c2656bc0439f1cc9c955a75cf1",
+    version: "adfb44833fb93bc3d58e24dc1df6a0e1b0c146485b41c32d8adbdd35a58473bd",
   },
   {
     locale: "hi-IN",
     documentKey: "operating-rules",
-    version: "7ac3b5ee911b9eeee34852fe739badce422bee7e9624a14737ee5d44f99ad483",
+    version: "1d14d4f5332eedc25962fb213b891a4ef45012b3aaa3d5b77d4312786f5904a3",
   },
   {
     locale: "hi-IN",
