@@ -5,7 +5,7 @@ import {
 } from "@deskohub/email";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Data, Effect, Layer, Match, Predicate } from "effect";
+import { Context, Data, Effect, Layer, Match } from "effect";
 import { deploymentStageConfig } from "../../../../shared/deployment/deployment-stage.config";
 import { CustomerEmailLocaleService } from "../../../account/backend/customer-email-locale.service";
 import { ReservationAuthorDirectory } from "../../../account/backend/reservation-author-directory.service";
@@ -28,6 +28,7 @@ import {
   createCustomerEmailRecoveryIdempotencyKey,
 } from "./customer-email-idempotency-key";
 import {
+  AccessDeliveryRefresh,
   FulfillmentLedger,
   fulfillmentEmailFailureCode,
 } from "./fulfillment-ledger.repository";
@@ -144,6 +145,7 @@ type FulfillmentCompletion<TransitionError> =
   | {
       readonly kind: "transition";
       readonly fulfilledAt: Temporal.Instant;
+      readonly recordAnalytics: boolean;
       readonly transition: (
         fulfilledAt: Temporal.Instant
       ) => Effect.Effect<FulfilledOrder | null, TransitionError>;
@@ -357,10 +359,12 @@ export class ReservationFulfillment extends Context.Service<
           return "unchanged";
         }
 
-        yield* checkoutAnalytics.reservationFulfilled({
-          reservation: fulfilled,
-          timestamp: completion.fulfilledAt,
-        });
+        if (completion.recordAnalytics) {
+          yield* checkoutAnalytics.reservationFulfilled({
+            reservation: fulfilled,
+            timestamp: completion.fulfilledAt,
+          });
+        }
         yield* issueInvoice(fulfilled);
         return "completed";
       });
@@ -738,21 +742,25 @@ export class ReservationFulfillment extends Context.Service<
         // only; a recovery delivery after a bounce re-sends the customer's
         // email alone, so the author never gets a duplicate once the
         // provider's idempotency window has passed.
-        const author = claimed.activeCustomerEmailDeliveryId
-          ? null
-          : yield* describeReservationAuthor(claimed);
+        const author =
+          claimed.activeCustomerEmailDeliveryId ||
+          claimed.fulfilledAt ||
+          claimed.accessDeliveryRefreshAfterAccepted
+            ? null
+            : yield* describeReservationAuthor(claimed);
+        const previousDeliveryKey = claimed.activeCustomerEmailDeliveryId
+          ? createCustomerEmailRecoveryIdempotencyKey(
+              claimed.activeCustomerEmailDeliveryId
+            )
+          : createCustomerEmailInitialIdempotencyKey(reservationForDelivery.id);
         return yield* reservationEmails
           .sendPaidReservationEmails({
             reservation: reservationForDelivery,
             customerEmailLocale: input.customerEmailLocale,
             author,
-            customerEmailIdempotencyKey: claimed.activeCustomerEmailDeliveryId
-              ? createCustomerEmailRecoveryIdempotencyKey(
-                  claimed.activeCustomerEmailDeliveryId
-                )
-              : createCustomerEmailInitialIdempotencyKey(
-                  reservationForDelivery.id
-                ),
+            customerEmailIdempotencyKey: claimed.accessDeliveryRefreshAt
+              ? `${previousDeliveryKey}-refresh-${claimed.accessDeliveryRefreshAt.epochNanoseconds}`
+              : previousDeliveryKey,
           })
           .pipe(
             Effect.catch((cause) =>
@@ -784,6 +792,8 @@ export class ReservationFulfillment extends Context.Service<
             {
               kind: "transition",
               fulfilledAt: Temporal.Now.instant(),
+              recordAnalytics:
+                !claimed.accessDeliveryRefreshAt || !claimed.fulfilledAt,
               // The ledger fails when the fence moved nothing, so success
               // means this run moved the claimed order to fulfilled.
               transition: (fulfilledAt) =>
@@ -841,6 +851,12 @@ export class ReservationFulfillment extends Context.Service<
       }) {
         yield* Effect.logInfo("Paid reservation email flow started");
         const reservationForDelivery = yield* loadReservationForDelivery(input);
+        if (reservationForDelivery.providerStatus !== "CONFIRMED") {
+          return yield* failFulfillment({
+            orderId: input.orderId,
+            failureCode: "dotypos_reservation_unfulfillable",
+          });
+        }
         yield* issueCustomerAccessCode({
           orderId: input.orderId,
           reservationForDelivery,
@@ -920,6 +936,9 @@ export class ReservationFulfillment extends Context.Service<
             : {
                 kind: "transition",
                 fulfilledAt: report.occurredAt,
+                recordAnalytics:
+                  !reservation.accessDeliveryRefreshAt ||
+                  !reservation.fulfilledAt,
                 transition: (fulfilledAt) =>
                   ledger
                     .markCustomerEmailDeliveryFulfilled({
@@ -1001,6 +1020,17 @@ export class ReservationFulfillment extends Context.Service<
         return appliedDelivery;
       });
 
+      const catchUnexpectedFailure = (orderId: WorkspaceReservationId) =>
+        Effect.catch((cause: unknown) =>
+          cause instanceof WorkspacePaidFulfillmentError
+            ? Effect.fail(cause)
+            : failFulfillment({
+                orderId,
+                failureCode: "fulfillment_completion_failed",
+                cause,
+              })
+        );
+
       return ReservationFulfillment.of({
         run: Effect.fn("workspacePaidFulfillment.fulfillPaidOrder")(
           function* (orderId) {
@@ -1058,23 +1088,18 @@ export class ReservationFulfillment extends Context.Service<
             }
             yield* Effect.logInfo("Paid fulfillment claim succeeded");
 
-            yield* confirmClaimedReservation({
-              orderId: input.orderId,
-              claimed,
-            });
-            yield* deliverPaidReservation({ orderId: input.orderId, claimed });
+            yield* confirmClaimedReservation({ orderId, claimed }).pipe(
+              Effect.andThen(deliverPaidReservation({ orderId, claimed })),
+              catchUnexpectedFailure(orderId),
+              Effect.provideService(
+                AccessDeliveryRefresh,
+                claimed.accessDeliveryRefreshAt ?? null
+              )
+            );
           },
           (effect, orderId) =>
             effect.pipe(
-              Effect.catch((cause) =>
-                Predicate.isTagged(cause, "WorkspacePaidFulfillmentError")
-                  ? Effect.fail(cause)
-                  : failFulfillment({
-                      orderId,
-                      failureCode: "fulfillment_completion_failed",
-                      cause,
-                    })
-              ),
+              catchUnexpectedFailure(orderId),
               Effect.scoped,
               Effect.annotateLogs({ orderId })
             )

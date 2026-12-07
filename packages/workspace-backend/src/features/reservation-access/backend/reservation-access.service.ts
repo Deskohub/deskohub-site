@@ -138,7 +138,8 @@ export interface IReservationAccessService {
     ReservationAccessIssuanceError
   >;
   readonly confirmProviderCredentialRemoved: (
-    reservationId: WorkspaceReservationId
+    reservationId: WorkspaceReservationId,
+    stateAfterRemoval?: "expired" | "failed"
   ) => Effect.Effect<ReservationAccessGrant, ReservationAccessIssuanceError>;
   readonly issueForReservation: (
     input: ReservationAccessRequest
@@ -279,6 +280,7 @@ export class ReservationAccessService extends Context.Service<
               id: existingGrant.id,
               reservationId: input.reservationId,
               failureCode: "reservation_access_device_changed",
+              expectedIssued: existingGrant,
               failedAt: Temporal.Now.instant(),
             })
             .pipe(
@@ -525,7 +527,30 @@ export class ReservationAccessService extends Context.Service<
         const reused = yield* reuseIssuedForSameHours(existingGrant, input);
         if (reused) return reused;
 
-        const interval = yield* getReservationAccessInterval(input);
+        const interval = yield* getReservationAccessInterval(input).pipe(
+          Effect.tapError((cause) =>
+            existingGrant?.state === "issued"
+              ? repository.markUncertain({
+                  id: existingGrant.id,
+                  reservationId: input.reservationId,
+                  failureCode: cause.refusal ?? "invalid_replacement_interval",
+                  expectedIssued: existingGrant,
+                  failedAt: Temporal.Now.instant(),
+                })
+              : Effect.void
+          ),
+          Effect.mapError((cause) =>
+            cause instanceof ReservationAccessIssuanceError
+              ? cause
+              : new ReservationAccessIssuanceError({
+                  reservationId: input.reservationId,
+                  outcome: "uncertain",
+                  message:
+                    "The superseded reservation grant could not be retired.",
+                  cause,
+                })
+          )
+        );
         const grant = yield* repository
           .ensure({
             reservationId: input.reservationId,
@@ -566,11 +591,15 @@ export class ReservationAccessService extends Context.Service<
                 })
             )
           ),
-        confirmProviderCredentialRemoved: (reservationId) => {
+        confirmProviderCredentialRemoved: (
+          reservationId,
+          stateAfterRemoval
+        ) => {
           const reconciledAt = Temporal.Now.instant();
           return repository
             .reconcileUncertain({
               reservationId,
+              ...(stateAfterRemoval && { stateAfterRemoval }),
               reconciledAt,
               provisioningStaleBefore: reconciledAt.subtract({
                 milliseconds:

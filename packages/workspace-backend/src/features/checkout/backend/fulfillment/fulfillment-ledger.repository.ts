@@ -35,6 +35,17 @@ import {
   type WorkspaceReservationStateError,
 } from "../../../reservation/backend/workspace-reservation.repository";
 
+/** The access delivery generation of the claim the sender is completing. */
+export const AccessDeliveryRefresh = Context.Reference<Temporal.Instant | null>(
+  "@deskohub-workspace/checkout/AccessDeliveryRefresh",
+  { defaultValue: () => null }
+);
+
+const matchesAccessDeliveryRefresh = (refreshAt: Temporal.Instant | null) =>
+  refreshAt === null
+    ? isNull(workspaceReservations.accessDeliveryRefreshAt)
+    : eq(workspaceReservations.accessDeliveryRefreshAt, refreshAt);
+
 export interface PaidFulfillmentProgress
   extends Pick<
     WorkspaceReservationRow,
@@ -297,13 +308,16 @@ export class FulfillmentLedger extends Context.Service<
           // borrow another generation's locale slot. Only the first send of a
           // generation may seed the slot, so a later attempt can never
           // overwrite the locale behind an existing idempotency key.
-          const generationStillActive =
+          const refreshAt = yield* AccessDeliveryRefresh;
+          const generationStillActive = and(
+            matchesAccessDeliveryRefresh(refreshAt),
             input.expectedActiveCustomerEmailDeliveryId === null
               ? isNull(workspaceReservations.activeCustomerEmailDeliveryId)
               : eq(
                   workspaceReservations.activeCustomerEmailDeliveryId,
                   input.expectedActiveCustomerEmailDeliveryId
-                );
+                )
+          );
           // A writer that loses the null-slot race receives the
           // already-retained locale so its send matches the generation.
           const [seeded] = yield* db
@@ -339,6 +353,7 @@ export class FulfillmentLedger extends Context.Service<
         retainActiveCustomerEmailDeliveryOpenSpaceTables: Effect.fn(
           "workspaceReservations.retainActiveCustomerEmailDeliveryOpenSpaceTables"
         )(function* (input) {
+          const refreshAt = yield* AccessDeliveryRefresh;
           const tableNames =
             workspaceReservations.activeCustomerEmailDeliveryOpenSpaceTables;
           const [retained] = yield* db
@@ -352,6 +367,7 @@ export class FulfillmentLedger extends Context.Service<
                 eq(workspaceReservations.id, input.id),
                 eq(workspaceReservations.paymentState, "paid"),
                 eq(workspaceReservations.fulfillmentState, "processing"),
+                matchesAccessDeliveryRefresh(refreshAt),
                 input.expectedActiveCustomerEmailDeliveryId === null
                   ? isNull(workspaceReservations.activeCustomerEmailDeliveryId)
                   : eq(
@@ -366,6 +382,7 @@ export class FulfillmentLedger extends Context.Service<
         markAwaitingCustomerEmailDelivery: Effect.fn(
           "workspaceReservations.markAwaitingCustomerEmailDelivery"
         )(function* (input) {
+          const refreshAt = yield* AccessDeliveryRefresh;
           // The expected prior delivery ID binds the recording to the
           // generation the writer claimed, so a delayed recording from an old
           // generation can never overwrite a newer generation's delivery ID
@@ -386,6 +403,7 @@ export class FulfillmentLedger extends Context.Service<
                 eq(workspaceReservations.id, input.id),
                 eq(workspaceReservations.paymentState, "paid"),
                 eq(workspaceReservations.fulfillmentState, "processing"),
+                matchesAccessDeliveryRefresh(refreshAt),
                 input.expectedActiveCustomerEmailDeliveryId === null
                   ? isNull(workspaceReservations.activeCustomerEmailDeliveryId)
                   : eq(
@@ -401,6 +419,8 @@ export class FulfillmentLedger extends Context.Service<
           // benign no-op.
           const [current] = yield* db
             .select({
+              accessDeliveryRefreshAt:
+                workspaceReservations.accessDeliveryRefreshAt,
               activeCustomerEmailDeliveryId:
                 workspaceReservations.activeCustomerEmailDeliveryId,
             })
@@ -409,8 +429,10 @@ export class FulfillmentLedger extends Context.Service<
             .limit(1);
           if (
             current &&
-            current.activeCustomerEmailDeliveryId !==
-              input.expectedActiveCustomerEmailDeliveryId
+            (current.activeCustomerEmailDeliveryId !==
+              input.expectedActiveCustomerEmailDeliveryId ||
+              (current.accessDeliveryRefreshAt?.epochNanoseconds ?? null) !==
+                (refreshAt?.epochNanoseconds ?? null))
           ) {
             return yield* new WorkspaceReservationDeliveryGenerationSupersededError(
               {
@@ -493,7 +515,9 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               fulfillmentState: "failed",
-              fulfilledAt: null,
+              // A bounce of a refreshed link cannot erase an earlier
+              // completion of the reservation itself.
+              fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is null then null else ${workspaceReservations.fulfilledAt} end`,
               fulfillmentFailedAt: input.failedAt,
               fulfillmentFailureCode: input.failureCode,
               updatedAt: Temporal.Now.instant(),
@@ -513,6 +537,7 @@ export class FulfillmentLedger extends Context.Service<
         }),
         markFulfilled: Effect.fn("workspaceReservations.markFulfilled")(
           function* (input) {
+            const refreshAt = yield* AccessDeliveryRefresh;
             const updated = yield* db
               .update(workspaceReservations)
               .set({
@@ -529,7 +554,8 @@ export class FulfillmentLedger extends Context.Service<
                 and(
                   eq(workspaceReservations.id, input.id),
                   eq(workspaceReservations.paymentState, "paid"),
-                  eq(workspaceReservations.fulfillmentState, "processing")
+                  eq(workspaceReservations.fulfillmentState, "processing"),
+                  matchesAccessDeliveryRefresh(refreshAt)
                 )
               )
               .returning({ id: workspaceReservations.id });
@@ -544,6 +570,7 @@ export class FulfillmentLedger extends Context.Service<
         markFulfillmentFailed: Effect.fn(
           "workspaceReservations.markFulfillmentFailed"
         )(function* (input) {
+          const refreshAt = yield* AccessDeliveryRefresh;
           const updated = yield* db
             .update(workspaceReservations)
             .set({
@@ -556,7 +583,8 @@ export class FulfillmentLedger extends Context.Service<
               and(
                 eq(workspaceReservations.id, input.id),
                 eq(workspaceReservations.paymentState, "paid"),
-                eq(workspaceReservations.fulfillmentState, "processing")
+                eq(workspaceReservations.fulfillmentState, "processing"),
+                matchesAccessDeliveryRefresh(refreshAt)
               )
             )
             .returning({ id: workspaceReservations.id });

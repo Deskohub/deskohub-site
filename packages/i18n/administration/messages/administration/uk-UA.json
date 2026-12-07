@@ -570,6 +570,7 @@
   "administrationReservationAccessReconcile": "Звірити доступ",
   "administrationReservationAccessReconcileInstructions": "Біля замка підключіться до нього через Bluetooth у застосунку Igloohome і знайдіть «{accessName}». Видаліть цей доступ або переконайтеся, що його немає. Якщо це неможливо підтвердити, не продовжуйте; натомість потрібно дочекатися, доки мине термін дії можливих даних доступу.",
   "administrationReservationAccessRecoveryFailed": "Не вдалося завершити відновлення доступу до бронювання.",
+  "administrationReservationAccessRefresh": "Оновити доступ",
   "administrationReservationAccessRetry": "Повторити видачу доступу",
   "administrationReservationAccessRetrying": "Повторення…",
   "administrationReservationAccessStateExpired": "Термін минув",

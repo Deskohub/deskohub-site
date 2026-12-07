@@ -242,8 +242,7 @@ describe("queue contracts", () => {
 });
 
 describe("schedule contracts", () => {
-  test("match the ten Vercel crons and their UTC schedules exactly", () => {
-    expect(vercel.crons).toHaveLength(10);
+  test("match the Vercel crons and their UTC schedules exactly", () => {
     expect(
       workspaceScheduleContracts.map(({ handlerPath, schedule }) => ({
         path: handlerPath,

@@ -46,6 +46,8 @@ export const workspaceReservationFixture = (
     paymentState: "paid",
     fulfillmentState: "fulfilled",
     activePaymentAttemptId: null,
+    accessDeliveryRefreshAt: null,
+    accessDeliveryRefreshAfterAccepted: false,
     activeCustomerEmailDeliveryId: null,
     activeCustomerEmailDeliveryLocale: null,
     activeCustomerEmailDeliveryOpenSpaceTables: null,

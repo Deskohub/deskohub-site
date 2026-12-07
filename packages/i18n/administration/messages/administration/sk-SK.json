@@ -570,6 +570,7 @@
   "administrationReservationAccessReconcile": "Zosúladiť prístup",
   "administrationReservationAccessReconcileInstructions": "Pri zámku sa v aplikácii Igloohome pripojte cez Bluetooth a nájdite „{accessName}“. Odoberte ho alebo overte, že neexistuje. Ak to nemožno potvrdiť, nepokračujte; prípadný prístupový údaj musí namiesto toho vypršať.",
   "administrationReservationAccessRecoveryFailed": "Obnovenie prístupu k rezervácii sa nepodarilo dokončiť.",
+  "administrationReservationAccessRefresh": "Obnoviť prístup",
   "administrationReservationAccessRetry": "Zopakovať vydanie prístupu",
   "administrationReservationAccessRetrying": "Opakuje sa…",
   "administrationReservationAccessStateExpired": "Vypršalo",

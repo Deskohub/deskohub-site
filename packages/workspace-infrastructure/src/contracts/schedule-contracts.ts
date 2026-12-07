@@ -14,7 +14,7 @@ export interface ScheduleContract {
   readonly attemptDeadline: Duration.Duration;
 }
 
-/** The ten recurring jobs (#1456, Current cron table). */
+/** The Workspace cron routes and their corresponding Cloud Scheduler jobs. */
 export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
   {
     jobId: "workspace-reservation-holds",
