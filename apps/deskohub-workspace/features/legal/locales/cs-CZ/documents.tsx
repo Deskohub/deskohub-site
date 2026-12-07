@@ -376,7 +376,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "7. prosince 2026",
     sections: [
       {
         heading: "1. Správce",
@@ -761,6 +761,25 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
               target="_blank"
             >
               uoou.gov.cz
+            </a>
+            .
+          </>,
+          <>
+            Po přihlášení si můžete na stránce ochrany osobních údajů ve svém
+            účtu sami stáhnout archiv s kopií údajů, které vedeme k vašemu
+            zákaznickému účtu. Archiv obsahuje mimo jiné údaje účtu, záznamy o
+            rezervacích a platbách, faktury a opravné doklady ve formátu PDF,
+            záznamy o souhlasech, názvy přístupových klíčů a oprávnění udělená
+            připojeným AI asistentům. Archiv není úplnou kopií všech údajů,
+            které o vás zpracováváme. Neobsahuje například údaje nepropojené s
+            vaším účtem ani provozní či analytické záznamy uchovávané námi nebo
+            našimi poskytovateli; o úplnou kopii svých údajů i o uplatnění
+            dalších práv můžete požádat na{" "}
+            <a
+              className="text-burned-orange underline underline-offset-4"
+              href={`mailto:${contactEmail}`}
+            >
+              {contactEmail}
             </a>
             .
           </>,

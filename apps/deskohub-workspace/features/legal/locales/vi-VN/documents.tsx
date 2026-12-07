@@ -312,7 +312,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "1 tháng 12, 2026",
+    updatedAt: "7 tháng 12, 2026",
     sections: [
       {
         heading: "1. Bên Kiểm soát dữ liệu cá nhân",
@@ -711,6 +711,28 @@ const legalDocuments = {
               target="_blank"
             >
               uoou.gov.cz
+            </a>
+            .
+          </>,
+          <>
+            Sau khi đăng nhập, trên trang quyền riêng tư trong tài khoản của
+            mình, Quý khách có thể tự tải xuống một tệp lưu trữ chứa bản sao dữ
+            liệu mà chúng tôi lưu giữ cho tài khoản khách hàng của Quý khách.
+            Tệp lưu trữ bao gồm các nội dung như thông tin tài khoản, bản ghi về
+            đặt chỗ và thanh toán, hóa đơn và chứng từ điều chỉnh ở định dạng
+            PDF, bản ghi về sự đồng ý, tên khóa truy cập và các quyền đã cấp cho
+            trợ lý AI được kết nối. Tệp lưu trữ không phải là bản sao đầy đủ của
+            mọi dữ liệu mà chúng tôi xử lý về Quý khách. Ví dụ, tệp lưu trữ
+            không bao gồm dữ liệu không liên kết với tài khoản của Quý khách,
+            cũng như các bản ghi vận hành hoặc phân tích do chúng tôi hoặc các
+            nhà cung cấp của chúng tôi lưu giữ; để yêu cầu bản sao đầy đủ dữ
+            liệu của mình hoặc thực hiện các quyền khác, Quý khách vui lòng gửi
+            email đến{" "}
+            <a
+              className="text-burned-orange underline underline-offset-4"
+              href={`mailto:${contactEmail}`}
+            >
+              {contactEmail}
             </a>
             .
           </>,

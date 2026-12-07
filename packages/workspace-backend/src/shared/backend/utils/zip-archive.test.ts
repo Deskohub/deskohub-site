@@ -30,6 +30,37 @@ describe("buildZipArchive", () => {
     );
   });
 
+  test("stores binary entries byte for byte beside text entries", () => {
+    const pdf = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff]);
+    const bytes = buildZipArchive([
+      { path: "manifest.json", content: "{}" },
+      { path: "invoices/WS-2099-000001.pdf", content: pdf },
+    ]);
+    const unzipped = unzipSync(bytes);
+    expect(Object.keys(unzipped).sort()).toEqual([
+      "invoices/WS-2099-000001.pdf",
+      "manifest.json",
+    ]);
+    expect(unzipped["invoices/WS-2099-000001.pdf"]).toEqual(pdf);
+  });
+
+  test("fits the largest account data export the policy allows", () => {
+    const pdf = new Uint8Array(32 * 1024);
+    const entries = [
+      { path: "manifest.json", content: "{}" },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        path: `section-${index}.json`,
+        content: "{}",
+      })),
+      ...Array.from({ length: 1000 }, (_, index) => ({
+        path: `documents/${index}.pdf`,
+        content: pdf,
+      })),
+    ];
+    expect(entries.length).toBeLessThanOrEqual(zipArchiveMaxEntries);
+    expect(() => buildZipArchive(entries)).not.toThrow();
+  });
+
   test("rejects unsafe, duplicate, oversized, and over-count archives without producing output", () => {
     expect(() =>
       buildZipArchive([{ path: "/absolute.json", content: "{}" }])
@@ -45,7 +76,7 @@ describe("buildZipArchive", () => {
     ).toThrow(ZipArchiveAssemblyError);
     expect(() =>
       buildZipArchive([
-        { path: "big.json", content: "x".repeat(5 * 1024 * 1024) },
+        { path: "big.pdf", content: new Uint8Array(16 * 1024 * 1024 + 1) },
       ])
     ).toThrow(ZipArchiveAssemblyError);
     expect(() =>
@@ -56,13 +87,13 @@ describe("buildZipArchive", () => {
         }))
       )
     ).toThrow(ZipArchiveAssemblyError);
-    // Two entries individually under the per-entry cap but jointly over the
+    // Entries individually under the per-entry cap but jointly over the
     // total cap must also fail closed.
     expect(() =>
       buildZipArchive(
-        Array.from({ length: 3 }, (_, index) => ({
-          path: `entry-${index}.json`,
-          content: "x".repeat(3 * 1024 * 1024),
+        Array.from({ length: 5 }, (_, index) => ({
+          path: `entry-${index}.pdf`,
+          content: new Uint8Array(15 * 1024 * 1024),
         }))
       )
     ).toThrow(ZipArchiveAssemblyError);
@@ -76,6 +107,11 @@ describe("buildZipArchive", () => {
       maxTotalBytes: 2,
     });
     expect(bytes.byteLength).toBeGreaterThan(0);
+    expect(() =>
+      buildZipArchive([{ path: "a.pdf", content: new Uint8Array(3) }], {
+        maxEntryBytes: 2,
+      })
+    ).toThrow(ZipArchiveAssemblyError);
   });
 });
 

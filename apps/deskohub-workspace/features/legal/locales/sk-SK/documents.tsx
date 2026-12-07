@@ -311,7 +311,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "1. decembra 2026",
+    updatedAt: "7. decembra 2026",
     sections: [
       {
         heading: "1. Prevádzkovateľ",
@@ -681,6 +681,25 @@ const legalDocuments = {
               target="_blank"
             >
               uoou.gov.cz
+            </a>
+            .
+          </>,
+          <>
+            Po prihlásení si môžete na stránke ochrany osobných údajov vo svojom
+            účte sami stiahnuť archív s kópiou údajov, ktoré vedieme k vášmu
+            zákazníckemu účtu. Archív obsahuje okrem iného údaje účtu, záznamy o
+            rezerváciách a platbách, faktúry a opravné doklady vo formáte PDF,
+            záznamy o súhlasoch, názvy prístupových kľúčov a oprávnenia udelené
+            pripojeným AI asistentom. Archív nie je úplnou kópiou všetkých
+            údajov, ktoré o vás spracúvame. Neobsahuje napríklad údaje
+            neprepojené s vaším účtom ani prevádzkové či analytické záznamy,
+            ktoré uchovávame my alebo naši poskytovatelia; o úplnú kópiu svojich
+            údajov aj o uplatnenie ďalších práv môžete požiadať na{" "}
+            <a
+              className="text-burned-orange underline underline-offset-4"
+              href={`mailto:${contactEmail}`}
+            >
+              {contactEmail}
             </a>
             .
           </>,

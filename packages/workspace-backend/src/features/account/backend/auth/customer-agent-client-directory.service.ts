@@ -34,8 +34,17 @@ class UnknownCustomerAgentClient extends Data.TaggedError(
 const decodePublicClient = Schema.decodeUnknownOption(publicClientSchema);
 const decodeClientId = Schema.decodeUnknownOption(customerAgentClientIdSchema);
 
-const hostOf = (value: string | undefined) =>
-  value !== undefined && URL.canParse(value) ? new URL(value).host : undefined;
+const hostOf = (value: string | null | undefined) =>
+  value != null && URL.canParse(value) ? new URL(value).host : undefined;
+
+/**
+ * The host an agent's metadata lives on: its client ID's when that is a URL,
+ * else its home page's. Undefined when neither is a URL.
+ */
+export const customerAgentClientHost = (
+  clientId: string,
+  clientUri: string | null | undefined
+) => hostOf(clientId) ?? hostOf(clientUri);
 
 /**
  * The Better Auth read behind the directory, injected so tests run without
@@ -59,8 +68,10 @@ const toClient = (
     name: Option.fromNullishOr(publicClient.client_name?.trim() || undefined),
   }).pipe(
     Option.map(({ clientId, name }) => {
-      const host =
-        hostOf(publicClient.client_id) ?? hostOf(publicClient.client_uri);
+      const host = customerAgentClientHost(
+        publicClient.client_id,
+        publicClient.client_uri
+      );
       return { clientId, name, ...(host && { host }) };
     })
   );

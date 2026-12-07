@@ -3,14 +3,18 @@ import "server-only";
 import {
   type AccountDataExportLoadError,
   AccountDataExportRecords,
+  type AccountDataExportSectionJson,
+  type AccountDataExportSnapshot,
   AccountDataExportUnavailableError,
   failAccountDataExportLoad,
 } from "@deskohub/workspace-backend/features/account/backend/account-data-export-records";
 import {
   AccountDataExportLoadFailed,
   AccountDataExportUnavailable,
+  type AccountDataExportSnapshot as AccountDataExportWireSnapshot,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { accountDataExportSections } from "@/features/account/account-data-export-sections";
 import { isCustomerAccountAccessDenial } from "@/features/account/customer-account";
 import { defaultLocale } from "@/features/i18n";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -58,6 +62,35 @@ const readGeneratedAt = (generatedAt: string) =>
     Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
   );
 
+type WireSnapshot = typeof AccountDataExportWireSnapshot.Type;
+
+/** Whether the backend sent every section the archive packs. */
+const hasEverySection = (
+  sections: WireSnapshot["sections"]
+): sections is AccountDataExportSectionJson =>
+  accountDataExportSections.every(({ path }) => sections[path] !== undefined);
+
+/**
+ * The backend's export as the archive packs it. A backend of an earlier
+ * release omits the newer sections and the PDF documents; its answer fails
+ * the archive instead of packing an incomplete one.
+ */
+const readRemoteSnapshot = ({
+  generatedAt,
+  sections,
+  documents,
+}: WireSnapshot): Effect.Effect<
+  AccountDataExportSnapshot,
+  AccountDataExportLoadError
+> =>
+  documents !== undefined && hasEverySection(sections)
+    ? Effect.map(readGeneratedAt(generatedAt), (instant) => ({
+        generatedAt: instant,
+        sections,
+        documents,
+      }))
+    : failAccountDataExportLoad("archive", "unreadable");
+
 /**
  * The signed-in customer's export from the Workspace backend, which
  * authorizes the call. The export doesn't depend on the locale.
@@ -73,15 +106,7 @@ const remoteAccountDataExportRecords = (
         (client) => client.accountDataExport(),
         "protected-reservation"
       )
-    ).pipe(
-      Effect.catch(exportFailure),
-      Effect.flatMap(({ generatedAt, sections }) =>
-        Effect.map(readGeneratedAt(generatedAt), (instant) => ({
-          generatedAt: instant,
-          sections,
-        }))
-      )
-    ),
+    ).pipe(Effect.catch(exportFailure), Effect.flatMap(readRemoteSnapshot)),
   });
 
 /**

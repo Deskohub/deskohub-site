@@ -1,5 +1,6 @@
 import {
   accountDataExportCompletenessNote,
+  accountDataExportDocumentKinds,
   accountDataExportManifestPath,
   accountDataExportNonAtomicityNote,
   accountDataExportSchemaVersion,
@@ -10,11 +11,13 @@ import { temporalInstantToPlainDate } from "@deskohub/workspace-domain/shared/ut
 import { Context, Effect, Layer, type Schema } from "effect";
 import { buildZipArchive } from "../../../shared/backend/utils/zip-archive";
 import { InvoiceRepository } from "../../accounting/invoice.repository";
+import { InvoiceCancellationRepository } from "../../accounting/invoice-cancellation.repository";
 import { InvoiceEmailDeliveryRepository } from "../../accounting/invoice-email-delivery.repository";
 import { DiscountApplicationRepository } from "../../checkout/backend/repositories/discount-application.repository";
 import { LatePaymentRecoveryRepository } from "../../checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "../../checkout/backend/repositories/payment-attempt.repository";
+import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
 import { PublishedMarketingConsentLedger } from "../../legal/backend/published-marketing-consent-ledger";
 import { CustomerBookedReservations } from "../../reservation/backend/customer-booked-reservations";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
@@ -28,6 +31,8 @@ import {
   type AccountDataExportUnavailableError,
   failAccountDataExportLoad,
 } from "./account-data-export-records";
+import { listAccountExportInvoiceDocuments } from "./account-export-invoice-documents";
+import { AccountAuthExportRecords } from "./auth/account-auth-export-records";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 
 /** The archive as a file, ready for `createDownloadResponse`. */
@@ -52,6 +57,9 @@ const localSources = Layer.effect(
     const legalEvidence = yield* LegalEvidenceEventRepository;
     const accessGrants = yield* ReservationAccessRepository;
     const withdrawals = yield* WithdrawalRepository;
+    const cancellations = yield* InvoiceCancellationRepository;
+    const analyticsConsents = yield* AnalyticsConsentLedger;
+    const authRecords = yield* AccountAuthExportRecords;
     return AccountDataExportSources.of({
       profile: dotypos.readCustomerProfile,
       workspaceReservations: workspaceReservations.listForCustomer,
@@ -65,10 +73,17 @@ const localSources = Layer.effect(
       discountApplications: discountApplications.listForReservations,
       invoices: invoices.listMetadataForCustomer,
       invoiceDeliveries: invoiceDeliveries.listForCustomer,
+      invoiceDocuments: listAccountExportInvoiceDocuments({
+        listInvoices: invoices.listBoundedForCustomer,
+        loadCorrectiveDocument: cancellations.loadCorrectiveDocument,
+      }),
       marketingConsent: marketingConsents.find,
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
       withdrawals: withdrawals.listRecordsForAccount,
+      passkeys: authRecords.passkeys,
+      connectedAssistants: authRecords.connectedAssistants,
+      analyticsConsentDecisions: analyticsConsents.listForAccount,
     });
   })
 );
@@ -117,9 +132,35 @@ export class AccountDataExportService extends Context.Service<
 const toJsonFile = (content: object | Schema.Json) =>
   `${JSON.stringify(content, null, 2)}\n`;
 
-/** Packs the export into the archive, the manifest first. */
+/**
+ * The manifest's description of a PDF document entry: a `.pdf` file directly
+ * in one document kind's directory. Undefined for any other path.
+ */
+const documentDescription = (path: string) =>
+  accountDataExportDocumentKinds.find(({ directory }) => {
+    const name = path.slice(directory.length);
+    return (
+      path.startsWith(directory) &&
+      name.endsWith(".pdf") &&
+      name.length > ".pdf".length &&
+      !name.includes("/")
+    );
+  })?.manifestDescription;
+
+/**
+ * Packs the export into the archive, the manifest first, then the sections
+ * and the PDF documents. A document outside every document directory fails
+ * the archive rather than going undescribed.
+ */
 const toArchiveFile = Effect.fn("AccountDataExportService.toArchiveFile")(
-  function* ({ generatedAt, sections }: AccountDataExportSnapshot) {
+  function* ({ generatedAt, sections, documents }: AccountDataExportSnapshot) {
+    const describedDocuments = documents.map(({ path }) => ({
+      path,
+      description: documentDescription(path),
+    }));
+    if (describedDocuments.some(({ description }) => !description)) {
+      return yield* failAccountDataExportLoad("archive", "unreadable");
+    }
     const manifest = {
       schemaVersion: accountDataExportSchemaVersion,
       generatedAt,
@@ -127,6 +168,7 @@ const toArchiveFile = Effect.fn("AccountDataExportService.toArchiveFile")(
         path: section.path,
         description: section.manifestDescription,
       })),
+      documents: describedDocuments,
       assembledDuringRequest: true,
       nonAtomicityNote: accountDataExportNonAtomicityNote,
       completenessNote: accountDataExportCompletenessNote,
@@ -142,6 +184,7 @@ const toArchiveFile = Effect.fn("AccountDataExportService.toArchiveFile")(
             path,
             content: toJsonFile(sections[path]),
           })),
+          ...documents,
         ]),
       catch: () => "archive" as const,
     }).pipe(

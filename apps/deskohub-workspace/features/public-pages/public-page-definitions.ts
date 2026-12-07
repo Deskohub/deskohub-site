@@ -131,7 +131,7 @@ export const publicPageDefinitions: Readonly<
     contentDate: "2026-10-25",
   },
   "/terms-and-conditions": legalPage("terms-and-conditions", "2026-12-02"),
-  "/privacy-policy": legalPage("privacy-policy", "2026-12-01"),
+  "/privacy-policy": legalPage("privacy-policy", "2026-12-07"),
   "/cookie-policy": legalPage("cookie-policy", "2026-11-19"),
   "/operating-rules": legalPage("operating-rules", "2026-12-01"),
   "/marketing-communications": legalPage(

@@ -61,9 +61,10 @@ export const AccountDataExportRpcHandlers = AccountDataExportRpcs.toLayer(
         AccountDataExportRecords,
         (records) => records.snapshot
       ).pipe(
-        Effect.map(({ generatedAt, sections }) => ({
+        Effect.map(({ generatedAt, sections, documents }) => ({
           generatedAt: generatedAt.toString(),
           sections,
+          documents,
         })),
         Effect.provide(accountDataExportRecords),
         Effect.mapError(answerFailure)

@@ -5,7 +5,7 @@ import {
   advertisedPriceRequestEquals,
   type PreloadedAdvertisedPrice,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
-import { Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer } from "effect";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { OfficeReleaseGateRequest } from "@/features/office/backend/office-release-gate.server";
@@ -33,10 +33,12 @@ export const loadAdvertisedPrices = Effect.fn(
         Effect.flatMap(
           Exit.match({
             onFailure: (cause) =>
-              Effect.logError("Advertised price load failed", {
-                cause,
-                reservationKind: request.reservation.kind,
-              }).pipe(Effect.as([])),
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.failCause(cause)
+                : Effect.logError("Advertised price load failed", {
+                    cause,
+                    reservationKind: request.reservation.kind,
+                  }).pipe(Effect.as([])),
             onSuccess: (advertisedPrice) =>
               Effect.succeed<Array<PreloadedAdvertisedPrice>>([
                 { request, advertisedPrice },

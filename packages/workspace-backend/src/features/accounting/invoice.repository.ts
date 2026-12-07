@@ -209,6 +209,20 @@ export interface IInvoiceRepository {
     EffectDrizzleQueryError | AccountingRecordUnavailable
   >;
   /**
+   * Decrypts the Dotypos customer's invoices, oldest issue first, and no
+   * other customer's. Fails with `ReadLimitExceededError` before decrypting
+   * any invoice when the customer has more than `limit`.
+   */
+  readonly listBoundedForCustomer: (input: {
+    readonly dotyposCustomerId: DotyposCustomerId;
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly Invoice[],
+    | EffectDrizzleQueryError
+    | ReadLimitExceededError
+    | AccountingRecordUnavailable
+  >;
+  /**
    * The Dotypos customer's invoice metadata, oldest issue first, scoped by
    * the invoice's own customer column. Decrypts nothing. Fails with
    * `ReadLimitExceededError`, returning no rows, when the customer has more

@@ -419,6 +419,36 @@ test("binds the mobile update secrets only to the API once their versions are pi
   ]);
 });
 
+test("binds the analytics warehouse source token only to the API once its version is pinned", () => {
+  const sourceTokenSecrets = (environment: Record<string, string>) => {
+    const result = runEntrypoint(environment);
+    expect(result.exitCode).toBe(0);
+    return JSON.parse(result.stdout.toString()).secrets.filter(
+      ({ environmentVariable }: { environmentVariable: string }) =>
+        environmentVariable === "ANALYTICS_WAREHOUSE_SOURCE_TOKEN"
+    );
+  };
+
+  expect(sourceTokenSecrets({})).toEqual([]);
+  expect(
+    sourceTokenSecrets({
+      GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION: "",
+    })
+  ).toEqual([]);
+  expect(
+    sourceTokenSecrets({
+      GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION: "2",
+    })
+  ).toEqual([
+    {
+      consumers: ["api"],
+      environmentVariable: "ANALYTICS_WAREHOUSE_SOURCE_TOKEN",
+      secretId: "workspace-analytics-warehouse-source-token",
+      version: "2",
+    },
+  ]);
+});
+
 test("fails the deploy job on an accounting key ID without its version", () => {
   const result = runEntrypoint({
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",

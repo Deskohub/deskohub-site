@@ -2,18 +2,22 @@ import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
+import { makeCorrectiveDocumentReads } from "../accounting/corrective-document-reads";
 import { listCustomerInvoiceDeliveries } from "../accounting/customer-invoice-deliveries";
 import { makeInvoiceReads } from "../accounting/invoice-reads";
 import { DiscountApplicationRepository } from "../checkout/backend/repositories/discount-application.repository";
 import { LatePaymentRecoveryRepository } from "../checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "../checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
+import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "../legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "../reservation/backend/customer-booked-reservations";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationAccessRepository } from "../reservation-access/backend/reservation-access.repository";
 import { listAccountWithdrawalRecords } from "../withdrawal/backend/account-withdrawal-records";
 import { AccountDataExportSources } from "./backend/account-data-export-records";
+import { listAccountExportInvoiceDocuments } from "./backend/account-export-invoice-documents";
+import { AccountAuthExportRecords } from "./backend/auth/account-auth-export-records";
 import { CustomerDotyposAdapter } from "./backend/customer-dotypos-adapter.service";
 
 /**
@@ -32,6 +36,9 @@ export const ContainerAccountDataExportSources = Layer.effect(
     const latePaymentRecoveries = yield* LatePaymentRecoveryRepository;
     const discountApplications = yield* DiscountApplicationRepository;
     const invoices = yield* makeInvoiceReads;
+    const correctives = yield* makeCorrectiveDocumentReads;
+    const analyticsConsents = yield* AnalyticsConsentLedger;
+    const authRecords = yield* AccountAuthExportRecords;
     const marketingConsents = yield* MarketingConsentLedger;
     const legalEvidence = yield* LegalEvidenceEventRepository;
     const accessGrants = yield* ReservationAccessRepository;
@@ -50,11 +57,18 @@ export const ContainerAccountDataExportSources = Layer.effect(
       invoices: invoices.listMetadataForCustomer,
       invoiceDeliveries: (input) =>
         listCustomerInvoiceDeliveries(input).pipe(withDatabase),
+      invoiceDocuments: listAccountExportInvoiceDocuments({
+        listInvoices: invoices.listBoundedForCustomer,
+        loadCorrectiveDocument: correctives.findForInvoice,
+      }),
       marketingConsent: marketingConsents.find,
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
       withdrawals: (input) =>
         listAccountWithdrawalRecords(input).pipe(withDatabase),
+      passkeys: authRecords.passkeys,
+      connectedAssistants: authRecords.connectedAssistants,
+      analyticsConsentDecisions: analyticsConsents.listForAccount,
     });
   })
 ).pipe(
@@ -67,6 +81,8 @@ export const ContainerAccountDataExportSources = Layer.effect(
       LatePaymentRecoveryRepository.Default,
       DiscountApplicationRepository.Default,
       MarketingConsentLedger.Default,
+      AnalyticsConsentLedger.Default,
+      AccountAuthExportRecords.Default,
       LegalEvidenceEventRepository.Default,
       ReservationAccessRepository.WithSecureRandom,
       AccountingSnapshotKeyService.Default
