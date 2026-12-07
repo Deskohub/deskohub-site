@@ -231,6 +231,46 @@ describe("Alchemy beta.87 surface", () => {
     expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 3);
   });
 
+  test("lets each queue publisher act as the tasks invoker", async () => {
+    const { exit, resources } = await evaluate(
+      declareWorkspaceFoundation(productionConfig)
+    );
+    expect(exit._tag).toBe("Success");
+    const { projectId, serviceAccounts } = productionConfig;
+    const actAs = Object.fromEntries(
+      Object.entries(resources).filter(
+        ([, entry]) =>
+          entry.Type === "GCP.IAM.Member" &&
+          entry.Props.role === "roles/iam.serviceAccountUser"
+      )
+    );
+    const tasksInvoker = {
+      kind: "iam.serviceAccount",
+      name: `projects/${projectId}/serviceAccounts/${serviceAccounts.tasksInvoker}`,
+      role: "roles/iam.serviceAccountUser",
+    };
+    expect(actAs).toEqual({
+      TasksInvokerActAsApi: expect.objectContaining({
+        Props: {
+          ...tasksInvoker,
+          member: `serviceAccount:${serviceAccounts.apiRuntime}`,
+        },
+      }),
+      TasksInvokerActAsTasksWorker: expect.objectContaining({
+        Props: {
+          ...tasksInvoker,
+          member: `serviceAccount:${serviceAccounts.tasksWorkerRuntime}`,
+        },
+      }),
+      TasksInvokerActAsSchedulerWorker: expect.objectContaining({
+        Props: {
+          ...tasksInvoker,
+          member: `serviceAccount:${serviceAccounts.schedulerWorkerRuntime}`,
+        },
+      }),
+    });
+  });
+
   test("registers every foundation resource under a distinct logical ID", async () => {
     const enabled = await evaluate(
       declareWorkspaceFoundation({ ...sandboxConfig, schedulesEnabled: true })
@@ -240,8 +280,9 @@ describe("Alchemy beta.87 surface", () => {
     expect(countBy(types)).toEqual({
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
-      // Mobile updates grants plus one enqueuer grant per queue producer.
-      "GCP.IAM.Member": 15,
+      // Mobile updates grants, one enqueuer grant per queue producer and one
+      // tasks invoker actAs grant per queue publisher.
+      "GCP.IAM.Member": 18,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -374,8 +415,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 3,
-      // Fifteen foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 21,
+      // Eighteen foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 24,
     });
     for (const id of [
       "TasksWorkerInvoker",

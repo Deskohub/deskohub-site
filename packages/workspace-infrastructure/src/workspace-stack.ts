@@ -44,7 +44,11 @@ import {
   secretAccessorGrants,
   serviceInvokerGrants,
 } from "./resources/platform-declarations";
-import { queueProducers, queueProps } from "./resources/queue-declarations";
+import {
+  queueProducers,
+  queueProps,
+  queuePublishers,
+} from "./resources/queue-declarations";
 import {
   sandboxProofScheduleJobs,
   scheduleJobProps,
@@ -108,6 +112,14 @@ export const declareWorkspaceFoundation = Effect.fn(
           member: `serviceAccount:${workloadRuntimeServiceAccount(config, workload)}`,
         })
       )
+  );
+  yield* Effect.forEach(queuePublishers(config), (workload) =>
+    IAM.Member(`TasksInvokerActAs${pascal(workload)}`, {
+      kind: "iam.serviceAccount",
+      name: `projects/${config.projectId}/serviceAccounts/${config.serviceAccounts.tasksInvoker}`,
+      role: "roles/iam.serviceAccountUser",
+      member: `serviceAccount:${workloadRuntimeServiceAccount(config, workload)}`,
+    })
   );
   const jobs = config.schedulesEnabled
     ? yield* Effect.forEach(workspaceScheduleContracts, (contract) =>
