@@ -38,7 +38,7 @@ export const publishedLegalDocumentVersions: Readonly<
 > = {
   "en-US": {
     "privacy-policy":
-      "7ca3873ddc2c9bd6977fb9aa3968098fffc64557c728b653b2ff029068bf4d92",
+      "7a32f2b85f35b1150dac9af785122f3260a0fbd5e208b5de4bef7180ce04882c",
     "marketing-communications":
       "3aa139f0b2a187e4d7bd7e488174b03c8e43b4a893d221b8527ed8e58db31653",
     "terms-and-conditions":
@@ -50,7 +50,7 @@ export const publishedLegalDocumentVersions: Readonly<
   },
   "cs-CZ": {
     "privacy-policy":
-      "fbe427f73353085e6a227fae7031c61be1c99de52ecfe2a31dd0ec22d1fbddb8",
+      "b6628d51e9a60ce94f5a40e75a45931ed34dcaf9a54c818cc8c75b7a47d7b469",
     "marketing-communications":
       "3bbaa65156c221b8bf97b74a93c11830fb4f73cbbcd5d144932c51d6b71b4cb7",
     "terms-and-conditions":
@@ -62,7 +62,7 @@ export const publishedLegalDocumentVersions: Readonly<
   },
   "de-DE": {
     "privacy-policy":
-      "210b477d135610028fc1684644d53adc27cbaf96613f6ecf1e47a5f4d826a204",
+      "ca940d87e29a2e98ab6f11d3bf0af939f5ca3ff1f1f67aa1722b2dbaa191314b",
     "marketing-communications":
       "7682c568e3afca420f22c7476bfe1d14eab76fdd668e40f39ef1906c02a1bc77",
     "terms-and-conditions":
@@ -74,7 +74,7 @@ export const publishedLegalDocumentVersions: Readonly<
   },
   "uk-UA": {
     "privacy-policy":
-      "5b1da49fd89873cf665b7edf27a637b5280f118af6f6098ffca7591289259ca6",
+      "1a7c0a80c84bccd3b6df819c66a9d7e4042b25fd0db67ab34a2f1a99e2ecbf5f",
     "marketing-communications":
       "449dd97773156e2bcea5862a555c36aa61a1dd28965cf0c6ab567a148e8d82d4",
     "terms-and-conditions":
@@ -86,7 +86,7 @@ export const publishedLegalDocumentVersions: Readonly<
   },
   "sk-SK": {
     "privacy-policy":
-      "f464b6cbc710bdd8836f2e24a2ff06e7a06d79b08b18b86610db9a7c3654f610",
+      "ec462238f3c9dd17cd9338d89efcc88895416de1662c8c93dee8050487914157",
     "marketing-communications":
       "ec36404d497d59aa8eb93b6ae808ac7106098459aadee5450e8c92153696c1aa",
     "terms-and-conditions":
@@ -98,7 +98,7 @@ export const publishedLegalDocumentVersions: Readonly<
   },
   "vi-VN": {
     "privacy-policy":
-      "431ae005187d8f28439b3d0d61d994b20b599e91ad1634c92fa6833c673e9bb2",
+      "ccc198cd1d7ac0a8fa1c570b39d1e823068b3e1e3be02b957546e9c877758f29",
     "marketing-communications":
       "7a48ca1500301f44bc87fc89fa88b159386cc8e70ec04bf2374c9ea37c2adf44",
     "terms-and-conditions":
@@ -110,7 +110,7 @@ export const publishedLegalDocumentVersions: Readonly<
   },
   "hi-IN": {
     "privacy-policy":
-      "890971196d692443d93fa70acd612bdf695a3a1d19960a795426865b2e2f8526",
+      "c574bb11fcf1e65264e2ca927a2ffa922956767855eae81fa52358161ea78be8",
     "marketing-communications":
       "358888b8c2d137d0ecc28ff406e2267ec833f12f641e18c9380d9620f3ca0882",
     "terms-and-conditions":
@@ -131,7 +131,7 @@ export const unlimitedAutoRenewalPreviewDocumentVersions: Readonly<
 > = {
   "cs-CZ": {
     "privacy-policy":
-      "7a3ba18058e46e33350af3000be7007caef607ea46c9dfc6a7558cf1a062aef4",
+      "18ac4a8ee91d94fdd9f1b7ad6314b6e41adf577c0b9810e5f192c4f47e7b1984",
     "terms-and-conditions":
       "1c6def149fa8dac816a8686bb7c1e97aefceb52a0c2693324c981b0420492835",
     "operating-rules":
@@ -139,7 +139,7 @@ export const unlimitedAutoRenewalPreviewDocumentVersions: Readonly<
   },
   "en-US": {
     "privacy-policy":
-      "b970ded9fd6fc58395ea70e8dae057cfc664736229cb8e50617be71e95b8bcfc",
+      "ad679330e7b0612f46fcb92e1e7e100dfb189320bffc845b28d7ef85327bccf7",
     "terms-and-conditions":
       "3aa4abf3d47a040de91d904f95c9cc288a71b05908733c33657a34083fd2e921",
     "operating-rules":

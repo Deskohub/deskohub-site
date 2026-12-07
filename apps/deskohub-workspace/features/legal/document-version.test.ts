@@ -27,7 +27,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "en-US",
     documentKey: "privacy-policy",
-    version: "7ca3873ddc2c9bd6977fb9aa3968098fffc64557c728b653b2ff029068bf4d92",
+    version: "7a32f2b85f35b1150dac9af785122f3260a0fbd5e208b5de4bef7180ce04882c",
   },
   {
     locale: "en-US",
@@ -52,7 +52,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "cs-CZ",
     documentKey: "privacy-policy",
-    version: "fbe427f73353085e6a227fae7031c61be1c99de52ecfe2a31dd0ec22d1fbddb8",
+    version: "b6628d51e9a60ce94f5a40e75a45931ed34dcaf9a54c818cc8c75b7a47d7b469",
   },
   {
     locale: "cs-CZ",
@@ -77,7 +77,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "de-DE",
     documentKey: "privacy-policy",
-    version: "210b477d135610028fc1684644d53adc27cbaf96613f6ecf1e47a5f4d826a204",
+    version: "ca940d87e29a2e98ab6f11d3bf0af939f5ca3ff1f1f67aa1722b2dbaa191314b",
   },
   {
     locale: "de-DE",
@@ -102,7 +102,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "uk-UA",
     documentKey: "privacy-policy",
-    version: "5b1da49fd89873cf665b7edf27a637b5280f118af6f6098ffca7591289259ca6",
+    version: "1a7c0a80c84bccd3b6df819c66a9d7e4042b25fd0db67ab34a2f1a99e2ecbf5f",
   },
   {
     locale: "uk-UA",
@@ -127,7 +127,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "sk-SK",
     documentKey: "privacy-policy",
-    version: "f464b6cbc710bdd8836f2e24a2ff06e7a06d79b08b18b86610db9a7c3654f610",
+    version: "ec462238f3c9dd17cd9338d89efcc88895416de1662c8c93dee8050487914157",
   },
   {
     locale: "sk-SK",
@@ -152,7 +152,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "vi-VN",
     documentKey: "privacy-policy",
-    version: "431ae005187d8f28439b3d0d61d994b20b599e91ad1634c92fa6833c673e9bb2",
+    version: "ccc198cd1d7ac0a8fa1c570b39d1e823068b3e1e3be02b957546e9c877758f29",
   },
   {
     locale: "vi-VN",
@@ -177,7 +177,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "hi-IN",
     documentKey: "privacy-policy",
-    version: "890971196d692443d93fa70acd612bdf695a3a1d19960a795426865b2e2f8526",
+    version: "c574bb11fcf1e65264e2ca927a2ffa922956767855eae81fa52358161ea78be8",
   },
   {
     locale: "hi-IN",
