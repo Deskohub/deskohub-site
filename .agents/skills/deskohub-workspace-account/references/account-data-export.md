@@ -160,8 +160,8 @@ credit note per cancelled invoice.
   `kind` is `unreadable` or `over-limit`. The v5 codes added
   `passkeys`, `connected-assistants`, `analytics-consent`, and
   `invoice-documents`; the records union and the RPC literal list must stay
-  identical. The service logs only those two
-  fixed values; nothing of the data or the cause.
+  identical. The service logs only the fixed
+  `code` and `kind` values; nothing of the data or the cause.
 - The archive exists only in the request's memory. No job, store, email, or
   signed URL.
 
