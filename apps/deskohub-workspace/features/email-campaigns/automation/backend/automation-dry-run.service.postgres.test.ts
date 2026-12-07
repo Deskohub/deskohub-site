@@ -20,14 +20,16 @@ import {
   AutomationFlow,
   type AutomationFlowType,
   type DatePeriodType,
+  type EmailVersionId,
 } from "@deskohub/workspace-admin-api";
-import { and, asc, eq, inArray, like } from "drizzle-orm";
+import { and, asc, count, eq, inArray, like } from "drizzle-orm";
 import { Array as Arr, Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   customerAccounts,
   customerEvents,
   customerMarketingConsents,
+  discountCodes,
   emailCampaignAudiences,
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationPreviewRows,
@@ -40,9 +42,14 @@ import {
   emailCampaignRecipients,
   emailCampaignSends,
   emailCampaigns,
+  emailDiscountIssuances,
+  emailPreparations,
+  emailValueSnapshots,
   workspaceReservations,
 } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
+import type { StoredDiscountId } from "@/features/discounts/persistence-contracts";
+import { emailDiscountSampleCode } from "@/features/emails/values/discount/email-discount-value";
 import { getPassReminderEndDates } from "@/features/passes/pass-reminder-schedule";
 import {
   type WorkspaceReservationId,
@@ -58,10 +65,12 @@ import { CampaignCandidateRepository } from "../../backend/campaign-candidate.re
 import { CampaignRecipientService } from "../../backend/campaign-recipient.service";
 import {
   deleteAutomatedCampaigns,
+  discountEmailDocumentFixture,
   everyoneFilter,
   passReminderEmailDocumentFixture,
   seedAutomatedCampaign,
   seedAutomatedSend,
+  seedCampaignDiscount,
   seedCampaignSend,
   seedPublishedEmail,
 } from "../../backend/email-campaigns.test-utils";
@@ -355,6 +364,47 @@ describe.skipIf(!testDatabase)(
         const exit = await processUnit(unit.id);
         expect(Exit.isSuccess(exit)).toBe(true);
       }
+    };
+
+    /** Rows sending an email version that issues codes from `discountId` would write. */
+    const discountEmailWrites = async (
+      emailVersionId: EmailVersionId,
+      discountId: StoredDiscountId
+    ) => {
+      const ofVersion = eq(emailPreparations.emailVersionId, emailVersionId);
+      const counts = await query(
+        Effect.all([
+          db.select({ rows: count() }).from(emailPreparations).where(ofVersion),
+          db
+            .select({ rows: count() })
+            .from(emailValueSnapshots)
+            .innerJoin(
+              emailPreparations,
+              eq(emailPreparations.id, emailValueSnapshots.preparationId)
+            )
+            .where(ofVersion),
+          db
+            .select({ rows: count() })
+            .from(emailDiscountIssuances)
+            .innerJoin(
+              emailPreparations,
+              eq(emailPreparations.id, emailDiscountIssuances.preparationId)
+            )
+            .where(ofVersion),
+          db
+            .select({ rows: count() })
+            .from(discountCodes)
+            .where(eq(discountCodes.discountId, discountId)),
+        ])
+      );
+      const [preparations, valueSnapshots, discountIssuances, codes] =
+        counts.map(([counted]) => requireValue(counted, "row count").rows);
+      return {
+        preparations,
+        valueSnapshots,
+        discountIssuances,
+        discountCodes: codes,
+      };
     };
 
     const rowsOf = (previewId: AutomationPreviewId) =>
@@ -2854,6 +2904,52 @@ describe.skipIf(!testDatabase)(
           _tag: "Failure",
           cause: { reasons: [{ error: { _tag: "AutomationFlowInvalid" } }] },
         });
+      });
+
+      test("a discount email previews its sample code without preparing emails or issuing codes", async () => {
+        const discountId = await seedCampaignDiscount(db);
+        const published = await seedPublishedEmail(db, {
+          title: "Dry-run discount email",
+          document: discountEmailDocumentFixture(discountId),
+        });
+        const campaignId = await seedAutomation({
+          flow: scheduleFlow("monday", "discount-vip"),
+          purpose: "marketing",
+        });
+        await query(
+          db
+            .update(emailCampaigns)
+            .set({
+              emailId: published.emailId,
+              content: {},
+              templateKey: "workspace",
+            })
+            .where(eq(emailCampaigns.id, campaignId))
+        );
+        const writesBefore = await discountEmailWrites(
+          published.versionId,
+          discountId
+        );
+
+        const started = await start(campaignId);
+        await processAll(started.previewId);
+        const dryRun = await read(started.previewId);
+
+        expect(dryRun.status).toBe("completed");
+        expect(dryRun.emails.map(({ locale }) => locale)).toContain("cs-CZ");
+        for (const email of dryRun.emails) {
+          expect(email.html).toContain(emailDiscountSampleCode);
+          expect(email.text).toContain(emailDiscountSampleCode);
+        }
+        expect(writesBefore).toEqual({
+          preparations: 0,
+          valueSnapshots: 0,
+          discountIssuances: 0,
+          discountCodes: 0,
+        });
+        expect(
+          await discountEmailWrites(published.versionId, discountId)
+        ).toEqual(writesBefore);
       });
     });
 
