@@ -29,6 +29,10 @@ class FioReceivingAccountsReferenceMissing extends Data.TaggedError(
   "FioReceivingAccountsReferenceMissing"
 )<Record<never, never>> {}
 
+class CloudinaryCloudNameMissing extends Data.TaggedError(
+  "CloudinaryCloudNameMissing"
+)<Record<never, never>> {}
+
 /**
  * Secrets bound only once the owner provisions them and pins a version.
  * Until then the binding is absent and the readers fall back or fail at
@@ -165,6 +169,7 @@ export const backendPlainVariables = [
   "IGLOOHOME_CLIENT_ID",
   "NEXI_API_ORIGIN",
   "NEXI_CHECKOUT_CURRENCY_OVERRIDE",
+  "NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME",
   "POSTHOG_API_HOST",
   "POSTHOG_PROJECT_ID",
   "WORKSPACE_PAYMENT_PROVIDER",
@@ -212,6 +217,14 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
       !inputs.optionalSecretVersions?.FIO_RECEIVING_ACCOUNTS
     ) {
       return yield* new FioReceivingAccountsReferenceMissing();
+    }
+    // Cloudinary credentials without the account they sign for fail every
+    // gallery read at runtime, so the deploy stops instead.
+    if (
+      inputs.optionalSecretVersions?.CLOUDINARY_API_KEY &&
+      !inputs.backendEnvironment?.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+    ) {
+      return yield* new CloudinaryCloudNameMissing();
     }
     const accountingKey = inputs.accountingSnapshotKey;
     const config = {
