@@ -38,7 +38,6 @@ const legalDocumentKeys = [
 
 const teamTableLegalPages = [
   ["/terms-and-conditions", "2026-12-02"],
-  ["/privacy-policy", "2026-12-01"],
   ["/operating-rules", "2026-12-01"],
 ] as const;
 
