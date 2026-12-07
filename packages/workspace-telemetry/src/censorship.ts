@@ -525,6 +525,24 @@ const findOwnDataProperty = (value: Error, key: string) => {
   return property && "value" in property ? property : undefined;
 };
 
+// V8, and so Node, gives every error an own `stack` accessor whose native
+// getter is shared by all errors; Bun gives it a data property.
+const nativeStackGetter = Object.getOwnPropertyDescriptor(
+  new Error(),
+  "stack"
+)?.get;
+
+// An error's own stack trace: a data property or the engine's own accessor,
+// never an accessor that other code defined.
+const findOwnStack = (value: Error): unknown => {
+  const property = Object.getOwnPropertyDescriptor(value, "stack");
+  if (property === undefined) return undefined;
+  if ("value" in property) return property.value;
+  return property.get !== undefined && property.get === nativeStackGetter
+    ? property.get.call(value)
+    : undefined;
+};
+
 const censorErrorClassification = (
   value: Error,
   result: MutableLogAnnotations
@@ -561,9 +579,9 @@ function* censorNativeError(
   seen.set(value, result);
   censorErrorClassification(value, result);
 
-  const stack = findOwnDataProperty(value, "stack");
-  if (stack && Predicate.isString(stack.value)) {
-    result.stack = censorStackTrace(stack.value, value.message);
+  const stack = findOwnStack(value);
+  if (Predicate.isString(stack)) {
+    result.stack = censorStackTrace(stack, value.message);
   }
 
   if ("cause" in value) {

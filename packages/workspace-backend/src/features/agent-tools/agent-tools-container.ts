@@ -305,9 +305,11 @@ export const AgentToolsGatewayContainer = Layer.effect(
           withWorkspaceRequestContext(request.headers),
           Effect.provideService(ConfigProvider.ConfigProvider, configuration),
           Effect.catchCause((cause) =>
-            Effect.logError("Agent tool MCP request failed", { cause }).pipe(
-              Effect.as(new Response(null, { status: 500 }))
-            )
+            Effect.logError("Agent tool MCP request failed", {
+              cause,
+              surface: "customer",
+              method: request.method,
+            }).pipe(Effect.as(new Response(null, { status: 500 })))
           )
         ),
         { signal: request.signal }
