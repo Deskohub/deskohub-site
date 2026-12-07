@@ -5,6 +5,7 @@ import { type Context, Duration, Effect, Layer, Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Pool, type PoolConfig } from "pg";
 import { DatabaseQueryLoggerLive } from "../shared/backend/logging/database-query-logger";
+import { runStandaloneWorkspaceEffect } from "../shared/backend/standalone-workspace-effect";
 import {
   databaseIdleTimeout,
   databaseTimeouts,
@@ -36,12 +37,24 @@ export const makeDatabasePool = (
   config: Omit<PoolConfig, "connectionString" | "types"> & {
     readonly connectionString: string;
   }
-) =>
-  new Pool({
+) => {
+  const pool = new Pool({
     ...config,
     connectionString: normalizePostgresConnectionUrl(config.connectionString),
     types: drizzleRawTypeParsers,
   });
+  // An idle connection's failure, such as the pooler resetting its socket,
+  // reaches only the pool's `error` event, and Node throws an `error` event
+  // nobody listens to, ending the process. The pool has already discarded
+  // that connection, so the next checkout opens a fresh one.
+  pool.on("error", (cause) => {
+    void Effect.logWarning("An idle database connection failed", {
+      cause,
+      pool: config.application_name,
+    }).pipe(runStandaloneWorkspaceEffect("database.idle-connection"));
+  });
+  return pool;
+};
 
 export interface DatabasePoolSettings {
   readonly connectionString: string;

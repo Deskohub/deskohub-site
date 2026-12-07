@@ -1,10 +1,6 @@
-import { Duration } from "effect";
 import { onRuntimeShutdown } from "../shared/deployment/runtime-lifecycle";
 import { makeDatabasePool } from "./database-client";
-import {
-  databaseIdleTimeout,
-  databasePoolTimeouts,
-} from "./database-pool-timeouts";
+import { databasePoolTimeouts } from "./database-pool-timeouts";
 import { reportDatabaseRelease } from "./database-provider";
 
 /** Better Auth's share of the 10 connections per function instance. */
@@ -20,7 +16,6 @@ export const authDatabasePool = makeDatabasePool({
   connectionString: databaseUrl,
   ...databasePoolTimeouts,
   max: authDatabaseConnections,
-  idleTimeoutMillis: Duration.toMillis(databaseIdleTimeout),
 });
 authDatabasePool.on("release", reportDatabaseRelease);
 // A container closes Better Auth's connections last when it shuts down; on
