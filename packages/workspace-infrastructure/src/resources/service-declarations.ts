@@ -157,7 +157,11 @@ const containers = (
   {
     image: workspaceImageReference(config, imageDigest),
     ports: [{ containerPort: workspaceContainerPort }],
-    resources: { limits: { memory: "1Gi" } },
+    resources: {
+      limits: { memory: "1Gi" },
+      cpuIdle: true,
+      startupCpuBoost: true,
+    },
     env: [
       { name: "WORKSPACE_SERVICE_ROLE", value: workload },
       { name: "WORKSPACE_DEPLOYMENT_STAGE", value: config.stage },

@@ -1008,7 +1008,11 @@ describe("Alchemy beta.87 surface", () => {
       expect(containers[0]).toMatchObject({
         image: `europe-west1-docker.pkg.dev/deskohub-ws-sandbox/workspace/workspace@${digest}`,
         ports: [{ containerPort: 8080 }],
-        resources: { limits: { memory: "1Gi" } },
+        resources: {
+          limits: { memory: "1Gi" },
+          cpuIdle: true,
+          startupCpuBoost: true,
+        },
         startupProbe: { httpGet: { path: "/healthz", port: 8080 } },
       });
       // Telemetry leaves the app directly; no collector sidecar or
@@ -1055,7 +1059,18 @@ describe("Alchemy beta.87 surface", () => {
   test("plans platform resources with least-privilege grants", () => {
     expect(artifactRepositoryProps(sandboxConfig)).toMatchObject({
       format: "DOCKER",
-      dockerConfig: { immutableTags: true },
+      dockerConfig: { immutableTags: false },
+      cleanupPolicyDryRun: false,
+      cleanupPolicies: {
+        "keep-recent": {
+          action: "KEEP",
+          mostRecentVersions: { keepCount: 10 },
+        },
+        "delete-old": {
+          action: "DELETE",
+          condition: { olderThan: "1209600s" },
+        },
+      },
     });
     expect(mobileUpdatesBucketProps(sandboxConfig)).toMatchObject({
       location: "EUROPE-WEST1",

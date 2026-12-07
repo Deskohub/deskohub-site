@@ -33,6 +33,7 @@ test("a new leased database version yields a new tagged task destination", () =>
   });
   expect(plan.publicOrigin).toBe(inputs.NIGHTLY_PUBLIC_ORIGIN);
   expect(plan.tag).toMatch(/^g-[0-9a-f]{16}$/);
+  expect(plan.revisionSuffix).toBe(`${plan.tag}-v2`);
   expect(rebound.tasksTaggedOrigin).not.toBe(plan.tasksTaggedOrigin);
   expect(rebound.schedulerOrigin).toBe(plan.schedulerOrigin);
   expect(nightlyWorkerPlan(inputs)).toEqual(plan);
@@ -98,7 +99,7 @@ const fixtureGcloud =
           traffic: [
             {
               tag: plan.tag,
-              revisionName: `${target}-${plan.tag}`,
+              revisionName: `${target}-${plan.revisionSuffix}`,
               latestRevision: true,
             },
           ],
@@ -178,7 +179,10 @@ test("provisions the queue once and deploys tasks before the scheduler with the 
     expect(command).toContain("--no-allow-unauthenticated");
     expect(command).toContain("--invoker-iam-check");
     expect(command).toContain("--timeout=300s");
-    expect(command).toContain(`--revision-suffix=${plan.tag}`);
+    expect(command).toContain("--memory=1Gi");
+    expect(command).toContain("--cpu-throttling");
+    expect(command).toContain("--cpu-boost");
+    expect(command).toContain(`--revision-suffix=${plan.revisionSuffix}`);
     expect(command).toContain(`--tag=${plan.tag}`);
     expect(command?.find((arg) => arg.startsWith("--set-secrets="))).toContain(
       "DATABASE_URL=workspace-nightly-database:23"
@@ -343,7 +347,7 @@ test("stops after the second transient IAM error", () => {
 test("reports all readback mismatches and finds tags after untagged traffic", () => {
   const plan = nightlyWorkerPlan(inputs);
   const fixture = fixtureGcloud(plan, []);
-  const revision = `workspace-tasks-nightly-${plan.tag}`;
+  const revision = `workspace-tasks-nightly-${plan.revisionSuffix}`;
   expect(() =>
     deployNightlyWorkers(plan, (args) => {
       const result = fixture(args);

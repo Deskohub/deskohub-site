@@ -6,6 +6,7 @@ import {
 import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
+  legacySeedRolesFrom,
   PreviewServiceReadback,
   previewSnapshotFence,
   requireOwnedServices,
@@ -14,6 +15,7 @@ import {
   versionFromAppliedCandidate,
 } from "./preview-deployment";
 import {
+  legacyPreviewSeedRevision,
   PreviewCandidate,
   type PreviewRole,
   type PreviewTarget,
@@ -310,7 +312,11 @@ test("updates the branch tag from A to B without moving untagged traffic", () =>
     expect(() =>
       verifyPreviewRouting(role, readback(role, b), b)
     ).not.toThrow();
-    expect(service.template.containers[0]?.resources.limits.memory).toBe("1Gi");
+    expect(service.template.containers[0]?.resources).toEqual({
+      limits: { memory: "1Gi" },
+      cpuIdle: true,
+      startupCpuBoost: true,
+    });
     const [runtimeAccount] = service.template.serviceAccount.split("@");
     expect(runtimeAccount?.length).toBeLessThanOrEqual(30);
   }
@@ -341,6 +347,70 @@ test("recovers an interrupted seed without replacing an active generation", () =
   expect(canResumePreviewSeed(services)).toBe(true);
   services.set("api", readback("api", a));
   expect(canResumePreviewSeed(services)).toBe(false);
+});
+
+test("upgrades an interrupted legacy seed under a fresh revision", () => {
+  for (const role of previewRoles) {
+    const seed = previewServiceProps(role);
+    const legacy = legacyPreviewSeedRevision(role);
+    const services = new Map([
+      [role, { template: { ...seed.template, revision: legacy } }],
+    ]);
+    expect(canResumePreviewSeed(services)).toBe(true);
+    expect(() =>
+      requireOwnedServices(services, b.pr, b.neonBranch)
+    ).not.toThrow();
+    expect(seed.template.revision).not.toBe(legacy);
+    expect(seed.traffic[0]).toMatchObject({
+      revision: seed.template.revision,
+      percent: 100,
+    });
+  }
+});
+
+test("retries a legacy target under fresh revisions and keeps the existing seed routes", () => {
+  // The generation produced for b before resource settings entered the hash.
+  const oldWorkerTag = "g-49eb3ca436ec18b9";
+  const prior = new Map(
+    previewRoles.map((role) => {
+      const service = readback(role, b);
+      const oldRevision = `${previewServices[role]}-${oldWorkerTag}`;
+      const seedRevision =
+        role === "api"
+          ? legacyPreviewSeedRevision(role)
+          : previewSeedRevision(role);
+      return [
+        role,
+        {
+          ...service,
+          template: {
+            ...previewServiceProps(role, b).template,
+            revision: oldRevision,
+          },
+          latestReadyRevision: oldRevision,
+          trafficStatuses: service.trafficStatuses?.map((entry) => ({
+            ...entry,
+            revision: entry.tag ? oldRevision : seedRevision,
+            tag: role !== "api" && entry.tag ? oldWorkerTag : entry.tag,
+          })),
+        },
+      ] as const;
+    })
+  );
+  expect(versionFromAppliedCandidate(prior, b)).toBe(b.databaseVersion);
+  const target = { ...b, legacySeedRoles: legacySeedRolesFrom(prior) };
+  expect(target.legacySeedRoles).toEqual(["api"]);
+  for (const role of previewRoles) {
+    const earlier = prior.get(role);
+    const updated = readback(role, target);
+    expect(updated.template?.revision).not.toBe(earlier?.template.revision);
+    expect(updated.trafficStatuses?.[0]).toEqual(earlier?.trafficStatuses?.[0]);
+    expect(updated.trafficStatuses?.[1]?.tag).toBe(previewTrafficTag(role, b));
+    expect(updated.template?.revision).toMatch(
+      new RegExp(`^${previewServices[role]}-g-[0-9a-f]{16}$`)
+    );
+    expect(() => verifyPreviewRouting(role, updated, target)).not.toThrow();
+  }
 });
 
 test("rejects a missing tag or a worker destination from a different generation", () => {

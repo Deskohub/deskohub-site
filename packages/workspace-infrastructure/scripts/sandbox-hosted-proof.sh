@@ -845,7 +845,7 @@ proof_residuals() {
       grep -E "$pattern" "$file" | grep -Ev '^workspace-(api|tasks|scheduler)-preview$'
       ;;
     run-revisions)
-      grep -E "$pattern" "$file" | grep -Ev '^workspace-(api|tasks|scheduler)-preview-(seed|g-[a-f0-9]{16})$'
+      grep -E "$pattern" "$file" | grep -Ev '^workspace-(api|tasks|scheduler)-preview-(seed(-v2)?|g-[a-f0-9]{16})$'
       ;;
     *) grep -E "$pattern" "$file" ;;
   esac

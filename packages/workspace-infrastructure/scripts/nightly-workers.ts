@@ -142,6 +142,8 @@ export const nightlyWorkerPlan = (env: NodeJS.ProcessEnv) => {
     project,
     region,
     tag,
+    // Cloud Run revisions are immutable. Keep the traffic URL stable on retry.
+    revisionSuffix: `${tag}-v2`,
     image,
     commit,
     publicOrigin,
@@ -441,10 +443,13 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
           `--update-labels=workspace-nightly-commit=${plan.commit}`,
           `--service-account=${plan.runtimeEmail}`,
           "--timeout=300s",
+          "--memory=1Gi",
+          "--cpu-throttling",
+          "--cpu-boost",
           "--no-allow-unauthenticated",
           "--invoker-iam-check",
           "--ingress=all",
-          `--revision-suffix=${plan.tag}`,
+          `--revision-suffix=${plan.revisionSuffix}`,
           `--tag=${plan.tag}`,
           `--set-env-vars=${envVars}`,
           `--set-secrets=${secrets}`,
@@ -495,7 +500,7 @@ export const deployNightlyWorkers = (plan: Plan, run: Gcloud = gcloud) => {
       ["run", "services", "describe", service],
       `read ${service}`
     );
-    const revisionName = `${service}-${plan.tag}`;
+    const revisionName = `${service}-${plan.revisionSuffix}`;
     const revision = readback(
       RevisionReadback,
       ["run", "revisions", "describe", revisionName],

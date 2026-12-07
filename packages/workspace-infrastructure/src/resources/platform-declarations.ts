@@ -15,7 +15,7 @@ import {
   workspaceLabels,
 } from "./workload-names";
 
-/** Workspace images; tags cannot move, deployments use digests anyway. */
+/** Workspace deploys by digest. Cleanup must be able to delete tagged images. */
 export const artifactRepositoryProps = (
   config: WorkspaceStackConfig
 ): RepositoryProps => ({
@@ -24,7 +24,12 @@ export const artifactRepositoryProps = (
   format: "DOCKER",
   description: "Workspace container images, deployed by digest.",
   labels: workspaceLabels(config),
-  dockerConfig: { immutableTags: true },
+  dockerConfig: { immutableTags: false },
+  cleanupPolicyDryRun: false,
+  cleanupPolicies: {
+    "keep-recent": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
+    "delete-old": { action: "DELETE", condition: { olderThan: "1209600s" } },
+  },
 });
 
 /**
