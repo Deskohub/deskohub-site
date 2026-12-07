@@ -1,5 +1,8 @@
-import { CustomerAgentAuthorization as Capability } from "@deskohub/workspace-backend/features/account/backend/auth/customer-agent-authorization.service";
-import { Effect, Layer } from "effect";
+import {
+  CustomerAgentAuthorization as Capability,
+  type CustomerAgentAuthority,
+} from "@deskohub/workspace-backend/features/account/backend/auth/customer-agent-authorization.service";
+import { Effect } from "effect";
 
 export {
   type CustomerAgentAuthority,
@@ -14,10 +17,10 @@ export {
 } from "@deskohub/workspace-backend/features/account/backend/auth/customer-agent-authorization.service";
 
 export class CustomerAgentAuthorization extends Capability {
-  static Default = Layer.unwrap(
+  static Default = Capability.fromAuthorityLoader(
     Effect.promise(() => import("@/features/account/server/auth.server")).pipe(
-      Effect.map(({ auth, customerMcpResource }) =>
-        Capability.fromAuthority({
+      Effect.map(
+        ({ auth, customerMcpResource }): CustomerAgentAuthority => ({
           resource: customerMcpResource,
           validateAccessToken: (token) =>
             auth.api.verifyCustomerAgentAccessToken({
