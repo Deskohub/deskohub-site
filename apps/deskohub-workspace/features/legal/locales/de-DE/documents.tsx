@@ -731,14 +731,16 @@ const legalDocuments = {
             Wenn Sie angemeldet sind, können Sie auf der Datenschutzseite Ihres
             Kontos selbst ein Archiv mit einer Kopie der Daten herunterladen,
             die wir zu Ihrem Kundenkonto führen. Das Archiv enthält unter
-            anderem Ihre Kontodaten, Aufzeichnungen über Reservierungen,
-            Bestellungen und Zahlungen, Rechnungen und Stornorechnungen als
-            PDF-Dateien, Aufzeichnungen über Einwilligungen, die Namen Ihrer
-            Passkeys sowie die Einwilligungen, die verbundenen KI-Assistenten
-            erteilt wurden. Betriebsprotokolle und Analysedaten, die unsere
-            technischen Dienstleister speichern, enthält das Archiv nicht; um
-            eine Kopie davon anzufordern oder Ihre übrigen Rechte auszuüben,
-            schreiben Sie an{" "}
+            anderem Angaben zu Ihrem Konto, Aufzeichnungen über Reservierungen
+            und Zahlungen, Rechnungen und Stornorechnungen als PDF-Dateien,
+            Aufzeichnungen über Einwilligungen, die Namen Ihrer Passkeys sowie
+            die Berechtigungen, die verbundenen KI-Assistenten erteilt wurden.
+            Das Archiv ist keine vollständige Kopie aller Daten, die wir über
+            Sie verarbeiten. Es enthält zum Beispiel weder Daten, die nicht mit
+            Ihrem Konto verknüpft sind, noch Betriebs- oder
+            Analyseaufzeichnungen, die wir oder unsere Dienstleister
+            aufbewahren; um eine vollständige Kopie Ihrer Daten anzufordern oder
+            Ihre übrigen Rechte auszuüben, schreiben Sie an{" "}
             <a
               className="text-burned-orange underline underline-offset-4"
               href={`mailto:${contactEmail}`}

@@ -768,11 +768,12 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             Po přihlášení si můžete na stránce ochrany osobních údajů ve svém
             účtu sami stáhnout archiv s kopií údajů, které vedeme k vašemu
             zákaznickému účtu. Archiv obsahuje mimo jiné údaje účtu, záznamy o
-            rezervacích, objednávkách a platbách, faktury a opravné doklady ve
-            formátu PDF, záznamy o souhlasech, názvy přístupových klíčů a
-            souhlasy udělené připojeným AI asistentům. Archiv neobsahuje
-            provozní záznamy a analytická data, která uchovávají naši
-            poskytovatelé technických služeb; o jejich kopii i o uplatnění
+            rezervacích a platbách, faktury a opravné doklady ve formátu PDF,
+            záznamy o souhlasech, názvy přístupových klíčů a oprávnění udělená
+            připojeným AI asistentům. Archiv není úplnou kopií všech údajů,
+            které o vás zpracováváme. Neobsahuje například údaje nepropojené s
+            vaším účtem ani provozní či analytické záznamy uchovávané námi nebo
+            našimi poskytovateli; o úplnou kopii svých údajů i o uplatnění
             dalších práv můžete požádat na{" "}
             <a
               className="text-burned-orange underline underline-offset-4"

@@ -6,4 +6,4 @@
  * or cookie policy changes in any locale; the Workspace's test of
  * `getConsentBannerRevision` pins it to this value, so the two never differ.
  */
-export const consentBannerRevision = 217255985434918;
+export const consentBannerRevision = 153850541463746;

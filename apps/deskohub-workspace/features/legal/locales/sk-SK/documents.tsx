@@ -688,12 +688,13 @@ const legalDocuments = {
             Po prihlásení si môžete na stránke ochrany osobných údajov vo svojom
             účte sami stiahnuť archív s kópiou údajov, ktoré vedieme k vášmu
             zákazníckemu účtu. Archív obsahuje okrem iného údaje účtu, záznamy o
-            rezerváciách, objednávkach a platbách, faktúry a opravné doklady vo
-            formáte PDF, záznamy o súhlasoch, názvy prístupových kľúčov a
-            súhlasy udelené pripojeným AI asistentom. Archív neobsahuje
-            prevádzkové záznamy a analytické údaje, ktoré uchovávajú naši
-            poskytovatelia technických služieb; o ich kópiu aj o uplatnenie
-            ďalších práv môžete požiadať na{" "}
+            rezerváciách a platbách, faktúry a opravné doklady vo formáte PDF,
+            záznamy o súhlasoch, názvy prístupových kľúčov a oprávnenia udelené
+            pripojeným AI asistentom. Archív nie je úplnou kópiou všetkých
+            údajov, ktoré o vás spracúvame. Neobsahuje napríklad údaje
+            neprepojené s vaším účtom ani prevádzkové či analytické záznamy,
+            ktoré uchovávame my alebo naši poskytovatelia; o úplnú kópiu svojich
+            údajov aj o uplatnenie ďalších práv môžete požiadať na{" "}
             <a
               className="text-burned-orange underline underline-offset-4"
               href={`mailto:${contactEmail}`}
