@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { getAuthenticatorName } from "@better-auth/passkey";
 import {
   type DotyposCustomerId,
   type DotyposReservation,
@@ -19,11 +20,14 @@ import {
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { AccountAuthExportRecords } from "@deskohub/workspace-backend/features/account/backend/auth/account-auth-export-records";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { accountDataExportManifestPath } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
+import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { unzipSync } from "fflate";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -31,7 +35,6 @@ import {
   correctiveDocuments,
   customerMarketingConsents,
   discountApplications,
-  invoiceArchives,
   invoiceCancellations,
   invoiceEmailDeliveries,
   invoices,
@@ -42,15 +45,38 @@ import {
   workspaceReservations,
 } from "@/db/schema";
 import {
+  authOauthAccessToken,
+  authOauthClient,
+  authOauthConsent,
+  authOauthRefreshToken,
+  authPasskey,
+  authUser,
+} from "@/db/schema/auth";
+import {
   accountingSnapshotKeyIdSchema,
   makeAccountingDocumentSnapshot,
 } from "@/features/accounting/accounting-document-snapshot";
 import { recordAccountingDocumentSnapshot } from "@/features/accounting/backend/accounting-document-snapshots.test-utils";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
+import { InvoiceArchiveRepository } from "@/features/accounting/backend/invoice-archive.repository";
+import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
+import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/invoice-cancellation.test-utils";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
+import { sealedInvoiceDocuments } from "@/features/accounting/backend/invoice-reads";
 import { correctiveDocumentNumberSchema } from "@/features/accounting/corrective-document";
-import { invoiceNumberSchema } from "@/features/accounting/invoice";
+import {
+  type InvoiceDocument,
+  invoiceNumberSchema,
+  makeInvoiceDocument,
+  makeManualInvoiceDocument,
+} from "@/features/accounting/invoice";
+import {
+  type InvoiceId,
+  invoiceIdSchema,
+  manualInvoiceInputSchema,
+  normalizeManualInvoiceInput,
+} from "@/features/accounting/manual-invoice";
 import { DiscountApplicationRepository } from "@/features/checkout/backend/repositories/discount-application.repository";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
@@ -58,6 +84,7 @@ import { PaymentAttemptRepository } from "@/features/checkout/backend/repositori
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
 import { discountIdSchema } from "@/features/discounts/contracts";
+import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "@/features/reservation/backend/customer-booked-reservations";
 import { countedDotyposReservationReads } from "@/features/reservation/backend/reservation-visits.test-utils";
@@ -65,6 +92,7 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { ReviewAccounts } from "@/features/review-accounts";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
+import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import {
   syntheticDotyposCustomerId,
   workspaceFixtures,
@@ -82,7 +110,7 @@ import {
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
 import { CustomerAccountSections } from "./customer-account-sections";
-import { signedInAuthentication } from "./customer-authentication.test-utils";
+import { CustomerAuthentication } from "./customer-authentication.service";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 
 // Invoice numbers and their yearly sequence are unique across the database,
@@ -127,6 +155,18 @@ const at = (instant: string) => Temporal.Instant.from(instant);
 const issuedAt = at("2026-08-01T08:07:00Z");
 let invoiceSequence = 0;
 
+/** The suite's next invoice number and its place in the yearly sequence. */
+const nextInvoiceNumber = () => {
+  invoiceSequence += 1;
+  return {
+    invoiceNumber: invoiceNumberSchema.make(
+      `WS-FV-2026-${String(invoiceSequence).padStart(6, "0")}`
+    ),
+    numberingYear: 2026,
+    numberingSequence: invoiceSequence,
+  };
+};
+
 type SeededCustomer = {
   readonly customerId: DotyposCustomerId;
   readonly accountId: CustomerAccountId;
@@ -143,6 +183,8 @@ const seedCustomer = async (label: string): Promise<SeededCustomer> => {
   const { accountId } = await run(
     workspaceFixtures(database()).account(`export-${label}`, {
       linkedCustomer: customerId,
+      // The label's address can outgrow an email's local part.
+      email: testEmailAddress(`export-${crypto.randomUUID()}`),
     })
   );
   return { customerId, accountId };
@@ -351,22 +393,22 @@ const seedAccessGrant = (reservationId: WorkspaceReservationId) =>
       })
   );
 
+type InvoiceNumber = typeof invoiceNumberSchema.Type;
+
 type SeededInvoiceSource = {
   readonly reservationId: WorkspaceReservationId;
   readonly dotyposReservationId: DotyposReservationId;
   readonly paymentAttemptId: PaymentAttemptId;
 };
 
-/**
- * The payment's source snapshot, sealed under a key the export can't name
- * and holding a name it must never decrypt.
- */
-const seedSourceSnapshot = (
+/** The payment's accounting snapshot of a cowork reservation booked by `name`. */
+const sourceSnapshot = (
   customerId: DotyposCustomerId,
-  source: SeededInvoiceSource
+  source: SeededInvoiceSource,
+  name: string
 ) => {
   const coworkOrder = { entryTier: "open-space", coffee: false } as const;
-  const snapshot = makeAccountingDocumentSnapshot({
+  return makeAccountingDocumentSnapshot({
     workspaceReservationId: source.reservationId,
     dotyposReservationId: source.dotyposReservationId,
     dotyposCustomerId: customerId,
@@ -379,13 +421,28 @@ const seedSourceSnapshot = (
         kind: "cowork",
         ...coworkOrder,
         date: "2026-09-01",
-        name: sensitive("snapshot-name"),
+        name,
         email: testEmailAddress("account-data-export-snapshot"),
         phone: "+420 700 000 000",
       }),
       quote: buildCoworkReservationQuote(coworkOrder),
     },
   });
+};
+
+/**
+ * The payment's source snapshot, sealed under a key the export can't name
+ * and holding a name it must never decrypt.
+ */
+const seedSourceSnapshot = (
+  customerId: DotyposCustomerId,
+  source: SeededInvoiceSource
+) => {
+  const snapshot = sourceSnapshot(
+    customerId,
+    source,
+    sensitive("snapshot-name")
+  );
   const key = { id: sensitiveKeyId(), secret: sensitive("snapshot-key") };
   const { layer } = requireTestDatabase(postgres);
   return Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
@@ -415,41 +472,115 @@ const seedSourceSnapshot = (
 };
 
 /**
+ * Inserts the invoice row with its document sealed under the active
+ * accounting key, as issuance stores it, so the export can render its PDF.
+ */
+const insertSealedInvoice = (
+  row: Omit<typeof invoices.$inferInsert, "keyId" | "encryptedDocument"> & {
+    readonly id: InvoiceId;
+  },
+  document: InvoiceDocument
+) => {
+  const reference = { type: "invoiceId", id: row.id } as const;
+  return run(
+    Effect.flatMap(sealedInvoiceDocuments, ({ sealer }) =>
+      sealer(reference)
+    ).pipe(
+      Effect.flatMap(({ seal }) =>
+        seal({
+          reference,
+          value: document,
+          insert: (sealed) =>
+            database()
+              .insert(invoices)
+              .values({
+                ...row,
+                keyId: sealed.keyId,
+                encryptedDocument: sealed.ciphertext,
+              }),
+        })
+      ),
+      Effect.provide(
+        Layer.merge(
+          requireTestDatabase(postgres).layer,
+          AccountingSnapshotKeyService.Default
+        )
+      )
+    )
+  );
+};
+
+/**
  * An invoice for the customer with a customer delivery the provider
  * accepted and an internal delivery still processing. With a reservation, the
  * invoice is that reservation's, issued from its payment's accounting
- * snapshot.
+ * snapshot; without one, it is a manual invoice.
  */
 const seedInvoice = async (
   customerId: DotyposCustomerId,
   source?: SeededInvoiceSource
 ) => {
-  invoiceSequence += 1;
-  const invoiceNumber = invoiceNumberSchema.make(
-    `WS-FV-2026-${String(invoiceSequence).padStart(6, "0")}`
-  );
+  const numbering = nextInvoiceNumber();
+  const { invoiceNumber } = numbering;
   if (source) {
     await run(seedSourceSnapshot(customerId, source));
   }
-  const [invoice] = await run(
-    database()
-      .insert(invoices)
-      .values({
-        workspaceReservationId: source?.reservationId ?? null,
-        paymentAttemptId: source?.paymentAttemptId ?? null,
-        dotyposCustomerId: customerId,
+  const id = invoiceIdSchema.make(crypto.randomUUID());
+  const manualInput = Schema.decodeUnknownSync(manualInvoiceInputSchema)({
+    invoiceId: id,
+    dotyposCustomerId: customerId,
+    buyer: {
+      kind: "person",
+      legalName: "Synthetic Invoice Customer",
+      address: {
+        line1: "Synthetic 1",
+        city: "Praha",
+        postalCode: "100 00",
+        country: "CZ",
+      },
+    },
+    deliveryEmail: testEmailAddress("account-data-export-invoice"),
+    locale: "en-US",
+    serviceDate: "2026-08-01",
+    payment: { status: "paid", date: "2026-08-01" },
+    currency: "CZK",
+    lines: [{ description: "Synthetic desk rental", price: "1200.50" }],
+    provenance: {
+      source: "admin-ui",
+      actor: testEmailAddress("account-data-export-issuer"),
+    },
+  });
+  const document: InvoiceDocument = source
+    ? makeInvoiceDocument({
+        source: sourceSnapshot(
+          customerId,
+          source,
+          "Synthetic Reservation Customer"
+        ),
+        buyer: manualInput.buyer,
+        paymentAttemptId: source.paymentAttemptId,
         invoiceNumber,
-        numberingYear: 2026,
-        numberingSequence: invoiceSequence,
-        keyId: sensitiveKeyId(),
-        encryptedDocument: Buffer.from(sensitive("document")),
         issuedAt,
+        fulfilledAt: issuedAt,
+        paidAt: issuedAt,
       })
-      .returning({ id: invoices.id })
+    : makeManualInvoiceDocument({
+        normalized: await run(normalizeManualInvoiceInput(manualInput)),
+        invoiceNumber,
+        issuedAt,
+      });
+  await insertSealedInvoice(
+    {
+      id,
+      workspaceReservationId: source?.reservationId ?? null,
+      paymentAttemptId: source?.paymentAttemptId ?? null,
+      dotyposCustomerId: customerId,
+      ...numbering,
+      issuedAt,
+    },
+    document
   );
-  if (!invoice) {
-    throw new Error("Invoice insert returned no row");
-  }
+  const invoice = { id };
   await run(
     database()
       .insert(invoiceEmailDeliveries)
@@ -502,14 +633,13 @@ const seedWithdrawal = (
   );
 };
 
-let correctiveSequence = 0;
-
 /**
- * Cancels the seeded invoice with its corrective document, as an
- * administrator would, and hides it from the administration's list. The
- * administrator's email must never reach the archive.
+ * Cancels the seeded invoice with its credit note through the real
+ * repository, as an administrator would, and hides it from the
+ * administration's list. The administrator's email must never reach the
+ * archive.
  */
-const cancelAndHideSeededInvoice = async (invoiceNumber: string) => {
+const cancelAndHideSeededInvoice = async (invoiceNumber: InvoiceNumber) => {
   const [invoice] = await run(
     database()
       .select({ id: invoices.id })
@@ -519,49 +649,37 @@ const cancelAndHideSeededInvoice = async (invoiceNumber: string) => {
   if (!invoice) {
     throw new Error("Invoice to cancel and archive was not found");
   }
-  correctiveSequence += 1;
-  const correctiveDocumentNumber = correctiveDocumentNumberSchema.make(
-    `WS-OD-2026-${String(correctiveSequence).padStart(6, "0")}`
+  const testDatabase = requireTestDatabase(postgres);
+  const kit = makeInvoiceCancellationTestKit(testDatabase);
+  const actor = await kit.makeActor(`export-canceller-${crypto.randomUUID()}`);
+  sensitiveValues.push(actor.administrator.email);
+  const invoiceId = invoiceIdSchema.make(invoice.id);
+  const { record } = await run(
+    kit.cancel({ invoiceId, actor, confirmedCustomerNotice: true }).pipe(
+      Effect.tap(() =>
+        Effect.flatMap(InvoiceArchiveRepository, (archives) =>
+          archives.archive({ invoiceId, actor })
+        )
+      ),
+      Effect.provide(
+        Layer.mergeAll(
+          InvoiceCancellationRepository.Default,
+          InvoiceArchiveRepository.Default
+        ).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              testDatabase.layer,
+              AccountingSnapshotKeyService.Default
+            )
+          )
+        )
+      )
+    )
   );
-  const cancelledAt = issuedAt.add({ hours: 2 });
-  const actor = {
-    actorAccountId: null,
-    actorAccountEmail: sensitive("administrator"),
-    source: "admin-ui" as const,
+  return {
+    correctiveDocumentNumber: record.correctiveDocumentNumber,
+    cancelledAt: record.cancelledAt,
   };
-  await run(
-    database()
-      .insert(invoiceCancellations)
-      .values({
-        invoiceId: invoice.id,
-        cancelledAt,
-        cause: "invoice_cancellation",
-        ...actor,
-      })
-  );
-  await run(
-    database()
-      .insert(correctiveDocuments)
-      .values({
-        cancelledInvoiceId: invoice.id,
-        documentNumber: correctiveDocumentNumber,
-        numberingYear: 2026,
-        numberingSequence: correctiveSequence,
-        keyId: sensitiveKeyId(),
-        encryptedDocument: Buffer.from(sensitive("corrective-document")),
-        issuedAt: cancelledAt,
-      })
-  );
-  await run(
-    database()
-      .insert(invoiceArchives)
-      .values({
-        invoiceId: invoice.id,
-        archivedAt: cancelledAt.add({ minutes: 5 }),
-        ...actor,
-      })
-  );
-  return { correctiveDocumentNumber, cancelledAt };
 };
 
 const seedMarketingConsent = async (customerId: DotyposCustomerId) => {
@@ -579,6 +697,171 @@ const seedMarketingConsent = async (customerId: DotyposCustomerId) => {
   );
   return documentHash;
 };
+
+/** An authenticator the passkey library names: iCloud Keychain. */
+const namedAaguid = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd";
+
+/**
+ * A passkey of the account, labelled `name`, whose public key and
+ * credential id the export must never carry.
+ */
+const seedPasskey = (
+  customer: SeededCustomer,
+  passkey: {
+    readonly name: string;
+    readonly aaguid: string | null;
+    readonly createdAt: string;
+  }
+) =>
+  run(
+    database()
+      .insert(authPasskey)
+      .values({
+        id: crypto.randomUUID(),
+        name: passkey.name,
+        publicKey: sensitive("passkey-public-key"),
+        userId: customer.accountId,
+        credentialID: sensitive("passkey-credential-id"),
+        counter: 7,
+        deviceType: "multiDevice",
+        backedUp: true,
+        transports: "internal,hybrid",
+        createdAt: new Date(passkey.createdAt),
+        aaguid: passkey.aaguid,
+      })
+  );
+
+/**
+ * A registered assistant client with a secret, keys and redirect URL the
+ * export must never carry.
+ */
+const seedAssistantClient = async (client: {
+  readonly clientId: string;
+  readonly name: string;
+  readonly uri: string | null;
+}) => {
+  const redirectUri = `https://${sensitive("redirect")}.example/callback`;
+  await run(
+    database()
+      .insert(authOauthClient)
+      .values({
+        id: crypto.randomUUID(),
+        clientId: client.clientId,
+        clientSecret: sensitive("client-secret"),
+        name: client.name,
+        uri: client.uri,
+        scopes: ["reservations:read", administrationAgentScope],
+        redirectUris: [redirectUri],
+        jwks: JSON.stringify({ keys: [{ kid: sensitive("jwks") }] }),
+        createdAt: new Date("2026-05-01T08:00:00Z"),
+        updatedAt: new Date("2026-05-01T08:00:00Z"),
+      })
+  );
+};
+
+/**
+ * The account's consent to `clientId` for `scopes`, with the access and
+ * refresh tokens it authorized, whose values the export must never carry.
+ */
+const seedAssistantConsent = async (
+  customer: SeededCustomer,
+  consent: {
+    readonly clientId: string;
+    readonly scopes: readonly string[];
+    readonly connectedAt: string;
+    readonly updatedAt: string;
+  }
+) => {
+  const consentId = crypto.randomUUID();
+  const refreshId = crypto.randomUUID();
+  const createdAt = new Date(consent.connectedAt);
+  const expiresAt = new Date("2027-05-01T08:00:00Z");
+  const scopes = [...consent.scopes];
+  await run(
+    database()
+      .insert(authOauthConsent)
+      .values({
+        id: consentId,
+        clientId: consent.clientId,
+        userId: customer.accountId,
+        scopes,
+        createdAt,
+        updatedAt: new Date(consent.updatedAt),
+      })
+  );
+  await run(
+    database()
+      .insert(authOauthRefreshToken)
+      .values({
+        id: refreshId,
+        token: sensitive("refresh-token"),
+        clientId: consent.clientId,
+        userId: customer.accountId,
+        consentId,
+        scopes,
+        createdAt,
+        expiresAt,
+      })
+  );
+  await run(
+    database()
+      .insert(authOauthAccessToken)
+      .values({
+        id: crypto.randomUUID(),
+        token: sensitive("access-token"),
+        clientId: consent.clientId,
+        userId: customer.accountId,
+        consentId,
+        refreshId,
+        scopes,
+        createdAt,
+        expiresAt,
+      })
+  );
+};
+
+/** Copies the account's analytics consent decision, made at `decidedAt`. */
+const seedAnalyticsConsentDecision = (
+  customer: SeededCustomer,
+  decision: {
+    readonly decision: "grant" | "withdraw";
+    readonly source: "backfill" | "sign_in_mirror" | "app_mirror";
+    readonly decidedAt: string;
+  }
+) => {
+  const { layer, databasePool } = requireTestDatabase(postgres);
+  return run(
+    Effect.flatMap(AnalyticsConsentLedger, (ledger) =>
+      ledger.mirror({
+        accountId: customer.accountId,
+        decision: decision.decision,
+        locale: "en-US",
+        source: decision.source,
+        decidedAt: Option.some(at(decision.decidedAt)),
+      })
+    ).pipe(
+      Effect.provide(
+        AnalyticsConsentLedger.Default.pipe(
+          Layer.provide(
+            Layer.merge(
+              layer,
+              WorkspaceDatabaseAdvisoryLock.makeLayer(databasePool)
+            )
+          )
+        )
+      )
+    )
+  );
+};
+
+/** Saves the account's language preference, as the locale switcher does. */
+const saveLocalePreference = (customer: SeededCustomer, locale: "cs-CZ") =>
+  run(
+    database()
+      .update(authUser)
+      .set({ locale })
+      .where(eq(authUser.id, customer.accountId))
+  );
 
 /** The identifiers one reservation's rows in every section carry. */
 type SeededReservationRecords = SeededReservation & {
@@ -648,6 +931,9 @@ const roomyLimits: AccountDataExportLimits = {
   legalEvidenceEvents: 50,
   accessGrants: 50,
   withdrawals: 50,
+  passkeys: 50,
+  connectedAssistants: 50,
+  analyticsConsentDecisions: 50,
 };
 
 const syntheticProfile = {
@@ -658,8 +944,25 @@ const syntheticProfile = {
 };
 
 /**
+ * Authentication whose session is the account's stored Better Auth user,
+ * decoded as a sign-in decodes it, so it carries the saved language
+ * preference.
+ */
+const storedUserAuthentication = (accountId: CustomerAccountId) =>
+  CustomerAuthentication.fromEnvironment({
+    readBetterAuthSecretsRaw: () =>
+      "1:test-only-strong-secret-value-9f2c7a41b8e6d530417c",
+    readCurrentSession: async () => {
+      const [user] = await run(
+        database().select().from(authUser).where(eq(authUser.id, accountId))
+      );
+      return user ? { user } : null;
+    },
+  });
+
+/**
  * The live export over the suite's database with every owner's real reader.
- * Only the session (signed in as the customer's account), the Dotypos profile
+ * Only the session (the customer's stored account user), the Dotypos profile
  * read, and Dotypos itself (in memory) are faked.
  */
 const exportService = (
@@ -685,11 +988,13 @@ const exportService = (
     testAccountingStorage(layer, AccountingSnapshotKeyService.Default),
     InvoiceEmailDeliveryRepository.Default,
     MarketingConsentLedger.Default,
+    AnalyticsConsentLedger.Default,
+    AccountAuthExportRecords.Default,
     ReservationAccessRepository.Default,
     WithdrawalRepository.Default
   ).pipe(Layer.provideMerge(storage));
   const session = Layer.mergeAll(
-    signedInAuthentication(customer.accountId),
+    storedUserAuthentication(customer.accountId),
     Layer.mock(CustomerDotyposAdapter, {
       readCustomerProfile: () => Effect.succeed(syntheticProfile),
     })
@@ -740,6 +1045,8 @@ const ArchiveRows = Schema.Array(ArchiveRow);
  */
 const ArchiveFiles = {
   "identity.json": ArchiveRow,
+  "passkeys.json": ArchiveRows,
+  "connected-assistants.json": ArchiveRows,
   "dotypos-profile.json": ArchiveRow,
   "reservation-history.json": ArchiveRows,
   "workspace-reservations.json": ArchiveRows,
@@ -754,13 +1061,22 @@ const ArchiveFiles = {
   }),
   "consents.json": Schema.Struct({
     marketingConsent: Schema.NullOr(ArchiveRow),
+    analyticsConsentDecisions: ArchiveRows,
     legalEvidenceEvents: ArchiveRows,
   }),
   "access-grants.json": Schema.Struct({ accessGrants: ArchiveRows }),
   "withdrawals.json": ArchiveRows,
 };
 
-/** The archive's sections as JSON, and all of its text. */
+/** The manifest's version and PDF document list; its other keys are ignored. */
+const ArchiveManifest = Schema.Struct({
+  schemaVersion: Schema.Number,
+  documents: Schema.Array(
+    Schema.Struct({ path: Schema.String, description: Schema.String })
+  ),
+});
+
+/** The archive's sections as JSON, its manifest, entries, and all its text. */
 const archiveFor = async (
   customer: SeededCustomer,
   limits: AccountDataExportLimits = roomyLimits
@@ -778,7 +1094,14 @@ const archiveFor = async (
   const consents = section("consents.json");
   return {
     text: Object.keys(files).map(text).join("\n"),
+    entries: Object.keys(files),
+    entry: (path: string) => files[path],
+    manifest: Schema.decodeUnknownSync(Schema.fromJsonString(ArchiveManifest))(
+      text(accountDataExportManifestPath)
+    ),
     identity: section("identity.json"),
+    passkeys: section("passkeys.json"),
+    connectedAssistants: section("connected-assistants.json"),
     profile: section("dotypos-profile.json"),
     reservationHistory: section("reservation-history.json"),
     workspaceReservations: section("workspace-reservations.json"),
@@ -788,6 +1111,7 @@ const archiveFor = async (
     invoices: invoiceSection.invoices,
     invoiceDeliveries: invoiceSection.customerEmailDeliveries,
     marketingConsent: consents.marketingConsent,
+    analyticsConsentDecisions: consents.analyticsConsentDecisions,
     legalEvidenceEvents: consents.legalEvidenceEvents,
     accessGrants: section("access-grants.json").accessGrants,
     withdrawals: section("withdrawals.json"),
@@ -816,6 +1140,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
     let authoredForB: SeededReservationRecords;
     let aDeskReservation: DotyposReservationId;
     let aInvoiceNumbers: string[];
+    let bInvoiceNumbers: string[];
     let aCancelledInvoice: {
       readonly invoiceNumber: string;
       readonly correctiveDocumentNumber: string;
@@ -823,6 +1148,9 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
     };
     let bIdentifiers: string[];
     let unattributedDocumentHash: string;
+    const sharedAssistant = "https://assistant.example/client-metadata.json";
+    const aAdministrationAssistant = `export-a-assistant-${crypto.randomUUID()}`;
+    const bAssistant = `export-b-assistant-${crypto.randomUUID()}`;
     let aArchive: Archive;
     let bArchive: Archive;
 
@@ -848,10 +1176,85 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       await seedWithdrawal(a, aReservations[0].id);
       await seedWithdrawal(b, bReservation.id);
       const bConsentHash = await seedMarketingConsent(b.customerId);
+      await saveLocalePreference(a, "cs-CZ");
+      await seedPasskey(a, {
+        name: "export-a laptop",
+        aaguid: namedAaguid,
+        createdAt: "2026-04-01T08:00:00Z",
+      });
+      await seedPasskey(a, {
+        name: "export-a security key",
+        aaguid: null,
+        createdAt: "2026-04-02T08:00:00Z",
+      });
+      await seedPasskey(b, {
+        name: "export-b phone",
+        aaguid: null,
+        createdAt: "2026-04-03T08:00:00Z",
+      });
+      await seedAssistantClient({
+        clientId: sharedAssistant,
+        name: "Synthetic Assistant",
+        uri: null,
+      });
+      await seedAssistantClient({
+        clientId: aAdministrationAssistant,
+        name: "Synthetic Administration Agent",
+        uri: "https://administration-agent.example/about",
+      });
+      await seedAssistantClient({
+        clientId: bAssistant,
+        name: "Synthetic B Agent",
+        uri: null,
+      });
+      await seedAssistantConsent(a, {
+        clientId: sharedAssistant,
+        scopes: ["openid", "reservations:read", "offline_access"],
+        connectedAt: "2026-05-02T08:00:00Z",
+        updatedAt: "2026-05-03T08:00:00Z",
+      });
+      await seedAssistantConsent(a, {
+        clientId: aAdministrationAssistant,
+        scopes: ["reservations:read", administrationAgentScope],
+        connectedAt: "2026-05-04T08:00:00Z",
+        updatedAt: "2026-05-04T08:00:00Z",
+      });
+      await seedAssistantConsent(b, {
+        clientId: sharedAssistant,
+        scopes: ["offerings:read"],
+        connectedAt: "2026-05-05T08:00:00Z",
+        updatedAt: "2026-05-05T08:00:00Z",
+      });
+      await seedAssistantConsent(b, {
+        clientId: bAssistant,
+        scopes: ["reservations:create"],
+        connectedAt: "2026-05-06T08:00:00Z",
+        updatedAt: "2026-05-06T08:00:00Z",
+      });
+      await seedAnalyticsConsentDecision(a, {
+        decision: "grant",
+        source: "backfill",
+        decidedAt: "2026-06-01T10:00:00Z",
+      });
+      await seedAnalyticsConsentDecision(a, {
+        decision: "withdraw",
+        source: "sign_in_mirror",
+        decidedAt: "2026-06-02T10:00:00Z",
+      });
+      await seedAnalyticsConsentDecision(b, {
+        decision: "grant",
+        source: "app_mirror",
+        decidedAt: "2026-06-03T10:00:00Z",
+      });
       unattributedDocumentHash = await seedLegalEvidenceEvent(null);
       aInvoiceNumbers = [
         ...aReservations.map(({ invoiceNumber }) => invoiceNumber),
         aStandaloneInvoice,
+      ];
+      bInvoiceNumbers = [
+        bReservation.invoiceNumber,
+        authoredForB.invoiceNumber,
+        bStandaloneInvoice,
       ];
       bIdentifiers = [
         b.accountId,
@@ -861,6 +1264,9 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         bDeskReservation,
         bStandaloneInvoice,
         bConsentHash,
+        bAssistant,
+        "export-b phone",
+        "2026-06-03T10:00:00Z",
       ];
       aArchive = await archiveFor(a);
       bArchive = await archiveFor(b);
@@ -978,6 +1384,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         "displayName",
         "email",
         "emailVerified",
+        "localePreference",
       ]);
       expect(keysOf(aArchive.profile)).toEqual([
         "billing",
@@ -1115,6 +1522,23 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       expect(sectionKeys(aArchive.invoiceDeliveries)).toEqual([
         ["acceptedAt", "createdAt", "invoiceNumber", "state"].join(","),
       ]);
+      expect(sectionKeys(aArchive.passkeys)).toEqual([
+        ["createdAt", "name", "provider"].join(","),
+      ]);
+      expect(sectionKeys(aArchive.connectedAssistants)).toEqual([
+        [
+          "administration",
+          "clientId",
+          "connectedAt",
+          "host",
+          "name",
+          "scopes",
+          "updatedAt",
+        ].join(","),
+      ]);
+      expect(sectionKeys(aArchive.analyticsConsentDecisions)).toEqual([
+        ["decidedAt", "decision", "documentHash", "locale", "source"].join(","),
+      ]);
       expect(keysOf(aArchive.marketingConsent)).toEqual([
         "documentHash",
         "grantSource",
@@ -1157,6 +1581,151 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       ).toEqual([]);
     });
 
+    test("carries the PDF of each of the customer's own invoices, then of each credit note, each listed in the manifest", async () => {
+      expect(aArchive.manifest.schemaVersion).toBe(5);
+      const documentPaths = (archive: Archive) =>
+        archive.manifest.documents.map(({ path }) => path);
+      const invoicePaths = (numbers: readonly string[]) =>
+        numbers.map((number) => `invoices/${number}.pdf`);
+      const aPaths = documentPaths(aArchive);
+      const aCreditNote = `corrective-documents/${aCancelledInvoice.correctiveDocumentNumber}.pdf`;
+      expect(aPaths.toSorted()).toEqual(
+        [...invoicePaths(aInvoiceNumbers), aCreditNote].toSorted()
+      );
+      expect(aPaths.at(-1)).toBe(aCreditNote);
+      expect(documentPaths(bArchive).toSorted()).toEqual(
+        invoicePaths(bInvoiceNumbers).toSorted()
+      );
+      const otherNumbers = new Map([
+        [aArchive, bInvoiceNumbers],
+        [
+          bArchive,
+          [...aInvoiceNumbers, aCancelledInvoice.correctiveDocumentNumber],
+        ],
+      ]);
+      for (const [archive, others] of otherNumbers) {
+        const paths = documentPaths(archive);
+        expect(
+          archive.entries.filter((entry) => entry.endsWith(".pdf")).toSorted()
+        ).toEqual(paths.toSorted());
+        for (const path of paths) {
+          const bytes = archive.entry(path);
+          if (!bytes) throw new Error(`The archive has no ${path}`);
+          expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe("%PDF");
+          const { text } = await extractPdfText(bytes);
+          const number = path.slice(path.indexOf("/") + 1, -".pdf".length);
+          expect(text).toContain(number);
+          expect(others.filter((other) => text.includes(other))).toEqual([]);
+        }
+      }
+    });
+
+    test("carries the account's saved language preference, and null without one", () => {
+      expect(aArchive.identity.localePreference).toBe("cs-CZ");
+      expect(bArchive.identity.localePreference).toBeNull();
+    });
+
+    test("lists the account's own passkeys by label, provider and date only", () => {
+      const provider = getAuthenticatorName(namedAaguid);
+      expect(provider).toBeString();
+      expect(aArchive.passkeys).toEqual([
+        {
+          name: "export-a laptop",
+          provider: provider ?? null,
+          createdAt: "2026-04-01T08:00:00.000Z",
+        },
+        {
+          name: "export-a security key",
+          provider: null,
+          createdAt: "2026-04-02T08:00:00.000Z",
+        },
+      ]);
+      expect(bArchive.passkeys).toEqual([
+        {
+          name: "export-b phone",
+          provider: null,
+          createdAt: "2026-04-03T08:00:00.000Z",
+        },
+      ]);
+    });
+
+    test("lists the account's own connected assistants with the permissions it granted", () => {
+      expect(aArchive.connectedAssistants).toEqual([
+        {
+          clientId: sharedAssistant,
+          name: "Synthetic Assistant",
+          host: "assistant.example",
+          scopes: ["reservations:read", "offline_access"],
+          administration: false,
+          connectedAt: "2026-05-02T08:00:00.000Z",
+          updatedAt: "2026-05-03T08:00:00.000Z",
+        },
+        {
+          clientId: aAdministrationAssistant,
+          name: "Synthetic Administration Agent",
+          host: "administration-agent.example",
+          scopes: ["reservations:read"],
+          administration: true,
+          connectedAt: "2026-05-04T08:00:00.000Z",
+          updatedAt: "2026-05-04T08:00:00.000Z",
+        },
+      ]);
+      expect(bArchive.connectedAssistants).toEqual([
+        {
+          clientId: sharedAssistant,
+          name: "Synthetic Assistant",
+          host: "assistant.example",
+          scopes: ["offerings:read"],
+          administration: false,
+          connectedAt: "2026-05-05T08:00:00.000Z",
+          updatedAt: "2026-05-05T08:00:00.000Z",
+        },
+        {
+          clientId: bAssistant,
+          name: "Synthetic B Agent",
+          host: null,
+          scopes: ["reservations:create"],
+          administration: false,
+          connectedAt: "2026-05-06T08:00:00.000Z",
+          updatedAt: "2026-05-06T08:00:00.000Z",
+        },
+      ]);
+    });
+
+    test("lists the account's own analytics consent decisions with where each was made", () => {
+      const decisions = (archive: Archive) =>
+        archive.analyticsConsentDecisions.map(
+          ({ decision, source, locale, decidedAt }) => ({
+            decision,
+            source,
+            locale,
+            decidedAt,
+          })
+        );
+      expect(decisions(aArchive)).toEqual([
+        {
+          decision: "grant",
+          source: "backfill",
+          locale: "en-US",
+          decidedAt: "2026-06-01T10:00:00Z",
+        },
+        {
+          decision: "withdraw",
+          source: "sign_in_mirror",
+          locale: "en-US",
+          decidedAt: "2026-06-02T10:00:00Z",
+        },
+      ]);
+      expect(decisions(bArchive)).toEqual([
+        {
+          decision: "grant",
+          source: "app_mirror",
+          locale: "en-US",
+          decidedAt: "2026-06-03T10:00:00Z",
+        },
+      ]);
+    });
+
     test("gives a Dotypos reservation the product of its Workspace record, and none without one", () => {
       for (const reservation of aReservations) {
         const history = aArchive.reservationHistory.find(
@@ -1180,6 +1749,95 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       expect(desk?.product).toBeNull();
     });
   });
+
+  /** The id of the seeded invoice numbered `invoiceNumber`. */
+  const invoiceIdOf = async (invoiceNumber: InvoiceNumber) => {
+    const [invoice] = await run(
+      database()
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(eq(invoices.invoiceNumber, invoiceNumber))
+    );
+    if (!invoice) throw new Error("Seeded invoice was not found");
+    return invoiceIdSchema.make(invoice.id);
+  };
+
+  let unopenableCreditNotes = 0;
+
+  /**
+   * Documents the export can't open: sealed under a key it can't name, as
+   * after a lost key or a corrupted row.
+   */
+  const unopenableDocuments: readonly (readonly [
+    string,
+    (customer: SeededCustomer) => Promise<unknown>,
+  ])[] = [
+    [
+      "an invoice whose document can't be opened",
+      (customer) =>
+        run(
+          database()
+            .insert(invoices)
+            .values({
+              dotyposCustomerId: customer.customerId,
+              ...nextInvoiceNumber(),
+              keyId: sensitiveKeyId(),
+              encryptedDocument: Buffer.from(sensitive("document")),
+              issuedAt,
+            })
+        ),
+    ],
+    [
+      "a cancelled invoice whose credit note can't be opened",
+      async (customer) => {
+        const invoiceId = await invoiceIdOf(
+          await seedInvoice(customer.customerId)
+        );
+        const cancelledAt = issuedAt.add({ hours: 2 });
+        await run(
+          database()
+            .insert(invoiceCancellations)
+            .values({
+              invoiceId,
+              cancelledAt,
+              cause: "invoice_cancellation",
+              actorAccountId: null,
+              actorAccountEmail: sensitive("administrator"),
+              source: "admin-ui",
+            })
+        );
+        unopenableCreditNotes += 1;
+        const sequence = 900_000 + unopenableCreditNotes;
+        await run(
+          database()
+            .insert(correctiveDocuments)
+            .values({
+              cancelledInvoiceId: invoiceId,
+              documentNumber: correctiveDocumentNumberSchema.make(
+                `WS-OD-2026-${sequence}`
+              ),
+              numberingYear: 2026,
+              numberingSequence: sequence,
+              keyId: sensitiveKeyId(),
+              encryptedDocument: Buffer.from(sensitive("corrective-document")),
+              issuedAt: cancelledAt,
+            })
+        );
+      },
+    ],
+  ];
+
+  test.each(unopenableDocuments)(
+    "fails the invoice documents for %s",
+    async (_, seed) => {
+      const customer = await seedCustomer(`unopenable-${crypto.randomUUID()}`);
+      await seed(customer);
+      expect(await failureFor(customer, roomyLimits)).toMatchObject({
+        _tag: "AccountDataExportLoadError",
+        code: "invoice-documents",
+      });
+    }
+  );
 
   type BoundedRead = {
     readonly code: AccountDataExportFailureCode;
@@ -1269,6 +1927,48 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       add: (_, reservationFor, index) =>
         seedLegalEvidenceEvent(reservationFor(index)),
       rows: (archive) => archive.legalEvidenceEvents,
+    },
+    {
+      code: "passkeys",
+      limit: "passkeys",
+      add: (customer, _, index) =>
+        seedPasskey(customer, {
+          name: `bound passkey ${index}`,
+          aaguid: null,
+          createdAt: `2026-04-0${index + 1}T08:00:00Z`,
+        }),
+      rows: (archive) => archive.passkeys,
+    },
+    {
+      code: "connected-assistants",
+      limit: "connectedAssistants",
+      add: async (customer, _, index) => {
+        const clientId = `bound-assistant-${crypto.randomUUID()}`;
+        await seedAssistantClient({
+          clientId,
+          name: `Bound Agent ${index}`,
+          uri: null,
+        });
+        await seedAssistantConsent(customer, {
+          clientId,
+          scopes: ["offerings:read"],
+          connectedAt: `2026-05-0${index + 1}T08:00:00Z`,
+          updatedAt: `2026-05-0${index + 1}T08:00:00Z`,
+        });
+      },
+      rows: (archive) => archive.connectedAssistants,
+    },
+    {
+      // Alternating, so every copied decision changes the account's choice.
+      code: "analytics-consent",
+      limit: "analyticsConsentDecisions",
+      add: (customer, _, index) =>
+        seedAnalyticsConsentDecision(customer, {
+          decision: index % 2 === 0 ? "grant" : "withdraw",
+          source: "backfill",
+          decidedAt: `2026-06-0${index + 1}T10:00:00Z`,
+        }),
+      rows: (archive) => archive.analyticsConsentDecisions,
     },
     {
       // A reservation has one grant, so each grant brings its reservation.
