@@ -241,7 +241,10 @@ test("fails closed on enabled fio payments without receiving accounts", async ()
 test("fails closed on Cloudinary credentials without the cloud name", async () => {
   const cloudinary = {
     ...inputs,
-    optionalSecretVersions: { CLOUDINARY_API_KEY: "1", CLOUDINARY_API_SECRET: "1" },
+    optionalSecretVersions: {
+      CLOUDINARY_API_KEY: "1",
+      CLOUDINARY_API_SECRET: "1",
+    },
   };
   await expect(
     Effect.runPromise(productionStackConfig(cloudinary))
