@@ -133,6 +133,13 @@ export const optionalSecrets = [
     versionVariable: "GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION",
     consumers: ["api"],
   },
+  {
+    environmentVariable: "ANALYTICS_WAREHOUSE_SOURCE_TOKEN",
+    secretId: "workspace-analytics-warehouse-source-token",
+    versionVariable: "GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION",
+    // Only the API serves the analytics warehouse source RPC.
+    consumers: ["api"],
+  },
 ] as const;
 
 type OptionalSecret = (typeof optionalSecrets)[number]["environmentVariable"];

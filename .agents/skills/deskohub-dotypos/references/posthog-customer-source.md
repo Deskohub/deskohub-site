@@ -31,7 +31,18 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
 ## Access
 
 - `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` (at least 32 characters) enables the
-  source. Set it only in the Production Vercel environment.
+  source. The host that checks it depends on
+  `WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT` in Vercel Production:
+  - `local`: the Vercel function checks it, so the value lives in the
+    Production Vercel environment only.
+  - `rpc`: the route forwards to the Cloud Run `workspace-api`, which checks
+    it. The value lives in Secret Manager secret
+    `workspace-analytics-warehouse-source-token` (project
+    `deskohub-workspace-production`). The deploy job binds it to the API
+    only after the `workspace-gcp-production` environment variable
+    `GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION` names a
+    version; without it the API answers 404.
+  Keep the same value in both places, so either transport serves PostHog.
 - The source answers 404 without calling Dotypos unless the deployment stage
   (`WORKSPACE_DEPLOYMENT_STAGE`, else `VERCEL_ENV`) is `production` and the
   token is set. An unknown stage answers 503. Previews and development run unreviewed
@@ -39,8 +50,18 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
   must not open the source.
 - PostHog sends `Authorization: Bearer <token>`. The route compares digests in
   constant time and answers 401 with `WWW-Authenticate: Bearer` otherwise.
-- To rotate the token, set the new value in Vercel Production, redeploy, then
-  update the PostHog source.
+- To provision the `rpc` copy, create the secret once
+  (`gcloud secrets create workspace-analytics-warehouse-source-token
+  --project deskohub-workspace-production --replication-policy=automatic`),
+  add the value as a version from stdin (`gcloud secrets versions add
+  workspace-analytics-warehouse-source-token --project
+  deskohub-workspace-production --data-file=-`), then pin that version
+  number with `gh variable set
+  GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION --env
+  workspace-gcp-production --body <version>` and run the production deploy.
+- To rotate the token, set the new value in Vercel Production, add it as a new
+  Secret Manager version and pin that version, redeploy, then update the
+  PostHog source.
 
 ## Contract
 
