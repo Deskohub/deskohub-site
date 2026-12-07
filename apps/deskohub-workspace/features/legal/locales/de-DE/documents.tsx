@@ -316,7 +316,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "1. Dezember 2026",
+    updatedAt: "7. Dezember 2026",
     sections: [
       {
         heading: "1. Verantwortlicher",
@@ -726,6 +726,28 @@ const legalDocuments = {
               uoou.gov.cz
             </a>{" "}
             einreichen.
+          </>,
+          <>
+            Wenn Sie angemeldet sind, können Sie auf der Datenschutzseite Ihres
+            Kontos selbst ein Archiv mit einer Kopie der Daten herunterladen,
+            die wir zu Ihrem Kundenkonto führen. Das Archiv enthält unter
+            anderem Angaben zu Ihrem Konto, Aufzeichnungen über Reservierungen
+            und Zahlungen, Rechnungen und Stornorechnungen als PDF-Dateien,
+            Aufzeichnungen über Einwilligungen, die Namen Ihrer Passkeys sowie
+            die Berechtigungen, die verbundenen KI-Assistenten erteilt wurden.
+            Das Archiv ist keine vollständige Kopie aller Daten, die wir über
+            Sie verarbeiten. Es enthält zum Beispiel weder Daten, die nicht mit
+            Ihrem Konto verknüpft sind, noch Betriebs- oder
+            Analyseaufzeichnungen, die wir oder unsere Dienstleister
+            aufbewahren; um eine vollständige Kopie Ihrer Daten anzufordern oder
+            Ihre übrigen Rechte auszuüben, schreiben Sie an{" "}
+            <a
+              className="text-burned-orange underline underline-offset-4"
+              href={`mailto:${contactEmail}`}
+            >
+              {contactEmail}
+            </a>
+            .
           </>,
           <>
             Ihre Marketing-Einwilligung können Sie jederzeit erteilen oder

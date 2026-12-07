@@ -378,7 +378,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "7 December 2026",
     sections: [
       {
         heading: "1. Controller",
@@ -756,6 +756,26 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
               target="_blank"
             >
               uoou.gov.cz
+            </a>
+            .
+          </>,
+          <>
+            When signed in, you can download an archive with a copy of the data
+            we keep for your customer account yourself from the privacy page in
+            your account. Among other things, the archive contains your account
+            details, reservation and payment records, invoices and credit notes
+            as PDF files, consent records, passkey names, and the permissions
+            granted to connected AI assistants. The archive is not a complete
+            copy of all the data we process about you. For example, it does not
+            contain data that is not linked to your account, or operational and
+            analytics records kept by us or our providers; you can request a
+            complete copy of your data, or exercise your other rights, by
+            writing to{" "}
+            <a
+              className="text-burned-orange underline underline-offset-4"
+              href={`mailto:${contactEmail}`}
+            >
+              {contactEmail}
             </a>
             .
           </>,
