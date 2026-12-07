@@ -117,6 +117,7 @@ test("binds each provisioned worker secret at its pinned version", async () => {
         POSTHOG_EMAIL_SECRET_KEY: "11",
         POSTHOG_API_KEY: "12",
       },
+      backendEnvironment: { NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic" },
     })
   );
   expect(JSON.parse(config).secrets).toEqual([
@@ -235,6 +236,27 @@ test("fails closed on enabled fio payments without receiving accounts", async ()
       backendEnvironment: { FIO_QR_PAYMENTS_ENABLED: "false" },
     })
   );
+});
+
+test("fails closed on Cloudinary credentials without the cloud name", async () => {
+  const cloudinary = {
+    ...inputs,
+    optionalSecretVersions: { CLOUDINARY_API_KEY: "1", CLOUDINARY_API_SECRET: "1" },
+  };
+  await expect(
+    Effect.runPromise(productionStackConfig(cloudinary))
+  ).rejects.toThrow();
+  const config = JSON.parse(
+    await Effect.runPromise(
+      productionStackConfig({
+        ...cloudinary,
+        backendEnvironment: { NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic" },
+      })
+    )
+  );
+  expect(config.backendEnvironment).toEqual({
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic",
+  });
 });
 
 test("rejects a supplied worker secret version that is not pinned", async () => {
