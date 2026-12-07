@@ -12,6 +12,7 @@ import {
   emailCampaignRecipients,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
+import { discountUnavailableFailureCode } from "../../backend/campaign-batch-delivery.service";
 import {
   type AutomationRunEnding,
   AutomationRunTransitions,
@@ -154,13 +155,25 @@ const recipientEnding = (run: SendingRun): Option.Option<AutomationRunEnding> =>
       )
     ),
     Match.when("failed", () =>
-      Option.some<AutomationRunEnding>(
-        run.triggerPassId !== null &&
-          run.failureCode === passReminderWithdrawnCode
-          ? { outcome: "withdrawn" }
-          : { outcome: "failed", reason: "delivery-refused" }
-      )
+      Option.some<AutomationRunEnding>(failedRecipientEnding(run))
     ),
     Match.when("pending", () => Option.none()),
     Match.exhaustive
   );
+
+/**
+ * A failed recipient's run ending: a pass reminder withdrawn before its
+ * request ends `withdrawn`; a discount the email couldn't issue a code from
+ * ends `failed / discount-unavailable` (fail closed); any other failure is a
+ * refused delivery.
+ */
+const failedRecipientEnding = (run: SendingRun): AutomationRunEnding => {
+  if (
+    run.triggerPassId !== null &&
+    run.failureCode === passReminderWithdrawnCode
+  )
+    return { outcome: "withdrawn" };
+  if (run.failureCode === discountUnavailableFailureCode)
+    return { outcome: "failed", reason: "discount-unavailable" };
+  return { outcome: "failed", reason: "delivery-refused" };
+};

@@ -69,7 +69,6 @@ interface IAutomationUnitProcessor {
 }
 
 type ClaimedUnit = ClaimedAutomationUnit<unknown> & {
-  readonly claimId: string;
   readonly cancelRequestedAt: Temporal.Instant | null;
   /** Set once the unit's commit persisted a send (§5.9). */
   readonly sendId: CampaignSendId | null;

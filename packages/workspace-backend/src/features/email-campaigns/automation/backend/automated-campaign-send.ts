@@ -1,11 +1,25 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
-import type { EmailVersionId } from "@deskohub/workspace-admin-api";
+import {
+  type EmailId,
+  type EmailVersionId,
+  emailDocumentUsesDiscounts,
+} from "@deskohub/workspace-admin-api";
 import type { AutomationVersionId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import type {
   CampaignId,
   CampaignSendId,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  notExists,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { Data, Effect, Option, Result } from "effect";
 import {
   WorkspaceDatabase,
@@ -14,6 +28,8 @@ import {
 } from "../../../../db/database.service";
 import {
   emailCampaignAutomationVersions,
+  emailCampaignAutomationWorkUnits,
+  emailCampaignDeliveryBatches,
   emailCampaignRecipients,
   emailCampaignSends,
 } from "../../../../db/schema";
@@ -23,13 +39,16 @@ import {
   type BatchProfiles,
   type BatchRecipient,
   BatchRequest,
+  type BatchRequestClaim,
   CampaignBatchDelivery,
   CampaignDeliveryIncomplete,
   type DeliveredAttempt,
   type DeliveredCampaign,
   type PersistedBatch,
+  type PersonalizedBatchRequest,
   PreparedBatch,
   type RenderedCustomerEmail,
+  type WithCampaignDeliveryLease,
 } from "../../backend/campaign-batch-delivery.service";
 import {
   getCampaignEmailVersion,
@@ -37,6 +56,7 @@ import {
 } from "../../backend/campaign-published-email";
 import type { CampaignDeliveryAttempt } from "../../backend/campaign-send-queue.service";
 import { sendAutomationVersion } from "../../backend/campaign-send-selection";
+import { AutomationUnitFetchFailure } from "./automation-unit-handler";
 
 /**
  * What submitting an automated send found. `AlreadyCompleted`: an earlier
@@ -46,7 +66,11 @@ import { sendAutomationVersion } from "../../backend/campaign-send-selection";
  */
 export type AutomatedSendSubmission = Data.TaggedEnum<{
   AlreadyCompleted: Record<never, never>;
-  Submitted: { readonly batches: readonly RequestedBatchOutcome[] };
+  Submitted: {
+    readonly batches: readonly RequestedBatchOutcome[];
+    /** The send's frozen email issued each recipient their own values. */
+    readonly personalized: boolean;
+  };
 }>;
 
 export const AutomatedSendSubmission =
@@ -126,8 +150,88 @@ export const renderFrozenEmailForBatch = Effect.fn(
  * transactions interleave its run moves with these steps.
  */
 export const makeAutomatedCampaignSend = Effect.gen(function* () {
-  const { db } = yield* WorkspaceDatabase;
+  const { db, transaction } = yield* WorkspaceDatabase;
   const batches = yield* CampaignBatchDelivery;
+
+  /**
+   * The deliver unit's claim stands in for a one-off send's lease: `work`
+   * runs in a transaction that first locks the send row (send rows lock
+   * before unit rows, §5.4) and then checks the unit still holds this claim,
+   * so a unit whose claim was taken over writes nothing. Inside the commit
+   * transaction it joins as a savepoint.
+   */
+  const unitClaimLease =
+    (
+      claim: BatchRequestClaim,
+      sendId: CampaignSendId
+    ): WithCampaignDeliveryLease =>
+    (work) =>
+      currentInstant.pipe(
+        Effect.flatMap((now) =>
+          transaction(
+            db
+              .select({ id: emailCampaignSends.id })
+              .from(emailCampaignSends)
+              .where(eq(emailCampaignSends.id, sendId))
+              .for("update")
+              .pipe(
+                Effect.andThen(
+                  db
+                    .select({ id: emailCampaignAutomationWorkUnits.id })
+                    .from(emailCampaignAutomationWorkUnits)
+                    .where(
+                      and(
+                        eq(emailCampaignAutomationWorkUnits.id, claim.unitId),
+                        eq(
+                          emailCampaignAutomationWorkUnits.claimId,
+                          claim.claimId
+                        ),
+                        eq(emailCampaignAutomationWorkUnits.status, "claimed"),
+                        gt(emailCampaignAutomationWorkUnits.claimExpiresAt, now)
+                      )
+                    )
+                ),
+                Effect.filterOrElse(
+                  (held) => held.length > 0,
+                  () =>
+                    Effect.logWarning(
+                      "Automated send stopped: the deliver unit lost its claim"
+                    ).pipe(
+                      Effect.andThen(
+                        Effect.fail(
+                          new CampaignDeliveryIncomplete(
+                            automatedAttempt(sendId)
+                          )
+                        )
+                      )
+                    )
+                ),
+                Effect.andThen(work)
+              )
+          )
+        )
+      );
+
+  /**
+   * The frozen Email Library email a send personalizes for each recipient:
+   * one whose values issue each recipient their own discount code. Other
+   * frozen emails render the same for everyone.
+   */
+  const personalizedPublication = (
+    emailId: EmailId | null,
+    versionId: EmailVersionId | null
+  ) =>
+    emailId === null || versionId === null
+      ? Effect.undefined
+      : getCampaignEmailVersion(db, versionId).pipe(
+          Effect.map((version) =>
+            version !== undefined &&
+            version.emailId === emailId &&
+            emailDocumentUsesDiscounts(version.document)
+              ? { emailId, versionId }
+              : undefined
+          )
+        );
 
   /**
    * The campaign email that the version of the automated send `send`
@@ -148,6 +252,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
         purpose: emailCampaignAutomationVersions.purpose,
         templateKey: emailCampaignAutomationVersions.templateKey,
         content: emailCampaignAutomationVersions.content,
+        emailId: emailCampaignAutomationVersions.emailId,
         frozenEmailVersionId:
           emailCampaignAutomationVersions.frozenEmailVersionId,
       })
@@ -155,15 +260,21 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
       .innerJoin(emailCampaignAutomationVersions, sendAutomationVersion)
       .where(send)
       .pipe(
-        Effect.map(([row]) =>
-          Option.map(
-            Option.fromNullishOr(row),
-            ({ frozenEmailVersionId, ...campaign }) => ({
-              campaign,
-              frozenEmailVersionId,
-            })
-          )
-        )
+        Effect.flatMap(([row]) => {
+          if (row === undefined) return Effect.succeedNone;
+          const { emailId, frozenEmailVersionId, ...campaign } = row;
+          return personalizedPublication(emailId, frozenEmailVersionId).pipe(
+            Effect.map((publication) =>
+              Option.some({
+                campaign: {
+                  ...campaign,
+                  ...(publication && { publication }),
+                },
+                frozenEmailVersionId,
+              })
+            )
+          );
+        })
       );
 
   /** The automated send's first attempt with the email its version pins. */
@@ -242,18 +353,30 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
    * `guarded` batch can only be requested through a guard
    * (`BatchRequest.Guarded`); `renderedByCustomer` carries each
    * recipient's rendering of the version's frozen Email Library email.
+   *
+   * A send whose frozen email issues discount codes prepares each
+   * recipient's values under the unit's claim, after the recheck, so only
+   * recipients it would mail get a code. A preparation left open for a
+   * retry, or any other incomplete step, fails the commit, which rolls back
+   * every code it issued, and the unit retries. None when no batch was
+   * persisted: every recipient was skipped or failed.
    */
   const persistBatch = (input: {
     readonly sendId: CampaignSendId;
     readonly recipients: readonly BatchRecipient[];
     readonly profiles: BatchProfiles;
+    readonly claim: BatchRequestClaim;
     readonly at: Temporal.Instant;
     readonly renderedByCustomer?: ReadonlyMap<
       DotyposCustomerId,
       RenderedCustomerEmail
     >;
     readonly guarded?: true;
-  }): Effect.Effect<void, DatabaseQueryError, WorkspaceTransaction> =>
+  }): Effect.Effect<
+    Option.Option<PersistedBatch>,
+    DatabaseQueryError | AutomationUnitFetchFailure,
+    WorkspaceTransaction
+  > =>
     db
       .insert(emailCampaignRecipients)
       .values(
@@ -279,11 +402,23 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
             },
             recipients: input.recipients,
             profiles: Option.some(input.profiles),
+            ...(send.campaign.publication && {
+              withPreparationLease: unitClaimLease(input.claim, input.sendId),
+            }),
           })
         ),
         Effect.tap(
           PreparedBatch.$match({
-            Rendered: () => Effect.void,
+            Rendered: ({ preparationFailures = [] }) =>
+              preparationFailures.some(
+                ({ reason }) => reason === "preparation-unavailable"
+              )
+                ? Effect.fail(
+                    new AutomationUnitFetchFailure({
+                      code: "preparation-unavailable",
+                    })
+                  )
+                : Effect.void,
             Unrendered: ({ cause }) =>
               Effect.logError("Automated send batch could not be rendered", {
                 errorType: cause._tag,
@@ -294,16 +429,139 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
         Effect.catchTags({
           DotyposUnavailable: Effect.die,
           DotyposRejected: Effect.die,
-          CampaignDeliveryIncomplete: Effect.die,
         }),
         Effect.flatMap((prepared) =>
-          batches
-            .persist({ prepared, at: input.at })
-            .pipe(Effect.catchTag("CampaignDeliveryIncomplete", Effect.die))
+          batches.persist({ prepared, at: input.at })
         ),
-        Effect.asVoid,
+        Effect.catchTag("CampaignDeliveryIncomplete", (cause) =>
+          Effect.fail(
+            new AutomationUnitFetchFailure({
+              code: "delivery-incomplete",
+              cause,
+            })
+          )
+        ),
         Effect.withSpan("AutomatedCampaignSend.persistBatch")
       );
+
+  /**
+   * The send's recipients still `pending` that no batch carries: those a
+   * replanned personalized batch left behind.
+   */
+  const unbatchedPendingRecipients = (sendId: CampaignSendId) =>
+    db
+      .select({
+        dotyposCustomerId: emailCampaignRecipients.dotyposCustomerId,
+        locale: emailCampaignRecipients.locale,
+      })
+      .from(emailCampaignRecipients)
+      .where(
+        and(
+          eq(emailCampaignRecipients.sendId, sendId),
+          eq(emailCampaignRecipients.status, "pending"),
+          notExists(
+            db
+              .select({ sendId: emailCampaignDeliveryBatches.sendId })
+              .from(emailCampaignDeliveryBatches)
+              .where(
+                and(
+                  eq(emailCampaignDeliveryBatches.sendId, sendId),
+                  sql`${emailCampaignRecipients.dotyposCustomerId} = any(${emailCampaignDeliveryBatches.dotyposCustomerIds})`
+                )
+              )
+          )
+        )
+      )
+      .orderBy(emailCampaignRecipients.dotyposCustomerId);
+
+  /**
+   * Batches and requests a personalized send's pending recipients that no
+   * batch carries, one batch at a time until none is left. A first request
+   * that found recipients it may no longer mail replans: it settles them,
+   * releases their codes and drops the batch, so the rest go out in the
+   * next batch. Their preparations are sealed, so the next batch replays
+   * the saved values and issues no new code.
+   */
+  const deliverUnbatched = Effect.fn("AutomatedCampaignSend.deliverUnbatched")(
+    function* (input: {
+      readonly send: DeliveredAttempt;
+      readonly profiles: Option.Option<BatchProfiles>;
+      readonly lease: WithCampaignDeliveryLease;
+    }) {
+      const outcomes: RequestedBatchOutcome[] = [];
+      for (;;) {
+        const recipients = yield* unbatchedPendingRecipients(input.send.sendId);
+        if (recipients.length === 0) return outcomes;
+        const prepared = yield* batches
+          .prepare({
+            send: input.send,
+            recipients,
+            profiles: input.profiles,
+            withPreparationLease: input.lease,
+          })
+          .pipe(
+            // Nothing was requested for them, so the unit retries.
+            Effect.catchTags({
+              DotyposUnavailable: () =>
+                Effect.fail(
+                  new CampaignDeliveryIncomplete(
+                    automatedAttempt(input.send.sendId)
+                  )
+                ),
+              DotyposRejected: () =>
+                Effect.fail(
+                  new CampaignDeliveryIncomplete(
+                    automatedAttempt(input.send.sendId)
+                  )
+                ),
+            })
+          );
+        if (
+          prepared._tag === "Rendered" &&
+          prepared.preparationFailures?.some(
+            ({ reason }) => reason === "preparation-unavailable"
+          )
+        )
+          return yield* new CampaignDeliveryIncomplete(
+            automatedAttempt(input.send.sendId)
+          );
+        const at = yield* currentInstant;
+        const persisted = yield* input.lease(
+          unbatchedPendingRecipients(input.send.sendId).pipe(
+            Effect.filterOrFail(
+              (current) =>
+                recipients.every(({ dotyposCustomerId }) =>
+                  current.some(
+                    (row) => row.dotyposCustomerId === dotyposCustomerId
+                  )
+                ),
+              () =>
+                new CampaignDeliveryIncomplete(
+                  automatedAttempt(input.send.sendId)
+                )
+            ),
+            Effect.andThen(batches.persist({ prepared, at }))
+          )
+        );
+        if (Option.isNone(persisted) || prepared._tag !== "Rendered") continue;
+        const batch = persisted.value;
+        const outcome = yield* batches.request(
+          BatchRequest.First({
+            batch,
+            messages: prepared.messages.filter((_, index) => {
+              const recipient = prepared.reachable[index];
+              return (
+                recipient !== undefined &&
+                batch.dotyposCustomerIds.includes(recipient.dotyposCustomerId)
+              );
+            }),
+            personalized: { send: input.send, withLease: input.lease },
+          })
+        );
+        outcomes.push({ batch, outcome });
+      }
+    }
+  );
 
   /**
    * §5.9 step 3: requests the send's persisted batch under its key and
@@ -313,15 +571,22 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
    * is `Unconfirmed`. A guarded send's batches go through `requestGuarded`
    * instead. A send already completed requests nothing. An unknown outcome
    * fails, so the unit retries the replay.
+   *
+   * A personalized send re-renders each email from the values saved when
+   * the batch was persisted, never issuing a code again, and admits each
+   * recipient under the unit's claim. A first request that replanned leaves
+   * its remaining recipients to `deliverUnbatched`.
    */
   const submit = Effect.fn("AutomatedCampaignSend.submit")(
     function* (input: {
       readonly sendId: CampaignSendId;
       readonly profiles: Option.Option<BatchProfiles>;
+      readonly claim: BatchRequestClaim;
       readonly requestGuarded?: (
         send: DeliveredAttempt,
         batch: PersistedBatch,
-        frozenEmailVersionId: EmailVersionId | null
+        frozenEmailVersionId: EmailVersionId | null,
+        personalized: PersonalizedBatchRequest | undefined
       ) => Effect.Effect<
         BatchOutcome,
         CampaignDeliveryIncomplete | DatabaseQueryError
@@ -334,6 +599,9 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
       const { campaign, frozenEmailVersionId } = found.value;
       const attempt = automatedAttempt(input.sendId);
       const send = { ...attempt, campaign };
+      const lease = unitClaimLease(input.claim, input.sendId);
+      const personalized: PersonalizedBatchRequest | undefined =
+        campaign.publication && { send, withLease: lease };
       const requested = yield* batches.listRequested(attempt);
       const submitted = yield* Effect.forEach(
         requested,
@@ -342,12 +610,13 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
             const outcome = yield* input.requestGuarded(
               send,
               batch,
-              frozenEmailVersionId
+              frozenEmailVersionId,
+              personalized
             );
             return { batch, outcome };
           }
           const sendWithEmail =
-            frozenEmailVersionId !== null
+            frozenEmailVersionId !== null && !personalized
               ? {
                   ...send,
                   campaign: {
@@ -365,12 +634,22 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
               send: sendWithEmail,
               batch,
               profiles: input.profiles,
+              personalized,
             })
           );
           return { batch, outcome };
         })
       );
-      return AutomatedSendSubmission.Submitted({ batches: submitted });
+      // A guarded send's batch holds its one run's recipient, so a replan
+      // leaves nobody behind; an unguarded request would skip its guard.
+      const rebatched =
+        personalized && !input.requestGuarded
+          ? yield* deliverUnbatched({ send, profiles: input.profiles, lease })
+          : [];
+      return AutomatedSendSubmission.Submitted({
+        batches: [...submitted, ...rebatched],
+        personalized: personalized !== undefined,
+      });
     },
     (effect, input) =>
       effect.pipe(Effect.annotateLogs({ sendId: input.sendId }))
@@ -381,16 +660,25 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
    * batch outcomes on the batches and their recipients, then completes the
    * send. An automated send is never retried, so it completes however its
    * batch settled. Its campaign's status belongs to the automation's
-   * lifecycle and stays as it is; its runs are the caller's.
+   * lifecycle and stays as it is; its runs are the caller's. A personalized
+   * send also records each recipient's offer outcome: a code stays issued
+   * once its email was sent or may have been, and is released otherwise.
    */
   const settle = (input: {
     readonly sendId: CampaignSendId;
     readonly batches: readonly RequestedBatchOutcome[];
+    readonly personalized: boolean;
     readonly at: Temporal.Instant;
   }): Effect.Effect<void, DatabaseQueryError, WorkspaceTransaction> =>
     Effect.forEach(
       input.batches,
-      ({ batch, outcome }) => batches.settle({ batch, outcome, at: input.at }),
+      ({ batch, outcome }) =>
+        batches.settle({
+          batch,
+          outcome,
+          at: input.at,
+          ...(input.personalized && { personalized: true }),
+        }),
       { discard: true }
     ).pipe(
       Effect.andThen(
@@ -414,6 +702,7 @@ const batchRequest = (input: {
   readonly send: DeliveredAttempt;
   readonly batch: PersistedBatch;
   readonly profiles: Option.Option<BatchProfiles>;
+  readonly personalized: PersonalizedBatchRequest | undefined;
 }): BatchRequest =>
   Option.match(input.profiles, {
     onSome: (profiles) =>
@@ -421,11 +710,13 @@ const batchRequest = (input: {
         send: input.send,
         batch: input.batch,
         profiles,
+        ...(input.personalized && { personalized: input.personalized }),
       }),
     onNone: () =>
       BatchRequest.Replay({
         send: input.send,
         batch: input.batch,
         admit: Effect.void,
+        ...(input.personalized && { personalized: input.personalized }),
       }),
   });

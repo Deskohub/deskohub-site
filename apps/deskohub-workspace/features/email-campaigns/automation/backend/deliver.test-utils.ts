@@ -16,6 +16,7 @@ import {
 import { Effect, Fiber, Schema } from "effect";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { emailCampaignAutomationRuns } from "@/db/schema";
+import { EmailPreparationRetry } from "@/features/emails/values/preparation/email-value-generation";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
@@ -236,6 +237,8 @@ export const makeDeliverEngine = async (
     readonly database: WorkspacePostgresSuiteDatabase;
     readonly customers: readonly DotyposCustomer[];
     readonly deploymentEnvironment?: "production" | "development";
+    /** How often value preparation retries a temporary failure. */
+    readonly preparationRetry?: typeof EmailPreparationRetry.Service;
   }
 ) => {
   const dotypos = makeEngineDotypos();
@@ -257,7 +260,18 @@ export const makeDeliverEngine = async (
   const runAt = <A, E>(
     effect: Effect.Effect<A, E, AutomationScenarioServices>,
     at: Temporal.Instant
-  ) => runEngineAt(effect, layer, at);
+  ) =>
+    runEngineAt(
+      input.preparationRetry === undefined
+        ? effect
+        : Effect.provideService(
+            effect,
+            EmailPreparationRetry,
+            input.preparationRetry
+          ),
+      layer,
+      at
+    );
 
   const plan = Effect.flatMap(AutomationPlanner, (planner) => planner.plan);
 

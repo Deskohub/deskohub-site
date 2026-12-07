@@ -5,7 +5,10 @@ import {
   dotyposIdReadRequests,
 } from "@deskohub/dotypos";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
-import type { EmailDocument } from "@deskohub/workspace-admin-api";
+import {
+  type EmailDocument,
+  emailDocumentUsesDiscounts,
+} from "@deskohub/workspace-admin-api";
 import { automationFlowSchema } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-flow";
 import {
   type AutomationRunId,
@@ -60,6 +63,7 @@ import {
 import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
+  resolveEmailDocumentLocale,
 } from "../../backend/campaign-published-email";
 import {
   deliverVerdictOf,
@@ -777,21 +781,32 @@ export const makeDeliverHandler = Effect.gen(function* () {
               .delete(emailCampaignSends)
               .where(eq(emailCampaignSends.id, sendId));
           }
-          const recipients = sending.map(({ dotyposCustomerId }) => ({
-            dotyposCustomerId,
-            locale:
+          const document = Option.getOrUndefined(input.facts.emailDocument);
+          // A frozen email that issues discount codes is prepared for each
+          // recipient during the batch's persist; the rest render here.
+          const personalized =
+            document !== undefined && emailDocumentUsesDiscounts(document);
+          const recipients = sending.map(({ dotyposCustomerId }) => {
+            const locale =
               input.facts.locales.get(dotyposCustomerId) ??
-              campaignFallbackLocale,
-          }));
+              campaignFallbackLocale;
+            return {
+              dotyposCustomerId,
+              // The language the email renders in, so preparing its values
+              // never skips a recipient whose own language it lacks.
+              locale: personalized
+                ? resolveEmailDocumentLocale(document, locale)
+                : locale,
+            };
+          });
           const guarded =
             Option.isSome(input.facts.passReminder) ||
             input.sendStep.skipPassHolders === true;
           let renderedByCustomer:
             | Map<DotyposCustomerId, RenderedCustomerEmail>
             | undefined;
-          if (Option.isSome(input.facts.emailDocument)) {
+          if (document !== undefined && !personalized) {
             renderedByCustomer = new Map();
-            const document = input.facts.emailDocument.value;
             for (const recipient of recipients) {
               const rendered = Option.isSome(input.facts.passReminder)
                 ? renderPassReminderPublishedEmail({
@@ -819,12 +834,13 @@ export const makeDeliverHandler = Effect.gen(function* () {
               sendId,
               recipients,
               profiles: input.facts.profiles,
+              claim: { unitId: input.unit.id, claimId: input.unit.claimId },
               at: input.at,
               ...(renderedByCustomer && { renderedByCustomer }),
               ...(guarded && { guarded: true as const }),
             })
             .pipe(
-              Effect.andThen(
+              Effect.tap(() =>
                 appendAutomationRunProgress(
                   sending.map(({ id }) => ({
                     runId: id,
@@ -835,7 +851,31 @@ export const makeDeliverHandler = Effect.gen(function* () {
                   }))
                 )
               ),
-              Effect.andThen(recordUnitSend({ unitId: input.unit.id, sendId }))
+              Effect.flatMap(
+                Option.match({
+                  onSome: () =>
+                    recordUnitSend({ unitId: input.unit.id, sendId }).pipe(
+                      Effect.asVoid
+                    ),
+                  // Every recipient was skipped or failed before any
+                  // request: the send completes and its runs end now, so
+                  // the unit doesn't hold a slot for a send with nothing
+                  // to request.
+                  onNone: () =>
+                    sends
+                      .settle({
+                        sendId,
+                        batches: [],
+                        personalized,
+                        at: input.at,
+                      })
+                      .pipe(
+                        Effect.andThen(
+                          runSettlement.settle({ sendId, at: input.at })
+                        )
+                      ),
+                })
+              )
             );
         })
       );
@@ -861,9 +901,9 @@ export const makeDeliverHandler = Effect.gen(function* () {
   }) =>
     AutomatedSendSubmission.$match(input.submission, {
       AlreadyCompleted: () => Effect.void,
-      Submitted: ({ batches }) =>
+      Submitted: ({ batches, personalized }) =>
         sends
-          .settle({ sendId: input.sendId, batches, at: input.at })
+          .settle({ sendId: input.sendId, batches, personalized, at: input.at })
           .pipe(
             Effect.andThen(
               runSettlement.settle({ sendId: input.sendId, at: input.at })
@@ -900,6 +940,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
           return sends.submit({
             sendId: unit.sendId,
             profiles,
+            claim,
             ...(requestGuarded && { requestGuarded }),
           });
         }),
