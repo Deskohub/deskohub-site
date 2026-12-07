@@ -272,8 +272,8 @@ const operatingRulesSections: LegalSection[] = [
         (Reserved Desk) chỉ được để đồ đạc qua đêm tại chỗ ngồi được chỉ định
         cho mình nếu chính chỗ ngồi đó cũng đã được thanh toán cho ngày hôm sau.
         Nếu không, Người dùng phải mang đồ đạc đi chậm nhất khi quyền ra vào đã
-        thanh toán kết thúc. Người dùng có thể thỏa thuận với
-        Bên Vận hành về việc nhận lại đồ đạc để lại tại mặt bằng qua địa chỉ{" "}
+        thanh toán kết thúc. Người dùng có thể thỏa thuận với Bên Vận hành về
+        việc nhận lại đồ đạc để lại tại mặt bằng qua địa chỉ{" "}
         <a
           className="text-burned-orange underline underline-offset-4"
           href={`mailto:${contactEmail}`}
