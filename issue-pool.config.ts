@@ -50,8 +50,8 @@ export default definePool({
   expectedRepoId: 1015951989,
   expectedOwnerId: 361691508,
   expectedOwnerType: "Organization",
-  reporterId: 41711263,
-  trustedAuthors: [41711263],
+  reporterId: 366103229,
+  trustedAuthors: [41711263, 366103229],
   labels: ["issue-pool", "planned", "approval-needed"],
   claimLabel: "pool:claimed",
   intake: {
@@ -89,6 +89,7 @@ export default definePool({
     parkedLabel: "awaiting-approval",
     releasedLabel: "planned",
     humanName: "Filip",
+    trustedHumanActorIds: [41711263],
     brief: ({
       repo,
       issue,
@@ -137,5 +138,6 @@ ${nudgeDispatcher}`,
       "Collect Deskohub reports and assign GitHub issues to T3 workers",
     onCalendar: "*-*-* *:00,30:00",
     extraPath: ["%h/.npm-global/bin"],
+    environmentFile: "/home/dev/.config/issue-pool/issue-pool.env",
   },
 });
