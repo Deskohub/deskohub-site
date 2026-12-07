@@ -175,9 +175,19 @@ type SkippedRecipient = {
   readonly reason: CampaignRecipientSkipReason;
 };
 
+/**
+ * A recipient whose values could not be prepared. `preparation-unavailable`
+ * left the preparation open for a later retry; the others are sealed, so the
+ * recipient is definitively unsent. `discount-unavailable` keeps its own code
+ * (the discount was deleted or its code space is exhausted) so callers can
+ * tell it from other sealed failures.
+ */
 type PreparationFailure = {
   readonly dotyposCustomerId: DotyposCustomerId;
-  readonly reason: "preparation-unavailable" | "preparation-failed";
+  readonly reason:
+    | "preparation-unavailable"
+    | "preparation-failed"
+    | "discount-unavailable";
   readonly priorUncertainty: boolean;
 };
 
@@ -190,11 +200,11 @@ type RecipientRequestDenial = {
   readonly priorUncertainty: boolean;
 };
 
-type WithPreparationLease = <A, E>(
+export type WithPreparationLease = <A, E>(
   prepare: Effect.Effect<A, E>
 ) => Effect.Effect<A, E | CampaignDeliveryIncomplete | DatabaseQueryError>;
 
-type WithCampaignDeliveryLease = <A, E>(
+export type WithCampaignDeliveryLease = <A, E>(
   work: Effect.Effect<A, E, WorkspaceTransaction>
 ) => Effect.Effect<A, E | CampaignDeliveryIncomplete | DatabaseQueryError>;
 
@@ -234,7 +244,7 @@ export type PreparedBatch = Data.TaggedEnum<{
 
 export const PreparedBatch = Data.taggedEnum<PreparedBatch>();
 
-type PersonalizedBatchRequest = {
+export type PersonalizedBatchRequest = {
   readonly send: DeliveredAttempt;
   readonly withLease: WithCampaignDeliveryLease;
 };
@@ -258,6 +268,7 @@ export type BatchRequest = Data.TaggedEnum<{
     readonly send: DeliveredAttempt;
     readonly batch: PersistedBatch;
     readonly profiles: BatchProfiles;
+    readonly personalized?: PersonalizedBatchRequest;
   };
   Replay: {
     readonly send: DeliveredAttempt;
@@ -272,6 +283,7 @@ export type BatchRequest = Data.TaggedEnum<{
     readonly batch: PersistedBatch;
     readonly claim: BatchRequestClaim;
     readonly failureCodeOnStalePayload: string;
+    readonly personalized?: PersonalizedBatchRequest;
     readonly prepare: Effect.Effect<
       Option.Option<{
         readonly send: DeliveredAttempt;
@@ -706,10 +718,7 @@ export class CampaignBatchDelivery extends Context.Service<
             preparationFailures.push({
               dotyposCustomerId,
               priorUncertainty,
-              reason:
-                prepared._tag === "Unavailable"
-                  ? "preparation-unavailable"
-                  : "preparation-failed",
+              reason: preparationFailureReason(prepared),
             });
             continue;
           }
@@ -902,7 +911,7 @@ export class CampaignBatchDelivery extends Context.Service<
           customerIds: [
             ...skipped.map(({ dotyposCustomerId }) => dotyposCustomerId),
             ...preparationFailures
-              .filter(({ reason }) => reason === "preparation-failed")
+              .filter(({ reason }) => reason !== "preparation-unavailable")
               .map(({ dotyposCustomerId }) => dotyposCustomerId),
           ],
           outcome: "definitively-unsent",
@@ -1126,14 +1135,23 @@ export class CampaignBatchDelivery extends Context.Service<
       )(function* (input) {
         return yield* BatchRequest.$match(input, {
           First: ({ batch, messages, personalized }) =>
-            sendBatch({ batch, messages, request: "first", personalized }),
-          Reproduced: ({ batch, send, profiles }) =>
+            sendBatch({
+              batch,
+              messages,
+              request: "first",
+              personalized,
+              // A personalized batch's messages name their recipients as
+              // persisted; the rest are named at each request.
+              ...(personalized && { identified: true as const }),
+            }),
+          Reproduced: ({ batch, send, profiles, personalized }) =>
             requestReproduced({
               batch,
               mode: "first",
               prepare: Effect.succeed({
                 send,
                 profiles: Option.some(profiles),
+                ...(personalized && { personalized }),
               }),
             }),
           Replay: ({ batch, send, admit, personalized }) =>
@@ -1148,7 +1166,13 @@ export class CampaignBatchDelivery extends Context.Service<
                 })
               ),
             }),
-          Guarded: ({ batch, claim, prepare, failureCodeOnStalePayload }) => {
+          Guarded: ({
+            batch,
+            claim,
+            prepare,
+            failureCodeOnStalePayload,
+            personalized,
+          }) => {
             const [, preparedHash, providerHash] =
               /^guarded-v1:([a-f0-9]{64})(?::([a-f0-9]{64}))?$/.exec(
                 batch.payloadHash
@@ -1176,6 +1200,9 @@ export class CampaignBatchDelivery extends Context.Service<
                           preparedHash,
                           failureCodeOnStalePayload,
                         },
+                        ...(personalized && {
+                          personalized: { ...personalized, send },
+                        }),
                       }),
                   })
                 )
@@ -1234,10 +1261,12 @@ export class CampaignBatchDelivery extends Context.Service<
                     BatchOutcome.Skipped({ reason: skipReason })
                   );
                 }
+                // Refused before its first request: nothing was sent.
                 return Effect.succeed(
                   BatchOutcome.Refused({
                     request: "first",
                     failureCode: input.failureCodeOnStalePayload,
+                    definitivelyUnsent: true,
                   })
                 );
               }
@@ -1317,7 +1346,10 @@ export class CampaignBatchDelivery extends Context.Service<
         messages: readonly EmailMessage[],
         request: (
           beforeRequest: NonNullable<EmailBatchOptions["beforeRequest"]>
-        ) => Effect.Effect<BatchOutcome, EmailSendError>
+        ) => Effect.Effect<
+          BatchOutcome,
+          EmailSendError | CampaignDeliveryIncomplete | DatabaseQueryError
+        >
       ) {
         const publication = personalized.send.campaign.publication;
         if (!publication) return yield* incomplete(batch);
@@ -1637,6 +1669,8 @@ export class CampaignBatchDelivery extends Context.Service<
           readonly request: BatchRequestMode;
           readonly admission?: BatchRequestAdmission | undefined;
           readonly personalized?: PersonalizedBatchRequest | undefined;
+          /** The messages already name each recipient's PostHog person. */
+          readonly identified?: true;
         }) {
           const { admission, personalized } = input;
           const request = (
@@ -1646,7 +1680,10 @@ export class CampaignBatchDelivery extends Context.Service<
             email
               .sendBatch(messages, {
                 ...(beforeRequest && { beforeRequest }),
+                // A guarded request stays with its first provider: its pin
+                // admits only the request it fingerprinted.
                 ...(personalized &&
+                  !admission &&
                   input.request === "first" && {
                     allowFallbackWithAdmission: true,
                   }),
@@ -1675,17 +1712,53 @@ export class CampaignBatchDelivery extends Context.Service<
           const payload: Effect.Effect<
             readonly EmailMessage[],
             CampaignDeliveryIncomplete
-          > =
-            personalized && input.request === "first"
-              ? Effect.succeed(input.messages)
-              : withRecipientIdentities(input, admission !== undefined);
+          > = input.identified
+            ? Effect.succeed(input.messages)
+            : withRecipientIdentities(input, admission !== undefined);
           return yield* payload.pipe(
             Effect.flatMap(
               Effect.fnUntraced(function* (messages) {
+                const guarded = (
+                  beforeOffer?: NonNullable<EmailBatchOptions["beforeRequest"]>
+                ) =>
+                  admission
+                    ? requestGuardedBatch({
+                        batch: input.batch,
+                        mode: input.request,
+                        guard: checkGuardedRecipientIdentity(
+                          input,
+                          messages,
+                          admission
+                        ),
+                        pin: (fingerprint) =>
+                          pinProviderRequest({
+                            batch: input.batch,
+                            mode: input.request,
+                            claim: admission.claim,
+                            preparedHash: admission.preparedHash,
+                            fingerprint,
+                          }),
+                        request: (beforeGuard) =>
+                          request(
+                            messages,
+                            beforeOffer
+                              ? // The offer admission runs first: a replan
+                                // deletes the batch by the hash the guard's
+                                // pin would rewrite.
+                                (fingerprint, positions) =>
+                                  beforeOffer(fingerprint, positions).pipe(
+                                    Effect.andThen(
+                                      beforeGuard(fingerprint, positions)
+                                    )
+                                  )
+                              : beforeGuard
+                          ),
+                      })
+                    : request(messages, beforeOffer);
                 if (personalized) {
                   if (
                     campaignDeliveryPayloadHash(messages) !==
-                    input.batch.payloadHash
+                    (admission?.preparedHash ?? input.batch.payloadHash)
                   )
                     return yield* payloadChanged();
                   return yield* requestPersonalized(
@@ -1693,30 +1766,10 @@ export class CampaignBatchDelivery extends Context.Service<
                     input.request,
                     personalized,
                     messages,
-                    (beforeRequest) => request(messages, beforeRequest)
+                    guarded
                   );
                 }
-                return yield* admission
-                  ? requestGuardedBatch({
-                      batch: input.batch,
-                      mode: input.request,
-                      guard: checkGuardedRecipientIdentity(
-                        input,
-                        messages,
-                        admission
-                      ),
-                      pin: (fingerprint) =>
-                        pinProviderRequest({
-                          batch: input.batch,
-                          mode: input.request,
-                          claim: admission.claim,
-                          preparedHash: admission.preparedHash,
-                          fingerprint,
-                        }),
-                      request: (beforeRequest) =>
-                        request(messages, beforeRequest),
-                    })
-                  : request(messages);
+                return yield* guarded();
               })
             ),
             Effect.catchTags({
@@ -1860,10 +1913,12 @@ export class CampaignBatchDelivery extends Context.Service<
           });
           return;
         }
+        // A guard skip (pass holder, withdrawn consent) admitted nothing.
         const definitive =
-          outcome._tag === "Refused" &&
-          outcome.request === "first" &&
-          outcome.definitivelyUnsent;
+          outcome._tag === "Skipped" ||
+          (outcome._tag === "Refused" &&
+            outcome.request === "first" &&
+            outcome.definitivelyUnsent);
         // A manual retry may contain preparations whose earlier delivery stayed uncertain.
         const previous = yield* db
           .select({ id: emailPreparations.dotyposCustomerId })
@@ -1889,14 +1944,25 @@ export class CampaignBatchDelivery extends Context.Service<
           [unclear, "unconfirmed", "uncertain"],
         ] as const) {
           if (customerIds.length === 0) continue;
-          yield* settlePendingRecipients({
-            sendId: batch.sendId,
-            customerIds,
-            status,
-            at: input.at,
-            failureCode:
-              outcome._tag === "Refused" ? outcome.failureCode : undefined,
-          });
+          if (outcome._tag === "Skipped" && status === "failed") {
+            yield* markSkipped({
+              sendId: batch.sendId,
+              skipped: customerIds.map((dotyposCustomerId) => ({
+                dotyposCustomerId,
+                reason: outcome.reason,
+              })),
+              at: input.at,
+            });
+          } else {
+            yield* settlePendingRecipients({
+              sendId: batch.sendId,
+              customerIds,
+              status,
+              at: input.at,
+              failureCode:
+                outcome._tag === "Refused" ? outcome.failureCode : undefined,
+            });
+          }
           yield* offerOutcome({
             sendId: batch.sendId,
             customerIds,
@@ -2129,6 +2195,7 @@ const requestGuardedBatch = Effect.fn("CampaignBatchDelivery.requestGuarded")(
               : BatchOutcome.Refused({
                   request: "first",
                   failureCode: verdict.success.failureCode,
+                  definitivelyUnsent: true,
                 });
           const outcome =
             input.mode === "replay" || attempted
@@ -2219,6 +2286,23 @@ const recipientOutcome = (
         Match.exhaustive
       )
     : { status: "sent", providerMessageId: result.id };
+
+/** A recipient's failure code when the email's discount couldn't issue a code. */
+export const discountUnavailableFailureCode = "discount-unavailable";
+
+/** The failure code a recipient whose preparation didn't end ready keeps. */
+const preparationFailureReason = (prepared: {
+  readonly _tag: "Skipped" | "Failed" | "Unavailable";
+  readonly reason: string;
+}): PreparationFailure["reason"] => {
+  if (prepared._tag === "Unavailable") return "preparation-unavailable";
+  if (
+    prepared._tag === "Failed" &&
+    prepared.reason === discountUnavailableFailureCode
+  )
+    return discountUnavailableFailureCode;
+  return "preparation-failed";
+};
 
 const unrendered = (input: {
   readonly send: DeliveredAttempt;

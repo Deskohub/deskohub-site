@@ -37,6 +37,7 @@ export const automationRunFailureReasonLabel = (
   ({
     "delivery-refused": m.emailAutomationRunsFailureDeliveryRefused,
     "evaluation-unavailable": m.emailAutomationRunsFailureEvaluationUnavailable,
+    "discount-unavailable": m.emailAutomationRunsFailureDiscountUnavailable,
   })[reason]({}, { locale });
 
 /** How an ended run's outcome reads on its own, without a reason. */

@@ -26,9 +26,11 @@ import {
   audienceConditionFlowFixture,
   campaignContentFixture,
   deleteAutomatedCampaigns,
+  discountEmailDocumentFixture,
   everyoneFilter,
   passReminderEmailDocumentFixture,
   seedAutomationVersion,
+  seedCampaignDiscount,
   seedPublishedEmail,
 } from "./email-campaigns.test-utils";
 
@@ -1013,7 +1015,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
       )
     ).toMatchObject({
       _tag: "CampaignPublishedEmailInvalid",
-      reason: "automated-values-unsupported",
+      reason: "automated-customer-values",
     });
 
     // Automated campaign links trigger-valued email, then detaches back to inline.
@@ -1040,5 +1042,100 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
     );
     expect(detached.emailId).toBeNull();
     expect(detached.content).toEqual(campaignContentFixture("Inline copy"));
+  });
+
+  test("links discount-valued published emails to automated campaigns, refusing trigger values beside them and inline content", async () => {
+    const discountId = await seedCampaignDiscount(db);
+    const discountEmail = await seedPublishedEmail(db, {
+      title: "Return offer email",
+      document: discountEmailDocumentFixture(discountId),
+    });
+    const triggerDiscount = discountEmailDocumentFixture(discountId);
+    const triggerDiscountEmail = await seedPublishedEmail(db, {
+      title: "Pass reminder with offer",
+      document: {
+        ...triggerDiscount,
+        values: [
+          ...triggerDiscount.values,
+          {
+            name: "pass",
+            source: { kind: "trigger", trigger: "entry-pack-expiring" },
+          },
+        ],
+        translations: {
+          "cs-CZ": {
+            subject: [{ _tag: "Text", text: "Synthetic offer" }],
+            preheader: [],
+            texts: {
+              body: [
+                { _tag: "Value", name: "pass", field: ["firstName"] },
+                { _tag: "Value", name: "offer", field: ["code"] },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const automatedId = await createAutomated("draft");
+
+    const linked = succeeded(
+      await withCampaigns((campaigns) =>
+        campaigns.update({
+          campaignId: automatedId,
+          emailId: discountEmail.emailId,
+        })
+      )
+    );
+    expect(linked.emailId).toBe(discountEmail.emailId);
+
+    expect(
+      failure(
+        await withCampaigns((campaigns) =>
+          campaigns.update({
+            campaignId: automatedId,
+            emailId: triggerDiscountEmail.emailId,
+          })
+        )
+      )
+    ).toMatchObject({
+      _tag: "CampaignPublishedEmailInvalid",
+      reason: "automated-trigger-with-discounts",
+    });
+
+    // A linked email replaces inline content; inline copy has no values.
+    expect(
+      failure(
+        await withCampaigns((campaigns) =>
+          campaigns.create({
+            title: "Inline offer",
+            purpose: "marketing",
+            templateKey: "workspace",
+            content: campaignContentFixture("Inline copy"),
+            audienceId: null,
+            delivery: "automated",
+            emailId: discountEmail.emailId,
+          })
+        )
+      )
+    ).toMatchObject({
+      _tag: "CampaignPublishedEmailInvalid",
+      reason: "inline-content",
+    });
+
+    const created = succeeded(
+      await withCampaigns((campaigns) =>
+        campaigns.create({
+          title: "Linked offer",
+          purpose: "marketing",
+          templateKey: "workspace",
+          content: {},
+          audienceId: null,
+          delivery: "automated",
+          emailId: discountEmail.emailId,
+        })
+      )
+    );
+    campaignIds.push(created.id);
+    expect(created.emailId).toBe(discountEmail.emailId);
   });
 });

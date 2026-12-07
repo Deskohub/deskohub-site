@@ -452,6 +452,7 @@ export {
   EmailDocumentForPublication,
   EmailDocumentProblem,
   emailComponentTexts,
+  emailDocumentDiscountIds,
   emailDocumentRequiredTriggers,
   emailDocumentUsesDiscounts,
   emailDraftProblems,

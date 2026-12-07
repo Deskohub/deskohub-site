@@ -210,6 +210,7 @@
   "emailAutomationRunsSkipAlreadySentOnce": "bereits an diesen Kunden gesendet",
   "emailAutomationRunsFailureDeliveryRefused": "Zustellung abgelehnt",
   "emailAutomationRunsFailureEvaluationUnavailable": "Auswertung nicht verfügbar",
+  "emailAutomationRunsFailureDiscountUnavailable": "Rabatt nicht verfügbar",
   "emailAutomationRunsStatusWaitingUntil": "Wartet bis {date}",
   "emailAutomationRunsStatusInProgress": "Läuft",
   "emailAutomationRunsStatusSending": "Wird gesendet",

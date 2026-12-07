@@ -79,6 +79,39 @@ describe("previewEmailDraft", () => {
     expect(result?.data?.html).not.toContain(foreignImage);
   });
 
+  test("renders a discount value's code field as the sample code", async () => {
+    const discountId = "22222222-2222-4222-8222-222222222222";
+    const result = await previewEmailDraft({
+      draft: {
+        purpose: "marketing",
+        templateKey: "workspace",
+        values: [
+          {
+            name: "offer",
+            source: { kind: "discount", discountId, validDays: 30 },
+          },
+        ],
+        structure: [{ _tag: "Paragraph", id: "body", textKey: "body" }],
+        translations: {
+          "cs-CZ": {
+            subject: [{ _tag: "Text", text: "Synthetic offer" }],
+            preheader: [],
+            texts: {
+              body: [
+                { _tag: "Text", text: "Code " },
+                { _tag: "Value", name: "offer", field: ["code"] },
+              ],
+            },
+          },
+        },
+      },
+      locale: "cs-CZ",
+    });
+
+    expect(result?.data?.html).toContain(emailDiscountSampleCode);
+    expect(result?.data?.html).not.toContain(discountId);
+  });
+
   test("shows the values the host prepared instead of samples", async () => {
     const result = await previewEmailDraft({
       draft,

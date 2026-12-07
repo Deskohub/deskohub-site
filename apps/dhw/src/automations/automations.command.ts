@@ -14,8 +14,10 @@ import {
   AutomationPreviewOutcome,
   type AutomationPreviewOutcome as AutomationPreviewOutcomeType,
   type AutomationRunDetailType,
+  type AutomationRunFailureReason as AutomationRunFailureReasonType,
   AutomationRunId,
   AutomationRunOutcome,
+  type AutomationRunOutcome as AutomationRunOutcomeType,
   type AutomationRunPageType,
   AutomationRunSkipReason,
   type AutomationRunSkipReason as AutomationRunSkipReasonType,
@@ -311,6 +313,12 @@ const runSkipReasons = {
   "already-sent-once": "already sent this campaign once",
 } satisfies Record<AutomationRunSkipReasonType, string>;
 
+const runFailureReasons = {
+  "delivery-refused": "delivery refused",
+  "evaluation-unavailable": "evaluation unavailable",
+  "discount-unavailable": "discount code unavailable",
+} satisfies Record<AutomationRunFailureReasonType, string>;
+
 const sendDeferralCauses = {
   "trigger-not-reached": "the triggering visit moved later",
   "one-off-campaign-gap": "a one-off campaign email was sent too recently",
@@ -318,15 +326,19 @@ const sendDeferralCauses = {
 
 const isSkippedDetail = Schema.is(automationRunEventDetails.skipped);
 const isDeferredDetail = Schema.is(automationRunEventDetails.deferred);
+const isFailedDetail = Schema.is(automationRunEventDetails.failed);
 
 /**
- * A timeline entry's detail. A skipped or deferred entry whose whole detail
- * this binary reads names its reason or cause; any other detail, such as one
- * with a code this binary doesn't know, prints as JSON.
+ * A timeline entry's detail. A skipped, failed or deferred entry whose whole
+ * detail this binary reads names its reason or cause; any other detail, such
+ * as one with a code this binary doesn't know, prints as JSON.
  */
 const describeTimelineDetail = (kind: string, detail: unknown) => {
   if (kind === "skipped" && isSkippedDetail(detail)) {
     return runSkipReasons[detail.reason];
+  }
+  if (kind === "failed" && isFailedDetail(detail)) {
+    return runFailureReasons[detail.reason];
   }
   if (kind === "deferred" && isDeferredDetail(detail)) {
     return `${sendDeferralCauses[detail.cause]}; rechecks at ${detail.recheckAt}`;
@@ -665,13 +677,16 @@ const automationsVersionsCommand = Command.make(
     )
 ).pipe(Command.withDescription("List published versions, or show one version"));
 
+/** Labels for the reasons of the outcomes that carry one. */
+const runOutcomeReasons: Partial<
+  Record<AutomationRunOutcomeType, Readonly<Record<string, string>>>
+> = { skipped: runSkipReasons, failed: runFailureReasons };
+
 const describeRunProgress = (run: AutomationRunSummaryType) => {
   if (run.outcome === null) return run.phase ?? "";
   if (run.outcomeReason === null) return run.outcome;
-  const reason =
-    run.outcome === "skipped"
-      ? knownCodeLabel(runSkipReasons, run.outcomeReason)
-      : undefined;
+  const labels = runOutcomeReasons[run.outcome];
+  const reason = labels && knownCodeLabel(labels, run.outcomeReason);
   return `${run.outcome} (${reason ?? run.outcomeReason})`;
 };
 

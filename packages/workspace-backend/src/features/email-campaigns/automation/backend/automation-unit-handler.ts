@@ -28,6 +28,8 @@ export type ClaimedAutomationUnit<Subject> = {
   /** Starts at 1 and counts every claim, including this one. */
   readonly attempt: number;
   readonly deadlineMisses: number;
+  /** This claim's id; a later claim of the unit gets another. */
+  readonly claimId: string;
 };
 
 /**
@@ -40,7 +42,6 @@ type PersistedAutomationUnit = Omit<
   "subject"
 > & {
   readonly sendId: CampaignSendId;
-  readonly claimId: string;
 };
 
 /**
