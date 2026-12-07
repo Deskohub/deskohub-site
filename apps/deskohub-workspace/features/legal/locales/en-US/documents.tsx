@@ -45,8 +45,9 @@ const termsAndConditionsSections = (
       "2.7 Booking means an order for a specific coworking entry, a meeting-room time slot, a private-office date range, day count, and seat count, or a Team Table time slot and table size. A coworking Booking can be purchased separately or made using an Entry pack.",
       "2.8 Pass means an Entry pack or an Unlimited membership. An Entry pack gives its named holder a fixed number of coworking entries. An Unlimited membership gives its named holder access during each paid 30-calendar-day period, within the selected tier’s hours and scope.",
       includesUnlimitedAutoRenewal
-        ? "2.9 Entry packs and Unlimited memberships without automatic renewal have a fixed term. An Unlimited membership with automatic renewal continues indefinitely under section 16. A Pass is for the named holder’s personal use. Bookings can include authorized guests within the confirmed capacity."
-        : "2.9 Entry packs and Unlimited memberships have a fixed term. A Pass is for the named holder’s personal use. Bookings can include authorized guests within the confirmed capacity.",
+        ? "2.9 Entry packs and Unlimited memberships without automatic renewal have a fixed term. An Unlimited membership with automatic renewal continues indefinitely under section 16. A Pass is for the named holder’s personal use. The Client is the buyer who ordered the Pass and holds the contractual rights, including the right to withdraw and any refund. The Client names the holder at checkout; otherwise the Client is the holder. Another holder receives the Pass by signing in with the verified email address the Client provided. Neither the Client nor the holder may transfer the Pass to another person. Before the Pass is first used, the Provider may change the holder. Bookings can include authorized guests within the confirmed capacity."
+        : "2.9 Entry packs and Unlimited memberships have a fixed term. A Pass is for the named holder’s personal use. The Client is the buyer who ordered the Pass and holds the contractual rights, including the right to withdraw and any refund. The Client names the holder at checkout; otherwise the Client is the holder. Another holder receives the Pass by signing in with the verified email address the Client provided. Neither the Client nor the holder may transfer the Pass to another person. Before the Pass is first used, the Provider may change the holder. Bookings can include authorized guests within the confirmed capacity.",
+      "2.10 An Entry pack is valid from the Prague purchase date: 2 calendar months for 5 entries, 3 calendar months for 10 entries. An entry can be used only for a Booking at the pack’s tier. Every visit must start within the term, and one entry can be used per day. Entries unused at the end of the term lapse without refund, and unused days of an Unlimited membership are not compensated. The Client’s statutory rights and Sections 6.4 and 9 are unaffected.",
     ],
   },
   {
@@ -57,7 +58,7 @@ const termsAndConditionsSections = (
       "3.3 A private-office Booking entitles the Client to exclusive use of the office for the confirmed number of seats throughout the selected calendar days. Each day runs from midnight to the following midnight in the Europe/Prague time zone, and the last date stated in the confirmation is included in the Booking.",
       "3.4 The specific capacity, equipment, price, time, and scope of a Booking are stated on the reservation page and in the order summary. The Client must not exceed the confirmed capacity and is responsible for guests and any other persons to whom the Client grants access. The capacity of a Team Table Booking is the seat count of the selected table size.",
       "3.5 The Provider also enables short-term use of premises for events, always under an individual agreement.",
-      "3.6 The Services grant a limited right to use the designated Premises and related services; they do not create a tenancy, registered office, establishment, or other real-property interest. Without a separate written agreement, the Client must not use the Premises' address as a registered office, business address, establishment, or mailing address.",
+      "3.6 The Services entitle the Client to use the designated Premises and related services within the agreed scope. They do not create a tenancy, registered office, establishment, or other real-property interest. Without a separate written agreement, the Client must not use the Premises' address as a registered office, business address, establishment, or mailing address.",
       "3.7 A Team Table Booking gives the Client exclusive use of a specific assigned table in the shared Open Space area for the confirmed period. The Booking starts and ends on a 15-minute boundary. It lasts at least 15 minutes and at most 24 hours and must fit entirely within the hours when Open Space is available for use.",
     ],
   },
@@ -65,7 +66,7 @@ const termsAndConditionsSections = (
     heading: "4. Conclusion of the Contract",
     body: [
       "4.1 Service information on the website is an invitation to place an order. Before submitting the order, the Client reviews the selected Service, time, scope, final price, and contact or billing details and actively accepts these GTC and the House Rules.",
-      '4.2 By selecting the "Order and pay" button, the Client submits a binding order with an obligation to pay the stated final price. The contract is concluded upon delivery of the Provider\'s confirmation after successful payment or, for an order with a zero final price, upon delivery of confirmation that the order has been completed. The confirmation contains the agreed Booking details and a secure link to its status and access information.',
+      '4.2 By selecting the "Order and pay" button, the Client submits a binding order with an obligation to pay the stated final price. The contract is concluded upon delivery of the Provider\'s confirmation after successful payment or, for an order with a zero final price, upon delivery of confirmation that the order has been completed. The confirmation contains the agreed order details, a secure link to its status, and access information where applicable.',
       "4.3 Until the contract is concluded, capacity is held only temporarily. The Provider may reject an order in particular because of unavailability, an obvious pricing error, suspected fraud, or failure to meet the Booking conditions; any payment received will then be refunded without undue delay.",
       "4.4 Requests for coffee, a particular workstation, monitor, equipment, or other extras are subject to availability and are binding only if stated in the confirmation.",
       "4.5 A contract for an individually arranged event space is concluded when the Client accepts the Provider's specific offer.",
@@ -80,14 +81,14 @@ const termsAndConditionsSections = (
       "5.4 A discount applies only if shown in the order summary. If the price or an applicable discount changes before payment starts, the Provider will show a new summary and obtain the Client's renewed confirmation.",
       "5.5 The price of an individually arranged event space is stated in the offer according to the nature of the event.",
       "5.6 The Team Table price is charged once per booking based on the number of seats at the table. There is no hourly charge. The price excludes coffee.",
-      "5.7 The price of a Pass depends on the selected tier and is paid in full at checkout. A Booking paid with an Entry pack entry requires no further payment for the seat or for add-ons included in the pack’s tier. The Client pays for any other add-ons selected for the Booking when booking. Reserved Desk Unlimited memberships include coffee. Coffee for the whole period can be added to an Open Space Unlimited membership at checkout.",
+      "5.7 The price of a Pass depends on the selected tier, on the number of entries for an Entry pack, and on the selected add-ons for an Unlimited membership. It is paid in full at checkout. A Booking paid with an Entry pack entry requires no further payment for the seat or for add-ons included in the pack’s tier. The Client pays for any other add-ons selected for the Booking when booking. Reserved Desk Unlimited memberships include coffee. Coffee for the whole period can be added to an Open Space Unlimited membership at checkout.",
     ],
   },
   {
     heading: "6. Availability and Booking Changes",
     body: [
       "6.1 Availability is confirmed only for the time, scope, capacity, and product stated in the confirmation. A change of date, time, duration, day count, seat count, or product requires a new Booking or the Provider's express confirmation.",
-      "6.2 A Booking may not be transferred or resold without the Provider's prior consent.",
+      "6.2 A Booking or Pass may not be transferred or resold without the Provider's prior consent. Section 2.9 also applies to Passes.",
       "6.3 The Provider may change the range, prices, and content of Services for future orders. A change does not affect an already concluded contract.",
       "6.4 If the Provider cannot supply a confirmed Service, it will, depending on the circumstances, offer a comparable replacement time or space, a proportionate price reduction, or a refund for the part not provided. This does not affect the Client's other statutory rights.",
     ],
@@ -95,8 +96,8 @@ const termsAndConditionsSections = (
   {
     heading: "7. Access and Use of Services",
     body: [
-      "7.1 The confirmation email contains a secure link to the Booking access page. Once the Provider issues a PIN for a confirmed Booking, the page shows the current code and its validity period. An Unlimited membership holder can find the current PIN in their Account during the paid membership period. Membership PINs change daily. Open Space and Reserved Desk are both available around the clock. For Team Table, the times displayed on the access page are specified in Section 7.5.",
-      "7.2 The Provider may change the access PIN. The Client must use the current code displayed on the Booking access page or in their Account, as applicable. The Client may enter and use the Premises only within the time and scope of the confirmed Booking or paid Pass.",
+      "7.1 The confirmation email contains a secure link to the Booking access page. Once the Provider issues a PIN for a confirmed Booking, the page shows the current code and its validity period. During the paid membership period, an Unlimited membership holder can find the current PIN on the membership access page, which they open from their Account. Membership PINs change daily. Open Space and Reserved Desk are both available around the clock. For Team Table, the times displayed on the access page are specified in Section 7.5.",
+      "7.2 The Provider may change the access PIN. The Client must use the current code displayed on the Booking access page or in their Account, as applicable. The Client may enter and use the Premises only within the time and scope of the confirmed Booking or paid Unlimited membership.",
       "7.3 The Pass holder must keep their personal Pass access PIN private. The Client may share a Booking access PIN only with people authorized to attend that Booking and is responsible for its use by those guests. The Client must report suspected misuse to the Provider without delay.",
       "7.4 The Client and guests must observe the capacity, Booking purpose, confirmed time, and House Rules. The Client must ensure that guests leave the Premises by the end of the Booking.",
       "7.5 For Team Table, the Client and their guests share one Access PIN Code. The access page shows the exact start and end of the Booking. The lock system may round the start of PIN validity down to a whole hour and the end up to a whole hour. The confirmed period of use stays the same.",
@@ -149,8 +150,8 @@ const termsAndConditionsSections = (
       "9.5 Model notice: “I hereby give notice that I withdraw from my contract for the following Service: [description and order number], ordered on [date]. Consumer name: [complete]. Consumer address: [complete]. Date: [complete]. Signature only if submitted on paper.” Use of the model is optional.",
       "9.6 The rights in this article apply only to a Consumer and operate alongside any more favorable cancellation terms stated in the order summary or individual offer.",
       includesUnlimitedAutoRenewal
-        ? "9.7 A Consumer who validly withdraws after requesting early performance pays a proportionate part of the price only if the statutory conditions are met. For an Entry pack, the Provider refunds the price actually paid multiplied by the number of unused entries and divided by the total number of entries in the pack. Past visits and an entry booked for the day of withdrawal count as used. Later Bookings are cancelled and those entries count as unused. For an Unlimited membership, the Provider refunds the price actually paid for the period multiplied by the number of unused calendar days in Prague and divided by 30. If service has started, the Consumer keeps access through the day of withdrawal. That day counts as used. Both calculations round the refund down to whole Czech koruna. A valid statutory withdrawal also stops automatic renewal."
-        : "9.7 A Consumer who validly withdraws after requesting early performance pays a proportionate part of the price only if the statutory conditions are met. For an Entry pack, the Provider refunds the price actually paid multiplied by the number of unused entries and divided by the total number of entries in the pack. Past visits and an entry booked for the day of withdrawal count as used. Later Bookings are cancelled and those entries count as unused. For an Unlimited membership, the Provider refunds the price actually paid for the period multiplied by the number of unused calendar days in Prague and divided by 30. If service has started, the Consumer keeps access through the day of withdrawal. That day counts as used. Both calculations round the refund down to whole Czech koruna.",
+        ? "9.7 A Consumer who validly withdraws after requesting early performance pays a proportionate part of the price only if the statutory conditions are met. Without such a request, or if the Consumer withdraws before performance begins, the Provider refunds the full price paid. For an Entry pack, the Provider refunds the price actually paid multiplied by the number of unused entries and divided by the total number of entries in the pack. Past visits and an entry booked for the day of withdrawal count as used. Later Bookings are cancelled and those entries count as unused. For an Unlimited membership, the Provider refunds the price actually paid for the period multiplied by the number of unused Prague calendar days and divided by 30. If service has started, the Consumer keeps access through the day of withdrawal. That day counts as used. Both calculations round the refund down to whole Czech koruna. A valid statutory withdrawal also stops automatic renewal."
+        : "9.7 A Consumer who validly withdraws after requesting early performance pays a proportionate part of the price only if the statutory conditions are met. Without such a request, or if the Consumer withdraws before performance begins, the Provider refunds the full price paid. For an Entry pack, the Provider refunds the price actually paid multiplied by the number of unused entries and divided by the total number of entries in the pack. Past visits and an entry booked for the day of withdrawal count as used. Later Bookings are cancelled and those entries count as unused. For an Unlimited membership, the Provider refunds the price actually paid for the period multiplied by the number of unused Prague calendar days and divided by 30. If service has started, the Consumer keeps access through the day of withdrawal. That day counts as used. Both calculations round the refund down to whole Czech koruna.",
       "9.8 For withdrawal purposes, a Team Table Booking is a single unit. Within the 14-day period in Section 9.1, the Consumer may withdraw from the entire Booking only before its confirmed start. The Provider then refunds the full amount paid. Once the Booking reaches its confirmed start, the Consumer can no longer withdraw from any part of it.",
     ],
   },
@@ -268,7 +269,7 @@ const operatingRulesSections = (
       "d) performing activities in violation of legal regulations;",
       "e) damaging the equipment or facilities of the premises;",
       "f) harassing other users with inappropriate or aggressive behavior;",
-      "g) exceeding confirmed capacity or transferring or reselling a Booking to an unauthorized person;",
+      "g) exceeding confirmed capacity or transferring or reselling a Booking or Pass to an unauthorized person;",
       "h) using the Premises' address as a registered office, business address, establishment, or mailing address without a written agreement.",
     ],
   },
@@ -281,19 +282,19 @@ const operatingRulesSections = (
       "4.4 Without the Operator's consent, a User must not move equipment, make alterations, install devices, or interfere with technical systems.",
       "4.5 A User must operate audiovisual, conferencing, and other equipment according to instructions and report a defect without undue delay. Equipment must be safely switched off after the Booking where appropriate.",
       <>
-        4.6 Users with paid Reserved Desk access that continues overnight
-        may leave belongings at their assigned desk overnight. Users must
-        remove their belongings by the end of paid access. To collect anything left behind, contact the
-        Operator at{" "}
+        4.6 Users with paid Reserved Desk access may leave belongings overnight
+        at their assigned desk only if the same desk is paid for the following
+        day. Otherwise they must remove them by the end of paid access. To
+        collect anything left behind, contact the Operator at{" "}
         <a
           className="text-burned-orange underline underline-offset-4"
           href={`mailto:${contactEmail}`}
         >
           {contactEmail}
         </a>
-        . The Operator’s duty to take reasonable care of belongings and
-        any liability that cannot be excluded or limited under Czech law
-        still apply.
+        . The Operator’s duty to take reasonable care of belongings and any
+        liability that cannot be excluded or limited under Czech law still
+        apply.
       </>,
     ],
   },
@@ -311,7 +312,7 @@ const operatingRulesSections = (
       "6.2 The User must not block escape routes or otherwise jeopardize the safe operation of the premises.",
       "6.3 The User is obliged to notify the Operator of any dangerous situation or defect without undue delay.",
       "6.4 Users must keep personal Pass PINs private. A Client may disclose a Booking PIN only to people authorized to attend that Booking. Users must take care that an unauthorized person cannot see or learn the code.",
-      "6.5 Users must use the current access PIN. Users may enter and remain on the premises only within the time and scope of the confirmed Booking or paid Pass. Open Space and Reserved Desk membership access is available around the clock during the paid period.",
+      "6.5 Users must use the current access PIN. Users may enter and remain on the premises only within the time and scope of the confirmed Booking or paid Unlimited membership. Open Space and Reserved Desk membership access is available around the clock during the paid period.",
       "6.6 Doors and other secured entrances must not be left open. Suspected code misuse or entry by an unauthorized person must be reported to the Operator without delay.",
       "6.7 The Client must ensure guests arrive and leave safely and must not grant them access outside the confirmed time or to other premises.",
       "6.8 The Operator or its authorized representative may enter a booked space when necessary for an emergency, safety, damage prevention, or essential maintenance and will inform the Client in advance where circumstances allow.",
