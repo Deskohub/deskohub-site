@@ -4,7 +4,7 @@
 
 ## Users
 
-Deskohub customers discover and reserve cowork, meeting-room, and office products. Deskohub operators maintain availability, discounts, sales, and the operational configuration used by reservation and checkout flows.
+Deskohub customers discover and reserve cowork, meeting-room, and office products, and buy cowork passes. Deskohub operators maintain availability, discounts, sales, and the operational configuration used by reservation and checkout flows.
 
 ## Purpose
 

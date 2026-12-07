@@ -13,7 +13,7 @@ Checkout turns a customer's selected Workspace product into a temporary reservat
 
 ## Orders
 
-An order is the commitment a customer makes at one checkout. Its payment attempts, the legal evidence accepted for its payment, and the accounting source facts of each attempt belong to the order. Today every order is a reservation order: it commits to one reservation and shares that reservation's identity, so the order and its reservation are named by the same ID. A pass purchase is the other kind of order; customers can't buy passes yet. The status and access pages are addressed by order ID and serve the page for the order's kind.
+An order is the commitment a customer makes at one checkout. Its payment attempts, the legal evidence accepted for its payment, and the accounting source facts of each attempt belong to the order. An order is a reservation order or a pass purchase. A reservation order commits to one reservation and shares that reservation's identity, so the order and its reservation are named by the same ID. A pass purchase commits to one Entry pack or Unlimited membership, and customers can buy one only while passes are released. [Cowork passes](passes.md) The status and access pages are addressed by order ID and serve the page for the order's kind.
 
 ## Accounts and reservation steps
 
@@ -181,7 +181,7 @@ Marketing consent is optional and belongs to the customer rather than one reserv
 
 Payment uses one affirmative checkout choice to accept the current terms and operating rules. When the service begins inside the statutory withdrawal period, that same visible choice also includes the customer's express request for the service on the reserved date, within the withdrawal period, and acknowledgement that the withdrawal right ends once the service is fully provided. The terms explain that a proportionate amount may be due after partial performance.
 
-The 14-day withdrawal period counts from the day after the contract date in Prague. Under Czech Civil Code §607, if day 14 is a Saturday, Sunday, or Czech public holiday, the period runs through the end of the next Czech working day. Checkout uses that same deadline to decide whether to ask for early-performance consent.
+The 14-day withdrawal period counts from the day after the contract date in Prague. For a pass, that is the day the buyer receives the purchase confirmation. Under Czech Civil Code §607, if day 14 is a Saturday, Sunday, or Czech public holiday, the period runs through the end of the next Czech working day. Checkout uses that same deadline to decide whether to ask for early-performance consent. Pass checkout asks under the pass rules. [Pass withdrawal](passes.md#withdrawal)
 
 The paths and hashes of the terms and operating rules accepted for payment are preserved as immutable evidence of the order they were accepted for, without storing rendered legal-document copies or customer contact details alongside that evidence. When applicable, one early-performance consent fact records the combined request and acknowledgement behind the single checkout choice, without adding a new database document store. Each accepted document's evidence states which acknowledgements came with it, including none. Evidence recorded before acknowledgements were preserved leaves them unknown; Workspace never infers or backfills a consent that was not recorded.
 

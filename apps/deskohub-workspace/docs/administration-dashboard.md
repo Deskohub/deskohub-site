@@ -12,7 +12,7 @@ There is one administrator role. Administrators grant it on the Administrators p
 
 Administration is available in English and Czech. Operators switch language the same way customers do, and a signed-in customer account remembers the choice. Administration links without a language open in the operator's language.
 
-The primary navigation includes Overview, Reservations, Customers, Invoices, Codes, Access codes, Vouchers, Sales, CLI sessions, and Administrators. Codes manages discount codes; Access codes creates standalone door access codes. Payment and booking records appear in the reservation that owns them instead of competing as separate primary workflows.
+The primary navigation includes Overview, Reservations, Customers, Invoices, Codes, Access codes, Vouchers, Sales, CLI sessions, and Administrators. Codes manages discount codes; Access codes creates standalone door access codes. While cowork passes are released, the navigation also includes Passes. Payment and booking records appear in the reservation that owns them instead of competing as separate primary workflows.
 
 ## Invoice administration
 
@@ -31,6 +31,27 @@ Cancelling a reservation cancels its valid invoice in the same operation, and th
 Cancelled invoices stay in the invoice list, marked cancelled. The detail of a cancelled invoice shows when, by whom, through which channel and why it was cancelled, the corrective document with its PDF, the state of the customer and internal cancellation notices, and a retry for a failed notice. The original invoice email is never sent again for a cancelled invoice. Replaced and replacing invoices link to each other.
 
 Each cancelled invoice has a hide action, after a confirmation, that removes it from the administration's invoice list and pages; it cannot be shown again in the administration UI. Only cancelled invoices can be hidden. Hidden invoices remain retained and stay reachable through the administration API, `dhw` and the administrators' AI agents, whose invoice list includes them on request. Who hid an invoice, when and through which channel is recorded. Hiding changes nothing for the customer.
+
+## Passes
+
+Passes are visible in the administration only while cowork passes are released. The administration names the two products Entry pack and Unlimited pass. [Cowork passes](passes.md)
+
+The Passes list shows each pass with its tier, holder, buyer for a pass bought for someone else, amount paid, entries left, validity, status, and source: Paid, Bought for others, or Granted. An active pass reads Scheduled before its first day and Expired after its last day, and an Entry pack with no entries left reads Used up. Operators filter by product, tier, status, and source, and search by pass ID or by a customer's name, company name, or email. The list shows 25 passes per page, newest first.
+
+A pass detail shows the Entry pack bookings with their state (Held, Used, or Released) or the Unlimited days, any refund to process or already refunded, the buyer's early-start request, and recent changes with their reasons. A customer detail has a Passes section with the amount the customer has spent on passes, the passes they hold, the passes they bought for others, and a button to grant them a pass.
+
+### Pass changes
+
+Operators can grant a pass, reassign its holder, change its last day, or cancel it. Each change needs a reason of up to 500 characters. Workspace records each accepted change with the administrator who made it. A pass can be changed only while it is active, or used up for an Entry pack, and only when no earlier change is still processing. A change that needs Dotypos bookings to move can stay queued; the page says so, and Workspace retries it.
+
+- **Grant.** A complimentary pass for a recipient's email, with product, tier, entries or first day, and the coffee or monitor setup where the tier offers it. A name is needed when the recipient has no Dotypos customer yet. Deskohub creates an unverified login if the recipient has none. A granted Entry pack is active at once and valid from the grant date. A granted Unlimited pass needs room on every day, like a purchase, and becomes active once its days are confirmed. A recipient other than the granting administrator receives an invitation to claim the pass.
+- **Reassign holder.** An Entry pack can move to another holder until its first booking, and an Unlimited pass until its first day. The new holder receives an invitation to claim it, unless the pass goes back to its buyer, and the former holder loses access. Unlimited days move in Dotypos one by one; if Dotypos refuses a move, the transfer pauses and the operator sees which dates to check.
+- **Change last day.** Extending adds days, and an extended Unlimited pass needs room on the added days. Shortening never removes a booked Entry pack visit, and it releases the Unlimited days after the new last day.
+- **Cancel.** A cancelled Entry pack takes no new bookings. Its bookings after today are cancelled, with a cancellation email to the customer unless the operator unticks it, and today's booking stays. An Entry pack can't be cancelled while one of its bookings is still held for payment. A cancelled Unlimited pass that has started keeps access through today. Its later days are released, and Workspace sends no email.
+
+A pass that already has an extension can't be reassigned or have its last day changed.
+
+Shortening and cancelling suggest a refund. For a cancelled Entry pack it is the price paid multiplied by the unused entries, counting entries booked after today as unused, and divided by the total entries. For a cancelled Unlimited pass it is the price paid multiplied by the days left after today and divided by 30, and the whole price before the first day. Shortening suggests the price paid multiplied by the removed days and divided by the pass's total days. Each suggestion is rounded down to whole CZK and reduced by earlier shortening refunds. The operator can change the amount up to what is left of the Nexi payment. A complimentary pass gets no refund. Workspace records the refund as needed and does not issue it. Operators refund in the Nexi back office, and the pass shows the refund once Nexi reports it.
 
 ## CLI sessions
 

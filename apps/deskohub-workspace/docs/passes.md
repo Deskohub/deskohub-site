@@ -1,7 +1,18 @@
 # Cowork passes
 
-An Entry pack pays in advance for five or ten cowork visits at one tier. The
-Entry pack prices are in Czech koruna. Deskohub Workspace is not a VAT payer.
+A pass pays in advance for cowork at one tier. There are two passes. An
+Entry pack covers five or ten visits. An Unlimited membership covers 30
+consecutive days. Customers see these names; administration calls the second
+product the Unlimited pass. Each pass is sold at three tiers: Open Space,
+Reserved Desk, and Reserved Desk with workstation.
+
+Prices are in Czech koruna. Deskohub Workspace is not a VAT payer.
+
+Passes are released behind one switch. While it is off, no page sells a pass,
+the price and cowork pages don't mention them, and an existing Entry pack
+can't be used for a new booking.
+
+## Entry pack
 
 | Tier | 5 entries | 10 entries |
 | --- | ---: | ---: |
@@ -11,32 +22,133 @@ Entry pack prices are in Czech koruna. Deskohub Workspace is not a VAT payer.
 
 The pack is valid from the Prague purchase date. The last day on which a visit
 can start is the day before the date two calendar months later for a five-entry
-pack, or three calendar months later for a ten-entry pack.
+pack, or three calendar months later for a ten-entry pack. The pack becomes
+active when payment is confirmed and starts with every entry available.
 
-The buyer's eligible discounts apply to the pack price. Calendar sales and
-discount-code date restrictions use the Prague purchase date. A paid pass
-purchase uses the buyer's first-booking benefit if the buyer applies it. There
-is no Dotypos receipt. Billing belongs to the buyer.
+The holder uses an entry by booking a cowork day at the pack's tier. The entry
+covers the desk. Add-ons are paid at booking at their usual price: coffee for
+Open Space and the workstation for Reserved Desk. A Reserved Desk with
+workstation pack covers the workstation too, and it covers only bookings with a
+workstation. A booking paid with an entry gets no discount. An Open Space pack
+also covers an overnight Open Space stay.
 
-Each purchase has its own order. The pack becomes active when payment is
-confirmed. It starts with every entry available, and the buyer receives a
+A holder can use one entry per date across all their packs. A date that the
+holder's Unlimited membership already covers at the same tier can't use an
+entry. Every visit must start within the pack's validity.
+
+## Unlimited membership
+
+| Tier | 30 days |
+| --- | ---: |
+| Open Space | 3,490 |
+| Reserved Desk | 5,990 |
+| Reserved Desk with workstation | 8,490 |
+
+The buyer chooses the first day. It can be today or a later date within the
+six-month booking calendar. The membership covers that day and the next 29
+Prague calendar days. A start date is offered only when every one of the 30
+days has room at the tier.
+
+Open Space memberships can add coffee for all 30 days for CZK 690, paid with
+the membership. Both Reserved Desk tiers include coffee.
+
+Each day of the membership is a cowork booking for the whole Prague calendar
+day, midnight to midnight, with 24/7 code access. Open Space gets a free table
+for each day. To make room for another booking, Workspace may move a future
+Open Space day to another table; the customer sees the move in their
+reservation history. A Reserved Desk membership keeps one desk for all 30 days.
+If no single desk is free on every day, that start date can't be bought.
+Reserved Desk days are never moved.
+
+A holder can't have two Unlimited memberships, at any tier, whose days overlap.
+
+### Door codes
+
+The access page shows the door code for the current Prague day only. There is
+no code in advance for a later day and no daily code email. The code works from
+the start of the hour in which it is first shown until the end of that day.
+
+The holder opens the access page from their account ("Today's door code")
+after signing in with a verified email. When the buyer is also the holder, the
+purchase confirmation email has a link to the access page. Opening the link
+lets that browser show the access page for 24 hours without signing in.
+
+### Extending
+
+While signed in, the holder can extend a paid membership until the day after
+its last day. The extension is a new purchase of another 30 days that starts on
+the day after the current membership ends. It is offered only when no later
+membership already covers those days and the new start date is within the
+booking calendar. A Reserved Desk extension keeps the same desk when it is free
+for all 30 days.
+
+Automatic renewal is not offered.
+
+## Buying a pass
+
+Each purchase has its own order. The buyer's eligible discounts apply to the
+pass price; the Unlimited coffee add-on stays outside the discountable price.
+Calendar sales and discount-code date restrictions treat the purchase as booked
+at checkout. Their service date is the Prague purchase date for an Entry pack
+and the chosen first day for an Unlimited membership. A paid pass purchase
+uses the buyer's first-booking benefit if the buyer applies it, and it counts
+as a paid booking for referral rules. [Referrals](referrals.md)
+
+The pass becomes active when payment is confirmed, and the buyer receives a
 confirmation email. An unsuccessful payment releases the discounts it held.
-If a late payment can still be applied to the order with the buyer's original
-discounts, it activates the pack. A late charge for a superseded attempt, or
-one whose discounts can no longer be applied, is marked for refund. For purchases made for someone
-else, the buyer provides the holder's sign-in email. Deskohub creates an
-unverified login if the holder does not already have one. The holder must verify
-that email before using the pack.
+An Unlimited checkout holds every day of the membership for a limited time,
+and the quote lapses when that hold ends or when the first day is over. If a
+late payment can still be applied to the order with the buyer's original
+discounts, it activates the pass. A late charge for a superseded attempt, or
+one whose discounts can no longer be applied, is marked for refund.
 
-At checkout the buyer accepts the current terms and asks to be able to use the
-pack immediately, within the statutory withdrawal period. When the buyer
-validly withdraws after requesting immediate use and a proportional charge
-applies, the refund is the price paid after discounts multiplied by the unused
-entries and divided by the total entries, rounded down to whole CZK. Past
-visits and a visit booked for the day of withdrawal count as used. Later
-bookings are cancelled and their entries count as unused.
+There is no Dotypos receipt. A personal purchase gets an invoice when the
+buyer asks for one; a business purchase always gets one, issued to the
+business. [Accounting documents](accounting-document-snapshots.md)
+
+For purchases made for someone else, the buyer provides the holder's sign-in
+email. Deskohub creates an unverified login if the holder does not already have
+one. The pass is handed to the holder when they first sign in with that email
+verified, and they must verify it before using the pass.
+
+## Ending reminders
+
+Workspace can email the holder before a pass ends: seven days before the last
+usable day of an Entry pack that still has entries, and five days before the
+last day of an Unlimited membership. Reminders go out at 10:00 Prague time
+through an email automation campaign that operators set up. They go only to a
+holder with a verified login, and not for a pass that has ended early, has
+been withdrawn from, or, for an Unlimited membership, already has an extension.
+
+## Withdrawal
 
 The 14-day period for withdrawing online starts the day after the buyer
 receives the purchase confirmation in Prague time. Under Czech Civil Code
 §607, if day 14 is a Saturday, Sunday, or Czech public holiday, the period
-runs through the end of the next Czech working day.
+runs through the end of the next Czech working day. A business purchase can't
+be withdrawn from.
+
+At checkout the buyer accepts the current terms. On a personal Entry pack
+purchase, the same choice asks to be able to use the pack immediately, within
+the withdrawal period. On a personal Unlimited membership, it asks to start
+within the withdrawal period. Checkout asks this only when the first day is no
+later than the last withdrawal day counted from the checkout date.
+
+Without that request, withdrawal refunds the whole price paid. With it, a
+proportional charge applies once use has started:
+
+- **Entry pack.** The refund is the price paid after discounts multiplied by
+  the unused entries and divided by the total entries, rounded down to whole
+  CZK. Past visits and a visit booked for the day of withdrawal count as used.
+  Later bookings are cancelled and their entries count as unused.
+- **Unlimited membership.** Withdrawal before the first day refunds the whole
+  price. From the first day on, the refund is the price paid, including
+  coffee, multiplied by the days left after the withdrawal day and divided by
+  30, rounded down to whole CZK. The withdrawal day counts as used, and access
+  continues to the end of it. Once the last day has ended, the service is fully
+  provided and the membership can't be withdrawn from.
+
+## Administration
+
+Operators can view, cancel, and adjust passes and grant complimentary ones.
+[Workspace administration](administration-dashboard.md#passes)

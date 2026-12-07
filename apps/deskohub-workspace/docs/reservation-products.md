@@ -15,12 +15,12 @@ hours. The contact page also shows the opening hours.
 
 ## Cowork
 
-Cowork offers are exactly two, both booked for a single Prague date:
+Cowork reservations offer exactly two tiers, both booked for a single Prague
+date:
 
 - **Open Space** (CZK 290/day): a shared desk for the whole Prague calendar
-  day (midnight to next midnight, DST-correct) with 24/7 code access, for
-  single-day bookings, Entry Packs and Unlimited Passes alike. An optional
-  coffee addon costs CZK 50.
+  day (midnight to next midnight, DST-correct) with 24/7 code access. An
+  optional coffee addon costs CZK 50.
 - **Reserved Desk** (CZK 410/day, coffee included): a reserved desk for the
   whole Prague calendar day (midnight to next midnight, DST-correct) with
   24/7 code access. An optional workstation addon costs CZK 120/day and is
@@ -34,6 +34,14 @@ Cowork offers are exactly two, both booked for a single Prague date:
   exact configuration. Reserved Desk cannot be selected when neither a bare
   desk nor any workstation configuration is available for the full calendar
   date.
+
+Cowork passes are sold at these two tiers and a third, Reserved Desk with
+workstation, which exists only as a pass and is used as a Reserved Desk with
+a workstation. An Entry pack visit is a cowork reservation at the pack's tier.
+Workspace books every day of an Unlimited membership when it is bought, each
+as a whole-day cowork booking with the same 24/7 code access, so the holder has
+nothing to book.
+[Cowork passes](passes.md)
 
 ### Cowork stay
 
@@ -53,7 +61,7 @@ Prague wall-clock time, so a night across a daylight-saving change lasts 23 or
   the Calendar.
 - Arrival days follow the usual booking horizon, so a stay that arrives on
   the last bookable day ends the day after it. Same-day booking follows the
-  rule for a day of its tier. An Open Space Entry Pack can be redeemed for an
+  rule for a day of its tier. An Open Space Entry pack can be redeemed for an
   overnight Open Space stay.
 - Workspace doesn't record the stay separately: an Open Space or Reserved
   Desk reservation that runs from noon to noon the next day is an overnight
@@ -132,7 +140,7 @@ Workspace assigns Open Space bookings to tables outside the Team Table pool firs
 
 For Team Table, Workspace chooses a table that needs the fewest moves. When tables need the same number of moves, it prefers one with a non-overlapping Team Table booking on a Prague date the request touches.
 
-To make room on a future Prague date, Workspace can reassign unseated Open Space holds for paid single-day bookings, Entry Pack visits, and Unlimited Pass days. Each hold needs room at a different Open Space table for its entire reserved interval. Workspace can move several holds to free one table. Today's bookings, Reserved Desk bookings, and bookings without a matching Workspace record stay in place.
+To make room on a future Prague date, Workspace can reassign unseated Open Space holds for paid single-day bookings, Entry pack visits, and Open Space Unlimited membership days. Each hold needs room at a different Open Space table for its entire reserved interval. Workspace can move several holds to free one table. Today's bookings, Reserved Desk bookings, and bookings without a matching Workspace record stay in place.
 
 Availability includes a Team Table slot only when a table is clear or every blocker can be moved. Checkout checks live availability again and places the Team Table hold only after the moves have cleared its table. Reassignment preserves the Open Space booking, payment, and door code.
 
