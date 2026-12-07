@@ -26,11 +26,8 @@ import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payme
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { PaymentLifecycleRepository } from "./backend/repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "./backend/repositories/qr-payment.repository";
-import {
-  getProviderRuntime,
-  orderHandlers,
-  queueServices,
-} from "./checkout-payment-runtime";
+import { getProviderRuntime, queueServices } from "./checkout-payment-runtime";
+import { fulfillingOrderHandlers } from "./fulfilling-order-handlers";
 
 const inventory = AdvisoryAvailabilityInventory.Provider.pipe(
   Layer.provide(
@@ -54,7 +51,7 @@ export const ContainerCheckoutStatus = Layer.unwrap(
     const { providers, timeout } = yield* getProviderRuntime("nexi");
     const verificationTimeout = Duration.millis(timeout);
     const payments = Layer.mergeAll(
-      orderHandlers(ConfiguredCloudTasksPublisher),
+      fulfillingOrderHandlers(),
       PaymentPageProviderStatus.withVerificationTimeout(verificationTimeout),
       CheckoutAnalyticsLive
     ).pipe(

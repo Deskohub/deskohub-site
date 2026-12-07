@@ -186,7 +186,7 @@ const passCheckoutRuntime = (
         CurrentCustomerAccount.Default,
         CustomerProfileService.Default
       ).pipe(Layer.provideMerge(records));
-      const payments = orderHandlers(publisher, passPurchase).pipe(
+      const payments = orderHandlers(publisher, { passPurchase }).pipe(
         Layer.provide(queueServices(publisher)),
         Layer.provideMerge(
           PaymentPageProviderStatus.withVerificationTimeout(

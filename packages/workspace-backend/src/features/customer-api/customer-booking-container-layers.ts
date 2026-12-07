@@ -37,9 +37,9 @@ import { checkoutDiscountService } from "../checkout/checkout-discount-runtime";
 import {
   getCheckoutUrls,
   getProviderRuntime,
-  orderHandlers,
   queueServices,
 } from "../checkout/checkout-payment-runtime";
+import { fulfillingOrderHandlers } from "../checkout/fulfilling-order-handlers";
 import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
@@ -247,7 +247,7 @@ const checkout = Layer.unwrap(
           LegalEvidenceEventRepository.Default,
           CustomerAccountSections.ForProvidedAuthentication,
           CheckoutAnalyticsLive,
-          orderHandlers(ConfiguredCloudTasksPublisher),
+          fulfillingOrderHandlers(),
           PaymentPageProviderStatus.withVerificationTimeout(
             Duration.millis(timeout)
           ),
