@@ -23,7 +23,7 @@ const termsAndConditionsSections: LegalSection[] = [
         „Anbieter“), und des Kunden (nachfolgend „Kunde“), die im Zusammenhang
         mit der Erbringung von Leistungen durch den Anbieter entstehen.
       </>,
-      "1.2 Diese AGB gelten für den Coworking-Zutritt, für Online-Reservierungen des Meetingraums, des Privatbüros und eines Teamtisches sowie für die kurzfristige Nutzung von Räumen für individuell vereinbarte Veranstaltungen.",
+      "1.2 Diese AGB gelten für den Coworking-Zutritt, für Eintrittspakete, für die Unbegrenzte Mitgliedschaft, für Online-Reservierungen des Meetingraums, des Privatbüros und eines Teamtisches sowie für die kurzfristige Nutzung von Räumen für individuell vereinbarte Veranstaltungen.",
       "1.3 Die Bestimmungen dieser AGB sind fester Bestandteil jedes zwischen dem Anbieter und dem Kunden geschlossenen Vertrags.",
       "1.4 Rechtsverhältnisse, die nicht durch diese AGB geregelt sind, richten sich nach der Rechtsordnung der Tschechischen Republik, insbesondere nach dem Gesetz Nr. 89/2012 Slg., Bürgerliches Gesetzbuch (Občanský zákoník).",
       "1.5 Ist der Kunde Verbraucher, werden durch diese AGB keine Rechte eingeschränkt, auf die er nach zwingenden Rechtsvorschriften nicht verzichten kann.",
@@ -32,13 +32,15 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "2. Begriffsbestimmungen",
     body: [
-      "2.1 Kunde ist jede natürliche oder juristische Person, die Leistungen des Anbieters in Anspruch nimmt.",
+      "2.1 Kunde ist jede natürliche oder juristische Person, die Leistungen des Anbieters bestellt oder in Anspruch nimmt.",
       "2.2 Verbraucher ist ein Kunde, der außerhalb seiner unternehmerischen Tätigkeit handelt.",
       "2.3 Räumlichkeiten sind die vom Anbieter betriebenen Coworking-Räume, der Meetingraum, das Privatbüro und die Veranstaltungsräume. Zu den Coworking-Räumen gehört auch der Open Space mit seinen Teamtischen.",
       "2.4 Leistungen sind die zeitlich begrenzte Ermöglichung der Nutzung der gewählten Räumlichkeiten sowie die in der Bestellung angegebenen damit verbundenen Leistungen.",
       "2.5 Tarif ist ein bestimmter Umfang von Coworking-Leistungen und der Bedingungen ihrer Inanspruchnahme gemäß der aktuellen Preisliste des Anbieters.",
       "2.6 Zugangs-PIN ist der jeweils aktuelle Code, der den Zutritt zu den Räumen des Anbieters ermöglicht.",
-      "2.7 Reservierung ist die Bestellung eines bestimmten Coworking-Zutritts, eines Termins für den Meetingraum, eines Termins mit festgelegter Anzahl von Tagen und Plätzen im Privatbüro oder eines Termins und einer Tischgröße für den Teamtisch.",
+      "2.7 Reservierung ist die Bestellung eines bestimmten Coworking-Zutritts, eines Termins für den Meetingraum, eines Termins mit festgelegter Anzahl von Tagen und Plätzen im Privatbüro oder eines Termins und einer Tischgröße für den Teamtisch. Ein Coworking-Zutritt kann einzeln reserviert oder mit einem Eintritt aus einem Eintrittspaket genutzt werden.",
+      "2.8 Paket ist ein Eintrittspaket oder eine Unbegrenzte Mitgliedschaft. Ein Eintrittspaket berechtigt seinen benannten Inhaber zur Nutzung einer festgelegten Anzahl von Coworking-Eintritten. Eine Unbegrenzte Mitgliedschaft berechtigt ihren benannten Inhaber in jedem bezahlten Zeitraum von 30 Kalendertagen zum Zutritt in den Zeiten und in dem Umfang der gewählten Variante.",
+      "2.9 Eintrittspakete und Unbegrenzte Mitgliedschaften haben eine begrenzte Gültigkeitsdauer. Ein Paket ist zur persönlichen Nutzung durch seinen benannten Inhaber bestimmt. Eine Reservierung kann im Rahmen der bestätigten Kapazität auch berechtigte Gäste umfassen.",
     ],
   },
   {
@@ -49,7 +51,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "3.3 Die Reservierung des Privatbüros berechtigt den Kunden zur ausschließlichen Nutzung des Büros mit der bestätigten Anzahl von Plätzen an den gesamten gewählten Kalendertagen. Jeder Tag dauert von Mitternacht bis zur folgenden Mitternacht in der Zeitzone Europe/Prague, und der letzte in der Bestätigung angegebene Tag ist in der Reservierung enthalten.",
       "3.4 Die konkrete Kapazität, die Ausstattung, der Preis, der Termin und der Umfang der Reservierung sind auf der Reservierungsseite und in der Bestellübersicht angegeben. Der Kunde darf die bestätigte Kapazität nicht überschreiten und ist für seine Gäste und weitere Personen verantwortlich, denen er den Zutritt ermöglicht. Die Kapazität einer Teamtisch-Reservierung entspricht der Anzahl der Plätze an einem Tisch der gewählten Größe.",
       "3.5 Der Anbieter ermöglicht dem Kunden ferner die kurzfristige Nutzung von Räumen zur Durchführung von Veranstaltungen, und zwar stets auf der Grundlage einer individuellen Vereinbarung.",
-      "3.6 Die Leistungen stellen eine kurzfristige Berechtigung zur Nutzung der bestimmten Räumlichkeiten und der damit verbundenen Leistungen dar; sie begründen weder ein Mietrecht noch einen Sitz, einen Standort oder ein sonstiges dingliches Recht an den Räumlichkeiten. Der Kunde darf die Adresse der Räumlichkeiten ohne gesonderte schriftliche Vereinbarung nicht als Sitz, Geschäftsort, Standort oder Zustellanschrift verwenden.",
+      "3.6 Die Leistungen berechtigen den Kunden zur Nutzung der bestimmten Räumlichkeiten und der damit verbundenen Leistungen im vereinbarten Umfang. Sie begründen weder ein Mietrecht noch einen Sitz, einen Standort oder ein sonstiges dingliches Recht an den Räumlichkeiten. Der Kunde darf die Adresse der Räumlichkeiten ohne gesonderte schriftliche Vereinbarung nicht als Sitz, Geschäftsort, Standort oder Zustellanschrift verwenden.",
       "3.7 Die Reservierung eines Teamtisches berechtigt den Kunden, einen bestimmten zugewiesenen Tisch im gemeinsam genutzten Open Space für die bestätigte Dauer ausschließlich zu nutzen. Beginn und Ende der Reservierung liegen jeweils auf einer Viertelstundengrenze. Die Reservierung dauert mindestens 15 Minuten und höchstens 24 Stunden und muss vollständig innerhalb der Nutzungszeiten des Open Space liegen.",
     ],
   },
@@ -72,6 +74,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.4 Rabatte werden nur gewährt, wenn sie in der Bestellübersicht angegeben sind. Ändert sich vor Beginn der Zahlung der Preis oder ein anwendbarer Rabatt, zeigt der Anbieter eine neue Übersicht an und holt eine neue Bestätigung des Kunden ein.",
       "5.5 Der Preis für Räume für eine individuell vereinbarte Veranstaltung wird im Angebot je nach Art der Veranstaltung festgelegt.",
       "5.6 Der Preis für den Teamtisch richtet sich nach der Anzahl der Plätze am Tisch und wird einmal pro Buchung berechnet. Es gibt keinen Stundenpreis. Kaffee ist im Preis nicht enthalten.",
+      "5.7 Der Preis eines Pakets richtet sich nach der gewählten Variante und ist bei der Bestellung vollständig zu bezahlen. Für eine Reservierung, die mit einem Eintritt aus einem Eintrittspaket bezahlt wird, ist keine weitere Zahlung für den Platz oder für die in der Variante des Pakets enthaltenen Zusatzoptionen fällig. Sonstige Zusatzoptionen, die der Kunde zur Reservierung wählt, bezahlt er bei deren Bestellung. Bei den Varianten der Unbegrenzten Mitgliedschaft mit reserviertem Platz ist Kaffee im Preis enthalten. Zu einer Unbegrenzten Mitgliedschaft in der Variante Open Space kann bei der Bestellung Kaffee für den gesamten Zeitraum hinzugekauft werden.",
     ],
   },
   {
@@ -86,9 +89,9 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "7. Zutritt und Nutzung der Leistungen",
     body: [
-      "7.1 Die Bestätigungs-E-Mail enthält einen sicheren Link zur Zugangsseite der Reservierung. Sobald die Reservierung bezahlt, bestätigt und in Echtzeit verifiziert ist und für sie eine Zugangs-PIN ausgestellt wurde, zeigt die geschützte Seite diese PIN zusammen mit den genau programmierten Gültigkeitsgrenzen des Codes an. Ob das Schließsystem den Code annimmt, bestimmen ausschließlich die programmierten Grenzen des AlgoPIN; die Anwendungen geben dafür keine eigene Uhrzeit vor. Die PIN ist nicht direkt in der Bestätigungs-E-Mail enthalten. Für die auf der Zugangsseite des Teamtisches angezeigten Zeiten gilt Ziffer 7.5.",
-      "7.2 Der Anbieter kann die Zugangs-PIN ändern; der Kunde verwendet den aktuell auf der Zugangsseite der Reservierung angezeigten Code. Die Anzeige der PIN verlängert die bestätigte Nutzungsdauer der Räumlichkeiten nicht und begründet kein Recht auf Zutritt außerhalb dieser Zeit oder zu anderen Räumen. Die Nutzung der Räumlichkeiten ist nur während der bestätigten Zeit der Reservierung möglich.",
-      "7.3 Der Kunde darf die PIN nur Personen mitteilen, die zur Teilnahme an seiner Reservierung berechtigt sind, muss sie vor anderen Personen schützen und ist für ihre Verwendung durch seine Gäste verantwortlich. Einen Verdacht auf Missbrauch meldet er dem Anbieter unverzüglich.",
+      "7.1 Die Bestätigungs-E-Mail enthält einen sicheren Link zur Zugangsseite der Reservierung. Sobald der Anbieter für eine bestätigte Reservierung eine PIN ausstellt, zeigt die Seite den aktuellen Code und seine Gültigkeitsdauer an. Der Inhaber einer Unbegrenzten Mitgliedschaft findet die aktuelle PIN während des bezahlten Zeitraums in seinem Kundenkonto. Die Zugangs-PIN für die Mitgliedschaft ändert sich täglich. Die Varianten Open Space und Reservierter Platz sind rund um die Uhr zugänglich. Für die auf der Zugangsseite des Teamtisches angezeigten Zeiten gilt Ziffer 7.5.",
+      "7.2 Der Anbieter kann die Zugangs-PIN ändern. Der Kunde verwendet je nach bestellter Leistung den aktuellen Code, der auf der Zugangsseite der Reservierung oder in seinem Kundenkonto angezeigt wird. Der Kunde darf die Räumlichkeiten nur in der Zeit und in dem Umfang der bestätigten Reservierung oder des bezahlten Pakets betreten und nutzen.",
+      "7.3 Der Inhaber eines Pakets darf seine persönliche PIN niemandem mitteilen. Die PIN für eine Reservierung darf der Kunde nur Personen mitteilen, die zur Teilnahme an dieser Reservierung berechtigt sind, und er ist für ihre Verwendung durch diese Gäste verantwortlich. Einen Verdacht auf Missbrauch meldet er dem Anbieter unverzüglich.",
       "7.4 Der Kunde und seine Gäste sind verpflichtet, die Kapazität, den Zweck der Reservierung, die bestätigte Zeit und die Hausordnung einzuhalten. Der Kunde stellt sicher, dass die Gäste die Räumlichkeiten spätestens am Ende der Reservierung verlassen.",
       "7.5 Für den Teamtisch nutzen der Kunde und seine Gäste eine gemeinsame Zugangs-PIN. Die Zugangsseite zeigt den genauen Beginn und das genaue Ende der Reservierung an. Das Schließsystem kann den Beginn der PIN-Gültigkeit auf volle Stunden abrunden und ihr Ende auf volle Stunden aufrunden. Die bestätigte Nutzungsdauer bleibt gleich.",
       "7.6 Sobald die Reservierung eines Teamtisches bezahlt und bestätigt ist, kann der Kunde bis zu ihrem Ende auf der Statusseite der Reservierung eingeladene Personen hinzufügen. Die Gesamtzahl der Teilnehmenden einschließlich des Kunden, sofern er teilnimmt, darf die Platzkapazität des Tisches nicht überschreiten. Eingeladene Personen können die Zugangsseite über ihre Einladung öffnen. Sobald die Reservierung bezahlt und bestätigt ist, können eingeladene Personen nicht mehr entfernt werden, da sie Zugriff auf die gemeinsame PIN haben.",
@@ -139,9 +142,9 @@ const termsAndConditionsSections: LegalSection[] = [
         Uhrzeit ihrer Absendung.
       </>,
       "9.4 Nach einem wirksamen Widerruf erstattet der Anbieter die erhaltenen Geldbeträge unverzüglich, spätestens innerhalb von 14 Tagen, auf demselben Weg, auf dem sie empfangen wurden, sofern die Parteien nicht etwas anderes vereinbaren, ohne dass dem Verbraucher dadurch weitere Kosten entstehen.",
-      "9.5 Muster der Mitteilung: „Hiermit teile ich mit, dass ich den Vertrag über folgende Leistung widerrufe: [Beschreibung und Nummer der Reservierung], bestellt am [Datum]. Vor- und Nachname des Verbrauchers: [ergänzen]. Anschrift des Verbrauchers: [ergänzen]. Datum: [ergänzen]. Unterschrift nur bei Mitteilung in Papierform.“ Die Verwendung des Musters ist nicht verpflichtend.",
+      "9.5 Muster der Mitteilung: „Hiermit teile ich mit, dass ich den Vertrag über folgende Leistung widerrufe: [Beschreibung und Bestellnummer], bestellt am [Datum]. Vor- und Nachname des Verbrauchers: [ergänzen]. Anschrift des Verbrauchers: [ergänzen]. Datum: [ergänzen]. Unterschrift nur bei Mitteilung in Papierform.“ Die Verwendung des Musters ist nicht verpflichtend.",
       "9.6 Die Rechte nach diesem Artikel stehen nur dem Verbraucher zu und gelten neben etwaigen günstigeren Stornierungsbedingungen, die in der Bestellübersicht oder im individuellen Angebot angegeben sind.",
-      "9.7 Widerruft ein Verbraucher den Kauf eines Eintrittspakets wirksam, nachdem er die sofortige Nutzung verlangt hat, und sind die gesetzlichen Voraussetzungen für eine anteilige Zahlung erfüllt, wird der tatsächlich gezahlte Preis mit der Anzahl der ungenutzten Eintritte multipliziert und durch die Gesamtzahl der Eintritte im Paket geteilt. Die Erstattung wird auf volle tschechische Kronen abgerundet. Eintritte für vergangene Besuche und ein für den Tag des Widerrufs gebuchter Eintritt gelten als genutzt. Buchungen für spätere Tage werden storniert und diese Eintritte gelten als ungenutzt.",
+      "9.7 Ein Verbraucher, der wirksam widerruft, nachdem er ausdrücklich verlangt hat, dass mit der Erbringung vor Ablauf der Widerrufsfrist begonnen wird, zahlt einen anteiligen Betrag des Preises nur, wenn die gesetzlichen Voraussetzungen erfüllt sind. Bei einem Eintrittspaket erstattet der Anbieter den tatsächlich gezahlten Preis, multipliziert mit der Anzahl der ungenutzten Eintritte und geteilt durch die Gesamtzahl der Eintritte im Paket. Als genutzt gelten vergangene Besuche und ein für den Tag des Widerrufs reservierter Eintritt. Spätere Reservierungen werden storniert und diese Eintritte gelten als ungenutzt. Bei einer Unbegrenzten Mitgliedschaft erstattet der Anbieter den für den Zeitraum tatsächlich gezahlten Preis, multipliziert mit der Anzahl der ungenutzten Kalendertage nach Prager Zeit und geteilt durch 30. Hat die Erbringung der Leistung bereits begonnen, behält der Verbraucher den Zutritt noch bis zum Ende des Tages des Widerrufs. Dieser Tag gilt als genutzt. In beiden Fällen wird der Erstattungsbetrag auf volle tschechische Kronen abgerundet.",
       "9.8 Für den Widerruf gilt die Reservierung eines Teamtisches als eine Einheit. Der Verbraucher kann die gesamte Reservierung innerhalb der in Ziffer 9.1 genannten Frist von 14 Tagen nur vor ihrem bestätigten Beginn widerrufen. Der Anbieter erstattet in diesem Fall den gesamten gezahlten Preis. Ab dem bestätigten Beginn ist auch ein Widerruf für den verbleibenden Teil der Reservierung ausgeschlossen.",
     ],
   },
@@ -158,7 +161,7 @@ const termsAndConditionsSections: LegalSection[] = [
     heading: "11. Haftung des Anbieters",
     body: [
       "11.1 Der Anbieter haftet für die ordnungsgemäße Erbringung der bestätigten Leistung und für Schäden in dem durch die Rechtsvorschriften bestimmten Umfang. Nichts in diesen AGB schließt eine Haftung, die nicht wirksam ausgeschlossen werden kann, oder die gesetzlichen Rechte des Verbrauchers aus oder beschränkt sie.",
-      "11.2 Der Kunde ist für seine unternehmerische Tätigkeit, seine eigenen Daten und die in die Räumlichkeiten eingebrachten Sachen verantwortlich. Der Anbieter haftet für den Verlust oder die Beschädigung einer Sache nur in dem durch die Rechtsvorschriften bestimmten Umfang; der Kunde lässt seine Sachen daher nicht unbeaufsichtigt und sichert sie angemessen.",
+      "11.2 Der Kunde ist für seine unternehmerische Tätigkeit und seine eigenen Daten verantwortlich und sichert die Sachen, die er in die Räumlichkeiten mitbringt, angemessen. Wann er Sachen an einem ihm zugewiesenen reservierten Platz lassen darf, regelt die Hausordnung. Der Anbieter haftet für den Verlust oder die Beschädigung von Sachen in dem durch die Rechtsvorschriften bestimmten Umfang.",
       "11.3 Der Anbieter haftet nicht für ein Hindernis, das unabhängig von seinem Willen eingetreten ist und das er vernünftigerweise weder vorhersehen noch abwenden konnte. Dauert ein solches Hindernis oder eine vorübergehende Nichtverfügbarkeit so lange an, dass ein wesentlicher Teil der bestätigten Leistung nicht erbracht werden kann, wird nach Artikel 6.4 verfahren.",
       "11.4 Gegenüber einem Kunden, der nicht Verbraucher ist, haftet der Anbieter im gesetzlich zulässigen Höchstumfang nicht für mittelbare Schäden, entgangenen Gewinn oder Datenverlust, sofern er diese nicht vorsätzlich oder grob fahrlässig verursacht hat.",
     ],
@@ -213,9 +216,9 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "15. Schlussbestimmungen",
     body: [
-      "15.1 Der Anbieter kann diese AGB für Verträge ändern, die nach dem Inkrafttreten der neuen Fassung geschlossen werden. Für eine bereits geschlossene Reservierung gilt die vom Kunden bei der Bestellung akzeptierte Fassung, es sei denn, eine spätere Änderung ist für den Kunden günstiger oder er akzeptiert sie ausdrücklich.",
+      "15.1 Der Anbieter kann diese AGB für Verträge ändern, die nach dem Inkrafttreten der neuen Fassung geschlossen werden. Für einen bereits geschlossenen Vertrag gilt die bei der Bestellung akzeptierte Fassung, es sei denn, eine spätere Änderung ist für den Kunden günstiger oder der Kunde akzeptiert sie ausdrücklich.",
       "15.2 Abweichende individuelle Vereinbarungen haben Vorrang vor diesen AGB. Die Ungültigkeit oder Unwirksamkeit einer Bestimmung berührt die übrigen Bestimmungen nicht.",
-      "15.3 Diese AGB treten am 2. Dezember 2026 in Kraft.",
+      "15.3 Diese AGB treten am 7. Dezember 2026 in Kraft.",
     ],
   },
 ];
@@ -267,6 +270,23 @@ const operatingRulesSections: LegalSection[] = [
       "4.3 Der Nutzer ist verpflichtet, Ordnung und Sauberkeit zu wahren und nach dem Ende der Nutzung den genutzten Platz und die gemeinsame Ausstattung in einen angemessenen Zustand zu versetzen.",
       "4.4 Der Nutzer darf ohne Zustimmung des Betreibers keine Ausstattung umstellen, keine Veränderungen vornehmen, keine Geräte installieren und nicht in die technischen Leitungen eingreifen.",
       "4.5 Der Nutzer verwendet audiovisuelle, Konferenz- und sonstige Ausstattung gemäß den Anweisungen und meldet einen Defekt unverzüglich. Nach dem Ende der Reservierung schaltet er die Geräte sicher aus, sofern ihre Art dies erfordert.",
+      <>
+        4.6 Der Nutzer darf seine Sachen an dem ihm zugewiesenen reservierten
+        Platz (Variante Reservierter Platz) über Nacht lassen, solange sein
+        bezahlter Zugang besteht. Er muss sie spätestens bei Ende des
+        bezahlten Zugangs mitnehmen. Die Abholung von in den Räumen
+        zurückgelassenen Sachen kann er mit dem Betreiber unter{" "}
+        <a
+          className="text-burned-orange underline underline-offset-4"
+          href={`mailto:${contactEmail}`}
+        >
+          {contactEmail}
+        </a>{" "}
+        vereinbaren. Die Pflicht des Betreibers, die Sachen im gesetzlich
+        bestimmten Umfang mit der gebotenen Sorgfalt zu verwahren, sowie eine
+        Haftung, die nach tschechischem Recht nicht ausgeschlossen oder
+        beschränkt werden kann, bleiben davon unberührt.
+      </>,
     ],
   },
   {
@@ -282,8 +302,8 @@ const operatingRulesSections: LegalSection[] = [
       "6.1 Der Nutzer ist verpflichtet, auf seine eigene Sicherheit und die anderer Personen zu achten.",
       "6.2 Der Nutzer darf keine Fluchtwege blockieren oder den sicheren Betrieb der Räume auf andere Weise gefährden.",
       "6.3 Der Nutzer ist verpflichtet, den Betreiber unverzüglich auf das Entstehen einer gefährlichen Situation oder eines Defekts hinzuweisen.",
-      "6.4 Die Zugangs-PIN darf der Kunde nur Personen mitteilen, die zur Teilnahme an seiner Reservierung berechtigt sind. Die Nutzer schützen sie davor, dass sie einer nicht berechtigten Person zugänglich gemacht oder von ihr ausgespäht wird, und lassen bei der Eingabe besondere Vorsicht walten.",
-      "6.5 Die Anzeige der PIN auf der Zugangsseite der Reservierung schränkt die Dauer der berechtigten Nutzung der Räume in keiner Weise ein und verlängert sie auch nicht; über die Annahme des Codes entscheidet ausschließlich das Schließsystem. Die Nutzer dürfen die Räume nur während der bestätigten Zeit der Reservierung betreten und sich dort aufhalten.",
+      "6.4 Die Nutzer dürfen die persönliche PIN für ein Paket keiner anderen Person mitteilen. Die PIN für eine Reservierung darf der Kunde nur Personen mitteilen, die zur Teilnahme an dieser Reservierung berechtigt sind. Die Nutzer achten darauf, dass keine nicht berechtigte Person den Code erfährt oder ausspäht.",
+      "6.5 Die Nutzer verwenden die aktuelle Zugangs-PIN. Sie dürfen die Räume nur in der Zeit und in dem Umfang der bestätigten Reservierung oder des bezahlten Pakets betreten und sich dort aufhalten. Die Mitgliedschaft in den Varianten Open Space und Reservierter Platz ermöglicht während des bezahlten Zeitraums einen Zutritt rund um die Uhr.",
       "6.6 Türen und andere gesicherte Eingänge dürfen nicht offen gelassen werden. Einen Verdacht auf Missbrauch des Codes oder auf den Zutritt einer nicht berechtigten Person meldet der Nutzer dem Betreiber unverzüglich.",
       "6.7 Der Kunde sorgt für das sichere Kommen und Gehen seiner Gäste und darf ihnen keinen Zutritt außerhalb der bestätigten Zeit oder zu anderen als den berechtigt genutzten Räumen ermöglichen.",
       "6.8 Der Betreiber oder eine von ihm beauftragte Person darf den reservierten Raum betreten, wenn dies wegen eines außergewöhnlichen Ereignisses, aus Sicherheitsgründen, zur Abwendung eines Schadens oder für notwendige Wartungsarbeiten erforderlich ist; soweit die Umstände es zulassen, informiert er den Kunden im Voraus.",
@@ -308,8 +328,8 @@ const operatingRulesSections: LegalSection[] = [
   {
     heading: "9. Schlussbestimmungen",
     body: [
-      "9.1 Der Betreiber kann diese Hausordnung für künftige Reservierungen ändern. Für eine bereits bestätigte Reservierung ist die bei der Bestellung akzeptierte Fassung maßgeblich, sofern nicht aus Sicherheitsgründen oder aufgrund einer zwingenden Rechtsvorschrift sofortige Maßnahmen erforderlich sind.",
-      "9.2 Diese Hausordnung tritt am 1. Dezember 2026 in Kraft.",
+      "9.1 Der Betreiber kann diese Hausordnung für künftige Bestellungen ändern. Für eine bereits aufgegebene Bestellung gilt die bei der Bestellung akzeptierte Fassung, sofern nicht aus Sicherheitsgründen oder aufgrund einer zwingenden Rechtsvorschrift sofortige Maßnahmen erforderlich sind.",
+      "9.2 Diese Hausordnung tritt am 7. Dezember 2026 in Kraft.",
     ],
   },
 ];
@@ -855,7 +875,7 @@ const legalDocuments = {
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "2. Dezember 2026",
+    updatedAt: "7. Dezember 2026",
     sections: termsAndConditionsSections,
   },
   "cookie-policy": {
@@ -976,7 +996,7 @@ const legalDocuments = {
     ],
   },
   "operating-rules": {
-    updatedAt: "1. Dezember 2026",
+    updatedAt: "7. Dezember 2026",
     sections: operatingRulesSections,
   },
 } satisfies LegalDocumentBodies;
