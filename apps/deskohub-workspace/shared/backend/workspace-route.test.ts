@@ -120,6 +120,43 @@ describe("Workspace routes", () => {
     });
   });
 
+  test("logs a failure's code, and its cause only when it has one", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const fail = (cause: unknown) =>
+      defineWorkspaceRoute(
+        {
+          operation: "test.logged-failure",
+          cancellation: "continue-after-disconnect",
+          caller: "client",
+        },
+        () =>
+          Effect.fail(
+            new WorkspaceRouteFailure({
+              statusCode: 503,
+              publicMessage: "Temporarily unavailable",
+              code: "mobile_updates_signing_unavailable",
+              cause,
+            })
+          ).pipe(Effect.as(new Response("unused")))
+      )(new Request("https://deskohub.test"));
+    const logged = () => error.mock.calls.flat().map(String).join("\n");
+    try {
+      await fail(undefined);
+      const withoutCause = logged();
+      error.mockClear();
+      await fail(new TestLayerError({ message: "synthetic signing outage" }));
+      const withCause = logged();
+
+      expect(withoutCause).toContain("mobile_updates_signing_unavailable");
+      expect(withoutCause).not.toContain("cause");
+      expect(withoutCause).not.toContain("REDACTED");
+      expect(withCause).toContain("mobile_updates_signing_unavailable");
+      expect(withCause).toContain("TestLayerError");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   test("uses the request signal only when interruption is declared", async () => {
     const controller = new AbortController();
     let markStarted = () => {};

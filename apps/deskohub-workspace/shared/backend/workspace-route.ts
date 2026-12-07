@@ -111,9 +111,12 @@ export const defineWorkspaceRoute =
 const recoverWorkspaceRouteFailure = Effect.fn("workspaceRoute.recoverFailure")(
   function* (failure: WorkspaceRouteFailure) {
     const statusCode = normalizePublicStatus(failure.statusCode);
+    // `code` names the reason in the log; an absent cause is left out, since
+    // the censor would print any non-error cause as `[REDACTED]`.
     const annotations = {
       statusCode,
-      cause: failure.cause,
+      ...(failure.code !== undefined && { code: failure.code }),
+      ...(failure.cause !== undefined && { cause: failure.cause }),
     };
 
     yield* statusCode >= 400 && statusCode < 500
