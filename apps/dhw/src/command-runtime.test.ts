@@ -117,6 +117,10 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     operation: "administration.backfillReservationProductDetails",
   },
   {
+    args: ["reservations", "refresh-access", reservationId],
+    operation: "administration.mutateReservationAccess.reissue",
+  },
+  {
     args: ["reservations", "retry-access", reservationId],
     operation: "administration.mutateReservationAccess.retry-failed",
   },

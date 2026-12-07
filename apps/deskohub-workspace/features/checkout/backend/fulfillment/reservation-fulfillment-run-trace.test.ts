@@ -855,6 +855,73 @@ describe("ReservationFulfillment.run trace", () => {
     `);
   });
 
+  test("does not issue or email access for a booking cancelled in Dotypos", async () => {
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(succeed(resendDeliveryId));
+    const { exit, trace } = await runFulfillment(
+      deliveringCollaborators({
+        reservationService: {
+          getReservation: succeed({
+            ...reservationForDelivery,
+            providerStatus: "CANCELLED",
+          }),
+        },
+        emails: { sendPaidReservationEmails },
+      })
+    );
+    expect(failureCodeOf(exit)).toBe("dotypos_reservation_unfulfillable");
+    expect(sendPaidReservationEmails).not.toHaveBeenCalled();
+    expect(
+      trace.some((event) => event.includes("resolveCustomerAccessCode"))
+    ).toBe(false);
+  });
+
+  test("refreshing an accepted delivery never looks up an author to notify again", async () => {
+    const describe = mock(() => Effect.succeed(new Map()));
+    const { exit } = await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            accessDeliveryRefreshAt: Temporal.Instant.from(
+              "2026-11-24T12:43:47Z"
+            ),
+            accessDeliveryRefreshAfterAccepted: true,
+          }),
+        },
+        authors: { describe },
+      })
+    );
+    expect(failureCodeOf(exit)).toBeUndefined();
+    expect(describe).not.toHaveBeenCalled();
+  });
+
+  test("uses a fresh customer delivery key for previously fulfilled access without a recorded delivery ID", async () => {
+    const fulfilledAt = Temporal.Instant.from("2026-11-24T12:43:47Z");
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(succeed(resendDeliveryId));
+    await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            fulfilledAt,
+            accessDeliveryRefreshAt: fulfilledAt,
+          }),
+        },
+        emails: { sendPaidReservationEmails },
+      })
+    );
+    expect(sendPaidReservationEmails).toHaveBeenCalledWith(
+      expect.objectContaining({
+        author: null,
+        customerEmailIdempotencyKey: `workspace-paid-reservation-access-reservation-id-refresh-${fulfilledAt.epochNanoseconds}`,
+      })
+    );
+  });
+
   test("re-sends a recovery delivery in its retained locale without the author and fails when the send fails", async () => {
     const sendPaidReservationEmails = mock<
       typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
@@ -935,6 +1002,31 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Paid fulfillment completed after email provider acceptance (acceptedByConsole=false) {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
       ]
     `);
+  });
+
+  test("delivers refreshed access without counting an already fulfilled booking again", async () => {
+    const { exit, trace } = await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+            accessDeliveryRefreshAt: Temporal.Instant.from(
+              "2026-11-27T19:31:00Z"
+            ),
+          }),
+        },
+      })
+    );
+    expect(exit._tag).toBe("Success");
+    expect(trace.some((event) => event.includes("ledger.markFulfilled"))).toBe(
+      true
+    );
+    expect(
+      trace.some((event) =>
+        event.includes("checkoutAnalytics.reservationFulfilled")
+      )
+    ).toBe(false);
   });
 
   test("completes a production fulfillment accepted by the console provider", async () => {
@@ -1207,6 +1299,46 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
         "Warn Resend webhook reservation tag did not match the active delivery (workspaceReservationId=other-reservation-id) {} in reservationFulfillment.recordDelivery",
       ]
     `);
+  });
+
+  test("recovers a bounced refresh without counting an already fulfilled booking again", async () => {
+    const refreshed = {
+      ...awaitingOrder,
+      fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+      accessDeliveryRefreshAt: Temporal.Instant.from("2026-11-27T19:31:00Z"),
+    };
+    const failedAt = deliveryReport.occurredAt.subtract({ seconds: 1 });
+    const bounced = {
+      ...bouncedReservationFixture(refreshed, failedAt),
+      fulfilledAt: refreshed.fulfilledAt,
+    };
+    const failure = await recordDelivery(
+      {
+        findByActiveCustomerEmailDeliveryId: succeed(refreshed),
+        markCustomerEmailDeliveryFailed: succeed(bounced),
+      },
+      { outcome: "bounced", occurredAt: failedAt }
+    );
+    expect(outcomeOf(failure.exit)).toBe("applied");
+
+    const { exit, trace } = await recordDelivery({
+      findByActiveCustomerEmailDeliveryId: succeed(bounced),
+      markCustomerEmailDeliveryFulfilled: succeed(refreshed),
+    });
+    expect(outcomeOf(exit)).toBe("applied");
+    expect(
+      trace.some((event) =>
+        event.includes("ledger.markCustomerEmailDeliveryFulfilled")
+      )
+    ).toBe(true);
+    expect(
+      trace.some((event) => event.includes("invoices.issueAfterFulfillment"))
+    ).toBe(true);
+    expect(
+      trace.some((event) =>
+        event.includes("checkoutAnalytics.reservationFulfilled")
+      )
+    ).toBe(false);
   });
 
   test("retries the invoice of an already fulfilled reservation on a delivered report", async () => {

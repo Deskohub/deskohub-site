@@ -546,6 +546,7 @@
   "administrationReservationAccessReconcile": "Zugang abgleichen",
   "administrationReservationAccessReconcileInstructions": "Verbinden Sie sich am Schloss in der Igloohome-App per Bluetooth und suchen Sie „{accessName}“. Entfernen Sie den Eintrag oder prüfen Sie, dass er nicht existiert. Wenn sich das nicht bestätigen lässt, fahren Sie nicht fort; mögliche Zugangsdaten müssen stattdessen ablaufen.",
   "administrationReservationAccessRecoveryFailed": "Die Wiederherstellung des Zugangs zur Reservierung konnte nicht abgeschlossen werden.",
+  "administrationReservationAccessRefresh": "Zugang aktualisieren",
   "administrationReservationAccessRetry": "Zugang erneut ausstellen",
   "administrationReservationAccessRetrying": "Wird wiederholt …",
   "administrationReservationAccessStateExpired": "Abgelaufen",

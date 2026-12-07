@@ -546,6 +546,7 @@
   "administrationReservationAccessReconcile": "पहुँच का मिलान करें",
   "administrationReservationAccessReconcileInstructions": "लॉक के पास Igloohome ऐप को Bluetooth से जोड़ें और “{accessName}” खोजें। उसे हटाएँ, या जाँच लें कि वह मौजूद नहीं है। अगर इसकी पुष्टि नहीं हो सकती, तो आगे न बढ़ें; ऐसे में संभावित क्रेडेंशियल की वैधता अपने-आप समाप्त होनी चाहिए।",
   "administrationReservationAccessRecoveryFailed": "बुकिंग की पहुँच बहाल करने का काम पूरा नहीं हो सका।",
+  "administrationReservationAccessRefresh": "प्रवेश अपडेट करें",
   "administrationReservationAccessRetry": "पहुँच फिर से जारी करें",
   "administrationReservationAccessRetrying": "फिर से कोशिश हो रही है…",
   "administrationReservationAccessStateExpired": "समय समाप्त",

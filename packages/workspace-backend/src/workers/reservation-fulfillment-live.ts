@@ -66,19 +66,16 @@ const SeatingMapGateLive = SeatingMapReleaseGate.Live.pipe(
   Layer.provide(StandaloneFeatureFlagSourcesLayer)
 );
 
+const AccessRepositoryLive = ReservationAccessRepository.WithSecureRandom.pipe(
+  Layer.provide(WorkspaceDatabase.Default)
+);
+
+const ReservationAccessLive = ReservationAccessService.Default.pipe(
+  Layer.provide(Layer.merge(AccessRepositoryLive, WorkspaceIgloohomeLayer))
+);
+
 const AccessCodesLive = WorkspaceCheckoutAccessCodeService.Default.pipe(
-  Layer.provide(
-    ReservationAccessService.Default.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          ReservationAccessRepository.WithSecureRandom.pipe(
-            Layer.provide(WorkspaceDatabase.Default)
-          ),
-          WorkspaceIgloohomeLayer
-        )
-      )
-    )
-  )
+  Layer.provide(ReservationAccessLive)
 );
 
 const InvitationsLive = ReservationInvitations.Default.pipe(
