@@ -232,7 +232,8 @@ export class CampaignPublishedEmailInvalid extends Data.TaggedError(
     | "unavailable"
     | "inline-content"
     | "trigger-required"
-    | "automated-values-unsupported";
+    | "automated-customer-values"
+    | "automated-trigger-with-discounts";
 }> {}
 
 /**

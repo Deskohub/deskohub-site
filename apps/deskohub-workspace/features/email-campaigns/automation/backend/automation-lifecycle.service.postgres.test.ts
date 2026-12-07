@@ -10,8 +10,10 @@ import { TestClock } from "effect/testing";
 import { withPostgresAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   campaignContentFixture,
+  discountEmailDocumentFixture,
   passReminderEmailDocumentFixture,
   seedAutomatedSend,
+  seedCampaignDiscount,
   seedPublishedEmail,
 } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
 import {
@@ -27,6 +29,7 @@ import {
 } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
+  type AutomationPreviewId,
   type AutomationVersionId,
   automationPreviewIdSchema,
 } from "../automation-identifiers";
@@ -813,6 +816,210 @@ describe.skipIf(!testDatabase)(
         expect(
           (await run(lifecycle((l) => l.get(campaignId)))).activation
         ).toEqual({ _tag: "PreviewRequired" });
+      });
+    });
+
+    describe("linked emails with discount values", () => {
+      const permitPassReminders = Effect.provideService(
+        PassReminderWritesOpen,
+        Effect.succeed(true)
+      );
+
+      /** Links the campaign to a published email and seeds a completed dry run of that draft. */
+      const linkEmail = async (campaignId: CampaignId, emailId: string) => {
+        await pool.query(
+          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+          [campaignId, emailId]
+        );
+        return await seedPreview(campaignId, { status: "completed" });
+      };
+
+      const activationFailure = (
+        campaignId: CampaignId,
+        previewId: AutomationPreviewId
+      ) =>
+        failure(
+          lifecycle((l) =>
+            l.activate({
+              campaignId,
+              previewId,
+              activatedBy: null,
+            })
+          ).pipe(permitPassReminders)
+        );
+
+      test("an automated campaign activates with an email that issues discount codes", async () => {
+        const discountId = await seedCampaignDiscount(db);
+        const email = await seedPublishedEmail(db, {
+          title: "Synthetic discount email",
+          document: discountEmailDocumentFixture(discountId),
+        });
+        const { campaignId } = await seedDraft({ flow: mondayFlow });
+        const previewId = await linkEmail(campaignId, email.emailId);
+
+        const version = await run(
+          lifecycle((l) =>
+            l.activate({ campaignId, previewId, activatedBy: null })
+          )
+        );
+
+        expect(version.active).toBe(true);
+        expect((await automationRow(campaignId)).status).toBe("active");
+        const {
+          rows: [frozen],
+        } = await pool.query<{ frozen_email_version_id: string | null }>(
+          "select frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
+          [campaignId]
+        );
+        expect(frozen?.frozen_email_version_id).toBe(email.versionId);
+      });
+
+      test("activation share-locks the email's discounts and fails once one is deleted", async () => {
+        const discountId = await seedCampaignDiscount(db);
+        const email = await seedPublishedEmail(db, {
+          title: "Synthetic discount email",
+          document: discountEmailDocumentFixture(discountId),
+        });
+        const { campaignId } = await seedDraft({ flow: mondayFlow });
+        const previewId = await linkEmail(campaignId, email.emailId);
+        // A discount deletion that got there first holds the row.
+        const deletion = await holdPostgresTransaction(
+          pool,
+          "delete from discounts where id = $1",
+          [discountId]
+        );
+
+        const activation = activationFailure(campaignId, previewId);
+        await waitForPostgresLockWaiter(pool, {
+          condition: "$1 = any(pg_blocking_pids(pid))",
+          values: [deletion.pid],
+          description: "the activation to wait on the discount deletion",
+        });
+        await deletion.commit();
+
+        expect((await activation)._tag).toBe("AutomationFlowInvalid");
+        const automation = await automationRow(campaignId);
+        expect(automation.status).toBe("draft");
+        expect(automation.active_version_id).toBeNull();
+        expect(await versionRows(campaignId)).toHaveLength(0);
+      });
+
+      test("activation refuses an email combining trigger values with discount values", async () => {
+        const discountId = await seedCampaignDiscount(db);
+        const reminder = passReminderEmailDocumentFixture(
+          "entry-pack-expiring"
+        );
+        const offer = discountEmailDocumentFixture(discountId);
+        const combined = await seedPublishedEmail(db, {
+          title: "Synthetic reminder with an offer",
+          document: {
+            ...reminder,
+            values: [...reminder.values, ...offer.values],
+            translations: Object.fromEntries(
+              Object.entries(reminder.translations).map(
+                ([locale, translation]) => [
+                  locale,
+                  {
+                    ...translation,
+                    texts: {
+                      ...translation.texts,
+                      body: [
+                        ...(translation.texts.body ?? []),
+                        { _tag: "Value", name: "offer", field: ["code"] },
+                      ],
+                    },
+                  },
+                ]
+              )
+            ),
+          },
+        });
+        const plain = await seedPublishedEmail(db, {
+          title: "Synthetic reminder",
+          document: reminder,
+        });
+        const { campaignId } = await seedDraft();
+        const trigger = { _tag: "EntryPackExpiring" } as const;
+        await run(
+          lifecycle((l) =>
+            l.updateFlow({
+              campaignId,
+              flow: automationFlowFixture({
+                trigger,
+                steps: [{ _tag: "Send", id: "send" }],
+              }),
+            })
+          ).pipe(permitPassReminders)
+        );
+        const { fireAt } = nextPassReminderPreviewOccurrence(trigger, now);
+        const previewAtOccurrence = async (emailId: string) => {
+          const previewId = await linkEmail(campaignId, emailId);
+          await pool.query(
+            "update email_campaign_automation_previews set as_of = $2 where id = $1",
+            [previewId, fireAt.toString()]
+          );
+          return previewId;
+        };
+
+        expect(
+          (
+            await activationFailure(
+              campaignId,
+              await previewAtOccurrence(combined.emailId)
+            )
+          )._tag
+        ).toBe("AutomationFlowInvalid");
+        expect((await automationRow(campaignId)).status).toBe("draft");
+
+        // The same trigger email without the discount value activates.
+        const previewId = await previewAtOccurrence(plain.emailId);
+        await run(
+          lifecycle((l) =>
+            l.activate({ campaignId, previewId, activatedBy: null })
+          ).pipe(permitPassReminders)
+        );
+        expect((await automationRow(campaignId)).status).toBe("active");
+        await run(lifecycle((l) => l.archive(campaignId)));
+      });
+
+      test("activation still refuses an email with customer values", async () => {
+        const email = await seedPublishedEmail(db, {
+          title: "Synthetic customer value email",
+          document: {
+            purpose: "marketing",
+            templateKey: "workspace",
+            values: [
+              {
+                name: "first_name",
+                source: {
+                  kind: "customer",
+                  path: ["profile", "customer", "displayName"],
+                },
+                fallback: { "cs-CZ": "zákazníku" },
+              },
+            ],
+            structure: [{ _tag: "Paragraph", id: "body", textKey: "body" }],
+            translations: {
+              "cs-CZ": {
+                subject: [{ _tag: "Text", text: "Synthetic greeting" }],
+                preheader: [],
+                texts: {
+                  body: [
+                    { _tag: "Text", text: "Hello " },
+                    { _tag: "Value", name: "first_name" },
+                  ],
+                },
+              },
+            },
+          },
+        });
+        const { campaignId } = await seedDraft({ flow: mondayFlow });
+        const previewId = await linkEmail(campaignId, email.emailId);
+
+        expect((await activationFailure(campaignId, previewId))._tag).toBe(
+          "AutomationFlowInvalid"
+        );
+        expect((await automationRow(campaignId)).status).toBe("draft");
       });
     });
 

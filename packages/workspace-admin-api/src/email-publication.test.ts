@@ -8,6 +8,7 @@ import { Result, Schema } from "effect";
 import {
   EmailDocumentForPublication,
   type EmailDocumentProblem,
+  emailDocumentDiscountIds,
   emailDocumentRequiredTriggers,
   emailDocumentUsesDiscounts,
   emailDraftProblems,
@@ -1068,5 +1069,58 @@ describe("trigger values, dynamic button links, and block conditions", () => {
       "ValueReferenceInvalid"
     );
     expect(Result.isFailure(publish(badCondition))).toBe(true);
+  });
+});
+
+describe("discount values", () => {
+  const otherDiscountId = "01900000-0000-7000-8000-000000000002";
+  const storedOffer = { kind: "discount", discountId, validDays: 30 };
+  const inlineRuleOffer = {
+    kind: "discount",
+    percentageBasisPoints: 3000,
+    products: [{ kind: "cowork" }],
+    validDays: 30,
+  };
+  const offerDocument = (
+    source: typeof storedOffer | typeof inlineRuleOffer = storedOffer
+  ) => ({
+    purpose: "marketing",
+    templateKey: "workspace",
+    structure: [{ _tag: "Paragraph", id: "body", textKey: "body" }],
+    translations: {
+      "cs-CZ": {
+        subject: [{ _tag: "Text", text: "Nabídka" }],
+        preheader: [],
+        texts: {
+          body: [
+            { _tag: "Text", text: "Kód " },
+            { _tag: "Value", name: "offer", field: ["code"] },
+          ],
+        },
+      },
+    },
+    values: [
+      { name: "offer", source },
+      {
+        name: "unused",
+        source: { kind: "discount", discountId: otherDiscountId, validDays: 7 },
+      },
+    ],
+  });
+
+  test("lists only the discounts that referenced values issue codes from", () => {
+    const published = Result.getOrThrow(publish(offerDocument()));
+    expect<ReadonlyArray<string>>([
+      ...emailDocumentDiscountIds(published),
+    ]).toEqual([discountId]);
+    expect(emailDocumentUsesDiscounts(published)).toBe(true);
+  });
+
+  test("rejects an inline discount rule in place of a stored discount", () => {
+    const inlineRule = offerDocument(inlineRuleOffer);
+    expect(Result.isFailure(publish(inlineRule))).toBe(true);
+    expect(
+      Result.isFailure(Schema.decodeUnknownResult(EmailDocument)(inlineRule))
+    ).toBe(true);
   });
 });

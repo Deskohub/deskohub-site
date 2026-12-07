@@ -259,6 +259,7 @@
   "discountsErrorVoucherFinalCustomer": "Odobratím posledného zákazníka by poukážka prestala byť obmedzená. Použite namiesto toho „Zrušiť obmedzenie“.",
   "discountsErrorPromotionCodeTaken": "Propagačný kód s touto hodnotou už existuje.",
   "discountsErrorDiscountReferenced": "Na túto zľavu stále odkazuje zľavový kód, preto ju nemožno odstrániť.",
+  "discountsErrorDiscountReferencedByAutomation": "Z tejto zľavy vydáva kódy e-mail aktívnej alebo pozastavenej automatickej kampane, prípadne kampane, ktorá ešte dokončuje behy. Pred odstránením zľavy kampaň archivujte alebo aktivujte verziu, ktorej e-mail túto zľavu nepoužíva, a nechajte jej behy dobehnúť.",
   "discountsErrorCodeClaimed": "Tento zľavový kód už bol uplatnený, preto ho nemožno odstrániť.",
   "discountsErrorVoucherClaimed": "Táto poukážka už bola uplatnená, preto ju nemožno odstrániť.",
   "discountsErrorVoucherCreditBelowUsage": "Kredit poukážky nemôže byť nižší ako jej rezervovaná a uplatnená hodnota.",

@@ -65,7 +65,10 @@ describe("timeline entry details", () => {
         ".reason":
           '"missing-from-dotypos" | "deleted-customer" | "missing-email" | "invalid-email" | "consent-withdrawn" | "outside-test-domain" | "pass-holder" | "already-sent-once"',
       },
-      failed: { ".reason": '"delivery-refused" | "evaluation-unavailable"' },
+      failed: {
+        ".reason":
+          '"delivery-refused" | "evaluation-unavailable" | "discount-unavailable"',
+      },
       withdrawn: {},
       archived: {},
     });

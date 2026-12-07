@@ -232,6 +232,7 @@
   "emailAutomationRunsSkipAlreadySentOnce": "клієнтові вже надіслано",
   "emailAutomationRunsFailureDeliveryRefused": "у доставці відмовлено",
   "emailAutomationRunsFailureEvaluationUnavailable": "оцінювання недоступне",
+  "emailAutomationRunsFailureDiscountUnavailable": "знижка недоступна",
   "emailAutomationRunsStatusWaitingUntil": "Очікує до {date}",
   "emailAutomationRunsStatusInProgress": "Триває",
   "emailAutomationRunsStatusSending": "Надсилається",
