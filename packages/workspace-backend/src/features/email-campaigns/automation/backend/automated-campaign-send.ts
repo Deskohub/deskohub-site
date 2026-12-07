@@ -1,10 +1,8 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import {
-  type EmailDocument,
   type EmailId,
   type EmailVersionId,
   emailDocumentUsesDiscounts,
-  referencedEmailValueNames,
 } from "@deskohub/workspace-admin-api";
 import type { AutomationVersionId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import type {
@@ -54,6 +52,7 @@ import {
   type WithCampaignDeliveryLease,
 } from "../../backend/campaign-batch-delivery.service";
 import {
+  automatedEmailValuesIssue,
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
 } from "../../backend/campaign-published-email";
@@ -102,15 +101,6 @@ type FrozenEmailPersonalization =
       readonly publication: NonNullable<DeliveredCampaign["publication"]>;
     }
   | { readonly _tag: "unsupported" };
-
-/** Whether every value the email shows is a discount code. */
-const referencesOnlyDiscountValues = (document: EmailDocument): boolean => {
-  const referenced = referencedEmailValueNames(document);
-  return document.values.every(
-    (definition) =>
-      !referenced.has(definition.name) || definition.source.kind === "discount"
-  );
-};
 
 /**
  * The run outcome reason of a send whose frozen email can't be delivered
@@ -275,7 +265,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
         return version.emailId === emailId &&
           version.document.purpose === "marketing" &&
           version.document.templateKey === input.templateKey &&
-          referencesOnlyDiscountValues(version.document)
+          automatedEmailValuesIssue(version.document) === undefined
           ? { _tag: "personalized", publication: { emailId, versionId } }
           : { _tag: "unsupported" };
       })

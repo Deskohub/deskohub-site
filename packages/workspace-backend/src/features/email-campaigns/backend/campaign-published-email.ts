@@ -71,9 +71,11 @@ const emailDocumentUsesCustomerValues = (document: EmailDocument): boolean => {
  * stay one-off only; discount values issue per-recipient codes, but not in
  * an email that also reads trigger values.
  */
-type AutomatedEmailValuesIssue = "customer-values" | "trigger-with-discounts";
+export type AutomatedEmailValuesIssue =
+  | "customer-values"
+  | "trigger-with-discounts";
 
-const automatedEmailValuesIssue = (
+export const automatedEmailValuesIssue = (
   document: EmailDocument
 ): AutomatedEmailValuesIssue | undefined => {
   if (emailDocumentUsesCustomerValues(document)) return "customer-values";
