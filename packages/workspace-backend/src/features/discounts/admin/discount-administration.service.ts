@@ -593,9 +593,9 @@ export class DiscountAdministration extends Context.Service<
               });
               if (yield* automationEmailsUseDiscount(input.id)) {
                 return yield* new DiscountAdminConflictError({
-                  reason: "discount-referenced",
+                  reason: "discount-referenced-by-automation",
                   message:
-                    "This discount is still used by an automated campaign email and cannot be deleted.",
+                    "An active or paused automated campaign, or one still finishing runs, sends an email that issues codes from this discount. Pause or archive it and let its runs end before deleting the discount.",
                 });
               }
               yield* db.delete(discounts).where(eq(discounts.id, input.id));
@@ -1329,6 +1329,7 @@ const resolveServiceDateChange = Effect.fn(
 export type DiscountAdminConflictReason =
   | "promotion-code-taken"
   | "discount-referenced"
+  | "discount-referenced-by-automation"
   | "discount-code-claimed"
   | "voucher-claimed"
   | "voucher-credit-below-usage"

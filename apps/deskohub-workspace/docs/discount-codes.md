@@ -62,7 +62,7 @@ A voucher has no use-count limit or per-customer redemption limit, applies to ev
 
 Available credit is the issued value minus reserved and redeemed applications. Entering a voucher does not reserve credit. Final payment admission locks and rechecks it; a failed, cancelled, or expired payment releases its reservation, while a paid claim permanently consumes the exact applied amount. Concurrent checkouts can therefore never spend more than the issued value.
 
-Disabling a discount code or voucher is preferred to deleting it when historical applications or redemptions exist. A discount cannot be deleted while a discount code uses it, or while an active or paused automated campaign, or one still finishing runs, sends an email that issues codes from it. Removing every customer from an allowlist makes the promotion unrestricted again, so that change must be deliberate.
+Disabling a discount code or voucher is preferred to deleting it when historical applications or redemptions exist. A discount cannot be deleted while a discount code uses it. It also cannot be deleted while an active or paused automated campaign, or one still finishing runs, sends an email that issues codes from it; pause or archive the campaign and let its runs end first. Removing every customer from an allowlist makes the promotion unrestricted again, so that change must be deliberate.
 
 Administration exposes discount codes and vouchers as separate resources. Both the Admin UI and `dhw` support creating, inspecting, replacing, disabling, changing validity and audience, and deleting unused vouchers. Issued credit cannot be reduced below reserved and redeemed value, and its currency or exponent cannot change after any credit has been reserved or spent.
 

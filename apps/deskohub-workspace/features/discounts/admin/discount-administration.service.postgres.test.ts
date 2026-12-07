@@ -399,7 +399,7 @@ describe.skipIf(!testDatabase)(
           _tag: "Failure",
           failure: {
             _tag: "DiscountAdminConflictError",
-            reason: "discount-referenced",
+            reason: "discount-referenced-by-automation",
           },
         });
         expect(await countDiscountsById(id)).toBe(1);

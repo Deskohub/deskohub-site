@@ -8,21 +8,12 @@ import {
   emailCampaignAutomationRuns,
   emailCampaignAutomations,
   emailCampaignAutomationVersions,
+  emailCampaigns,
 } from "@deskohub/workspace-backend/db/schema";
 import { emailVersions } from "@deskohub/workspace-backend/db/schema/emails";
 import type { StoredDiscountId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import { AutomationFlowInvalid } from "@deskohub/workspace-domain/features/email-campaigns/automation/errors";
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  inArray,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 /**
@@ -33,7 +24,7 @@ import { Effect } from "effect";
  */
 export const lockLinkedEmailDiscounts = Effect.fn("lockLinkedEmailDiscounts")(
   function* (document: EmailDocument) {
-    const discountIds = [...emailDocumentDiscountIds(document)];
+    const discountIds = [...emailDocumentDiscountIds(document)].sort();
     if (discountIds.length === 0) return;
     const { db } = yield* WorkspaceTransaction;
     const locked = yield* db
@@ -53,9 +44,11 @@ export const lockLinkedEmailDiscounts = Effect.fn("lockLinkedEmailDiscounts")(
 
 /**
  * Whether an automation still issues codes from the discount: the frozen
- * email of a non-archived automation's active (or paused) version, or of
- * any version with runs that haven't ended. Drafts don't count. A recheck
- * after the caller locked the discount `FOR UPDATE`.
+ * email of the live version of an active or paused automated campaign, or
+ * of any version with runs that haven't ended. Drafts and archived
+ * campaigns with ended runs don't count. A non-locking recheck after the
+ * caller locked the discount `FOR UPDATE`; it takes no automation or
+ * campaign lock.
  */
 export const automationEmailsUseDiscount = Effect.fn(
   "automationEmailsUseDiscount"
@@ -64,13 +57,17 @@ export const automationEmailsUseDiscount = Effect.fn(
   const liveVersion = db
     .select({ id: emailCampaignAutomations.activeVersionId })
     .from(emailCampaignAutomations)
+    .innerJoin(
+      emailCampaigns,
+      eq(emailCampaigns.id, emailCampaignAutomations.campaignId)
+    )
     .where(
       and(
         eq(
           emailCampaignAutomations.activeVersionId,
           emailCampaignAutomationVersions.id
         ),
-        isNull(emailCampaignAutomations.archivedAt)
+        inArray(emailCampaigns.status, ["active", "paused"])
       )
     );
   const versionWithRuns = db

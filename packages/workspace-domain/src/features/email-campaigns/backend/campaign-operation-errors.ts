@@ -167,7 +167,7 @@ export const toOperationError = (
             "trigger-required":
               "This published email uses automation trigger values and can only be linked to an automated campaign.",
             "automated-customer-values":
-              "Automated campaigns support published emails with static text, discount values or matching trigger values (customer values are not supported on automations yet).",
+              "Automated campaigns support published emails with static text, matching trigger values, or discount values outside pass reminders. Customer values are not supported on automations yet.",
             "automated-trigger-with-discounts":
               "Automated campaigns cannot use a published email that combines trigger values with discount values.",
           }[reason],

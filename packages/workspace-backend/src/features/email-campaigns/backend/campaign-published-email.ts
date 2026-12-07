@@ -31,7 +31,10 @@ import {
   type RenderedEmailContent,
   renderEmailContent,
 } from "@deskohub/workspace-backend/features/emails/body/email-content";
-import { automationTriggerKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
+import {
+  automationTriggerKind,
+  isPassReminderTrigger,
+} from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
 import { AutomationFlowInvalid } from "@deskohub/workspace-domain/features/email-campaigns/automation/errors";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import type { CampaignDelivery } from "@deskohub/workspace-domain/features/email-campaigns/campaign-states";
@@ -140,6 +143,15 @@ export const validatePublishedEmailForAutomationTrigger = (
     return Effect.fail(
       new AutomationFlowInvalid({
         message: automatedEmailValuesMessages[valuesIssue],
+      })
+    );
+  }
+  // A pass reminder sends per pass, not per customer, so it issues no codes.
+  if (isPassReminderTrigger(trigger) && emailDocumentUsesDiscounts(document)) {
+    return Effect.fail(
+      new AutomationFlowInvalid({
+        message:
+          "Pass reminder automations cannot use emails with discount values. Choose another published email.",
       })
     );
   }

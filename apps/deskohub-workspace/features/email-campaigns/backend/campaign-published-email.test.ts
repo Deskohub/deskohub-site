@@ -111,4 +111,17 @@ describe("published emails on automated campaigns", () => {
       });
     }
   });
+
+  test("refuses discount values on pass reminder automations", () => {
+    for (const _tag of ["EntryPackExpiring", "UnlimitedEnding"] as const) {
+      const refusal = Effect.runSyncExit(
+        Effect.flip(
+          validatePublishedEmailForAutomationTrigger(discountDocument, { _tag })
+        )
+      );
+      expect(Exit.isSuccess(refusal) && refusal.value).toMatchObject({
+        _tag: "AutomationFlowInvalid",
+      });
+    }
+  });
 });
