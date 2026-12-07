@@ -30,7 +30,7 @@ export type QueueTransportLifetime =
   | { readonly kind: "bounded"; readonly maxRetryDuration: Duration.Duration }
   | { readonly kind: "provider-default" };
 
-export interface QueueContract {
+interface QueueDelivery {
   /** The Vercel queue topic this queue replaces. */
   readonly topic: string;
   /** Cloud Tasks queue ID. */
@@ -50,18 +50,28 @@ export interface QueueContract {
    * Cloud Tasks counts `maxRetryDuration` from the first attempt.
    */
   readonly absoluteExpiry?: Duration.Duration;
-  /**
-   * What must hold before any producer publishes this topic to Cloud
-   * Tasks. The queue may exist earlier; it stays without producers.
-   */
-  readonly activationGate?: string;
-  /**
-   * The workloads that publish this topic to Cloud Tasks; each gets
-   * `roles/cloudtasks.enqueuer` on this queue alone. Empty while the topic
-   * has an open activation gate or is still published from the website.
-   */
-  readonly producers: ReadonlyArray<WorkspaceWorkload>;
 }
+
+export type QueueContract = QueueDelivery &
+  (
+    | {
+        readonly activationGate?: undefined;
+        /**
+         * The workloads that publish this topic to Cloud Tasks; each gets
+         * `roles/cloudtasks.enqueuer` on this queue alone. Empty while the
+         * topic is still published from the website.
+         */
+        readonly producers: ReadonlyArray<WorkspaceWorkload>;
+      }
+    | {
+        /**
+         * What must hold before any producer publishes this topic to Cloud
+         * Tasks. The queue may exist earlier; it stays without producers.
+         */
+        readonly activationGate: string;
+        readonly producers: ReadonlyArray<never>;
+      }
+  );
 
 const bounded = (maxRetryDuration: Duration.Duration) =>
   ({ kind: "bounded", maxRetryDuration }) as const;
@@ -129,7 +139,9 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-reservation-hold-cleanup",
-    producers: [],
+    // The API enqueues a cleanup whenever checkout or a payment retry holds
+    // a reservation; the cleanup sweep and handler only release holds.
+    producers: ["api"],
     queueId: "workspace-reservation-hold-cleanup",
     handlerPath: "/api/queues/workspace/reservation-hold-cleanup",
     // Retries for one hour after the hold's expiry, as the existing
@@ -138,11 +150,10 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
     maxScheduleDelay: Duration.days(7),
     dispatchDeadline: Duration.seconds(300),
     deliveryKey: "order ID + exact hold expiry",
-    // The Vercel publisher clamps retention to min(delay + 1 h, 7 days)
-    // from enqueue. Cloud Tasks cannot, and today's handler does not check it.
+    // The publisher clamps retention to min(delay + 1 h, 7 days) from
+    // enqueue. Cloud Tasks cannot, so the payload carries that deadline and
+    // the handler acknowledges without cleanup after it.
     absoluteExpiry: Duration.days(7),
-    activationGate:
-      "The hold-cleanup payload carries its clamped deadline from enqueue and the handler acknowledges without cleanup after it (apps/deskohub-workspace/features/checkout/backend/holds/reservation-hold-cleanup-queue.service.ts).",
   },
   {
     topic: "workspace-cache-invalidation",

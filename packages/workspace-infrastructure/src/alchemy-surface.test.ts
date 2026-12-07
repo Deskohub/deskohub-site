@@ -208,6 +208,7 @@ describe("Alchemy beta.87 surface", () => {
       WorkspacePaidFulfillmentEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspacePaidFulfillmentEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspacePaidFulfillmentEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspaceReservationHoldCleanupEnqueuerApi: `serviceAccount:${apiRuntime}`,
     });
     for (const entry of Object.values(dormant)) {
       expect(entry.Props.kind).toBe("cloudtasks.queue");
@@ -230,14 +231,6 @@ describe("Alchemy beta.87 surface", () => {
     expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 3);
   });
 
-  test("leaves gated queues without producers", () => {
-    for (const contract of workspaceQueueContracts) {
-      if (contract.activationGate !== undefined) {
-        expect(contract.producers).toEqual([]);
-      }
-    }
-  });
-
   test("registers every foundation resource under a distinct logical ID", async () => {
     const enabled = await evaluate(
       declareWorkspaceFoundation({ ...sandboxConfig, schedulesEnabled: true })
@@ -248,7 +241,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.ArtifactRegistry.Repository": 1,
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants plus one enqueuer grant per queue producer.
-      "GCP.IAM.Member": 14,
+      "GCP.IAM.Member": 15,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -381,8 +374,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 3,
-      // Eleven foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 20,
+      // Fifteen foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 21,
     });
     for (const id of [
       "TasksWorkerInvoker",

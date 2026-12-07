@@ -11,7 +11,11 @@ import {
 } from "../config/stack-config.test-utils";
 import { queueProps } from "../resources/queue-declarations";
 import { scheduleJobProps } from "../resources/schedule-declarations";
-import { cloudTasksLimits, workspaceQueueContracts } from "./queue-contracts";
+import {
+  cloudTasksLimits,
+  type QueueContract,
+  workspaceQueueContracts,
+} from "./queue-contracts";
 import {
   workspaceScheduleContracts,
   workspaceScheduleTimeZone,
@@ -117,7 +121,24 @@ describe("queue contracts", () => {
       workspaceQueueContracts
         .filter((contract) => contract.activationGate !== undefined)
         .map((contract) => contract.topic)
-    ).toEqual(["workspace-reservation-hold-cleanup"]);
+    ).toEqual([]);
+  });
+
+  test("keep a queue with an open activation gate without producers", () => {
+    const gated = {
+      topic: "workspace-gated",
+      queueId: "workspace-gated",
+      handlerPath: "/api/queues/workspace/gated",
+      transportLifetime: { kind: "provider-default" },
+      maxScheduleDelay: Duration.zero,
+      dispatchDeadline: Duration.seconds(60),
+      deliveryKey: "message ID",
+      activationGate: "A gate that is still open.",
+    } as const;
+    // @ts-expect-error A gated queue cannot name producers.
+    const withProducers: QueueContract = { ...gated, producers: ["api"] };
+    const withoutProducers: QueueContract = { ...gated, producers: [] };
+    expect(withProducers.activationGate).toBe(withoutProducers.activationGate);
   });
 
   test("give each sandbox run's queues the run's disposable suffix", () => {
