@@ -471,6 +471,10 @@ const seedSourceSnapshot = (
   );
 };
 
+/** The administrator who issues manual invoices, never shown in the archive. */
+const invoiceIssuer = testEmailAddress("account-data-export-issuer");
+sensitiveValues.push(invoiceIssuer);
+
 /**
  * Inserts the invoice row with its document sealed under the active
  * accounting key, as issuance stores it, so the export can render its PDF.
@@ -547,7 +551,7 @@ const seedInvoice = async (
     lines: [{ description: "Synthetic desk rental", price: "1200.50" }],
     provenance: {
       source: "admin-ui",
-      actor: testEmailAddress("account-data-export-issuer"),
+      actor: invoiceIssuer,
     },
   });
   const document: InvoiceDocument = source
@@ -1077,7 +1081,11 @@ const ArchiveManifest = Schema.Struct({
   ),
 });
 
-/** The archive's sections as JSON, its manifest, entries, and all its text. */
+/**
+ * The archive's sections as JSON, its manifest and entries, and all its
+ * text: every entry's bytes as text, and what each PDF shows, since a PDF's
+ * body is compressed.
+ */
 const archiveFor = async (
   customer: SeededCustomer,
   limits: AccountDataExportLimits = roomyLimits
@@ -1094,7 +1102,14 @@ const archiveFor = async (
   const invoiceSection = section("invoices.json");
   const consents = section("consents.json");
   return {
-    text: Object.keys(files).map(text).join("\n"),
+    text: [
+      ...Object.keys(files).map(text),
+      ...(await Promise.all(
+        Object.entries(files)
+          .filter(([path]) => path.endsWith(".pdf"))
+          .map(async ([, bytes]) => (await extractPdfText(bytes)).text)
+      )),
+    ].join("\n"),
     entries: Object.keys(files),
     entry: (path: string) => files[path],
     manifest: Schema.decodeUnknownSync(Schema.fromJsonString(ArchiveManifest))(
@@ -1178,15 +1193,16 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       await seedWithdrawal(b, bReservation.id);
       const bConsentHash = await seedMarketingConsent(b.customerId);
       await saveLocalePreference(a, "cs-CZ");
-      await seedPasskey(a, {
-        name: "export-a laptop",
-        aaguid: namedAaguid,
-        createdAt: "2026-04-01T08:00:00Z",
-      });
+      // Seeded newest first, so the export's oldest-first order shows.
       await seedPasskey(a, {
         name: "export-a security key",
         aaguid: null,
         createdAt: "2026-04-02T08:00:00Z",
+      });
+      await seedPasskey(a, {
+        name: "export-a laptop",
+        aaguid: namedAaguid,
+        createdAt: "2026-04-01T08:00:00Z",
       });
       await seedPasskey(b, {
         name: "export-b phone",
@@ -1208,17 +1224,18 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         name: "Synthetic B Agent",
         uri: null,
       });
-      await seedAssistantConsent(a, {
-        clientId: sharedAssistant,
-        scopes: ["openid", "reservations:read", "offline_access"],
-        connectedAt: "2026-05-02T08:00:00Z",
-        updatedAt: "2026-05-03T08:00:00Z",
-      });
+      // Seeded newest first, so the export's oldest-first order shows.
       await seedAssistantConsent(a, {
         clientId: aAdministrationAssistant,
         scopes: ["reservations:read", administrationAgentScope],
         connectedAt: "2026-05-04T08:00:00Z",
         updatedAt: "2026-05-04T08:00:00Z",
+      });
+      await seedAssistantConsent(a, {
+        clientId: sharedAssistant,
+        scopes: ["openid", "reservations:read", "offline_access"],
+        connectedAt: "2026-05-02T08:00:00Z",
+        updatedAt: "2026-05-03T08:00:00Z",
       });
       await seedAssistantConsent(b, {
         clientId: sharedAssistant,
@@ -1836,6 +1853,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       expect(await failureFor(customer, roomyLimits)).toMatchObject({
         _tag: "AccountDataExportLoadError",
         code: "invoice-documents",
+        kind: "unreadable",
       });
     }
   );
@@ -1896,6 +1914,8 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       index: number
     ) => Promise<unknown>;
     readonly rows: (archive: Archive) => readonly unknown[];
+    /** Entries the archive holds one of for each counted row, if any. */
+    readonly pairedRows?: (archive: Archive) => readonly unknown[];
   };
 
   /** Payment attempts per reservation, created on first use. */
@@ -1957,6 +1977,8 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       limit: "invoices",
       add: (customer) => seedInvoice(customer.customerId),
       rows: (archive) => archive.invoices,
+      // Each invoice also brings its PDF, read under the same bound.
+      pairedRows: (archive) => archive.manifest.documents,
     },
     {
       // Each invoice also has an internal delivery, which the bound ignores.
@@ -2053,6 +2075,9 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
 
         const archive = await archiveFor(customer, limits);
         expect(read.rows(archive)).toHaveLength(limit);
+        expect(read.pairedRows?.(archive) ?? []).toHaveLength(
+          read.pairedRows ? limit : 0
+        );
 
         await read.add(customer, reservationFor, limit);
         expect(await failureFor(customer, limits)).toMatchObject({
