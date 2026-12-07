@@ -40,7 +40,8 @@ const termsAndConditionsSections: LegalSection[] = [
       "2.6 Mã PIN Ra vào là mã hiện hành cho phép đi vào mặt bằng của Bên Cung cấp.",
       "2.7 Đặt chỗ là đơn hàng cho một lượt vào coworking cụ thể, một khung giờ sử dụng phòng họp, một khoảng thời gian với số ngày và số chỗ trong văn phòng riêng, hoặc một khung giờ sử dụng Bàn nhóm với kích cỡ bàn đã chọn. Lượt vào coworking có thể được đặt riêng hoặc dùng một lượt vào từ gói lượt vào.",
       "2.8 Gói Trả trước là gói lượt vào hoặc gói thành viên không giới hạn. Gói lượt vào cho phép người sở hữu đứng tên sử dụng một số lượt vào coworking nhất định. Gói thành viên không giới hạn cho phép người sở hữu đứng tên ra vào trong mỗi kỳ 30 ngày theo lịch đã thanh toán, trong khung giờ và phạm vi của phương án đã chọn.",
-      "2.9 Gói lượt vào và gói thành viên không giới hạn có thời hạn hiệu lực giới hạn. Gói Trả trước chỉ dành cho người sở hữu đứng tên sử dụng cá nhân. Đặt chỗ có thể bao gồm những khách được phép tham gia trong phạm vi sức chứa đã xác nhận.",
+      "2.9 Gói lượt vào và gói thành viên không giới hạn có thời hạn hiệu lực giới hạn. Gói Trả trước chỉ dành cho người sở hữu đứng tên sử dụng cá nhân. Khách hàng là người mua đã đặt mua Gói Trả trước và là người có các quyền theo hợp đồng, bao gồm quyền rút khỏi hợp đồng và quyền được hoàn lại giá, nếu có. Khách hàng chỉ định người sở hữu khi đặt hàng; nếu không, chính Khách hàng là người sở hữu. Người sở hữu khác nhận Gói Trả trước bằng cách đăng nhập bằng địa chỉ email đã xác minh mà Khách hàng đã cung cấp. Cả Khách hàng lẫn người sở hữu đều không được chuyển nhượng Gói Trả trước cho người khác. Trước khi Gói Trả trước được sử dụng lần đầu, Bên Cung cấp có thể thay đổi người sở hữu. Đặt chỗ có thể bao gồm những khách được phép tham gia trong phạm vi sức chứa đã xác nhận.",
+      "2.10 Gói lượt vào có hiệu lực kể từ ngày mua theo giờ Praha: 2 tháng dương lịch đối với gói 5 lượt vào, 3 tháng dương lịch đối với gói 10 lượt vào. Lượt vào chỉ được dùng cho Đặt chỗ thuộc phương án của gói. Mỗi lần đến phải bắt đầu trong thời hạn hiệu lực và mỗi ngày chỉ được dùng một lượt vào. Các lượt vào chưa dùng khi hết thời hạn hiệu lực sẽ mất mà không được hoàn tiền, và những ngày chưa dùng của gói thành viên không giới hạn không được bù. Điều này không ảnh hưởng đến các quyền theo luật định của Khách hàng cũng như các mục 6.4 và 9.",
     ],
   },
   {
@@ -59,7 +60,7 @@ const termsAndConditionsSections: LegalSection[] = [
     heading: "4. Giao kết hợp đồng",
     body: [
       "4.1 Thông tin về Dịch vụ trên trang web là lời mời đặt hàng. Trước khi gửi đơn hàng, Khách hàng kiểm tra Dịch vụ đã chọn, thời gian, phạm vi, giá cuối cùng và thông tin liên hệ hoặc thông tin xuất hóa đơn, đồng thời chủ động chấp nhận Điều kiện Giao dịch Chung này và Nội quy.",
-      "4.2 Bằng việc nhấn nút “Đặt và thanh toán”, Khách hàng gửi một đơn hàng có tính ràng buộc kèm nghĩa vụ thanh toán giá cuối cùng đã nêu. Hợp đồng được giao kết khi Khách hàng nhận được xác nhận của Bên Cung cấp sau khi thanh toán thành công, hoặc, đối với đơn hàng có giá cuối cùng bằng không, khi nhận được xác nhận hoàn tất đơn hàng. Xác nhận bao gồm các thông tin Đặt chỗ đã thỏa thuận và một liên kết an toàn đến trạng thái và thông tin ra vào của Đặt chỗ.",
+      "4.2 Bằng việc nhấn nút “Đặt và thanh toán”, Khách hàng gửi một đơn hàng có tính ràng buộc kèm nghĩa vụ thanh toán giá cuối cùng đã nêu. Hợp đồng được giao kết khi Khách hàng nhận được xác nhận của Bên Cung cấp sau khi thanh toán thành công, hoặc, đối với đơn hàng có giá cuối cùng bằng không, khi nhận được xác nhận hoàn tất đơn hàng. Xác nhận bao gồm các thông tin đơn hàng đã thỏa thuận, một liên kết an toàn đến trạng thái của đơn hàng và, nếu có, thông tin ra vào.",
       "4.3 Trước khi hợp đồng được giao kết, đây chỉ là việc giữ chỗ tạm thời. Bên Cung cấp có thể từ chối đơn hàng, đặc biệt khi không còn chỗ, có lỗi rõ ràng về giá, có nghi ngờ gian lận hoặc các điều kiện của Đặt chỗ không được đáp ứng; trong trường hợp đó, Bên Cung cấp hoàn trả khoản thanh toán đã nhận mà không chậm trễ không cần thiết.",
       "4.4 Các yêu cầu về cà phê, chỗ làm việc cụ thể, màn hình, trang thiết bị hoặc các tiện ích bổ sung khác tùy thuộc vào tình trạng sẵn có và chỉ có tính ràng buộc khi được nêu trong xác nhận.",
       "4.5 Hợp đồng về mặt bằng cho sự kiện được thỏa thuận riêng được giao kết khi Khách hàng chấp nhận báo giá cụ thể của Bên Cung cấp.",
@@ -74,14 +75,14 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.4 Giảm giá chỉ được áp dụng khi được nêu trong phần tóm tắt đơn hàng. Nếu giá hoặc mức giảm giá áp dụng được thay đổi trước khi bắt đầu thanh toán, Bên Cung cấp sẽ hiển thị phần tóm tắt mới và yêu cầu Khách hàng xác nhận lại.",
       "5.5 Giá mặt bằng cho sự kiện được thỏa thuận riêng được xác định trong báo giá tùy theo tính chất của sự kiện.",
       "5.6 Giá Bàn nhóm tính một lần cho mỗi lượt đặt bàn, dựa trên số chỗ ngồi tại bàn. Không tính phí theo giờ. Giá chưa bao gồm cà phê.",
-      "5.7 Giá của Gói Trả trước phụ thuộc vào phương án đã chọn và được thanh toán toàn bộ khi đặt hàng. Đặt chỗ được thanh toán bằng một lượt vào từ gói lượt vào không cần thanh toán thêm cho chỗ ngồi hoặc cho các dịch vụ bổ sung đã bao gồm trong phương án của gói. Khách hàng thanh toán các dịch vụ bổ sung khác chọn kèm Đặt chỗ khi đặt hàng. Các phương án gói thành viên không giới hạn có chỗ ngồi giữ riêng đã bao gồm cà phê. Với gói thành viên không giới hạn cho Open Space, Khách hàng có thể mua thêm cà phê cho cả kỳ khi đặt hàng.",
+      "5.7 Giá của Gói Trả trước phụ thuộc vào phương án đã chọn, vào số lượt vào đối với gói lượt vào và vào các dịch vụ bổ sung đã chọn đối với gói thành viên không giới hạn. Giá được thanh toán toàn bộ khi đặt hàng. Đặt chỗ được thanh toán bằng một lượt vào từ gói lượt vào không cần thanh toán thêm cho chỗ ngồi hoặc cho các dịch vụ bổ sung đã bao gồm trong phương án của gói. Khách hàng thanh toán các dịch vụ bổ sung khác chọn kèm Đặt chỗ khi đặt hàng. Các phương án gói thành viên không giới hạn có chỗ ngồi giữ riêng đã bao gồm cà phê. Với gói thành viên không giới hạn cho Open Space, Khách hàng có thể mua thêm cà phê cho cả kỳ khi đặt hàng.",
     ],
   },
   {
     heading: "6. Tình trạng còn chỗ và thay đổi Đặt chỗ",
     body: [
       "6.1 Tình trạng còn chỗ chỉ được xác nhận cho thời gian, phạm vi, sức chứa và sản phẩm nêu trong xác nhận. Việc thay đổi ngày, giờ, thời lượng, số ngày, số chỗ hoặc sản phẩm cần một Đặt chỗ mới hoặc xác nhận rõ ràng của Bên Cung cấp.",
-      "6.2 Không được chuyển nhượng hoặc bán lại Đặt chỗ nếu không có sự đồng ý trước của Bên Cung cấp.",
+      "6.2 Không được chuyển nhượng hoặc bán lại Đặt chỗ hoặc Gói Trả trước nếu không có sự đồng ý trước của Bên Cung cấp. Mục 2.9 cũng áp dụng đối với Gói Trả trước.",
       "6.3 Bên Cung cấp có thể thay đổi danh mục, giá và nội dung Dịch vụ cho các đơn hàng trong tương lai. Thay đổi đó không ảnh hưởng đến hợp đồng đã được giao kết.",
       "6.4 Nếu Bên Cung cấp không thể cung cấp Dịch vụ đã xác nhận, tùy theo hoàn cảnh, Bên Cung cấp sẽ đề xuất cho Khách hàng một thời gian hoặc mặt bằng thay thế tương đương, một mức giảm giá hợp lý, hoặc hoàn trả giá cho phần Dịch vụ không được cung cấp. Điều này không ảnh hưởng đến các quyền khác theo luật định của Khách hàng.",
     ],
@@ -89,8 +90,8 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "7. Ra vào và sử dụng dịch vụ",
     body: [
-      "7.1 Email xác nhận chứa một liên kết an toàn đến trang ra vào của Đặt chỗ. Khi Bên Cung cấp cấp mã PIN cho Đặt chỗ đã xác nhận, trang này hiển thị mã hiện hành và thời gian hiệu lực của mã. Người sở hữu gói thành viên không giới hạn có thể xem mã PIN hiện hành trong tài khoản của mình trong kỳ đã thanh toán. Mã PIN ra vào của gói thành viên thay đổi mỗi ngày. Chỗ ngồi chung (Open Space) và chỗ ngồi giữ riêng (Reserved Desk) đều có thể sử dụng 24/7. Thời gian hiển thị trên trang ra vào của Bàn nhóm được quy định tại mục 7.5.",
-      "7.2 Bên Cung cấp có thể thay đổi mã PIN ra vào. Khách hàng sử dụng mã hiện hành hiển thị trên trang ra vào của Đặt chỗ hoặc trong tài khoản của mình, tùy theo Dịch vụ đã đặt. Khách hàng chỉ được vào và sử dụng Mặt bằng trong thời gian và phạm vi của Đặt chỗ đã xác nhận hoặc Gói Trả trước đã thanh toán.",
+      "7.1 Email xác nhận chứa một liên kết an toàn đến trang ra vào của Đặt chỗ. Khi Bên Cung cấp cấp mã PIN cho Đặt chỗ đã xác nhận, trang này hiển thị mã hiện hành và thời gian hiệu lực của mã. Trong kỳ đã thanh toán, người sở hữu gói thành viên không giới hạn có thể xem mã PIN hiện hành trên trang ra vào của gói thành viên, được mở từ tài khoản của mình. Mã PIN ra vào của gói thành viên thay đổi mỗi ngày. Chỗ ngồi chung (Open Space) và chỗ ngồi giữ riêng (Reserved Desk) đều có thể sử dụng 24/7. Thời gian hiển thị trên trang ra vào của Bàn nhóm được quy định tại mục 7.5.",
+      "7.2 Bên Cung cấp có thể thay đổi mã PIN ra vào. Khách hàng sử dụng mã hiện hành hiển thị trên trang ra vào của Đặt chỗ hoặc trong tài khoản của mình, tùy theo Dịch vụ đã đặt. Khách hàng chỉ được vào và sử dụng Mặt bằng trong thời gian và phạm vi của Đặt chỗ đã xác nhận hoặc gói thành viên không giới hạn đã thanh toán.",
       "7.3 Người sở hữu Gói Trả trước không được tiết lộ mã PIN cá nhân của mình cho bất kỳ ai. Khách hàng chỉ được cho những người có quyền tham gia Đặt chỗ biết mã PIN của Đặt chỗ đó và chịu trách nhiệm về việc những khách này sử dụng mã. Khách hàng thông báo ngay cho Bên Cung cấp khi nghi ngờ mã bị lạm dụng.",
       "7.4 Khách hàng và khách của Khách hàng có nghĩa vụ tuân thủ sức chứa, mục đích của Đặt chỗ, thời gian đã xác nhận và Nội quy. Khách hàng bảo đảm rằng khách của mình rời khỏi Mặt bằng chậm nhất khi Đặt chỗ kết thúc.",
       "7.5 Khi đặt Bàn nhóm, Khách hàng và khách đi cùng dùng chung một Mã PIN Ra vào. Trang truy cập hiển thị chính xác thời điểm bắt đầu và kết thúc đặt chỗ. Hệ thống khóa có thể làm tròn thời điểm bắt đầu hiệu lực của mã PIN xuống giờ tròn và thời điểm hết hiệu lực lên giờ tròn. Thời gian sử dụng đã xác nhận không thay đổi.",
@@ -142,7 +143,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "9.4 Sau khi rút khỏi hợp đồng hợp lệ, Bên Cung cấp hoàn trả số tiền đã nhận mà không chậm trễ không cần thiết, chậm nhất trong vòng 14 ngày, bằng cùng phương thức đã nhận, trừ khi các bên có thỏa thuận khác mà Người tiêu dùng không phải chịu thêm chi phí.",
       "9.5 Mẫu thông báo: “Tôi xin thông báo rằng tôi rút khỏi hợp đồng đối với Dịch vụ sau: [mô tả và mã đơn hàng], được đặt ngày [ngày]. Họ và tên của Người tiêu dùng: [điền vào]. Địa chỉ của Người tiêu dùng: [điền vào]. Ngày: [điền vào]. Chữ ký chỉ khi gửi bằng văn bản giấy.” Việc sử dụng mẫu này không bắt buộc.",
       "9.6 Các quyền theo điều này chỉ thuộc về Người tiêu dùng và áp dụng song song với các điều kiện hủy có lợi hơn (nếu có) được nêu trong phần tóm tắt đơn hàng hoặc báo giá riêng.",
-      "9.7 Nếu Người tiêu dùng đã yêu cầu rõ ràng bắt đầu thực hiện trước khi hết thời hạn rút khỏi hợp đồng rồi rút khỏi hợp đồng một cách hợp lệ, Người tiêu dùng chỉ thanh toán phần giá tương ứng khi đáp ứng các điều kiện luật định. Đối với gói lượt vào, Bên Cung cấp hoàn lại giá thực trả nhân với số lượt chưa dùng rồi chia cho tổng số lượt trong gói. Các lần đến trước đó và lượt đã đặt cho ngày rút khỏi hợp đồng được tính là đã dùng. Các Đặt chỗ cho những ngày sau đó sẽ bị hủy và những lượt này được tính là chưa dùng. Đối với gói thành viên không giới hạn, Bên Cung cấp hoàn lại giá thực trả cho kỳ đó nhân với số ngày theo lịch chưa dùng tính theo giờ Praha rồi chia cho 30. Nếu việc cung cấp dịch vụ đã bắt đầu, Người tiêu dùng vẫn được ra vào đến hết ngày rút khỏi hợp đồng. Ngày này được tính là đã dùng. Trong cả hai trường hợp, số tiền hoàn lại được làm tròn xuống đến đơn vị korun Séc.",
+      "9.7 Nếu Người tiêu dùng đã yêu cầu rõ ràng bắt đầu thực hiện trước khi hết thời hạn rút khỏi hợp đồng rồi rút khỏi hợp đồng một cách hợp lệ, Người tiêu dùng chỉ thanh toán phần giá tương ứng khi đáp ứng các điều kiện luật định. Nếu không có yêu cầu như vậy, hoặc nếu Người tiêu dùng rút khỏi hợp đồng trước khi bắt đầu thực hiện, Bên Cung cấp hoàn lại toàn bộ số tiền đã thanh toán. Đối với gói lượt vào, Bên Cung cấp hoàn lại giá thực trả nhân với số lượt chưa dùng rồi chia cho tổng số lượt trong gói. Các lần đến trước đó và lượt đã đặt cho ngày rút khỏi hợp đồng được tính là đã dùng. Các Đặt chỗ cho những ngày sau đó sẽ bị hủy và những lượt này được tính là chưa dùng. Đối với gói thành viên không giới hạn, Bên Cung cấp hoàn lại giá thực trả cho kỳ đó nhân với số ngày theo lịch chưa dùng tính theo giờ Praha rồi chia cho 30. Nếu việc cung cấp dịch vụ đã bắt đầu, Người tiêu dùng vẫn được ra vào đến hết ngày rút khỏi hợp đồng. Ngày này được tính là đã dùng. Trong cả hai trường hợp, số tiền hoàn lại được làm tròn xuống đến đơn vị korun Séc.",
       "9.8 Khi áp dụng quyền rút khỏi hợp đồng, một lượt đặt Bàn nhóm được tính là một đơn vị duy nhất. Trong thời hạn 14 ngày quy định tại mục 9.1, Người tiêu dùng chỉ có thể rút khỏi hợp đồng đối với toàn bộ lượt đặt chỗ trước thời điểm bắt đầu đã xác nhận. Trong trường hợp đó, Bên Cung cấp hoàn lại toàn bộ số tiền đã thanh toán. Kể từ thời điểm bắt đầu đã xác nhận, Người tiêu dùng không còn có thể rút khỏi hợp đồng đối với lượt đặt chỗ, kể cả phần thời gian còn lại.",
     ],
   },
@@ -254,7 +255,7 @@ const operatingRulesSections: LegalSection[] = [
       "d) thực hiện các hoạt động trái với quy định pháp luật,",
       "e) làm hư hỏng đồ đạc hoặc thiết bị của mặt bằng,",
       "f) quấy rầy những người dùng khác bằng hành vi không phù hợp hoặc hung hăng,",
-      "g) vượt quá sức chứa đã xác nhận, nhượng lại hoặc bán lại đặt chỗ cho người không có quyền,",
+      "g) vượt quá sức chứa đã xác nhận, nhượng lại hoặc bán lại đặt chỗ hoặc Gói Trả trước cho người không có quyền,",
       "h) sử dụng địa chỉ của mặt bằng làm trụ sở, địa điểm kinh doanh, cơ sở kinh doanh hoặc địa chỉ nhận thư khi không có thỏa thuận bằng văn bản.",
     ],
   },
@@ -267,10 +268,11 @@ const operatingRulesSections: LegalSection[] = [
       "4.4 Nếu không có sự đồng ý của Bên Vận hành, Người dùng không được di chuyển trang thiết bị, thực hiện sửa đổi, lắp đặt thiết bị hoặc can thiệp vào hệ thống kỹ thuật.",
       "4.5 Người dùng sử dụng thiết bị nghe nhìn, thiết bị hội nghị và các thiết bị khác theo hướng dẫn và thông báo về sự cố mà không chậm trễ không cần thiết. Sau khi đặt chỗ kết thúc, Người dùng tắt thiết bị một cách an toàn nếu tính chất của thiết bị đòi hỏi.",
       <>
-        4.6 Người dùng có thể để đồ đạc qua đêm tại chỗ ngồi giữ riêng (Reserved
-        Desk) được chỉ định cho mình, trong thời gian quyền ra vào đã thanh toán
-        của mình còn hiệu lực. Người dùng phải mang đồ đạc đi chậm nhất khi
-        quyền ra vào đã thanh toán kết thúc. Người dùng có thể thỏa thuận với
+        4.6 Người dùng có quyền ra vào đã thanh toán đối với chỗ ngồi giữ riêng
+        (Reserved Desk) chỉ được để đồ đạc qua đêm tại chỗ ngồi được chỉ định
+        cho mình nếu chính chỗ ngồi đó cũng đã được thanh toán cho ngày hôm sau.
+        Nếu không, Người dùng phải mang đồ đạc đi chậm nhất khi quyền ra vào đã
+        thanh toán kết thúc. Người dùng có thể thỏa thuận với
         Bên Vận hành về việc nhận lại đồ đạc để lại tại mặt bằng qua địa chỉ{" "}
         <a
           className="text-burned-orange underline underline-offset-4"
@@ -299,7 +301,7 @@ const operatingRulesSections: LegalSection[] = [
       "6.2 Người dùng không được chặn lối thoát hiểm hoặc gây nguy hiểm cho hoạt động an toàn của mặt bằng bằng bất kỳ cách nào khác.",
       "6.3 Người dùng có nghĩa vụ thông báo cho Bên Vận hành mà không chậm trễ không cần thiết khi phát sinh tình huống nguy hiểm hoặc sự cố.",
       "6.4 Người dùng không được tiết lộ mã PIN cá nhân của Gói Trả trước cho người khác. Khách hàng chỉ được cho những người có quyền tham gia Đặt chỗ biết mã PIN của Đặt chỗ đó. Người dùng cẩn thận để người không có quyền không biết được hoặc nhìn trộm được mã.",
-      "6.5 Người dùng sử dụng mã PIN ra vào hiện hành. Người dùng chỉ được vào và ở lại mặt bằng trong thời gian và phạm vi của Đặt chỗ đã xác nhận hoặc Gói Trả trước đã thanh toán. Gói thành viên cho chỗ ngồi chung (Open Space) và cho chỗ ngồi giữ riêng (Reserved Desk) cho phép ra vào 24/7 trong kỳ đã thanh toán.",
+      "6.5 Người dùng sử dụng mã PIN ra vào hiện hành. Người dùng chỉ được vào và ở lại mặt bằng trong thời gian và phạm vi của Đặt chỗ đã xác nhận hoặc gói thành viên không giới hạn đã thanh toán. Gói thành viên cho chỗ ngồi chung (Open Space) và cho chỗ ngồi giữ riêng (Reserved Desk) cho phép ra vào 24/7 trong kỳ đã thanh toán.",
       "6.6 Không được để cửa hoặc các lối vào được bảo vệ khác ở trạng thái mở. Người dùng thông báo ngay cho Bên Vận hành khi nghi ngờ mã bị lạm dụng hoặc có người không có quyền đi vào.",
       "6.7 Khách hàng bảo đảm khách của mình đến và rời đi an toàn, và không được cho phép họ ra vào ngoài thời gian đã xác nhận hoặc vào khu vực khác ngoài mặt bằng được sử dụng hợp pháp.",
       "6.8 Bên Vận hành hoặc người được Bên Vận hành ủy quyền có thể vào không gian đã đặt nếu cần thiết do sự cố bất thường, vì lý do an toàn, để ngăn ngừa thiệt hại hoặc để bảo trì cần thiết; nếu hoàn cảnh cho phép, Bên Vận hành thông báo trước cho Khách hàng.",
