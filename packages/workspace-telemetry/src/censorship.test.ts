@@ -25,7 +25,10 @@ const node = Bun.which("node");
 describe.skipIf(node === null)("under Node", () => {
   test("keeps the censored frames of the engine's own stack accessor", async () => {
     const child = Bun.spawn(
-      [node ?? "node", join(import.meta.dir, "censorship.node-fixture.mjs")],
+      [
+        node ?? "node",
+        join(import.meta.dir, "fixtures", "censorship.node-fixture.mjs"),
+      ],
       { stdout: "pipe", stderr: "pipe" }
     );
     const [exitCode, output, errors] = await Promise.all([

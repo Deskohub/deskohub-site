@@ -533,13 +533,15 @@ const nativeStackGetter = Object.getOwnPropertyDescriptor(
 )?.get;
 
 // An error's own stack trace: a data property or the engine's own accessor,
-// never an accessor that other code defined.
+// never an accessor that other code defined. The engine's getter formats the
+// trace through `Error.prepareStackTrace`, which can throw.
 const findOwnStack = (value: Error): unknown => {
   const property = Object.getOwnPropertyDescriptor(value, "stack");
   if (property === undefined) return undefined;
   if ("value" in property) return property.value;
-  return property.get !== undefined && property.get === nativeStackGetter
-    ? property.get.call(value)
+  const getter = property.get;
+  return getter !== undefined && getter === nativeStackGetter
+    ? Result.getOrUndefined(Result.try(() => getter.call(value)))
     : undefined;
 };
 

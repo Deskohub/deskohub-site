@@ -63,14 +63,16 @@ const recordUnhandledRejection: NodeJS.UnhandledRejectionListener = (
 };
 
 beforeEach(() => {
-  fault = "none";
-  reportLater = undefined;
   logs = [];
   unhandledRejections = [];
   process.on("unhandledRejection", recordUnhandledRejection);
 });
 
+// The SDK mock stays in place for later files in the same process, so it
+// passes through once each test ends.
 afterEach(() => {
+  fault = "none";
+  reportLater = undefined;
   process.off("unhandledRejection", recordUnhandledRejection);
 });
 

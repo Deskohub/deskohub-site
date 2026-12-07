@@ -14,7 +14,7 @@ registerHooks({
     ),
 });
 
-const { censorLogValue } = await import("./censorship.ts");
+const { censorLogValue } = await import("../censorship.ts");
 
 const nativeError = new Error("private-message");
 
