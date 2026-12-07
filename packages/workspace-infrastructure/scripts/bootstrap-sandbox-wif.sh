@@ -295,13 +295,11 @@ for account in workspace-deployer "${runtime_accounts[@]}" "${invoker_accounts[@
     --display-name "Workspace ${account#workspace-}"
 done
 
-echo "== Runtime accounts may enqueue Cloud Tasks as the tasks invoker"
+echo "== Runtime accounts may enqueue Cloud Tasks"
+# The stack grants each queue publisher actAs on the tasks invoker.
 for account in "${runtime_accounts[@]}"; do
   run gcloud projects add-iam-policy-binding "$project_id" --condition=None --quiet \
     --member "serviceAccount:$(sa_email "$account")" --role roles/cloudtasks.enqueuer --format=none
-  run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-tasks-invoker)" \
-    --project "$project_id" --member "serviceAccount:$(sa_email "$account")" \
-    --role roles/iam.serviceAccountUser --format=none
 done
 
 echo "== Retired runtime trace-writer grants"
@@ -448,6 +446,16 @@ if [[ "$grant_deploy_roles" == true ]]; then
       --member "serviceAccount:${deployer}" \
       --role "projects/${project_id}/roles/workspaceSecretIamManager" --format=none
   done
+
+  # The stack grants each queue publisher actAs on the tasks invoker, which
+  # needs setIamPolicy on that account, not on the project.
+  exists gcloud iam roles describe workspaceServiceAccountIamManager --project "$project_id" ||
+    run gcloud iam roles create workspaceServiceAccountIamManager --project "$project_id" \
+    --title "Workspace service account IAM manager" \
+    --permissions iam.serviceAccounts.get,iam.serviceAccounts.getIamPolicy,iam.serviceAccounts.setIamPolicy
+  run gcloud iam service-accounts add-iam-policy-binding "$(sa_email workspace-tasks-invoker)" \
+    --project "$project_id" --member "serviceAccount:${deployer}" \
+    --role "projects/${project_id}/roles/workspaceServiceAccountIamManager" --format=none
 
   echo "== Deployer may attach only the Workspace runtime and invoker accounts"
   for account in "${runtime_accounts[@]}" "${invoker_accounts[@]}"; do

@@ -1,7 +1,7 @@
 import type { QueueProps } from "@alchemy.run/gcp/CloudTasks";
 import * as Duration from "effect/Duration";
-import type {
-  WorkspaceStackConfig,
+import {
+  type WorkspaceStackConfig,
   WorkspaceWorkload,
 } from "../config/stack-config";
 import {
@@ -48,6 +48,15 @@ export const publishesQueueMessages = (
 ) =>
   workspaceQueueContracts.some((contract) =>
     queueProducers(config, contract).includes(workload)
+  );
+
+/**
+ * The workloads that enqueue onto any queue in this stack. Each must act as
+ * the tasks invoker, because its tasks carry that account's OIDC identity.
+ */
+export const queuePublishers = (config: WorkspaceStackConfig) =>
+  WorkspaceWorkload.literals.filter((workload) =>
+    publishesQueueMessages(config, workload)
   );
 
 /** The retry settings every queue shares, whatever its lifetime. */
