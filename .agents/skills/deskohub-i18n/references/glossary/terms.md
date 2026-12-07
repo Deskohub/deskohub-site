@@ -47,6 +47,8 @@ Columns:
 | P33 | C | Deskohub | Deskohub | `cust:marketingPreferencesFormRowDescription` | Brand. Czech inflects it (Deskohubu, Deskohubem). |
 | P34 | C | Neomezené členství | Unlimited membership | `cust:passUnlimited`, `mobile:passes_unlimited` | One purchase covers 30 calendar days. Put the duration in the price cadence or access details. Eligible holders can buy an extension separately. |
 | P35 | C | Členství | Membership | `cust:passMembership`, `mobile:passes_membership` | Short label when comparing daily bookings, entry packs and memberships. |
+| P36 | C | Balíček vstupů | Entry pack | `cust:passEntryPack`, `mobile:passes_entry_pack` | Prepaid pack of 5 or 10 coworking entries. Each counted entry is a "vstup" (entry), used by booking a cowork day. |
+| P37 | C | držitel | holder | `cust:entryPackCheckoutHolder` | The person who uses an Entry pack or Unlimited membership. May differ from the buyer. |
 
 ## R: Reservation
 
@@ -306,3 +308,5 @@ Columns:
 | L28 | L | Souhlas s marketingovou komunikací | Marketing Communications Consent | legal | Document title. |
 | L29 | L | odvolání souhlasu | withdrawal of consent | legal | Consent §4 heading. |
 | L30 | L | Zásady používání cookies | Cookie Policy | `cust:footerCookiePolicyLink` | Document title. |
+| L31 | L | Balíček | Pass | legal | GTC defined term covering Entry packs and Unlimited memberships (§2.8). Capitalised. Not the defined term Tarif (L10). |
+| L32 | L | varianta | tier | legal | A pass's tier (Open Space, Reserved Desk, Reserved Desk with workstation). Keep it apart from the defined term Tarif (L10). |

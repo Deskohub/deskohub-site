@@ -61,6 +61,8 @@ Columns: concept ID(s) | Czech | English | Vietnamese | Notes and forbidden alte
 | P31, P32, P33 | Deskohub Workspace, Workspace, Deskohub | same | **Deskohub Workspace**, **Workspace**, **Deskohub** | Unchanged. `accountReferralsDiscountInfo` "ve Workspace" → *tại Workspace*. |
 | P34 | Neomezené členství | Unlimited membership | **Gói thành viên không giới hạn** | Use the name alone in titles. Put the 30-day period in the price cadence or validity and access details. |
 | P35 | Členství | Membership | **Gói thành viên** | Short label in purchase comparisons. |
+| P36 | Balíček vstupů | Entry pack | **Gói lượt vào** | A counted entry is *lượt vào*. |
+| P37 | držitel | holder | **người sở hữu**; named holder: *người sở hữu đứng tên* | |
 
 ### R: reservation and time
 
@@ -217,6 +219,8 @@ Defined terms are capitalised on the first letter of each word that the defined 
 | L23 | Správce osobních údajů | Controller | **Bên Kiểm soát dữ liệu cá nhân** | The term Vietnamese data-protection law uses for the GDPR controller. |
 | L25, L26, L27 | právní základ; doba uchování; předávání mimo EU | legal basis; retention period; transfers outside the EU | **cơ sở pháp lý**; **thời hạn lưu trữ**; **chuyển dữ liệu ra ngoài EU** | *EU* stays (*Liên minh châu Âu (EU)* once in legal). |
 | L28, L29 | Souhlas s marketingovou komunikací; odvolání souhlasu | Marketing Communications Consent; withdrawal of consent | **Đồng ý nhận thông tin tiếp thị**; **rút lại sự đồng ý** | |
+| L31 | Balíček | Pass | **Gói Trả trước** | Defined term in §2.8. Plain *Gói* is already the defined term for Tarif (L10). |
+| L32 | varianta | tier | **phương án** | |
 
 ## Grammar and typography
 
