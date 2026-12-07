@@ -4,17 +4,27 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { AccountAuthExportRecords } from "@deskohub/workspace-backend/features/account/backend/auth/account-auth-export-records";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Data, Effect, Layer } from "effect";
+import type { Invoice } from "@/features/accounting/backend/invoice.repository";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
+import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
+import {
+  correctiveDocumentNumberSchema,
+  makeCorrectiveDocument,
+} from "@/features/accounting/corrective-document";
 import { invoiceNumberSchema } from "@/features/accounting/invoice";
+import { makeCoworkInvoiceDocument } from "@/features/accounting/invoice.test-utils";
+import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { DiscountApplicationRepository } from "@/features/checkout/backend/repositories/discount-application.repository";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "@/features/checkout/backend/repositories/payment-attempt.repository";
 import { discountIdSchema } from "@/features/discounts/contracts";
+import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "@/features/reservation/backend/customer-booked-reservations";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -90,6 +100,24 @@ type OwnerAnswers = {
     typeof WithdrawalRepository,
     "listRecordsForAccount"
   >;
+  readonly passkeys: ReadOf<typeof AccountAuthExportRecords, "passkeys">;
+  readonly connectedAssistants: ReadOf<
+    typeof AccountAuthExportRecords,
+    "connectedAssistants"
+  >;
+  readonly analyticsConsentDecisions: ReadOf<
+    typeof AnalyticsConsentLedger,
+    "listForAccount"
+  >;
+  /** The decrypted invoices the export renders as PDFs. */
+  readonly invoiceDocuments: ReadOf<
+    typeof InvoiceRepository,
+    "listBoundedForCustomer"
+  >;
+  readonly correctiveDocument: ReadOf<
+    typeof InvoiceCancellationRepository,
+    "loadCorrectiveDocument"
+  >;
 };
 
 /** Requested by the route tests to fail an owner read with a synthetic cause. */
@@ -148,10 +176,53 @@ export const deskDotyposReservationId = DotyposReservationIdSchema.make(
 const at = (instant: string) => Temporal.Instant.from(instant);
 const czk = (value: number) => ({ value, exponent: 2, currency: "CZK" });
 
+const exportCorrectiveDocumentNumber =
+  correctiveDocumentNumberSchema.make("WS-OD-2026-000007");
+
+/** The customer's one invoice, cancelled by a credit note. */
+export const exportInvoice: Invoice = (() => {
+  const document = makeCoworkInvoiceDocument("cs-CZ");
+  return {
+    id: invoiceIdSchema.make("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb25"),
+    workspaceReservationId: null,
+    paymentAttemptId: null,
+    dotyposCustomerId: exportCustomerId,
+    invoiceNumber: document.invoiceNumber,
+    issuedAt: at("2026-08-01T08:07:00Z"),
+    document,
+    cancellation: {
+      cancelledAt: at("2026-08-25T09:00:00Z"),
+      cause: "invoice_cancellation",
+      correctiveDocumentNumber: exportCorrectiveDocumentNumber,
+    },
+    archivedAt: null,
+    replacesInvoiceId: null,
+    replacedByInvoiceId: null,
+  };
+})();
+
+/** The credit note that cancelled `exportInvoice`. */
+export const exportCorrectiveDocument = makeCorrectiveDocument({
+  invoice: exportInvoice,
+  cause: "invoice_cancellation",
+  actor: {
+    source: "admin-ui",
+    administrator: {
+      accountId: customerAccountIdSchema.make(
+        "5b6f31d0-2c1a-4f0e-9a3d-6c7b8e2f1a02"
+      ),
+      email: testEmailAddress("administrator"),
+    },
+  },
+  documentNumber: exportCorrectiveDocumentNumber,
+  issuedAt: at("2026-08-25T09:00:00Z"),
+});
+
 const exportSession: CustomerAccountSession = {
   accountId: exportAccountId,
   email: testEmailAddress("account-data-export"),
   deletionRequested: false,
+  localePreference: "cs-CZ",
   ...testSessionProfile,
 };
 
@@ -287,6 +358,35 @@ export const syntheticExportSources = (): AccountDataExportSources => ({
       issuedAt: at("2026-08-10T06:30:00Z"),
     },
   ]),
+  passkeys: Effect.succeed([
+    {
+      name: "Synthetic laptop key",
+      provider: "iCloud Keychain",
+      createdAt: "2026-07-01T08:00:00.000Z",
+    },
+  ]),
+  connectedAssistants: Effect.succeed([
+    {
+      clientId: "https://assistant.example/client.json",
+      name: "Synthetic Assistant",
+      host: "assistant.example",
+      scopes: ["reservations:read"],
+      administration: false,
+      connectedAt: "2026-07-02T08:00:00.000Z",
+      updatedAt: "2026-07-02T08:00:00.000Z",
+    },
+  ]),
+  analyticsConsentDecisions: Effect.succeed([
+    {
+      decision: "grant",
+      documentHash: "synthetic-privacy-notice",
+      locale: "cs-CZ",
+      decidedAt: at("2026-07-03T08:00:00Z"),
+      source: "banner",
+    },
+  ]),
+  invoiceDocuments: Effect.succeed([exportInvoice]),
+  correctiveDocument: Effect.succeed(exportCorrectiveDocument),
   withdrawals: Effect.succeed([
     {
       contractKind: "reservation",
@@ -469,6 +569,29 @@ export const fakeAccountDataExportSources = (
     }),
     Layer.mock(InvoiceRepository, {
       listMetadataForCustomer: read("invoices", () => sources().invoices),
+      listBoundedForCustomer: read(
+        "invoiceDocuments",
+        () => sources().invoiceDocuments
+      ),
+    }),
+    Layer.mock(InvoiceCancellationRepository, {
+      loadCorrectiveDocument: read(
+        "correctiveDocument",
+        () => sources().correctiveDocument
+      ),
+    }),
+    Layer.mock(AccountAuthExportRecords, {
+      passkeys: read("passkeys", () => sources().passkeys),
+      connectedAssistants: read(
+        "connectedAssistants",
+        () => sources().connectedAssistants
+      ),
+    }),
+    Layer.mock(AnalyticsConsentLedger, {
+      listForAccount: read(
+        "analyticsConsentDecisions",
+        () => sources().analyticsConsentDecisions
+      ),
     }),
     Layer.mock(InvoiceEmailDeliveryRepository, {
       listForCustomer: read(

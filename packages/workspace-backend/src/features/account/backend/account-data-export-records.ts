@@ -1,9 +1,9 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import type { CustomerProfile } from "@deskohub/workspace-customer-api";
 import {
   type AccountDataExportSectionPath,
   accountDataExportDocumentKinds,
 } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
-import type { CustomerProfile } from "@deskohub/workspace-customer-api";
 import {
   CustomerAccountAccessError,
   type CustomerAccountId,

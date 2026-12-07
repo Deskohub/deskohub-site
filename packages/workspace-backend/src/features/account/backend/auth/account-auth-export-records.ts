@@ -52,30 +52,32 @@ const toIsoInstant = (value: Date | null) => value?.toISOString() ?? null;
  * The account's passkeys, oldest first; more than `limit` fails with
  * `ReadLimitExceededError`.
  */
-const listPasskeys = Effect.fn("AccountAuthExportRecords.passkeys")(function* (input: {
-  readonly accountId: CustomerAccountId;
-  readonly limit: number;
-}) {
-  const { db } = yield* WorkspaceDatabase;
-  const rows = yield* db
-    .select({
-      name: authPasskey.name,
-      aaguid: authPasskey.aaguid,
-      createdAt: authPasskey.createdAt,
-    })
-    .from(authPasskey)
-    .where(eq(authPasskey.userId, input.accountId))
-    .orderBy(asc(authPasskey.createdAt), asc(authPasskey.id))
-    .limit(readLimitSentinel(input.limit));
-  const within = yield* requireWithinReadLimit(rows, input.limit);
-  return within.map(
-    (row): AccountExportPasskey => ({
-      name: row.name,
-      provider: getAuthenticatorName(row.aaguid ?? undefined) ?? null,
-      createdAt: toIsoInstant(row.createdAt),
-    })
-  );
-});
+const listPasskeys = Effect.fn("AccountAuthExportRecords.passkeys")(
+  function* (input: {
+    readonly accountId: CustomerAccountId;
+    readonly limit: number;
+  }) {
+    const { db } = yield* WorkspaceDatabase;
+    const rows = yield* db
+      .select({
+        name: authPasskey.name,
+        aaguid: authPasskey.aaguid,
+        createdAt: authPasskey.createdAt,
+      })
+      .from(authPasskey)
+      .where(eq(authPasskey.userId, input.accountId))
+      .orderBy(asc(authPasskey.createdAt), asc(authPasskey.id))
+      .limit(readLimitSentinel(input.limit));
+    const within = yield* requireWithinReadLimit(rows, input.limit);
+    return within.map(
+      (row): AccountExportPasskey => ({
+        name: row.name,
+        provider: getAuthenticatorName(row.aaguid ?? undefined) ?? null,
+        createdAt: toIsoInstant(row.createdAt),
+      })
+    );
+  }
+);
 
 /**
  * The AI assistants the account connected, administration connections

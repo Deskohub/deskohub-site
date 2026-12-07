@@ -17,6 +17,8 @@ const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 
 const sections = {
   "identity.json": { accountId: "synthetic-account" },
+  "passkeys.json": [],
+  "connected-assistants.json": [],
   "dotypos-profile.json": null,
   "reservation-history.json": [],
   "workspace-reservations.json": [],
@@ -26,6 +28,10 @@ const sections = {
   "consents.json": { marketingConsent: null, legalEvidenceEvents: [] },
   "access-grants.json": { accessGrants: [] },
   "withdrawals.json": [],
+};
+const invoicePdf = {
+  path: "invoices/WS-FV-2099-000001.pdf",
+  content: new TextEncoder().encode("%PDF-synthetic"),
 };
 
 let answer: Effect.Effect<unknown, { readonly _tag: string }> = Effect.fail(
@@ -73,6 +79,7 @@ test("packs the backend's export into the archive", async () => {
   answer = Effect.succeed({
     generatedAt: "2099-03-04T05:06:07Z",
     sections,
+    documents: [invoicePdf],
   });
   remote.mockClear();
   const { bytes, fileName } = await Effect.runPromise(download);
@@ -82,13 +89,52 @@ test("packs the backend's export into the archive", async () => {
   expect(Object.keys(entries)).toEqual([
     "manifest.json",
     ...accountDataExportSections.map(({ path }) => path),
+    invoicePdf.path,
   ]);
   expect(
     JSON.parse(strFromU8(entries["identity.json"] ?? new Uint8Array()))
   ).toEqual(sections["identity.json"]);
+  expect(entries[invoicePdf.path]).toEqual(invoicePdf.content);
   expect(
     JSON.parse(strFromU8(entries["manifest.json"] ?? new Uint8Array()))
-  ).toMatchObject({ generatedAt: "2099-03-04T05:06:07Z" });
+  ).toMatchObject({
+    generatedAt: "2099-03-04T05:06:07Z",
+    documents: [{ path: invoicePdf.path, description: expect.any(String) }],
+  });
+});
+
+const { "passkeys.json": _, ...sectionsBeforePasskeys } = sections;
+
+test.each([
+  ["without the PDF documents", { sections }],
+  [
+    "without a newer section",
+    { sections: sectionsBeforePasskeys, documents: [] },
+  ],
+])(
+  "refuses an export from an earlier backend %s instead of packing it",
+  async (_name, parts) => {
+    answer = Effect.succeed({ generatedAt: "2099-03-04T05:06:07Z", ...parts });
+    const error = await Effect.runPromise(Effect.flip(download));
+    expect(error).toMatchObject({
+      _tag: "AccountDataExportLoadError",
+      code: "archive",
+      kind: "unreadable",
+    });
+  }
+);
+
+test("refuses a document outside every document directory", async () => {
+  answer = Effect.succeed({
+    generatedAt: "2099-03-04T05:06:07Z",
+    sections,
+    documents: [{ ...invoicePdf, path: "elsewhere/WS-FV-2099-000001.pdf" }],
+  });
+  const error = await Effect.runPromise(Effect.flip(download));
+  expect(error).toMatchObject({
+    _tag: "AccountDataExportLoadError",
+    code: "archive",
+  });
 });
 
 test.each([
@@ -123,7 +169,11 @@ test("reads an unavailable caller authority as a load failure", async () => {
 });
 
 test("refuses an unreadable export instant", async () => {
-  answer = Effect.succeed({ generatedAt: "not-an-instant", sections });
+  answer = Effect.succeed({
+    generatedAt: "not-an-instant",
+    sections,
+    documents: [],
+  });
   const error = await Effect.runPromise(Effect.flip(download));
   expect(error).toMatchObject({
     _tag: "AccountDataExportLoadError",

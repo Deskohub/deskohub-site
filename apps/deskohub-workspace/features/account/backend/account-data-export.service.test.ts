@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { unzipSync } from "fflate";
+import { AnalyticsConsentUnavailable } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentUnavailable } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservationsUnreadableError } from "@/features/reservation/backend/customer-booked-reservations";
 import { ReservationAccessStorageError } from "@/features/reservation-access/backend/reservation-access.repository";
@@ -27,8 +28,10 @@ import {
   accountDataExportRefusals,
   deskDotyposReservationId,
   exportAccountId,
+  exportCorrectiveDocument,
   exportCustomerId,
   exportDotyposReservationId,
+  exportInvoice,
   exportReservationId,
   fakeAccountDataExportSources,
   syntheticExportSources,
@@ -57,7 +60,28 @@ const smallLimits = {
   legalEvidenceEvents: 9,
   accessGrants: 10,
   withdrawals: 11,
+  passkeys: 12,
+  connectedAssistants: 13,
+  analyticsConsentDecisions: 14,
 } as const;
+
+const productionLimits = {
+  reservations: 500,
+  payments: 2000,
+  latePaymentRecoveries: 500,
+  discountApplications: 2000,
+  invoices: 500,
+  invoiceDeliveries: 500,
+  legalEvidenceEvents: 2000,
+  accessGrants: 500,
+  withdrawals: 500,
+  passkeys: 500,
+  connectedAssistants: 500,
+  analyticsConsentDecisions: 2000,
+} as const;
+
+const invoicePdfPath = `invoices/${exportInvoice.invoiceNumber}.pdf`;
+const correctiveDocumentPdfPath = `corrective-documents/${exportCorrectiveDocument.documentNumber}.pdf`;
 
 const provideService = (limits?: AccountDataExportLimits) =>
   Effect.provide(
@@ -139,6 +163,26 @@ const expectedReads = (
     source: "withdrawals",
     input: { accountId: exportAccountId, limit: limits.withdrawals },
   },
+  {
+    source: "passkeys",
+    input: { accountId: exportAccountId, limit: limits.passkeys },
+  },
+  {
+    source: "connectedAssistants",
+    input: { accountId: exportAccountId, limit: limits.connectedAssistants },
+  },
+  {
+    source: "analyticsConsentDecisions",
+    input: {
+      accountId: exportAccountId,
+      limit: limits.analyticsConsentDecisions,
+    },
+  },
+  {
+    source: "invoiceDocuments",
+    input: { dotyposCustomerId: exportCustomerId, limit: limits.invoices },
+  },
+  { source: "correctiveDocument", input: exportInvoice.id },
 ];
 
 const unzipJson = (bytes: Uint8Array) => {
@@ -150,6 +194,11 @@ const unzipJson = (bytes: Uint8Array) => {
   };
   return {
     names: Object.keys(files),
+    bytes: (path: string) => {
+      const file = files[path];
+      if (file === undefined) throw new Error(`Missing export entry ${path}`);
+      return file;
+    },
     json: (path: string) => decodeJson(Schema.Json, readFile(path), path),
     object: (path: string) =>
       decodeJson(Schema.JsonObject, readFile(path), path),
@@ -169,10 +218,15 @@ const sectionSources = [
   "legalEvidenceEvents",
   "accessGrants",
   "withdrawals",
+  "passkeys",
+  "connectedAssistants",
+  "analyticsConsentDecisions",
+  "invoiceDocuments",
+  "correctiveDocument",
 ] as const satisfies readonly (keyof AccountDataExportSources)[];
 
 describe("AccountDataExportService.download", () => {
-  test("archives the manifest and exactly the section files, named by the Prague date", async () => {
+  test("archives the manifest, exactly the section files, and the invoice PDFs, named by the Prague date", async () => {
     const file = await download();
 
     expect(file.fileName).toBe("deskohub-account-data-2026-09-02.zip");
@@ -180,6 +234,8 @@ describe("AccountDataExportService.download", () => {
     expect(archive.names).toEqual([
       accountDataExportManifestPath,
       ...accountDataExportSections.map(({ path }) => path),
+      invoicePdfPath,
+      correctiveDocumentPdfPath,
     ]);
     const manifest = archive.object(accountDataExportManifestPath);
     expect(manifest).toMatchObject({
@@ -189,11 +245,16 @@ describe("AccountDataExportService.download", () => {
         path,
         description: expect.any(String),
       })),
+      documents: [
+        { path: invoicePdfPath, description: expect.any(String) },
+        { path: correctiveDocumentPdfPath, description: expect.any(String) },
+      ],
       assembledDuringRequest: true,
     });
     expect(Object.keys(manifest).sort()).toEqual([
       "assembledDuringRequest",
       "completenessNote",
+      "documents",
       "generatedAt",
       "nonAtomicityNote",
       "schemaVersion",
@@ -209,6 +270,7 @@ describe("AccountDataExportService.download", () => {
       email: expect.any(String),
       emailVerified: true,
       displayName: null,
+      localePreference: "cs-CZ",
       accountCreatedAt: "2026-01-05T09:00:00Z",
       accountUpdatedAt: "2026-01-05T09:00:00Z",
       deletionRequested: false,
@@ -248,8 +310,35 @@ describe("AccountDataExportService.download", () => {
       "customerEmailDeliveries",
       "invoices",
     ]);
+    expect(archive.json("passkeys.json")).toEqual([
+      {
+        name: "Synthetic laptop key",
+        provider: "iCloud Keychain",
+        createdAt: "2026-07-01T08:00:00.000Z",
+      },
+    ]);
+    expect(archive.json("connected-assistants.json")).toEqual([
+      {
+        clientId: "https://assistant.example/client.json",
+        name: "Synthetic Assistant",
+        host: "assistant.example",
+        scopes: ["reservations:read"],
+        administration: false,
+        connectedAt: "2026-07-02T08:00:00.000Z",
+        updatedAt: "2026-07-02T08:00:00.000Z",
+      },
+    ]);
     expect(archive.json("consents.json")).toEqual({
       marketingConsent: null,
+      analyticsConsentDecisions: [
+        {
+          decision: "grant",
+          documentHash: "synthetic-privacy-notice",
+          locale: "cs-CZ",
+          decidedAt: "2026-07-03T08:00:00Z",
+          source: "banner",
+        },
+      ],
       legalEvidenceEvents: [
         expect.objectContaining({ earlyPerformanceConsent: true }),
       ],
@@ -274,22 +363,50 @@ describe("AccountDataExportService.download", () => {
     ]);
   });
 
+  test("exports a null locale preference for an account that never chose one", async () => {
+    const { localePreference: _, ...session } = await Effect.runPromise(
+      sources.session
+    );
+    sources = { ...sources, session: Effect.succeed(session) };
+
+    const archive = unzipJson((await download()).bytes);
+
+    expect(archive.object("identity.json")).toMatchObject({
+      localePreference: null,
+    });
+  });
+
+  test("renders each invoice and credit note as a PDF", async () => {
+    const archive = unzipJson((await download()).bytes);
+
+    for (const path of [invoicePdfPath, correctiveDocumentPdfPath]) {
+      expect(new TextDecoder().decode(archive.bytes(path).subarray(0, 5))).toBe(
+        "%PDF-"
+      );
+    }
+  });
+
+  test("reads no credit note for an invoice that isn't cancelled", async () => {
+    sources = {
+      ...sources,
+      invoiceDocuments: Effect.succeed([
+        { ...exportInvoice, cancellation: null },
+      ]),
+    };
+
+    const archive = unzipJson((await download()).bytes);
+
+    expect(reads.map(({ source }) => source)).not.toContain(
+      "correctiveDocument"
+    );
+    expect(archive.names).toContain(invoicePdfPath);
+    expect(archive.names).not.toContain(correctiveDocumentPdfPath);
+  });
+
   test("re-authorizes, then reads each owner for the linked customer under the production limits", async () => {
     await download();
 
-    expect(reads).toEqual(
-      expectedReads({
-        reservations: 500,
-        payments: 2000,
-        latePaymentRecoveries: 500,
-        discountApplications: 2000,
-        invoices: 500,
-        invoiceDeliveries: 500,
-        legalEvidenceEvents: 2000,
-        accessGrants: 500,
-        withdrawals: 500,
-      })
-    );
+    expect(reads).toEqual(expectedReads(productionLimits));
   });
 
   test("passes a provided policy's limits to every bounded read", async () => {
@@ -354,6 +471,11 @@ describe("AccountDataExportService load failures", () => {
     legalEvidenceEvents: "legal-evidence",
     accessGrants: "access-grants",
     withdrawals: "withdrawals",
+    passkeys: "passkeys",
+    connectedAssistants: "connected-assistants",
+    analyticsConsentDecisions: "analytics-consent",
+    invoiceDocuments: "invoice-documents",
+    correctiveDocument: "invoice-documents",
   } as const satisfies Record<(typeof sectionSources)[number], string>;
 
   const cause = new Error("synthetic owner read failure");
@@ -380,6 +502,13 @@ describe("AccountDataExportService load failures", () => {
       })
     ),
     withdrawals: unreadableQuery,
+    passkeys: unreadableQuery,
+    connectedAssistants: unreadableQuery,
+    analyticsConsentDecisions: Effect.fail(
+      new AnalyticsConsentUnavailable({ cause })
+    ),
+    invoiceDocuments: unreadableQuery,
+    correctiveDocument: unreadableQuery,
   } satisfies Pick<AccountDataExportSources, (typeof sectionSources)[number]>;
 
   for (const source of sectionSources) {
@@ -400,7 +529,10 @@ describe("AccountDataExportService load failures", () => {
   }
 
   for (const source of sectionSources.filter(
-    (name) => name !== "profile" && name !== "marketingConsent"
+    (name) =>
+      name !== "profile" &&
+      name !== "marketingConsent" &&
+      name !== "correctiveDocument"
   )) {
     test(`fails the whole archive when ${source} exceeds its limit`, async () => {
       sources = {
@@ -417,11 +549,22 @@ describe("AccountDataExportService load failures", () => {
     });
   }
 
+  test("fails the whole archive when a cancelled invoice has no credit note", async () => {
+    sources = { ...sources, correctiveDocument: Effect.succeed(null) };
+
+    expect(await failureOf()).toEqual(
+      new AccountDataExportLoadError({
+        code: "invoice-documents",
+        kind: "unreadable",
+      })
+    );
+  });
+
   test("fails rather than archive a section over the archive's size limit", async () => {
     sources = {
       ...sources,
       profile: Effect.succeed({
-        firstName: "A".repeat(5 * 1024 * 1024),
+        firstName: "A".repeat(17 * 1024 * 1024),
         lastName: null,
         phone: null,
         billing: null,
