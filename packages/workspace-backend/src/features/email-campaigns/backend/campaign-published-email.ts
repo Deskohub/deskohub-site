@@ -63,6 +63,25 @@ const emailDocumentUsesCustomerValues = (document: EmailDocument): boolean => {
   );
 };
 
+/**
+ * Why automated delivery can't send the document's values. Customer values
+ * stay one-off only; discount values issue per-recipient codes, but not in
+ * an email that also reads trigger values.
+ */
+type AutomatedEmailValuesIssue = "customer-values" | "trigger-with-discounts";
+
+const automatedEmailValuesIssue = (
+  document: EmailDocument
+): AutomatedEmailValuesIssue | undefined => {
+  if (emailDocumentUsesCustomerValues(document)) return "customer-values";
+  if (
+    emailDocumentUsesDiscounts(document) &&
+    emailDocumentRequiredTriggers(document).length > 0
+  )
+    return "trigger-with-discounts";
+  return undefined;
+};
+
 /** Whether a published email can be attached to a campaign of `delivery`. */
 export const isPublishedEmailCompatibleWithDelivery = (
   document: EmailDocument,
@@ -71,10 +90,7 @@ export const isPublishedEmailCompatibleWithDelivery = (
   if (document.purpose !== "marketing") return false;
   if (delivery === "once")
     return emailDocumentRequiredTriggers(document).length === 0;
-  return (
-    !emailDocumentUsesDiscounts(document) &&
-    !emailDocumentUsesCustomerValues(document)
-  );
+  return automatedEmailValuesIssue(document) === undefined;
 };
 
 /** Validates that a published email can be linked to a campaign of `delivery`. */
@@ -82,41 +98,48 @@ export const validatePublishedEmailForDelivery = (
   document: EmailDocument,
   delivery: CampaignDelivery
 ): Effect.Effect<void, CampaignPublishedEmailInvalid> => {
-  if (
-    delivery === "once" &&
-    emailDocumentRequiredTriggers(document).length > 0
-  ) {
-    return Effect.fail(
-      new CampaignPublishedEmailInvalid({ reason: "trigger-required" })
-    );
+  if (delivery === "once") {
+    return emailDocumentRequiredTriggers(document).length > 0
+      ? Effect.fail(
+          new CampaignPublishedEmailInvalid({ reason: "trigger-required" })
+        )
+      : Effect.void;
   }
-  if (
-    delivery === "automated" &&
-    (emailDocumentUsesDiscounts(document) ||
-      emailDocumentUsesCustomerValues(document))
-  ) {
-    return Effect.fail(
-      new CampaignPublishedEmailInvalid({
-        reason: "automated-values-unsupported",
-      })
-    );
+  switch (automatedEmailValuesIssue(document)) {
+    case "customer-values":
+      return Effect.fail(
+        new CampaignPublishedEmailInvalid({
+          reason: "automated-customer-values",
+        })
+      );
+    case "trigger-with-discounts":
+      return Effect.fail(
+        new CampaignPublishedEmailInvalid({
+          reason: "automated-trigger-with-discounts",
+        })
+      );
+    case undefined:
+      return Effect.void;
   }
-  return Effect.void;
 };
+
+const automatedEmailValuesMessages = {
+  "customer-values":
+    "Automated campaigns cannot use emails with customer values yet. Choose another published email.",
+  "trigger-with-discounts":
+    "Automated campaigns cannot use emails that combine trigger values with discount values. Choose another published email.",
+} satisfies Record<AutomatedEmailValuesIssue, string>;
 
 /** Validates that a linked published email matches the automation's trigger. */
 export const validatePublishedEmailForAutomationTrigger = (
   document: EmailDocument,
   trigger: AutomationTrigger
 ): Effect.Effect<void, AutomationFlowInvalid> => {
-  if (
-    emailDocumentUsesDiscounts(document) ||
-    emailDocumentUsesCustomerValues(document)
-  ) {
+  const valuesIssue = automatedEmailValuesIssue(document);
+  if (valuesIssue !== undefined) {
     return Effect.fail(
       new AutomationFlowInvalid({
-        message:
-          "Automated campaigns cannot use emails with customer or discount values yet. Choose another published email.",
+        message: automatedEmailValuesMessages[valuesIssue],
       })
     );
   }

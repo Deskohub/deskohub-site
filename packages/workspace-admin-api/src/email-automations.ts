@@ -601,6 +601,7 @@ export type AutomationRunOutcome = typeof AutomationRunOutcome.Type;
 export const AutomationRunFailureReason = Schema.Literals([
   "delivery-refused",
   "evaluation-unavailable",
+  "discount-unavailable",
 ]);
 export type AutomationRunFailureReason = typeof AutomationRunFailureReason.Type;
 

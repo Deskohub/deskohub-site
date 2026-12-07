@@ -20,6 +20,9 @@ import type { DatabaseQueryError } from "../../../../db/sql-constraint";
  * events' `customer_accounts` rows `FOR SHARE`, in id order, in one
  * statement. Their writers (a claim, a deletion, the legacy marking) take
  * no lock here and nothing holding one waits for an account row.
+ * Activation, after this lock, takes the linked `emails` row and then the
+ * `discounts` rows its email issues codes from `FOR SHARE`, in id order.
+ * Discount deletion locks its row `FOR UPDATE` and takes no lock here.
  */
 
 /**

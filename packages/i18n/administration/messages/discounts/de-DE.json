@@ -250,7 +250,7 @@
   "discountsErrorCodeFinalCustomer": "Wenn Sie den letzten Kunden entfernen, wäre der Code nicht mehr eingeschränkt. Verwenden Sie stattdessen „Einschränkung aufheben“.",
   "discountsErrorVoucherFinalCustomer": "Wenn Sie den letzten Kunden entfernen, wäre der Gutschein nicht mehr eingeschränkt. Verwenden Sie stattdessen „Einschränkung aufheben“.",
   "discountsErrorPromotionCodeTaken": "Ein Code mit diesem Wert existiert bereits.",
-  "discountsErrorDiscountReferenced": "Auf diesen Rabatt verweist noch ein Rabattcode, daher kann er nicht gelöscht werden.",
+  "discountsErrorDiscountReferenced": "Dieser Rabatt wird noch von einem Rabattcode oder einer E-Mail einer automatisierten Kampagne verwendet und kann daher nicht gelöscht werden.",
   "discountsErrorCodeClaimed": "Dieser Rabattcode wurde bereits eingelöst und kann daher nicht gelöscht werden.",
   "discountsErrorVoucherClaimed": "Dieser Gutschein wurde bereits eingelöst und kann daher nicht gelöscht werden.",
   "discountsErrorVoucherCreditBelowUsage": "Das Guthaben des Gutscheins darf nicht niedriger sein als sein vorgemerkter und eingelöster Wert.",

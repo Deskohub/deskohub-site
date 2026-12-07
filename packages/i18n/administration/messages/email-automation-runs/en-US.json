@@ -210,6 +210,7 @@
   "emailAutomationRunsSkipAlreadySentOnce": "already sent to this customer",
   "emailAutomationRunsFailureDeliveryRefused": "delivery refused",
   "emailAutomationRunsFailureEvaluationUnavailable": "evaluation unavailable",
+  "emailAutomationRunsFailureDiscountUnavailable": "discount unavailable",
   "emailAutomationRunsStatusWaitingUntil": "Waiting until {date}",
   "emailAutomationRunsStatusInProgress": "In progress",
   "emailAutomationRunsStatusSending": "Sending",

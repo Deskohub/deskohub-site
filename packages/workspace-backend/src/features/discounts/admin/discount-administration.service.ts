@@ -32,6 +32,7 @@ import {
 } from "../../../db/sql-constraint";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import type { AdminDotyposCustomer } from "../../administration/customer-identity";
+import { automationEmailsUseDiscount } from "../../email-campaigns/automation/backend/automation-email-discounts";
 
 export type { AdminDotyposCustomer };
 
@@ -573,17 +574,33 @@ export class DiscountAdministration extends Context.Service<
           )
       );
 
+      /**
+       * Locks the discount first, so an activation either finishes first and
+       * counts as a use, or waits and finds the discount gone.
+       */
       const deleteDiscount = Effect.fn("DiscountAdministration.deleteDiscount")(
         (input: DeleteDiscountInput) =>
-          db
-            .delete(discounts)
-            .where(eq(discounts.id, input.id))
-            .returning({ id: discounts.id })
-            .pipe(
-              Effect.flatMap((rows) =>
-                requireUpdatedRow(rows, { kind: "discount", id: input.id })
-              )
-            )
+          transaction(
+            Effect.gen(function* () {
+              const locked = yield* db
+                .select({ id: discounts.id })
+                .from(discounts)
+                .where(eq(discounts.id, input.id))
+                .for("update");
+              yield* requireUpdatedRow(locked, {
+                kind: "discount",
+                id: input.id,
+              });
+              if (yield* automationEmailsUseDiscount(input.id)) {
+                return yield* new DiscountAdminConflictError({
+                  reason: "discount-referenced",
+                  message:
+                    "This discount is still used by an automated campaign email and cannot be deleted.",
+                });
+              }
+              yield* db.delete(discounts).where(eq(discounts.id, input.id));
+            })
+          )
       );
 
       const createCode = Effect.fn("DiscountAdministration.createCode")(
