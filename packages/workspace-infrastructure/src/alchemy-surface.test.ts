@@ -204,6 +204,7 @@ describe("Alchemy beta.87 surface", () => {
       WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspaceLatePaymentRecoveryEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspacePaidFulfillmentEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspacePaidFulfillmentEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspacePaidFulfillmentEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
@@ -281,7 +282,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants, one enqueuer grant per queue producer and one
       // tasks invoker actAs grant per queue publisher.
-      "GCP.IAM.Member": 17,
+      "GCP.IAM.Member": 18,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -414,8 +415,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 3,
-      // Seventeen foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 23,
+      // Eighteen foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 24,
     });
     for (const id of [
       "TasksWorkerInvoker",

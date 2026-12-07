@@ -115,9 +115,9 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-late-payment-recovery",
-    // The reservation-holds sweep on the scheduler worker and administrator
-    // restorations through the API publish it too.
-    producers: ["tasks-worker", "scheduler-worker"],
+    // The reservation-holds sweep on the scheduler worker, and the API's
+    // status refresh and administrator restorations, publish it too.
+    producers: ["tasks-worker", "scheduler-worker", "api"],
     queueId: "workspace-late-payment-recovery",
     handlerPath: "/api/queues/workspace/late-payment-recovery",
     transportLifetime: bounded(Duration.days(7)),

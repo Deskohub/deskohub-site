@@ -43,9 +43,9 @@ import { checkoutDiscountService } from "../checkout/checkout-discount-runtime";
 import {
   getCheckoutUrls,
   getProviderRuntime,
-  orderHandlers,
   queueServices,
 } from "../checkout/checkout-payment-runtime";
+import { fulfillingOrderHandlers } from "../checkout/fulfilling-order-handlers";
 import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
@@ -234,10 +234,7 @@ const purchases = (database: Layer.Layer<WorkspaceDatabase>) =>
         CurrentCustomerAccount.Default,
         CustomerProfileService.Default
       ).pipe(Layer.provideMerge(records));
-      const payments = orderHandlers(
-        ConfiguredCloudTasksPublisher,
-        passPurchase
-      ).pipe(
+      const payments = fulfillingOrderHandlers(passPurchase).pipe(
         Layer.provide(queueServices(ConfiguredCloudTasksPublisher)),
         Layer.provideMerge(
           PaymentPageProviderStatus.withVerificationTimeout(

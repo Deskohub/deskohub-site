@@ -142,25 +142,42 @@ export const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
     ).pipe(Layer.provide(FioAccountPollRepository.Default))
   );
 
+/** Fulfills a paid reservation order in the calling process. */
+export type ReservationFulfillmentRun = (
+  orderId: WorkspaceReservationId
+) => Effect.Effect<void, Error>;
+
 /**
  * The order payment handlers. Reservations always settle here; pass
  * purchases only where their runtime passes in a handler for them.
+ *
+ * Without `fulfillReservation`, the reservation handler's own fulfillment
+ * enqueues the order, for runtimes whose caller publishes the collected
+ * messages. A process that publishes to Cloud Tasks itself passes a run, so
+ * a zero-total payment fulfills synchronously and a rejected enqueue falls
+ * back to fulfillment that does not depend on the same queue.
  */
 export const orderHandlers = <E = never, R = never>(
   publisher: Layer.Layer<QueuePublisher>,
-  passPurchase?: Effect.Effect<
-    NonNullable<HandlersByKind["pass-purchase"]>,
-    E,
-    R
-  >
+  options: {
+    readonly passPurchase?: Effect.Effect<
+      NonNullable<HandlersByKind["pass-purchase"]>,
+      E,
+      R
+    >;
+    readonly fulfillReservation?: ReservationFulfillmentRun;
+  } = {}
 ) =>
   Layer.effect(
     OrderPaymentHandlers,
     Effect.gen(function* () {
+      const { passPurchase, fulfillReservation } = options;
       const fulfillment = yield* PaidFulfillmentQueueService;
       const reservation = yield* makeReservationOrderPaymentHandler({
-        fulfill: (orderId: WorkspaceReservationId) =>
-          fulfillment.enqueue({ orderId }),
+        fulfill:
+          fulfillReservation ??
+          ((orderId: WorkspaceReservationId) =>
+            fulfillment.enqueue({ orderId })),
         enqueueRecovery: (input: { paymentAttemptId: PaymentAttemptId }) =>
           enqueueLatePaymentRecovery(input).pipe(Effect.provide(publisher)),
       });
@@ -395,12 +412,12 @@ export const paymentSettlementRuntime = (input: {
         input.provider === "mock" && Option.isNone(dotyposConfigured)
           ? Layer.empty
           : ContainerDotypos;
-      return orderHandlers(
-        publisher,
-        input.provider === "mock"
-          ? makeWorkerPassPurchaseOrderPaymentHandler
-          : undefined
-      ).pipe(
+      return orderHandlers(publisher, {
+        passPurchase:
+          input.provider === "mock"
+            ? makeWorkerPassPurchaseOrderPaymentHandler
+            : undefined,
+      }).pipe(
         Layer.provide(queueServices(publisher)),
         Layer.provideMerge(PaymentLifecycleRepository.Default),
         Layer.provide(

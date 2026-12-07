@@ -12,10 +12,8 @@ import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/featu
 import { PaymentAttemptRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
 import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/qr-payment.repository";
-import {
-  orderHandlers,
-  queueServices,
-} from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
+import { queueServices } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
+import { fulfillingOrderHandlers } from "@deskohub/workspace-backend/features/checkout/fulfilling-order-handlers";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerDotypos } from "@deskohub/workspace-backend/shared/container-dotypos";
@@ -37,7 +35,7 @@ const HoldCleanupLive = ReservationHoldCleanupService.Default.pipe(
       ProviderPaymentFinalizationService.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
-            orderHandlers(ConfiguredCloudTasksPublisher),
+            fulfillingOrderHandlers(),
             PaymentAttemptRepository.Default
           )
         ),

@@ -1,4 +1,5 @@
-import { Layer } from "effect";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { CustomerEmailLocaleService } from "../features/account/backend/customer-email-locale.service";
 import { ReservationAuthorDirectory } from "../features/account/backend/reservation-author-directory.service";
@@ -91,7 +92,7 @@ const InvitationsLive = ReservationInvitations.Default.pipe(
 );
 
 /**
- * Paid reservation fulfillment for the Cloud Run workers: the deployment's
+ * Paid reservation fulfillment for the Cloud Run services: the deployment's
  * database, Dotypos, email, Igloohome and PostHog analytics, with release
  * gates read through the standalone flag sources. Each config is read when a
  * run builds the layer, so provide it inside the run, never at startup.
@@ -132,3 +133,12 @@ export const WorkerReservationFulfillmentLive =
     Layer.provide(WorkspaceDotyposLayer),
     Layer.provide(WorkspaceServerAnalyticsLayer)
   );
+
+/**
+ * Runs one paid reservation fulfillment in this process, building
+ * `WorkerReservationFulfillmentLive` for the run.
+ */
+export const runReservationFulfillment = (orderId: WorkspaceReservationId) =>
+  Effect.flatMap(ReservationFulfillment, (fulfillment) =>
+    fulfillment.run(orderId)
+  ).pipe(Effect.provide(WorkerReservationFulfillmentLive));
