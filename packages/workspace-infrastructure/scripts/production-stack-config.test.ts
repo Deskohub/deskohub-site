@@ -285,8 +285,10 @@ test("prints the immutable GitHub and production-only Vercel trust in a dry run"
   expect(plan).not.toContain("secrets versions");
   // The stack manages the queue publishers' actAs grants on the tasks
   // invoker, so the deployer may set that account's IAM policy alone.
-  const tasksInvoker =
-    "workspace-tasks-invoker@deskohub-workspace-production.iam.gserviceaccount.com";
+  const project = "deskohub-workspace-production";
+  const serviceAccount = (name: string) =>
+    `${name}@${project}.iam.gserviceaccount.com`;
+  const tasksInvoker = serviceAccount("workspace-tasks-invoker");
   expect(plan).toContain(
     "gcloud iam roles create workspaceServiceAccountIamManager --project deskohub-workspace-production --title Workspace\\ service\\ account\\ IAM\\ manager --permissions iam.serviceAccounts.get\\,iam.serviceAccounts.getIamPolicy\\,iam.serviceAccounts.setIamPolicy"
   );
@@ -297,7 +299,7 @@ test("prints the immutable GitHub and production-only Vercel trust in a dry run"
         line.includes("roles/workspaceServiceAccountIamManager")
       )
   ).toEqual([
-    `+ gcloud iam service-accounts add-iam-policy-binding ${tasksInvoker} --project deskohub-workspace-production --member serviceAccount:workspace-deployer@deskohub-workspace-production.iam.gserviceaccount.com --role projects/deskohub-workspace-production/roles/workspaceServiceAccountIamManager --format=none`,
+    `+ gcloud iam service-accounts add-iam-policy-binding ${tasksInvoker} --project deskohub-workspace-production --member serviceAccount:${serviceAccount("workspace-deployer")} --role projects/deskohub-workspace-production/roles/workspaceServiceAccountIamManager --format=none`,
   ]);
   expect(plan).not.toMatch(
     new RegExp(
