@@ -2,10 +2,8 @@ import {
   type CustomerAccountAccessError,
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import { eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer } from "effect";
-import { correctiveDocuments } from "../../../db/schema";
-import { sealedCorrectiveDocuments } from "../../accounting/corrective-document-reads";
+import { makeCorrectiveDocumentReads } from "../../accounting/corrective-document-reads";
 import type { CorrectiveDocument } from "../../accounting/corrective-document-schema";
 import { makeInvoiceReads } from "../../accounting/invoice-reads";
 import type { Invoice } from "../../accounting/invoice-record";
@@ -133,7 +131,7 @@ export class CustomerInvoiceRecords extends Context.Service<
       const currentAccount = yield* CurrentCustomerAccount;
       const links = yield* CustomerAccountLinkRepository;
       const invoices = yield* makeInvoiceReads;
-      const correctives = yield* sealedCorrectiveDocuments;
+      const correctives = yield* makeCorrectiveDocumentReads;
       const authorize = authorizeCustomerInvoices(links).pipe(
         Effect.provideService(CurrentCustomerAccount, currentAccount)
       );
@@ -165,11 +163,8 @@ export class CustomerInvoiceRecords extends Context.Service<
         if (!invoice.cancellation) {
           return yield* new CustomerInvoiceNotFoundError();
         }
-        const opened = yield* correctives
-          .open({
-            reference: { type: "invoiceId", id: invoice.id },
-            where: eq(correctiveDocuments.cancelledInvoiceId, invoice.id),
-          })
+        const document = yield* correctives
+          .findForInvoice(invoice.id)
           .pipe(
             Effect.catch(() =>
               failCustomerInvoicesLoad("corrective-document.read")
@@ -177,10 +172,10 @@ export class CustomerInvoiceRecords extends Context.Service<
           );
         // A cancellation always has its corrective document; a missing one
         // can't be served, so it fails like an unreadable one.
-        if (!opened) {
+        if (!document) {
           return yield* failCustomerInvoicesLoad("corrective-document.read");
         }
-        return opened.value;
+        return document;
       });
 
       return {

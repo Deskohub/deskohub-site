@@ -63,7 +63,7 @@ Copy that doesn't come from these catalogs is out of scope here: email campaign 
 | **akce** | sale (`discounts:discountsSalesTitle`, sale banners), event (`landingOfferingEvents`, legal GTC §14), actions (`administration:administrationTableActions`) | Three target words. Decide from the key name and the English twin. |
 | **kampaň** | customer: TTRPG campaign (`ttrpgRoomMetadataDescription`); admin: email campaign | Two target words where your language distinguishes them. |
 | **Klient** | legal: the contracting customer; admin-cli: software client | Never mix. |
-| Invoice | faktura | The only tax document. There are no receipts or credit notes in the source; don't introduce "receipt". `storno` in admin is a payment-provider **void**, not an invoice cancellation. |
+| Invoice | faktura | The tax document issued after payment. A cancelled invoice gets a corrective document (cs `opravný doklad`, en "credit note"); there are no receipts, so don't introduce "receipt". `storno` in admin is a payment-provider **void**, not an invoice cancellation. |
 | Administrator | administrátor, role administrátora | Generic masculine in Czech; use neutral forms where the locale allows. |
 
 ## 6. Numbers, dates, times, money

@@ -16,6 +16,8 @@ import {
 import { AccountDataExportService } from "@/features/account/backend/account-data-export.service";
 import {
   accountDataExportRefusals,
+  exportCorrectiveDocument,
+  exportInvoice,
   fakeAccountDataExportSources,
   SyntheticSourceFailure,
   syntheticExportSources,
@@ -1396,6 +1398,8 @@ describe("getDataExport", () => {
       [
         accountDataExportManifestPath,
         ...accountDataExportSections.map(({ path }) => path),
+        `invoices/${exportInvoice.invoiceNumber}.pdf`,
+        `corrective-documents/${exportCorrectiveDocument.documentNumber}.pdf`,
       ].toSorted()
     );
   });

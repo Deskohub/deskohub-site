@@ -1,4 +1,5 @@
 export {
+  accountDataExportDocumentKinds,
   accountDataExportManifestPath,
   accountDataExportSchemaVersion,
   accountDataExportSections,

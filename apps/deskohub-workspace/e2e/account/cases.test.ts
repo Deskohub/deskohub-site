@@ -1,14 +1,15 @@
 import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
 import assert from "node:assert/strict";
 import type { Customer } from "@deskohub/dotypos/generated";
-import { Effect, Exit, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { strToU8, zipSync } from "fflate";
 import {
+  accountDataExportDocumentKinds,
   accountDataExportManifestPath,
   accountDataExportSchemaVersion,
   accountDataExportSections,
-} from "@/features/account/account-data-export-sections";
+} from "@deskohub/workspace-domain/features/account/account-data-export-sections";
+import { Effect, Exit, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { strToU8, zipSync } from "fflate";
 import {
   encodeAuthCallbackReturn,
   getAccountSectionPath,
@@ -268,6 +269,26 @@ const fakeCallbackFailedText = (locale: Locale) =>
   ].join(" ");
 
 /**
+ * One synthetic invoice and the credit note that cancelled it, as the export
+ * manifest lists them.
+ */
+const syntheticAccountDataExportDocuments = (
+  [
+    ["invoice", "E2E-2026-0001"],
+    ["corrective-document", "E2E-CN-2026-0001"],
+  ] as const
+).map(([kindName, documentNumber]) => {
+  const kind = accountDataExportDocumentKinds.find(
+    ({ kind }) => kind === kindName
+  );
+  if (!kind) throw new Error(`no export document kind ${kindName}`);
+  return {
+    description: kind.manifestDescription,
+    path: `${kind.directory}${documentNumber}.pdf`,
+  };
+});
+
+/**
  * A stateful, provider-shaped boundary for the account case factory. The
  * profile and reservation history seed is intentionally explicit: those two
  * catalog cases remain covered by their own browser tests, while this test
@@ -404,7 +425,14 @@ class FakeAccountExternalState {
     ...Object.fromEntries(
       accountDataExportSections.map(({ path }) => [path, "[]"])
     ),
+    ...Object.fromEntries(
+      syntheticAccountDataExportDocuments.map(({ path }) => [
+        path,
+        "%PDF-1.7\n%synthetic\n",
+      ])
+    ),
     [accountDataExportManifestPath]: JSON.stringify({
+      documents: syntheticAccountDataExportDocuments,
       schemaVersion: accountDataExportSchemaVersion,
     }),
   };

@@ -439,6 +439,57 @@ export const makeInvoiceReads = Effect.gen(function* () {
   );
 
   /**
+   * The customer's issued invoices, oldest issue first, and no other
+   * customer's. Fails with `ReadLimitExceededError` before decrypting any
+   * invoice when the customer has more than `limit`.
+   */
+  const listBoundedForCustomer = Effect.fn(
+    "InvoiceRepository.listBoundedForCustomer"
+  )(function* (input: {
+    readonly dotyposCustomerId: DotyposCustomerId;
+    readonly limit: number;
+  }) {
+    const rows = yield* db
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.dotyposCustomerId, input.dotyposCustomerId),
+          isVisibleToCustomer()
+        )
+      )
+      .orderBy(asc(invoices.issuedAt), asc(invoices.id))
+      .limit(readLimitSentinel(input.limit));
+    const bounded = yield* requireWithinReadLimit(rows, input.limit);
+    const loaded = yield* Effect.flatMap(
+      workspaceStatementConcurrency,
+      (concurrency) =>
+        Effect.all(
+          bounded.map(({ id }) => {
+            const invoiceId = invoiceIdSchema.make(id);
+            return loadCustomerInvoice(input.dotyposCustomerId, invoiceId).pipe(
+              // The id was just listed for this customer; an invoice that
+              // can't be found now fails rather than going missing.
+              Effect.flatMap((invoice) =>
+                invoice
+                  ? Effect.succeed(invoice)
+                  : Effect.fail(
+                      new AccountingRecordUnavailable({
+                        operation: "load",
+                        reference: { type: "invoiceId", id: invoiceId },
+                        message: "A listed invoice could not be found.",
+                      })
+                    )
+              )
+            );
+          }),
+          { concurrency }
+        )
+    );
+    return loaded;
+  });
+
+  /**
    * The customer's invoice metadata, oldest issue first. Selects no document
    * or key column, so nothing is decrypted.
    */
@@ -480,7 +531,12 @@ export const makeInvoiceReads = Effect.gen(function* () {
         eq(correctiveDocuments.cancelledInvoiceId, invoices.id)
       )
       .leftJoin(invoiceArchives, eq(invoiceArchives.invoiceId, invoices.id))
-      .where(eq(invoices.dotyposCustomerId, input.dotyposCustomerId))
+      .where(
+        and(
+          eq(invoices.dotyposCustomerId, input.dotyposCustomerId),
+          isVisibleToCustomer()
+        )
+      )
       .orderBy(asc(invoices.issuedAt), asc(invoices.id))
       .limit(readLimitSentinel(input.limit));
     const bounded = yield* requireWithinReadLimit(rows, input.limit);
@@ -522,6 +578,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
     findLiveByReservationId,
     findManualIssuerProfileLinks,
     list,
+    listBoundedForCustomer,
     listForCustomer,
     listManualInvoiceProvenance,
     listMetadataForCustomer,

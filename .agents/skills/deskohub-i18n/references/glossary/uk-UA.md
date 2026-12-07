@@ -92,7 +92,7 @@ Gender: m./f./n., pl. = plural-only. "Forbidden" lists wrong or competing forms,
 | K12 | částka | amount | **сума** (f.) | Forbidden: «кількість» (count), «розмір оплати». |
 | K13 | celkem | total | **Разом** | Invoice/summary label. Forbidden: «Всього» as a label, «Підсумок» (heading only). |
 | K14, K15 | měna; Kč | currency; CZK | **валюта** (f.); prose **CZK** | Money always CZK via `Intl` (uk prints "CZK"). «Ціни в CZK». Forbidden: «крон», «чеських крон», «Kč», «грн», «€», EUR, UAH. |
-| K16 | faktura | invoice | **рахунок-фактура** (m.) | See Key decisions. No receipts or credit notes exist. Forbidden: «рахунок» alone, «інвойс», «квитанція», «чек», «накладна». |
+| K16 | faktura | invoice | **рахунок-фактура** (m.) | See Key decisions. A cancelled invoice gets a **коригувальний документ** (credit note); no receipts exist. Forbidden: «рахунок» alone, «інвойс», «квитанція», «чек», «накладна». |
 | K17 | fakturační údaje | billing details | **дані для рахунку-фактури** (pl.) | Section title. Forbidden: «платіжні реквізити» (= bank details), «білінг». |
 | K18, K19 | DPH; neplátce DPH | VAT; not a VAT payer | **ПДВ** (m., indeclinable); **не є платником ПДВ** | Footer «компанія не є платником ПДВ»; invoice «Ми не є платниками ПДВ.» It is Czech VAT: never cite Ukrainian tax law. |
 | K20 | IČO | company ID number | **IČO (реєстраційний номер компанії)**; form label «IČO» with that hint, or «Реєстраційний номер (IČO)» | Value never changes. Forbidden: «ЄДРПОУ», «код ЄДРПОУ», «ІКО». |
