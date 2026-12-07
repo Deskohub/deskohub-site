@@ -162,3 +162,14 @@ export const env = createWorkspaceEnv({
 
 export const getAccountingDocumentSnapshotSecret = (keyId: string) =>
   accountingDocumentSnapshotSecrets[keyId];
+
+/** Every configured snapshot key, by its environment variable name. */
+export const readAccountingDocumentSnapshotSecrets = (): Readonly<
+  Record<string, string | undefined>
+> =>
+  Object.fromEntries(
+    Object.entries(accountingDocumentSnapshotSecrets).map(([keyId, value]) => [
+      `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${keyId}`,
+      value,
+    ])
+  );
