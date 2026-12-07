@@ -12,7 +12,17 @@ import {
 import { emailVersions } from "@deskohub/workspace-backend/db/schema/emails";
 import type { StoredDiscountId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import { AutomationFlowInvalid } from "@deskohub/workspace-domain/features/email-campaigns/automation/errors";
-import { and, asc, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { Effect } from "effect";
 
 /**
@@ -90,10 +100,7 @@ export const automationEmailsUseDiscount = Effect.fn(
       eq(emailVersions.id, emailCampaignAutomationVersions.frozenEmailVersionId)
     )
     .where(
-      and(
-        or(exists(liveVersion), exists(versionWithRuns)),
-        issuesFromDiscount
-      )
+      and(or(exists(liveVersion), exists(versionWithRuns)), issuesFromDiscount)
     )
     .limit(1);
   return rows.length > 0;
