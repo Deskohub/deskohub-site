@@ -193,6 +193,7 @@ export const answerAgentToolMcpRequest = <
             }).pipe(
               Effect.flatMap(({ caller, tools: served }) =>
                 serveAgentToolMcpRequest({
+                  surface: "customer",
                   tools: served,
                   instructions,
                   client,
@@ -214,6 +215,7 @@ export const answerAgentToolMcpRequest = <
  * Serves the request in a scope that stays open until its response body ends
  * or the client cancels it: a 2025-era call answers with an event stream
  * before the tool has finished, and closing the scope interrupts the tool.
+ * Its logs, including those of its tool calls, name the surface and method.
  */
 const serveAgentToolMcpRequest = <R>(exchange: McpExchange<R>) =>
   Effect.Do.pipe(
@@ -226,7 +228,14 @@ const serveAgentToolMcpRequest = <R>(exchange: McpExchange<R>) =>
         )
       )
     ),
-    Effect.flatMap(closeScopeAfterBody)
+    Effect.flatMap(closeScopeAfterBody),
+    Effect.annotateLogs({
+      surface: exchange.surface,
+      method: exchange.request.method,
+    }),
+    Effect.withSpan("agentTools.serveMcpRequest", {
+      attributes: { "http.request.method": exchange.request.method },
+    })
   );
 
 /** The browser transport is already authenticated by the WebMCP route. */
@@ -238,6 +247,7 @@ export const serveBrowserAgentToolMcpRequest = <R>({
   readonly request: Request;
 }) =>
   serveAgentToolMcpRequest({
+    surface: "browser",
     tools,
     request,
     instructions: "",
@@ -245,8 +255,15 @@ export const serveBrowserAgentToolMcpRequest = <R>({
     caller: Option.none(),
   });
 
+/**
+ * The client an MCP request comes from: a customer's AI agent, or the site's
+ * WebMCP client in a browser.
+ */
+type AgentToolMcpSurface = "customer" | "browser";
+
 /** One MCP request and the tools and caller it is served with. */
 type McpExchange<R> = {
+  readonly surface: AgentToolMcpSurface;
   readonly tools: ReadonlyArray<AgentTool<R>>;
   readonly instructions: string;
   readonly client: AgentToolClient;
@@ -271,12 +288,15 @@ const exchangeAgentToolMcpRequest = <R>({
     Effect.bind("runInRequest", () =>
       FiberSet.makeRuntimePromise<ToolCallServices<R>>()
     ),
+    Effect.let("reports", ({ runInRequest }) =>
+      makeMcpTransportReports(runInRequest)
+    ),
     Effect.bind("siteOrigin", () => workspaceCallbackOriginConfig),
     Effect.bind("legacy", () => AgentToolLegacyRequests),
     Effect.bind("viewDocuments", () => AgentToolViewDocuments),
     Effect.bind(
       "handler",
-      ({ runInRequest, siteOrigin, legacy, viewDocuments }) =>
+      ({ runInRequest, reports, siteOrigin, legacy, viewDocuments }) =>
         Effect.acquireRelease(
           Effect.sync(() =>
             createMcpHandler(
@@ -293,20 +313,67 @@ const exchangeAgentToolMcpRequest = <R>({
                 }),
               {
                 ...(legacy === "reject" && { legacy: "reject" as const }),
-                onerror: (cause) =>
-                  void runInRequest(
-                    Effect.logError("Agent tool MCP request failed", { cause })
-                  ),
+                onerror: reports.report,
               }
             )
           ),
           (handler) => Effect.promise(() => handler.close())
         )
     ),
-    Effect.flatMap(({ handler }) =>
-      Effect.tryPromise(() => handler.fetch(request))
+    Effect.flatMap(({ handler, reports }) =>
+      Effect.tryPromise(() => handler.fetch(request)).pipe(
+        Effect.onExit((exit) =>
+          reports.answered(
+            Exit.isSuccess(exit) ? { statusCode: exit.value.status } : {}
+          )
+        )
+      )
     )
   );
+
+/** How the handler answered, if it answered at all. */
+type McpAnswer = { readonly statusCode?: number };
+
+/**
+ * Logs the failures the MCP SDK reports for one exchange, including its
+ * refusals of malformed requests. A report made before the handler answers
+ * waits for the answer, so a rejection the client caused (a 4xx response) is
+ * a warning, not an error. A later report, made while the response streams
+ * or the handler closes, is logged at once; once the request's fibers are
+ * gone, it is dropped instead of rejecting a promise no one awaits.
+ */
+const makeMcpTransportReports = (runInRequest: RequestRunner<never>) => {
+  const pending: Array<unknown> = [];
+  let answer: McpAnswer | undefined;
+  return {
+    report: (cause: unknown) => {
+      if (answer === undefined) {
+        pending.push(cause);
+        return;
+      }
+      runInRequest(logMcpTransportReport(cause, answer)).catch(() => undefined);
+    },
+    answered: (outcome: McpAnswer) =>
+      Effect.suspend(() => {
+        answer = outcome;
+        return Effect.forEach(
+          pending.splice(0),
+          (cause) => logMcpTransportReport(cause, outcome),
+          { discard: true }
+        );
+      }),
+  };
+};
+
+const logMcpTransportReport = (cause: unknown, answer: McpAnswer) =>
+  answer.statusCode !== undefined &&
+  answer.statusCode >= 400 &&
+  answer.statusCode < 500
+    ? Effect.logWarning("Agent tool MCP request was rejected", {
+        cause,
+        ...answer,
+      })
+    : Effect.logError("Agent tool MCP request failed", { cause, ...answer });
 
 /** The response, with `scope` closed once its body ends or is cancelled. */
 const closeScopeAfterBody = ({

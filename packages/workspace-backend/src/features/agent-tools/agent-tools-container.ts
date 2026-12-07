@@ -308,7 +308,8 @@ export const AgentToolsGatewayContainer = Layer.effect(
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(
               Effect.as(new Response(null, { status: 500 }))
             )
-          )
+          ),
+          Effect.annotateLogs({ surface: "customer", method: request.method })
         ),
         { signal: request.signal }
       );

@@ -380,6 +380,45 @@ test("reads worker secret versions and plain settings from the deploy job", () =
   });
 });
 
+test("binds the mobile update secrets only to the API once their versions are pinned", () => {
+  const mobileSecrets = (environment: Record<string, string>) => {
+    const result = runEntrypoint(environment);
+    expect(result.exitCode).toBe(0);
+    return JSON.parse(result.stdout.toString()).secrets.filter(
+      ({ environmentVariable }: { environmentVariable: string }) =>
+        environmentVariable.startsWith("MOBILE_UPDATES_")
+    );
+  };
+
+  // The deploy job passes an unset repository variable as an empty string.
+  expect(mobileSecrets({})).toEqual([]);
+  expect(
+    mobileSecrets({
+      GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION: "",
+      GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION: "",
+    })
+  ).toEqual([]);
+  expect(
+    mobileSecrets({
+      GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION: "3",
+      GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION: "4",
+    })
+  ).toEqual([
+    {
+      consumers: ["api"],
+      environmentVariable: "MOBILE_UPDATES_SIGNING_PRIVATE_KEY",
+      secretId: "workspace-mobile-updates-signing-private-key",
+      version: "3",
+    },
+    {
+      consumers: ["api"],
+      environmentVariable: "MOBILE_UPDATES_PUBLISH_TOKEN",
+      secretId: "workspace-mobile-updates-publish-token",
+      version: "4",
+    },
+  ]);
+});
+
 test("fails the deploy job on an accounting key ID without its version", () => {
   const result = runEntrypoint({
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
