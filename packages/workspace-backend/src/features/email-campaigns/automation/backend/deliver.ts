@@ -783,7 +783,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
           }
           const document = Option.getOrUndefined(input.facts.emailDocument);
           // A frozen email that issues discount codes is prepared for each
-          // recipient during the batch's persist; the rest render here.
+          // recipient when the send is submitted; the rest render here.
           const personalized =
             document !== undefined && emailDocumentUsesDiscounts(document);
           const recipients = sending.map(({ dotyposCustomerId }) => {
@@ -834,13 +834,12 @@ export const makeDeliverHandler = Effect.gen(function* () {
               sendId,
               recipients,
               profiles: input.facts.profiles,
-              claim: { unitId: input.unit.id, claimId: input.unit.claimId },
               at: input.at,
               ...(renderedByCustomer && { renderedByCustomer }),
               ...(guarded && { guarded: true as const }),
             })
             .pipe(
-              Effect.tap(() =>
+              Effect.andThen(
                 appendAutomationRunProgress(
                   sending.map(({ id }) => ({
                     runId: id,
@@ -851,31 +850,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
                   }))
                 )
               ),
-              Effect.flatMap(
-                Option.match({
-                  onSome: () =>
-                    recordUnitSend({ unitId: input.unit.id, sendId }).pipe(
-                      Effect.asVoid
-                    ),
-                  // Every recipient was skipped or failed before any
-                  // request: the send completes and its runs end now, so
-                  // the unit doesn't hold a slot for a send with nothing
-                  // to request.
-                  onNone: () =>
-                    sends
-                      .settle({
-                        sendId,
-                        batches: [],
-                        personalized,
-                        at: input.at,
-                      })
-                      .pipe(
-                        Effect.andThen(
-                          runSettlement.settle({ sendId, at: input.at })
-                        )
-                      ),
-                })
-              )
+              Effect.andThen(recordUnitSend({ unitId: input.unit.id, sendId }))
             );
         })
       );
@@ -941,6 +916,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
             sendId: unit.sendId,
             profiles,
             claim,
+            ...(Option.isSome(pass) && { passReminder: true as const }),
             ...(requestGuarded && { requestGuarded }),
           });
         }),

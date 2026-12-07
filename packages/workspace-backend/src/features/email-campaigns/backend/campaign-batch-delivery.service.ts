@@ -1261,10 +1261,12 @@ export class CampaignBatchDelivery extends Context.Service<
                     BatchOutcome.Skipped({ reason: skipReason })
                   );
                 }
+                // Refused before its first request: nothing was sent.
                 return Effect.succeed(
                   BatchOutcome.Refused({
                     request: "first",
                     failureCode: input.failureCodeOnStalePayload,
+                    definitivelyUnsent: true,
                   })
                 );
               }

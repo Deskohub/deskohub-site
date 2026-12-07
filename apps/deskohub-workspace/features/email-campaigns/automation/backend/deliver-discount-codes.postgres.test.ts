@@ -45,9 +45,13 @@ const customerId = (name: string) =>
 const booking =
   "https://workspace.deskohub.cz/en-US/reservation/cowork?entryTier=open-space";
 
-/** A marketing email whose Offer button pre-fills the recipient's code. */
+/**
+ * A marketing email whose Offer button pre-fills the recipient's code; a
+ * `greeted` one also names the recipient from their profile.
+ */
 const offerEmail = (
-  discountId: StoredDiscountId
+  discountId: StoredDiscountId,
+  options: { readonly greeted?: true } = {}
 ): typeof EmailDocument.Encoded => ({
   purpose: "marketing",
   templateKey: "workspace",
@@ -62,6 +66,18 @@ const offerEmail = (
         maxUsesPerCustomer: 1,
       },
     },
+    ...(options.greeted
+      ? [
+          {
+            name: "first_name",
+            source: {
+              kind: "customer" as const,
+              path: ["profile", "customer", "displayName"],
+            },
+            fallback: { "cs-CZ": "zákazníku", "en-US": "there" },
+          },
+        ]
+      : []),
   ],
   structure: [
     {
@@ -75,7 +91,12 @@ const offerEmail = (
   ],
   translations: {
     "en-US": {
-      subject: [{ _tag: "Text", text: "Synthetic cowork offer" }],
+      subject: [
+        { _tag: "Text", text: "Synthetic cowork offer" },
+        ...(options.greeted
+          ? [{ _tag: "Value" as const, name: "first_name" }]
+          : []),
+      ],
       texts: { book: [{ _tag: "Text", text: "Book coworking" }] },
     },
     "cs-CZ": {
@@ -123,12 +144,18 @@ describe.skipIf(!database)(
 
     /** An active marketing automation whose version froze the offer email. */
     const seedOfferAutomation = async (
-      policies: { readonly skipPassHolders?: true } = {}
+      policies: {
+        readonly skipPassHolders?: true;
+        readonly greeted?: true;
+      } = {}
     ) => {
       const discountId = await seedDiscount();
       const published = await seedPublishedEmail(db, {
         title: "Synthetic cowork offer",
-        document: offerEmail(discountId),
+        document: offerEmail(
+          discountId,
+          policies.greeted ? { greeted: true } : {}
+        ),
       });
       const seeded = await seedDeliverAutomation(db, {
         purpose: "marketing",
@@ -358,7 +385,7 @@ describe.skipIf(!database)(
       expect(engine.resend.mailed()).toEqual([testEmailAddress(id)]);
     });
 
-    test("a deleted discount fails its runs closed and settles the empty send at once", async () => {
+    test("a deleted discount fails its runs closed without a request", async () => {
       const id = customerId("deleted-discount");
       await consenting(id);
       const engine = await makeDeliverEngine({
@@ -393,19 +420,17 @@ describe.skipIf(!database)(
         status: "failed",
         failure_code: "discount-unavailable",
       });
-      // The commit settled the send, so the unit holds no send.
       expect(await unitsOf(seeded.campaignId)).toEqual([
-        { status: "done", send_id: null, last_error_code: null },
+        { status: "done", send_id: send.id, last_error_code: null },
       ]);
     });
 
-    test("a temporary issuance failure rolls the commit back and the retried unit issues the code", async () => {
+    test("a temporary issuance failure retries the unit, which issues the code once", async () => {
       const id = customerId("temporary");
       await consenting(id);
       const engine = await makeDeliverEngine({
         database,
         customers: [deliverProfile(id)],
-        preparationRetry: { retries: 0, baseDelay: 0 },
       });
       const seeded = await seedOfferAutomation();
       await seedRuns(seeded, [id]);
@@ -434,8 +459,8 @@ describe.skipIf(!database)(
         await pool.query(`drop sequence ${fault}`);
       }
 
-      // The failed commit was requeued and rolled back everything it wrote;
-      // the redelivery prepared the recipient once and sent.
+      // The submission stopped with the preparation open and the unit was
+      // requeued; the redelivery prepared the recipient once and sent.
       expect(await unitsOf(seeded.campaignId)).toEqual([
         expect.objectContaining({
           status: "done",
@@ -461,9 +486,8 @@ describe.skipIf(!database)(
       });
       const seeded = await seedOfferAutomation();
       await seedRuns(seeded, [kept, withdrawing]);
-      // Consent is withdrawn after the commit's recheck and code issuance but
-      // before the request's admission: the batch insert withdraws it in the
-      // commit transaction.
+      // Consent is withdrawn after the recheck and code issuance but before
+      // the request's admission: the batch insert withdraws it.
       const trigger = `withdraw_${runKey.replaceAll("-", "_")}`;
       await pool.query(
         `create function ${trigger}() returns trigger language plpgsql as $$
@@ -571,6 +595,128 @@ describe.skipIf(!database)(
       expect(requireValue(otherRequest).payload).toContain(
         requireValue(codes[1]).code
       );
+    });
+
+    test("a unit of recipients with linked accounts prepares and requests them in one batch", async () => {
+      const ids = ["linked-a", "linked-b", "linked-c"].map(customerId);
+      await consenting(...ids);
+      for (const id of ids) {
+        const account = customerAccountIdSchema.make(crypto.randomUUID());
+        await pool.query(
+          "insert into customer_accounts (id, dotypos_customer_id) values ($1, $2)",
+          [account, id]
+        );
+        await pool.query(
+          `insert into auth."user" (id, name, email, email_verified)
+         values ($1, 'Synthetic member', $2, true)`,
+          [account, testEmailAddress(id)]
+        );
+      }
+      const engine = await makeDeliverEngine({
+        database,
+        customers: ids.map((id) => deliverProfile(id)),
+      });
+      const seeded = await seedOfferAutomation();
+      await seedRuns(seeded, ids);
+
+      await engine.tick(startedAt);
+
+      expect(outcomesOf(await runsOf(seeded.campaignId))).toEqual(
+        Object.fromEntries(ids.map((id) => [id, ["ended", "sent", null]]))
+      );
+      expect(await codesOf(seeded.discountId)).toHaveLength(ids.length);
+      expect(engine.resend.requests()).toHaveLength(1);
+      expect(await unitsOf(seeded.campaignId)).toEqual([
+        expect.objectContaining({ status: "done", last_error_code: null }),
+      ]);
+    });
+
+    test("a unit that stops after a replan delivers the rest on redelivery without issuing again", async () => {
+      const kept = customerId("resumed");
+      const withdrawing = customerId("resumed-withdrawing");
+      await consenting(kept, withdrawing);
+      const engine = await makeDeliverEngine({
+        database,
+        customers: [deliverProfile(kept), deliverProfile(withdrawing)],
+      });
+      const seeded = await seedOfferAutomation();
+      await seedRuns(seeded, [kept, withdrawing]);
+      // The first batch insert withdraws one recipient's consent, so its
+      // request replans; the next batch insert fails once, stopping the
+      // submission after the replan.
+      const fault = `replan_stop_${runKey.replaceAll("-", "_")}`;
+      await pool.query(`create sequence ${fault}`);
+      await pool.query(
+        `create function ${fault}() returns trigger language plpgsql as $$
+       declare
+         attempt bigint := nextval('${fault}');
+       begin
+         if attempt = 1 then
+           update customer_marketing_consents set withdrawn_at = now()
+            where dotypos_customer_id = '${withdrawing}' and withdrawn_at is null;
+         elsif attempt = 2 then
+           raise exception 'synthetic stop after replan';
+         end if;
+         return new;
+       end $$`
+      );
+      await pool.query(
+        `create trigger ${fault} after insert on email_campaign_delivery_batches
+         for each row execute function ${fault}()`
+      );
+      try {
+        await engine.tick(startedAt);
+        await engine.tick(startedAt.add({ minutes: 5 }));
+      } finally {
+        await pool.query(
+          `drop trigger ${fault} on email_campaign_delivery_batches`
+        );
+        await pool.query(`drop function ${fault}()`);
+        await pool.query(`drop sequence ${fault}`);
+      }
+
+      expect(outcomesOf(await runsOf(seeded.campaignId))).toEqual({
+        [kept]: ["ended", "sent", null],
+        [withdrawing]: ["ended", "skipped", "consent-withdrawn"],
+      });
+      expect(await unitsOf(seeded.campaignId)).toEqual([
+        expect.objectContaining({
+          status: "done",
+          last_error_code: "database",
+        }),
+      ]);
+      const codes = await codesOf(seeded.discountId);
+      expect(codes).toEqual([
+        expect.objectContaining({ customer: kept, enabled: true }),
+        expect.objectContaining({ customer: withdrawing, enabled: false }),
+      ]);
+      const requests = engine.resend.requests();
+      expect(requests).toHaveLength(1);
+      expect(requireValue(requests[0]).to).toEqual([testEmailAddress(kept)]);
+      expect(requireValue(requests[0]).payload).toContain(
+        requireValue(codes[0]).code
+      );
+    });
+
+    test("an email that shows customer values beside a code fails its runs closed and issues nothing", async () => {
+      const id = customerId("greeted");
+      await consenting(id);
+      const engine = await makeDeliverEngine({
+        database,
+        customers: [deliverProfile(id)],
+      });
+      const seeded = await seedOfferAutomation({ greeted: true });
+      await seedRuns(seeded, [id]);
+
+      await engine.tick(startedAt);
+
+      expect(outcomesOf(await runsOf(seeded.campaignId))).toEqual({
+        [id]: ["ended", "failed", "evaluation-unavailable"],
+      });
+      expect(engine.resend.requests()).toHaveLength(0);
+      expect(
+        await preparationWrites(seeded.campaignId, seeded.discountId)
+      ).toEqual({ codes: 0, preparations: 0, snapshots: 0, issuances: 0 });
     });
   }
 );
