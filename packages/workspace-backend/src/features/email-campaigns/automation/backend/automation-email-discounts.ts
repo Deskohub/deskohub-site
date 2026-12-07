@@ -76,6 +76,10 @@ export const automationEmailsUseDiscount = Effect.fn(
     .where(
       and(
         eq(
+          emailCampaignAutomationRuns.campaignId,
+          emailCampaignAutomationVersions.campaignId
+        ),
+        eq(
           emailCampaignAutomationRuns.versionId,
           emailCampaignAutomationVersions.id
         ),

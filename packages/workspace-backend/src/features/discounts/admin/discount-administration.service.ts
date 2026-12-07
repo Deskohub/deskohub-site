@@ -595,7 +595,7 @@ export class DiscountAdministration extends Context.Service<
                 return yield* new DiscountAdminConflictError({
                   reason: "discount-referenced-by-automation",
                   message:
-                    "An active or paused automated campaign, or one still finishing runs, sends an email that issues codes from this discount. Pause or archive it and let its runs end before deleting the discount.",
+                    "An active or paused automated campaign, or one still finishing runs, sends an email that issues codes from this discount. Archive it, or activate a version whose email doesn't use this discount, and let its runs end before deleting the discount.",
                 });
               }
               yield* db.delete(discounts).where(eq(discounts.id, input.id));

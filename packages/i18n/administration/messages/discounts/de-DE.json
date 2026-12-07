@@ -251,7 +251,7 @@
   "discountsErrorVoucherFinalCustomer": "Wenn Sie den letzten Kunden entfernen, wäre der Gutschein nicht mehr eingeschränkt. Verwenden Sie stattdessen „Einschränkung aufheben“.",
   "discountsErrorPromotionCodeTaken": "Ein Code mit diesem Wert existiert bereits.",
   "discountsErrorDiscountReferenced": "Auf diesen Rabatt verweist noch ein Rabattcode, daher kann er nicht gelöscht werden.",
-  "discountsErrorDiscountReferencedByAutomation": "Eine aktive oder pausierte automatisierte Kampagne oder eine, deren Durchläufe noch laufen, versendet eine E-Mail, die Codes aus diesem Rabatt ausgibt. Pausieren oder archivieren Sie die Kampagne und lassen Sie ihre Durchläufe enden, bevor Sie den Rabatt löschen.",
+  "discountsErrorDiscountReferencedByAutomation": "Eine aktive oder pausierte automatisierte Kampagne oder eine, deren Durchläufe noch laufen, versendet eine E-Mail, die Codes aus diesem Rabatt ausgibt. Archivieren Sie die Kampagne oder aktivieren Sie eine Version, deren E-Mail diesen Rabatt nicht verwendet, und lassen Sie ihre Durchläufe enden, bevor Sie den Rabatt löschen.",
   "discountsErrorCodeClaimed": "Dieser Rabattcode wurde bereits eingelöst und kann daher nicht gelöscht werden.",
   "discountsErrorVoucherClaimed": "Dieser Gutschein wurde bereits eingelöst und kann daher nicht gelöscht werden.",
   "discountsErrorVoucherCreditBelowUsage": "Das Guthaben des Gutscheins darf nicht niedriger sein als sein vorgemerkter und eingelöster Wert.",

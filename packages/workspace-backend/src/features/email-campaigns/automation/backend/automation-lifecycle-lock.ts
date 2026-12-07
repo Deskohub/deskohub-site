@@ -22,7 +22,8 @@ import type { DatabaseQueryError } from "../../../../db/sql-constraint";
  * no lock here and nothing holding one waits for an account row.
  * Activation, after this lock, takes the linked `emails` row and then the
  * `discounts` rows its email issues codes from `FOR SHARE`, in id order.
- * Discount deletion locks its row `FOR UPDATE` and takes no lock here.
+ * Discount deletion locks its row `FOR UPDATE` and takes no lock here; no
+ * writer that locks `discounts` rows takes this lock afterwards.
  */
 
 /**
