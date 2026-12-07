@@ -4,9 +4,12 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import type { EmailProviderFakeResponse } from "@deskohub/email/testing";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
+import type { EmailDocument } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { discountProductTargets, discounts } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
+import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import { orderIdSchema } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { PassReminderReads } from "@/features/passes/backend/pass-reminder-reads.service";
@@ -105,7 +108,10 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     kind: "entry-pack" | "unlimited" = "entry-pack",
     count = 1,
     deskLabel?: string,
-    policies: Parameters<typeof sendOnlyFlow>[1] = {}
+    policies: Parameters<typeof sendOnlyFlow>[1] = {},
+    document: typeof EmailDocument.Encoded = passReminderEmailDocumentFixture(
+      kind === "entry-pack" ? "entry-pack-expiring" : "unlimited-ending"
+    )
   ) => {
     const customer = customerId(crypto.randomUUID());
     const account = customerAccountIdSchema.make(crypto.randomUUID());
@@ -127,9 +133,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     );
     const published = await seedPublishedEmail(db, {
       title: `Synthetic ${kind} reminder`,
-      document: passReminderEmailDocumentFixture(
-        kind === "entry-pack" ? "entry-pack-expiring" : "unlimited-ending"
-      ),
+      document,
     });
     const seeded = await seedAutomation({
       purpose: "marketing",
@@ -389,6 +393,76 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     expect(outcomesOf(await runsOf(campaignId))).toEqual({
       [customer]: ["ended", "withdrawn", null],
     });
+  });
+
+  test("a reminder whose email issues a discount code fails closed without issuing one", async () => {
+    const discountId = storedDiscountIdSchema.make(crypto.randomUUID());
+    await Effect.runPromise(
+      db.insert(discounts).values({
+        id: discountId,
+        labels: { "cs-CZ": "Sleva na coworking", "en-US": "Cowork offer" },
+        percentageBasisPoints: 2500,
+      })
+    );
+    await Effect.runPromise(
+      db
+        .insert(discountProductTargets)
+        .values({ discountId, productTarget: { kind: "cowork" } })
+    );
+    const { campaignId, customer, engine } = await seedPassReminder(
+      "entry-pack",
+      1,
+      undefined,
+      {},
+      {
+        purpose: "marketing",
+        templateKey: "workspace",
+        values: [
+          {
+            name: "offer",
+            source: {
+              kind: "discount",
+              discountId,
+              validDays: 30,
+              maxUses: 1,
+              maxUsesPerCustomer: 1,
+            },
+          },
+        ],
+        structure: [
+          {
+            _tag: "Offer",
+            id: "offer",
+            value: "offer",
+            labelKey: "book",
+            href: "https://workspace.deskohub.cz/en-US/reservation/cowork",
+            prefillDiscountCode: true,
+          },
+        ],
+        translations: {
+          "en-US": {
+            subject: [{ _tag: "Text", text: "Synthetic renewal offer" }],
+            texts: { book: [{ _tag: "Text", text: "Book coworking" }] },
+          },
+          "cs-CZ": {
+            subject: [{ _tag: "Text", text: "Ukázková nabídka prodloužení" }],
+            texts: { book: [{ _tag: "Text", text: "Rezervovat coworking" }] },
+          },
+        },
+      }
+    );
+
+    await engine.tick(startedAt);
+
+    expect(engine.resend.requests()).toEqual([]);
+    expect(outcomesOf(await runsOf(campaignId))).toEqual({
+      [customer]: ["ended", "failed", "evaluation-unavailable"],
+    });
+    const { rows } = await pool.query(
+      "select 1 from discount_codes where discount_id = $1",
+      [discountId]
+    );
+    expect(rows).toEqual([]);
   });
 
   test("a reminder withdrawn on its first request releases its once-per-customer claim", async () => {
