@@ -22,7 +22,7 @@ const termsAndConditionsSections: LegalSection[] = [
         Městský soud v Praze (Mestský súd v Prahe) (ďalej len „Poskytovateľ“), a
         klientom (ďalej len „Klient“).
       </>,
-      "1.2 Tieto VOP sa vzťahujú na coworkingové vstupy, online rezervácie zasadacej miestnosti, súkromnej kancelárie a Tímového stola a na krátkodobé užívanie priestorov na individuálne dohodnuté podujatia.",
+      "1.2 Tieto VOP sa vzťahujú na coworkingové vstupy, balíky vstupov, neobmedzené členstvo, online rezervácie zasadacej miestnosti, súkromnej kancelárie a Tímového stola a na krátkodobé užívanie priestorov na individuálne dohodnuté podujatia.",
       "1.3 Ustanovenia týchto VOP sú neoddeliteľnou súčasťou každej zmluvy uzavretej medzi Poskytovateľom a Klientom.",
       "1.4 Právne vzťahy neupravené týmito VOP sa riadia právnym poriadkom Českej republiky, najmä zákonom č. 89/2012 Sb., občanský zákoník (zákon č. 89/2012 Zb., Občiansky zákonník).",
       "1.5 Ak je Klient spotrebiteľom, nie sú týmito VOP obmedzené práva, ktorých sa podľa kogentných právnych predpisov nemôže vzdať.",
@@ -31,13 +31,15 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "2. Vymedzenie pojmov",
     body: [
-      "2.1 Klientom sa rozumie fyzická alebo právnická osoba, ktorá využíva služby Poskytovateľa.",
+      "2.1 Klientom sa rozumie fyzická alebo právnická osoba, ktorá si objednáva alebo využíva Služby Poskytovateľa.",
       "2.2 Spotrebiteľom sa rozumie Klient, ktorý koná mimo rámca svojej podnikateľskej činnosti.",
       "2.3 Priestory sú coworkingové priestory, zasadacia miestnosť, súkromná kancelária a eventové priestory prevádzkované Poskytovateľom. Medzi coworkingové priestory patrí aj Open Space s Tímovými stolmi.",
       "2.4 Službami sa rozumie časovo obmedzené umožnenie užívania zvolených Priestorov a súvisiace služby uvedené v objednávke.",
       "2.5 Tarifou sa rozumie konkrétny rozsah coworkingových služieb a podmienok ich čerpania podľa aktuálneho Cenníka Poskytovateľa.",
       "2.6 Prístupovým PIN kódom sa rozumie aktuálny kód umožňujúci vstup do priestorov Poskytovateľa.",
-      "2.7 Rezerváciou sa rozumie objednávka konkrétneho coworkingového vstupu, termínu zasadacej miestnosti, termínu, počtu dní a počtu miest v súkromnej kancelárii alebo termínu a veľkosti Tímového stola.",
+      "2.7 Rezerváciou sa rozumie objednávka konkrétneho coworkingového vstupu, termínu zasadacej miestnosti, termínu, počtu dní a počtu miest v súkromnej kancelárii alebo termínu a veľkosti Tímového stola. Coworkingový vstup je možné rezervovať samostatne alebo využiť vstup z balíka.",
+      "2.8 Balíkom sa rozumie balík vstupov alebo neobmedzené členstvo. Balík vstupov oprávňuje určeného držiteľa využiť stanovený počet coworkingových vstupov. Neobmedzené členstvo oprávňuje určeného držiteľa na prístup v každom zaplatenom období 30 kalendárnych dní v časoch a rozsahu podľa zvoleného variantu.",
+      "2.9 Balíky vstupov a neobmedzené členstvo majú obmedzenú dobu platnosti. Balík slúži na osobné užívanie určeným držiteľom. Rezervácia môže v potvrdenej kapacite zahŕňať oprávnených hostí.",
     ],
   },
   {
@@ -48,7 +50,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "3.3 Rezervácia súkromnej kancelárie oprávňuje Klienta na výhradné užívanie kancelárie v potvrdenom počte miest počas celých zvolených kalendárnych dní. Každý deň trvá od polnoci do nasledujúcej polnoci v časovom pásme Europe/Prague a posledný deň uvedený v potvrdení je do Rezervácie zahrnutý.",
       "3.4 Konkrétna kapacita, vybavenie, cena, termín a rozsah Rezervácie sú uvedené na rezervačnej stránke a v súhrne objednávky. Klient nesmie prekročiť potvrdenú kapacitu a zodpovedá za svojich hostí a ďalšie osoby, ktorým umožní vstup. Kapacita Rezervácie Tímového stola zodpovedá počtu miest pri stole zvolenej veľkosti.",
       "3.5 Poskytovateľ ďalej umožňuje Klientovi krátkodobé užívanie priestorov na účely organizovania podujatí, a to vždy na základe individuálnej dohody.",
-      "3.6 Služby predstavujú krátkodobé oprávnenie užívať určené Priestory a súvisiace služby; nezakladajú nájomné právo, sídlo, prevádzkareň ani iné vecné právo k Priestorom. Klient nesmie bez samostatnej písomnej dohody používať adresu Priestorov ako sídlo, miesto podnikania, prevádzkareň alebo doručovaciu adresu.",
+      "3.6 Služby oprávňujú Klienta užívať určené Priestory a súvisiace služby v dohodnutom rozsahu. Nezakladajú nájomné právo, sídlo, prevádzkareň ani iné vecné právo k Priestorom. Klient nesmie bez samostatnej písomnej dohody používať adresu Priestorov ako sídlo, miesto podnikania, prevádzkareň alebo doručovaciu adresu.",
       "3.7 Rezervácia Tímového stola oprávňuje Klienta na výhradné užívanie konkrétneho prideleného stola v zdieľanom priestore Open Space počas potvrdenej doby. Začiatok aj koniec Rezervácie pripadajú na hranicu štvrťhodiny. Rezervácia trvá najmenej 15 minút a najviac 24 hodín a musí sa celá zmestiť do doby, keď možno Open Space využívať.",
     ],
   },
@@ -71,6 +73,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.4 Zľavy sa uplatnia iba vtedy, ak sú uvedené v súhrne objednávky. Ak sa pred začatím platby zmení cena alebo uplatniteľná zľava, Poskytovateľ zobrazí nový súhrn a vyžiada si nové potvrdenie Klienta.",
       "5.5 Cena priestoru na individuálne dohodnuté podujatie je stanovená v ponuke podľa charakteru podujatia.",
       "5.6 Cena Tímového stola sa účtuje raz za rezerváciu podľa počtu miest pri stole. Za trvanie rezervácie sa nič nepripláca. Cena nezahŕňa kávu.",
+      "5.7 Cena Balíka závisí od zvoleného variantu a uhrádza sa celá pri objednávke. Rezervácia uhradená vstupom z balíka vstupov si nevyžaduje ďalšiu platbu za miesto ani za doplnky zahrnuté vo variante balíka. Ostatné doplnky, ktoré si Klient k Rezervácii zvolí, uhradí pri jej objednaní. Varianty neobmedzeného členstva s vyhradeným miestom majú kávu v cene. K neobmedzenému členstvu pre Open Space si možno kávu na celé obdobie prikúpiť pri objednávke.",
     ],
   },
   {
@@ -85,9 +88,9 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "7. Prístup a používanie služieb",
     body: [
-      "7.1 Potvrdzujúci e-mail obsahuje bezpečný odkaz na prístupovú stránku Rezervácie. Keď Poskytovateľ vydá PIN k potvrdenej Rezervácii, stránka zobrazí aktuálny kód a čas jeho platnosti. Pri Tímovom stole sa zobrazené časové údaje riadia článkom 7.5.",
-      "7.2 Poskytovateľ môže prístupový PIN zmeniť; Klient použije kód aktuálne zobrazený na prístupovej stránke Rezervácie. Zobrazenie PIN kódu nepredlžuje potvrdenú dobu užívania Priestorov a nezakladá právo na prístup mimo tejto doby alebo do iných priestorov. Používanie Priestorov je možné iba v potvrdenom čase Rezervácie.",
-      "7.3 Klient smie PIN kód oznámiť iba osobám oprávneným zúčastniť sa na jeho Rezervácii, musí ho chrániť pred ďalšími osobami a zodpovedá za to, ako ho použijú jeho hostia. Podozrenie zo zneužitia bezodkladne oznámi Poskytovateľovi.",
+      "7.1 Potvrdzujúci e-mail obsahuje bezpečný odkaz na prístupovú stránku Rezervácie. Keď Poskytovateľ vydá PIN k potvrdenej Rezervácii, stránka zobrazí aktuálny kód a čas jeho platnosti. Držiteľ neobmedzeného členstva nájde v zaplatenom období aktuálny PIN vo svojom účte. Prístupový PIN k členstvu sa mení každý deň. Zdieľané miesto (Open Space) aj vyhradené miesto (Reserved Desk) sú dostupné nepretržite. Pri Tímovom stole sa zobrazené časové údaje riadia článkom 7.5.",
+      "7.2 Poskytovateľ môže prístupový PIN zmeniť. Klient použije aktuálny kód zobrazený na prístupovej stránke Rezervácie alebo vo svojom účte podľa objednanej Služby. Klient smie vstúpiť do Priestorov a užívať ich iba v čase a rozsahu potvrdenej Rezervácie alebo zaplateného Balíka.",
+      "7.3 Držiteľ Balíka nesmie nikomu oznámiť svoj osobný PIN. Klient smie PIN k Rezervácii oznámiť iba osobám oprávneným zúčastniť sa na tejto Rezervácii a zodpovedá za to, ako ho použijú títo hostia. Podozrenie zo zneužitia bezodkladne oznámi Poskytovateľovi.",
       "7.4 Klient a jeho hostia sú povinní dodržiavať kapacitu, účel Rezervácie, potvrdený čas a Prevádzkový poriadok. Klient zabezpečí, aby hostia opustili Priestory najneskôr na konci Rezervácie.",
       "7.5 Pri Tímovom stole Klient a jeho hostia používajú spoločný prístupový PIN kód. Prístupová stránka zobrazuje presný začiatok a koniec Rezervácie. Uzamykací systém môže zaokrúhliť začiatok platnosti PIN kódu nadol a koniec nahor na celé hodiny. Potvrdená doba užívania sa nemení.",
       "7.6 Po zaplatení a potvrdení Rezervácie Tímového stola môže Klient na stránke jej stavu pridávať pozvané osoby až do konca Rezervácie. Celkový počet účastníkov vrátane Klienta, ak sa zúčastní, nesmie prekročiť počet miest pri stole. Pozvané osoby môžu cez pozvánku otvoriť prístupovú stránku. Po zaplatení a potvrdení Rezervácie už nemožno pozvané osoby odobrať, pretože majú prístup k spoločnému PIN kódu.",
@@ -136,9 +139,9 @@ const termsAndConditionsSections: LegalSection[] = [
         vyhlásenia a dátumu a času jeho odoslania.
       </>,
       "9.4 Po platnom odstúpení vráti Poskytovateľ prijaté peňažné prostriedky bez zbytočného odkladu, najneskôr do 14 dní, rovnakým spôsobom, akým boli prijaté, ak sa strany nedohodnú inak bez vzniku ďalších nákladov Spotrebiteľa.",
-      "9.5 Vzor oznámenia: „Oznamujem, že odstupujem od zmluvy na túto Službu: [opis a číslo Rezervácie], objednanú dňa [dátum]. Meno a priezvisko Spotrebiteľa: [doplniť]. Adresa Spotrebiteľa: [doplniť]. Dátum: [doplniť]. Podpis iba pri listinnom podaní.“ Použitie vzoru nie je povinné.",
+      "9.5 Vzor oznámenia: „Oznamujem, že odstupujem od zmluvy na túto Službu: [opis a číslo objednávky], objednanú dňa [dátum]. Meno a priezvisko Spotrebiteľa: [doplniť]. Adresa Spotrebiteľa: [doplniť]. Dátum: [doplniť]. Podpis iba pri listinnom podaní.“ Použitie vzoru nie je povinné.",
       "9.6 Práva podľa tohto článku patria iba Spotrebiteľovi a platia popri prípadných výhodnejších podmienkach zrušenia uvedených v súhrne objednávky alebo v individuálnej ponuke.",
-      "9.7 Ak Spotrebiteľ platne odstúpi od zmluvy o kúpe balíka vstupov po tom, čo požiadal o jeho okamžité využitie, a sú splnené zákonné podmienky na úhradu pomernej časti ceny, vrátená suma sa vypočíta vynásobením skutočne zaplatenej ceny počtom nevyužitých vstupov a vydelením celkovým počtom vstupov v balíku. Suma sa zaokrúhli nadol na celé české koruny. Za využité sa považujú vstupy za predchádzajúce návštevy a vstup rezervovaný na deň odstúpenia. Rezervácie na neskoršie dni sa zrušia a tieto vstupy sa považujú za nevyužité.",
+      "9.7 Spotrebiteľ, ktorý platne odstúpi po výslovnej žiadosti o začatie plnenia pred uplynutím lehoty na odstúpenie, uhradí pomernú časť ceny iba pri splnení zákonných podmienok. Pri balíku vstupov Poskytovateľ vráti skutočne zaplatenú cenu vynásobenú počtom nevyužitých vstupov a vydelenú celkovým počtom vstupov v balíku. Za využité sa počítajú predchádzajúce návštevy a vstup rezervovaný na deň odstúpenia. Neskoršie Rezervácie sa zrušia a tieto vstupy sa počítajú ako nevyužité. Pri neobmedzenom členstve Poskytovateľ vráti skutočne zaplatenú cenu za obdobie vynásobenú počtom nevyužitých kalendárnych dní podľa pražského času a vydelenú číslom 30. Ak sa poskytovanie služby už začalo, Spotrebiteľ má prístup ešte do konca dňa odstúpenia. Tento deň sa počíta ako využitý. V oboch prípadoch sa vracaná suma zaokrúhli nadol na celé české koruny.",
       "9.8 Na účely odstúpenia tvorí Rezervácia Tímového stola jeden celok. Spotrebiteľ môže v 14-dňovej lehote podľa článku 9.1 odstúpiť od celej Rezervácie iba pred jej potvrdeným začiatkom. Poskytovateľ v takom prípade vráti celú zaplatenú cenu. Od potvrdeného začiatku Rezervácie už nemožno odstúpiť ani od jej zostávajúcej časti.",
     ],
   },
@@ -155,7 +158,7 @@ const termsAndConditionsSections: LegalSection[] = [
     heading: "11. Zodpovednosť Poskytovateľa",
     body: [
       "11.1 Poskytovateľ zodpovedá za riadne poskytnutie potvrdenej Služby a za ujmu v rozsahu stanovenom právnymi predpismi. Nič v týchto VOP nevylučuje ani neobmedzuje zodpovednosť, ktorú nie je možné platne vylúčiť, ani zákonné práva Spotrebiteľa.",
-      "11.2 Klient zodpovedá za svoju podnikateľskú činnosť, vlastné dáta a veci vnesené do Priestorov. Poskytovateľ zodpovedá za stratu alebo poškodenie veci iba v rozsahu stanovenom právnymi predpismi; Klient preto nenecháva veci bez dozoru a primerane ich zabezpečí.",
+      "11.2 Klient zodpovedá za svoju podnikateľskú činnosť a vlastné dáta a primerane zabezpečí veci, ktoré do Priestorov prinesie. Kedy môže veci ponechať na pridelenom vyhradenom mieste, stanovuje Prevádzkový poriadok. Poskytovateľ zodpovedá za stratu alebo poškodenie vecí v rozsahu stanovenom právnymi predpismi.",
       "11.3 Poskytovateľ nezodpovedá za prekážku, ktorá vznikla nezávisle od jeho vôle a ktorú nemohol rozumne predvídať ani odvrátiť. Ak taká prekážka alebo dočasná nedostupnosť trvá tak, že podstatnú časť potvrdenej Služby nie je možné poskytnúť, postupuje sa podľa článku 6.4.",
       "11.4 Voči Klientovi, ktorý nie je Spotrebiteľom, Poskytovateľ v maximálnom rozsahu povolenom zákonom nezodpovedá za nepriamu ujmu, ušlý zisk alebo stratu dát, ak ich nespôsobil úmyselne alebo z hrubej nedbanlivosti.",
     ],
@@ -208,9 +211,9 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "15. Záverečné ustanovenia",
     body: [
-      "15.1 Poskytovateľ môže tieto VOP meniť pre zmluvy uzavreté po nadobudnutí účinnosti nového znenia. Na už uzavretú Rezerváciu sa použije znenie prijaté Klientom pri objednávke, ak neskoršia zmena nie je pre Klienta výhodnejšia alebo ak ju Klient výslovne neprijme.",
+      "15.1 Poskytovateľ môže tieto VOP meniť pre zmluvy uzavreté po nadobudnutí účinnosti nového znenia. Pre už uzavretú zmluvu platí znenie prijaté pri objednávke, ibaže je neskoršia zmena pre Klienta výhodnejšia alebo ju Klient výslovne prijme.",
       "15.2 Odchylné individuálne dojednanie má prednosť pred týmito VOP. Neplatnosť alebo neúčinnosť jedného ustanovenia nemá vplyv na ostatné ustanovenia.",
-      "15.3 Tieto VOP nadobúdajú účinnosť dňa 2. 12. 2026.",
+      "15.3 Tieto VOP nadobúdajú účinnosť dňa 7. 12. 2026.",
     ],
   },
 ];
@@ -262,6 +265,22 @@ const operatingRulesSections: LegalSection[] = [
       "4.3 Používateľ je povinný udržiavať poriadok a čistotu a po skončení užívania uviesť využívané miesto a spoločné vybavenie do zodpovedajúceho stavu.",
       "4.4 Používateľ nesmie bez súhlasu Prevádzkovateľa premiestňovať vybavenie, vykonávať úpravy, inštalovať zariadenia alebo zasahovať do technických rozvodov.",
       "4.5 Používateľ používa audiovizuálne, konferenčné a iné vybavenie podľa pokynov a bez zbytočného odkladu oznámi poruchu. Po skončení rezervácie zariadenie bezpečne vypne, ak si to vyžaduje jeho povaha.",
+      <>
+        4.6 Používateľ môže na pridelenom vyhradenom mieste (Reserved Desk)
+        nechať svoje veci cez noc, kým trvá jeho zaplatený prístup. Veci musí
+        odniesť najneskôr pri skončení zaplateného prístupu. Vyzdvihnutie vecí
+        ponechaných v priestoroch si môže dohodnúť s Prevádzkovateľom na
+        adrese{" "}
+        <a
+          className="text-burned-orange underline underline-offset-4"
+          href={`mailto:${contactEmail}`}
+        >
+          {contactEmail}
+        </a>
+        . Tým nie je dotknutá povinnosť Prevádzkovateľa starať sa o veci s
+        náležitou starostlivosťou v rozsahu stanovenom právnymi predpismi ani
+        zodpovednosť, ktorú podľa českého práva nemožno vylúčiť ani obmedziť.
+      </>,
     ],
   },
   {
@@ -277,8 +296,8 @@ const operatingRulesSections: LegalSection[] = [
       "6.1 Používateľ je povinný dbať na svoju bezpečnosť aj na bezpečnosť ostatných osôb.",
       "6.2 Používateľ nesmie blokovať únikové cesty ani inak ohrozovať bezpečnú prevádzku priestorov.",
       "6.3 Používateľ je povinný bez zbytočného odkladu upozorniť Prevádzkovateľa na vznik nebezpečnej situácie alebo poruchy.",
-      "6.4 Prístupový PIN kód smie Klient oznámiť iba osobám oprávneným zúčastniť sa na jeho rezervácii. Používatelia ho chránia pred sprístupnením neoprávnenej osobe alebo odpozorovaním neoprávnenou osobou a pri jeho zadávaní dbajú na zvýšenú opatrnosť.",
-      "6.5 Zobrazenie PIN kódu na prístupovej stránke Rezervácie nijako neobmedzuje ani nepredlžuje dobu oprávneného užívania priestorov; o prijímaní kódu rozhoduje výlučne zamykací systém. Používatelia smú do priestorov vstúpiť a zdržiavať sa v nich iba v potvrdenom čase Rezervácie.",
+      "6.4 Používatelia nesmú osobný PIN k Balíku oznámiť inej osobe. PIN k Rezervácii smie Klient oznámiť iba osobám oprávneným zúčastniť sa na tejto Rezervácii. Používatelia dbajú na to, aby kód nezistila ani neodpozorovala neoprávnená osoba.",
+      "6.5 Používatelia použijú aktuálny prístupový PIN. Vstúpiť do priestorov a zdržiavať sa v nich môžu iba v čase a rozsahu potvrdenej Rezervácie alebo zaplateného Balíka. Členstvo pre zdieľané miesto (Open Space) aj pre vyhradené miesto (Reserved Desk) umožňuje počas zaplateného obdobia nepretržitý prístup.",
       "6.6 Dvere ani iné zabezpečené vstupy nesmú zostať otvorené. Podozrenie zo zneužitia kódu alebo zo vstupu neoprávnenej osoby Používateľ bezodkladne oznámi Prevádzkovateľovi.",
       "6.7 Klient zabezpečí bezpečný príchod a odchod svojich hostí a nesmie im umožniť prístup mimo potvrdeného času alebo do iných než oprávnene užívaných priestorov.",
       "6.8 Prevádzkovateľ alebo ním poverená osoba môže vstúpiť do rezervovaného priestoru, ak je to potrebné z dôvodu mimoriadnej udalosti, bezpečnosti, odvrátenia škody alebo nevyhnutnej údržby; ak to okolnosti dovoľujú, Klienta vopred informuje.",
@@ -303,8 +322,8 @@ const operatingRulesSections: LegalSection[] = [
   {
     heading: "9. Záverečné ustanovenia",
     body: [
-      "9.1 Prevádzkovateľ môže tento Prevádzkový poriadok meniť pre budúce rezervácie. Pre už potvrdenú rezerváciu je rozhodujúce znenie prijaté pri objednávke, ak nie sú bezodkladné opatrenia nevyhnutné z dôvodu bezpečnosti alebo kogentného právneho predpisu.",
-      "9.2 Tento Prevádzkový poriadok nadobúda účinnosť dňa 1. 12. 2026.",
+      "9.1 Prevádzkovateľ môže tento Prevádzkový poriadok meniť pre budúce objednávky. Pre už uzavretú objednávku platí znenie prijaté pri objednávke, ibaže sú bezodkladné opatrenia nevyhnutné z dôvodu bezpečnosti alebo kogentného právneho predpisu.",
+      "9.2 Tento Prevádzkový poriadok nadobúda účinnosť dňa 7. 12. 2026.",
     ],
   },
 ];
@@ -806,7 +825,7 @@ const legalDocuments = {
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "2. decembra 2026",
+    updatedAt: "7. decembra 2026",
     sections: termsAndConditionsSections,
   },
   "cookie-policy": {
@@ -918,7 +937,7 @@ const legalDocuments = {
     ],
   },
   "operating-rules": {
-    updatedAt: "1. decembra 2026",
+    updatedAt: "7. decembra 2026",
     sections: operatingRulesSections,
   },
 } satisfies LegalDocumentBodies;
