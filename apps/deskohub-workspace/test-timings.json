@@ -1298,7 +1298,6 @@
     "scripts/refresh-test-timings.test.ts": 54,
     "scripts/restore-playwright-webkit-action.test.ts": 25,
     "scripts/setup-bun-action.test.ts": 3078,
-    "scripts/shared/app-module-build.test.ts": 765,
     "scripts/shared/command.test.ts": 3373,
     "scripts/shared/source-ast.test.ts": 79,
     "scripts/shared/testing/bounded-process.test.ts": 1033,

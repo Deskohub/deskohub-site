@@ -163,7 +163,7 @@ export const openDiscountDialog = async (
  * The open creation dialog. A calendar the date fields open is a dialog too,
  * portalled after it.
  */
-export const discountDialog = (page: Page) => page.getByRole("dialog").first();
+const discountDialog = (page: Page) => page.getByRole("dialog").first();
 
 /** The redemption window and reservation date fields, by their names. */
 export const discountDateFields = (page: Page, locale: Locale) => {
