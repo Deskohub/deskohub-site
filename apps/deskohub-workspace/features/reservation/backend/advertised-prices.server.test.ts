@@ -5,7 +5,9 @@ import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestBatchSize,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
-import { Deferred, Effect, Fiber, Layer, Option, Queue } from "effect";
+import { Deferred, Effect, Fiber, Layer, Logger, Option, Queue } from "effect";
+import { TestClock } from "effect/testing";
+import { pagePreloadDeadline } from "./page-preload";
 
 mock.module("server-only", () => ({}));
 
@@ -138,5 +140,37 @@ describe("preloadPageAdvertisedPrices", () => {
     });
 
     expect(preloaded).toEqual([]);
+  });
+
+  test("does not log an error when the page preload deadline interrupts in-flight price builds", async () => {
+    buildPrice = () => Effect.never;
+    const logged: Array<{ level: string; message: unknown }> = [];
+    const captureLogger = Logger.make(({ logLevel, message }) => {
+      logged.push({ level: logLevel, message });
+    });
+
+    assert(ready && dying);
+    const preloaded = await Effect.runPromise(
+      Effect.gen(function* () {
+        const preload = yield* Effect.forkChild(
+          preloadPageAdvertisedPrices([ready, dying])
+        );
+        yield* TestClock.adjust(pagePreloadDeadline);
+        return yield* Fiber.join(preload);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.fresh(TestClock.layer()),
+            Logger.layer([captureLogger])
+          )
+        )
+      )
+    ).finally(() => {
+      buildPrice = undefined;
+    });
+
+    expect(preloaded).toEqual([]);
+    expect(logged.filter((entry) => entry.level === "Error")).toEqual([]);
+    expect(logged.some((entry) => entry.level === "Warn")).toBe(true);
   });
 });
