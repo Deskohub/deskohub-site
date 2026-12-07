@@ -72,7 +72,8 @@ const runWithRequestLocale = mock(
   (callback: (locale: "en-US") => unknown): unknown => callback("en-US")
 );
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("@/features/account/server/account-release-gates.server", () => ({
   arePasskeysEnabled,
 }));
@@ -104,7 +105,9 @@ mock.module("@/features/account/components/account-layout-shell", () => ({
 mock.module("@/features/i18n/server/request-locale", () => ({
   runWithRequestLocale,
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect: () => (effect: Effect.Effect<unknown, unknown, never>) =>
     Effect.runPromise(effect),
 }));

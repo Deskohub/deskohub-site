@@ -1,0 +1,108 @@
+import { toStandaloneAccessCodeCreationFailure } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code-creation-failure";
+import {
+  StandaloneAccessCodeRpcs,
+  StandaloneAccessCodeUnavailable,
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer } from "effect";
+import { ContainerIgloohome } from "../../shared/container-igloohome";
+import { currentAdministrationProvenance } from "../administration/administration-provenance";
+import { StandaloneAccessCodeAdministration } from "./backend/standalone-access-code-administration.service";
+import { StandaloneAccessCodeAttemptLogRepository } from "./backend/standalone-access-code-attempt-log.repository";
+
+type Unavailable = StandaloneAccessCodeUnavailable;
+
+/**
+ * The handlers with each call scoped to the access-code administration the
+ * caller provides. The acting administrator and source come from the gate,
+ * never from the payload.
+ */
+const handlersWith = <Provided = never>(
+  withAdministration: <A, E, R>(
+    effect: Effect.Effect<A, E, R>
+  ) => Effect.Effect<
+    A,
+    E | Unavailable,
+    Exclude<R, StandaloneAccessCodeAdministration> | Provided
+  >
+) =>
+  StandaloneAccessCodeRpcs.toLayer(
+    StandaloneAccessCodeRpcs.of({
+      "AdminAccess.createStandaloneAccessCode": Effect.fn(
+        "AdminAccess.createStandaloneAccessCode"
+      )(function* ({
+        attemptId,
+        name,
+        startsAt,
+        endsAt,
+        providerCredentialRemovedAttemptId,
+      }) {
+        const provenance = yield* currentAdministrationProvenance;
+        const result = yield* withAdministration(
+          Effect.gen(function* () {
+            const service = yield* StandaloneAccessCodeAdministration;
+            return yield* service
+              .create({
+                attemptId,
+                ...provenance,
+                request: { name, startsAt, endsAt },
+                ...(providerCredentialRemovedAttemptId !== undefined && {
+                  providerCredentialRemovedAttemptId,
+                }),
+              })
+              .pipe(
+                Effect.map((outcome) => ({
+                  status: "succeeded" as const,
+                  outcome,
+                })),
+                Effect.catch((error) => {
+                  const failure = toStandaloneAccessCodeCreationFailure(error);
+                  return failure === null
+                    ? Effect.fail(new StandaloneAccessCodeUnavailable())
+                    : Effect.succeed({
+                        status: "failed" as const,
+                        outcome: failure,
+                      });
+                })
+              );
+          })
+        );
+        return { result, invalidated: [] };
+      }),
+    })
+  );
+
+/** The handlers over the access-code administration already in context. */
+export const StandaloneAccessCodeRpcHandlersOver = Layer.unwrap(
+  Effect.map(StandaloneAccessCodeAdministration, (service) =>
+    handlersWith((effect) =>
+      Effect.provideService(effect, StandaloneAccessCodeAdministration, service)
+    )
+  )
+);
+
+/**
+ * The lock provider is configured per call, as reservation access does, so
+ * a missing or broken igloohome setting refuses this RPC as unavailable
+ * instead of stopping the whole Workspace API at startup.
+ */
+const administrationLive = StandaloneAccessCodeAdministration.Default.pipe(
+  Layer.provide(
+    Layer.merge(
+      StandaloneAccessCodeAttemptLogRepository.Default,
+      ContainerIgloohome
+    )
+  )
+);
+
+export const StandaloneAccessCodeRpcHandlers = handlersWith<
+  Layer.Services<typeof administrationLive>
+>((effect) =>
+  effect.pipe(
+    Effect.provide(administrationLive),
+    Effect.catchCause((cause) =>
+      Effect.logError("Standalone access code RPC failed", cause).pipe(
+        Effect.andThen(Effect.fail(new StandaloneAccessCodeUnavailable()))
+      )
+    )
+  )
+);

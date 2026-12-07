@@ -1,0 +1,32 @@
+{
+  "$schema": "https://v2-9-14.turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "i18n:compile": {
+      "dependsOn": ["i18n:compile:administration"],
+      "env": ["!NEXT_PUBLIC_VERCEL_*"],
+      "inputs": [
+        "messages/**/*.json",
+        "project.inlang/settings.json",
+        "project.inlang/project_id",
+        "package.json"
+      ],
+      "outputs": ["src/paraglide/**"]
+    },
+    "i18n:compile:administration": {
+      "env": ["!NEXT_PUBLIC_VERCEL_*"],
+      "inputs": [
+        "administration/messages/**/*.json",
+        "administration/project.inlang/settings.json",
+        "package.json"
+      ],
+      "outputs": ["src/administration/paraglide/**"]
+    },
+    "test": {
+      "dependsOn": ["$TURBO_EXTENDS$", "i18n:compile"]
+    },
+    "typecheck": {
+      "dependsOn": ["$TURBO_EXTENDS$", "i18n:compile"]
+    }
+  }
+}

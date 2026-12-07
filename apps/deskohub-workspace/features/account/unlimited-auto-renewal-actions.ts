@@ -1,23 +1,11 @@
 "use server";
 
-import { Effect, Layer, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
+import { Effect, Schema } from "effect";
 import { accountActionError } from "@/features/account/account-action-guards";
-import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
 import { m } from "@/features/i18n";
-import { type OrderId, orderIdSchema } from "@/features/order";
-import { cancelUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal-management";
+import { orderIdSchema } from "@/features/order";
+import { unlimitedAutoRenewalCancellationWithTransport } from "@/features/passes/backend/passes-transport.server";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
-
-const requestUnlimitedAutoRenewalCancellation = Effect.fn(
-  "requestUnlimitedAutoRenewalCancellation"
-)(function* (orderId: OrderId) {
-  const { accountId } = yield* requireVerifiedSession;
-  const status = yield* cancelUnlimitedAutoRenewal(accountId, orderId);
-  return { status };
-});
 
 const cancelAccountUnlimitedAutoRenewalAction = defineWorkspaceAction(
   {
@@ -32,15 +20,10 @@ const cancelAccountUnlimitedAutoRenewalAction = defineWorkspaceAction(
     logInput: false,
   },
   ({ orderId }, { locale }) =>
-    requestUnlimitedAutoRenewalCancellation(orderId).pipe(
+    unlimitedAutoRenewalCancellationWithTransport({ locale, orderId }).pipe(
+      Effect.map((status) => ({ status })),
       Effect.catchTag("CustomerAccountAccessError", (error) =>
         Effect.fail(accountActionError(locale)(error))
-      ),
-      Effect.provide(
-        Layer.mergeAll(
-          WorkspaceDatabase.Default,
-          CustomerAccountSections.ForProvidedAuthentication
-        ).pipe(Layer.provideMerge(CustomerAuthentication.Default))
       )
     )
 );

@@ -1,15 +1,15 @@
 "use client";
 
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { EmailDraftValueSource } from "./email-draft-form";
 import {
   EmailFieldProblems,
@@ -65,16 +65,16 @@ export function EmailValueDiscountSource({
           value={chosen ?? ""}
           onValueChange={(id) => onChange({ ...source, discountId: id })}
         >
-          <SelectTrigger
+          <CompactSelectTrigger
             id={discountId}
-            className="min-h-9 w-auto min-w-56 max-w-full rounded-md px-3 py-1.5 text-sm"
+            className="w-auto min-w-56 max-w-full"
             variant={discountProblems.invalid ? "error" : "default"}
             {...discountProblems.controlProps}
           >
             <SelectValue
               placeholder={m.emailsEditorValuesDiscountChoose({}, { locale })}
             />
-          </SelectTrigger>
+          </CompactSelectTrigger>
           <SelectContent>
             {missing && (
               <SelectItem value={chosen}>

@@ -1,8 +1,8 @@
+import type { WebhookFailure } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-webhook-processor";
 import { Record } from "effect";
 import { WebhookRefusal } from "@/shared/backend/service-route";
 import type { NexiWebhookProcessingError } from "./nexi-webhook.service";
 import { paymentWebhookDisposition } from "./payment-webhook-disposition";
-import type { WebhookFailure } from "./payment-webhook-processor";
 
 const toNexiWebhookCode = <Failure extends WebhookFailure>(failure: Failure) =>
   `nexi_webhook_${failure}` as const;

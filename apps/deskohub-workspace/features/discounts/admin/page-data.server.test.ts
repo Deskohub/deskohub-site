@@ -14,13 +14,18 @@ import { adminCustomerCode } from "./customer-admin-fixtures.test-utils";
 const access = mockAdministratorAccess("discount-administration-pages");
 
 mock.module("server-only", () => ({}));
+mock.module("@/features/i18n/server/request-locale", () => ({
+  getRequestLocale: () => Promise.resolve("en-US"),
+}));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));
 
 const { DiscountAdministration, DiscountAdminNotFoundError } = await import(
-  "./discount-administration.service"
+  "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service"
 );
 const pages = await import("./page-data.server");
 

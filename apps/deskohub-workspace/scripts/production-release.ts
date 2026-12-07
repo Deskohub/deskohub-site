@@ -31,17 +31,19 @@ const canonicalAliasResponse = Schema.Struct({
   }),
 });
 
-const stagedDeploymentResponse = Schema.Struct({
+const productionDeploymentResponse = Schema.Struct({
   id: Schema.String,
   projectId: Schema.String,
   target: Schema.String,
   readyState: Schema.String,
   url: Schema.String,
-  crons: Schema.Array(
-    Schema.Struct({
-      path: Schema.optional(Schema.String),
-      schedule: Schema.optional(Schema.String),
-    })
+  crons: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        path: Schema.optional(Schema.String),
+        schedule: Schema.optional(Schema.String),
+      })
+    )
   ),
 });
 
@@ -97,7 +99,7 @@ const vercelApiGet = async (
 ): Promise<unknown> => {
   const response = await fetch(`${vercelApiOrigin}${pathWithQuery}`, {
     headers: { authorization: `Bearer ${token}` },
-    signal,
+    signal: signal ?? AbortSignal.timeout(30_000),
   });
   if (!response.ok) {
     throw new Error(
@@ -237,13 +239,11 @@ export const assertAuthSessionReady = async (
       ? new URL(baseUrl)
       : validateStagedDeploymentUrl(baseUrl);
   const sessionUrl = new URL(authSessionPath, base);
-  const response =
-    bypassSecret === undefined
-      ? await fetchImpl(sessionUrl)
-      : await fetchImpl(sessionUrl, {
-          headers: { "x-vercel-protection-bypass": bypassSecret },
-          redirect: "error",
-        });
+  const response = await fetchImpl(sessionUrl, {
+    headers: bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {},
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
   if (response.status !== 200) {
     throw new Error(
       `Auth session probe failed with ${response.status} on the deployed runtime`
@@ -264,12 +264,14 @@ export const assertAuthSessionReady = async (
 /** A deliberately invalid signature exercises RPC without reading or changing a recipient. */
 export const assertEmailPreferencesRpcReady = async (
   baseUrl: string,
-  bypassSecret: string,
+  bypassSecret: string | undefined,
   fetchImpl: typeof fetch = fetch
 ) => {
   const url = new URL(
     "/api/email-campaigns/unsubscribe",
-    validateStagedDeploymentUrl(baseUrl)
+    bypassSecret === undefined
+      ? new URL(`https://${customerFacingProductionDomain}`)
+      : validateStagedDeploymentUrl(baseUrl)
   );
   const marker = Buffer.from(
     JSON.stringify([crypto.randomUUID(), crypto.randomUUID()])
@@ -277,7 +279,9 @@ export const assertEmailPreferencesRpcReady = async (
   url.searchParams.set("token", `${marker}.${"A".repeat(43)}`);
   try {
     const response = await fetchImpl(url, {
-      headers: { "x-vercel-protection-bypass": bypassSecret },
+      headers: bypassSecret
+        ? { "x-vercel-protection-bypass": bypassSecret }
+        : {},
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
     });
@@ -313,6 +317,7 @@ export const assertCanonicalLandingReady = async (
   await assertAuthSessionReady(base, fetchImpl);
   const response = await fetchImpl(new URL(canonicalLandingPath, base), {
     redirect: "error",
+    signal: AbortSignal.timeout(30_000),
   });
   if (response.status !== 200) {
     throw new Error(
@@ -425,17 +430,21 @@ export const emitRollbackTarget = async (): Promise<void> => {
     process.env.VERCEL_ORG_ID
   );
   process.stdout.write(`::add-mask::${target.url}\n`);
-  await appendFile(requireEnv("GITHUB_OUTPUT"), `previous_url=${target.url}\n`);
+  if (target.id) process.stdout.write(`::add-mask::${target.id}\n`);
+  await appendFile(
+    requireEnv("GITHUB_OUTPUT"),
+    `previous_url=${target.url}\nbaseline_id=${target.id ?? ""}\n`
+  );
 };
 
-const resolveStagedDeployment = async (
+const resolveProductionDeployment = async (
   stagedUrl: string,
   projectId: string,
   token: string,
   teamId: string | undefined
-): Promise<{ readonly id: string }> => {
+) => {
   const host = urlHostName(stagedUrl);
-  const payload = Schema.decodeUnknownSync(stagedDeploymentResponse)(
+  const payload = Schema.decodeUnknownSync(productionDeploymentResponse)(
     await vercelApiGet(
       `/v13/deployments/${encodeURIComponent(host)}${vercelApiQuery({
         teamId,
@@ -466,8 +475,26 @@ const resolveStagedDeployment = async (
   if (!/^[A-Za-z0-9_-]+$/.test(payload.id)) {
     throw new Error("The staged deployment returned an invalid deployment id");
   }
-  assertRequiredCronDefinitions(payload.crons, "The staged deployment");
-  return { id: payload.id };
+  return payload;
+};
+
+const resolveStagedDeployment = async (
+  stagedUrl: string,
+  projectId: string,
+  token: string,
+  teamId: string | undefined
+) => {
+  const deployment = await resolveProductionDeployment(
+    stagedUrl,
+    projectId,
+    token,
+    teamId
+  );
+  assertRequiredCronDefinitions(
+    deployment.crons ?? [],
+    "The staged deployment"
+  );
+  return { id: deployment.id };
 };
 
 export const assertLiveProjectCrons = async (
@@ -578,13 +605,22 @@ const requestPromotion = async (
       )}/promote/${encodeURIComponent(deploymentId)}${vercelApiQuery({
         teamId,
       })}`,
-      { method: "POST", headers: { authorization: `Bearer ${token}` } }
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(30_000),
+      }
     );
   } catch {
     return "unknown";
   }
   if (response.ok) return "accepted";
-  if (response.status >= 400 && response.status < 500) return "rejected";
+  if (
+    response.status >= 400 &&
+    response.status < 500 &&
+    response.status !== 408
+  )
+    return "rejected";
   return "unknown";
 };
 
@@ -661,7 +697,8 @@ type ProjectAliasRow = {
 const listProjectAliases = async (
   token: string,
   projectId: string,
-  teamId: string | undefined
+  teamId: string | undefined,
+  signal: AbortSignal
 ): Promise<ProjectAliasRow[]> => {
   const rows: ProjectAliasRow[] = [];
   let until: number | undefined;
@@ -674,7 +711,8 @@ const listProjectAliases = async (
           limit: "100",
           until: until === undefined ? undefined : String(until),
         })}`,
-        token
+        token,
+        signal
       )
     );
     rows.push(
@@ -719,10 +757,11 @@ const waitForProductionAliases = async (
       aliases = await listProjectAliases(
         input.token,
         input.projectId,
-        input.teamId
+        input.teamId,
+        AbortSignal.timeout(Math.max(1, deadline - now()))
       );
     } catch {
-      await sleep(interval);
+      await sleep(Math.min(interval, Math.max(0, deadline - now())));
       continue;
     }
     const missing = requiredProductionAliases.filter(
@@ -747,8 +786,8 @@ const waitForProductionAliases = async (
         )
       );
     });
-    if (unconfirmed.length === 0) return true;
-    await sleep(interval);
+    if (unconfirmed.length === 0) return now() < deadline;
+    await sleep(Math.min(interval, Math.max(0, deadline - now())));
   }
   return false;
 };
@@ -758,6 +797,7 @@ export type PromotionInput = {
   readonly token: string;
   readonly projectId: string;
   readonly teamId: string | undefined;
+  readonly recordedBaseline?: ProductionRollbackTarget | undefined;
 } & PollingOptions;
 
 export type PromotionDependencies = PollingDependencies & {
@@ -773,11 +813,10 @@ const persistReleaseOutput = async (output: string) => {
  * Promotes the staged production deployment so the outcome can never leave a
  * possibly promoted untested release behind:
  *
- * 1. The canonical alias is resolved immediately before the request; that
- *    authoritative baseline's url and deployment id, plus a "promotion
- *    possibly started" state, are persisted through GITHUB_OUTPUT before any
- *    side effect, so the workflow finalizer can always recover, even after
- *    a crash.
+ * 1. Resolve the canonical alias immediately before the request and verify
+ *    the recorded baseline when supplied. Persist the rollback identity and
+ *    "possibly started" state through GITHUB_OUTPUT before sending the
+ *    promotion request so the workflow finalizer can recover.
  * 2. The promotion request goes through the primary Vercel API, which
  *    classifies it without waiting: a 4xx answer is a definitive rejection
  *    before any change, while acceptance or an ambiguous failure may still
@@ -809,12 +848,24 @@ export const promoteStagedDeployment = async (
     input.projectId,
     input.teamId
   );
+  if (
+    input.recordedBaseline &&
+    !aliasServesDeployment(baseline, input.recordedBaseline)
+  ) {
+    throw new Error(
+      "The canonical Vercel deployment changed after the rollback baseline was recorded"
+    );
+  }
+  const rollbackTarget = input.recordedBaseline ?? {
+    id: baseline.deploymentId,
+    url: baseline.deploymentUrl,
+  };
   process.stdout.write(`::add-mask::${baseline.deploymentUrl}\n`);
   if (baseline.deploymentId) {
     process.stdout.write(`::add-mask::${baseline.deploymentId}\n`);
   }
   await persist(
-    `baseline_url=${baseline.deploymentUrl}\nbaseline_id=${baseline.deploymentId ?? ""}\n`
+    `baseline_url=${rollbackTarget.url}\nbaseline_id=${rollbackTarget.id ?? ""}\n`
   );
 
   let pollingFailure: unknown;
@@ -855,12 +906,19 @@ export const promoteStagedDeployment = async (
     return { promoted: true };
   }
 
+  if (input.recordedBaseline) {
+    await persist("promotion_state=recovery-needed\n");
+    throw new Error(
+      "Vercel promotion could not be verified and requires rollback"
+    );
+  }
+
   const recovery =
     dependencies.rollback ?? (async (url: string) => rollbackToDeployment(url));
   try {
-    await recovery(baseline.deploymentUrl);
+    await recovery(rollbackTarget.url);
     const verified = await waitForProductionAliases(
-      { id: baseline.deploymentId, url: baseline.deploymentUrl },
+      rollbackTarget,
       input,
       dependencies
     );
@@ -886,7 +944,7 @@ export const promoteStagedDeployment = async (
 const usage = (message?: string): never => {
   if (message) process.stderr.write(`${message}\n`);
   process.stderr.write(
-    "Usage: production-release.ts <resolve-previous|probe|verify-staged-crons|verify-canonical|promote|rollback> [--url <url>] [--id <id>]\n"
+    "Usage: production-release.ts <resolve-previous|probe|verify-staged-crons|verify-canonical|verify-cutover-inputs|promote|rollback> [--url <url>] [--id <id>] [--baseline-url <url>] [--baseline-id <id>]\n"
   );
   process.exit(1);
 };
@@ -900,13 +958,69 @@ const readOptionValue = (option: string): string | undefined => {
 const readUrlOption = (): string =>
   readOptionValue("--url") ?? usage("--url is required");
 
+export const verifyCutoverInputs = async (
+  input: PromotionInput & {
+    readonly recordedBaseline: ProductionRollbackTarget;
+  }
+): Promise<void> => {
+  const { stagedUrl, recordedBaseline, projectId, token, teamId } = input;
+  const baselineUrl = new URL(
+    recordedBaseline.url.includes("://")
+      ? recordedBaseline.url
+      : `https://${recordedBaseline.url}`
+  );
+  if (
+    baselineUrl.protocol !== "https:" ||
+    baselineUrl.href !== `${baselineUrl.origin}/` ||
+    !baselineUrl.hostname.endsWith(".vercel.app")
+  ) {
+    throw new Error(
+      "The recorded Vercel rollback URL must be a deployment origin"
+    );
+  }
+  const baseline = await resolveProductionDeployment(
+    baselineUrl.href,
+    projectId,
+    token,
+    teamId
+  );
+  if (recordedBaseline.id && recordedBaseline.id !== baseline.id) {
+    throw new Error(
+      "The recorded Vercel rollback URL and deployment ID disagree"
+    );
+  }
+  await resolveStagedDeployment(stagedUrl, projectId, token, teamId);
+  if (!(await waitForProductionAliases(recordedBaseline, input))) {
+    throw new Error(
+      "Vercel production aliases differ from the recorded baseline"
+    );
+  }
+};
+
 const run = async () => {
   const command = process.argv[2];
   const vercelToken = requireEnv("VERCEL_TOKEN");
   const projectId = requireEnv("VERCEL_PROJECT_ID");
   const teamId = process.env.VERCEL_ORG_ID;
 
+  const cutoverBaseline = (): ProductionRollbackTarget => ({
+    url:
+      readOptionValue("--baseline-url") ?? usage("--baseline-url is required"),
+    id: readOptionValue("--baseline-id") ?? null,
+  });
+
   switch (command) {
+    case "verify-cutover-inputs": {
+      await verifyCutoverInputs({
+        stagedUrl: readUrlOption(),
+        recordedBaseline: cutoverBaseline(),
+        token: vercelToken,
+        projectId,
+        teamId,
+        pollDeadlineMilliseconds: 30_000,
+      });
+      return;
+    }
     case "resolve-previous": {
       await emitRollbackTarget();
       return;
@@ -929,6 +1043,12 @@ const run = async () => {
       const promotedDeploymentId =
         readOptionValue("--id") ?? usage("--id is required");
       await assertCanonicalLandingReady();
+      if (process.env.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT === "rpc") {
+        await assertEmailPreferencesRpcReady(
+          `https://${customerFacingProductionDomain}`,
+          undefined
+        );
+      }
       await assertLiveProjectCrons(promotedDeploymentId, {
         token: vercelToken,
         projectId,
@@ -946,11 +1066,13 @@ const run = async () => {
       return;
     }
     case "promote": {
+      const hasRecordedBaseline = process.argv.includes("--baseline-url");
       await promoteStagedDeployment({
         stagedUrl: readUrlOption(),
         token: vercelToken,
         projectId,
         teamId,
+        recordedBaseline: hasRecordedBaseline ? cutoverBaseline() : undefined,
       });
       return;
     }

@@ -628,6 +628,27 @@ const reservationsRetryAccessCommand = Command.make(
     })
 ).pipe(Command.withDescription("Retry definitively failed access issuance"));
 
+const reservationsRefreshAccessCommand = Command.make(
+  "refresh-access",
+  {
+    reservationId: Argument.String("reservation-id").pipe(
+      Argument.withSchema(AdministrationWorkspaceReservationId)
+    ),
+    yes: confirmationFlag,
+  },
+  ({ reservationId, yes }) =>
+    runConfirmedReservationAccessMutation({
+      confirmation: `Refresh issued access for ${reservationId} using the current booking times?`,
+      mutation: { kind: "reissue" },
+      reservationId,
+      yes,
+    })
+).pipe(
+  Command.withDescription(
+    "Refresh issued access using the current booking times"
+  )
+);
+
 const reservationsReconcileAccessCommand = Command.make(
   "reconcile-access",
   {
@@ -745,6 +766,7 @@ const reservationsCommand = Command.make("reservations").pipe(
     reservationsRetryWithdrawalCommand,
     reservationsBackfillProductDetailsCommand,
     reservationsRetryAccessCommand,
+    reservationsRefreshAccessCommand,
     reservationsReconcileAccessCommand,
   ])
 );

@@ -3,6 +3,11 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { DotyposCustomerSchema, DotyposUncertain } from "@deskohub/dotypos";
 import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
+import {
+  CustomerAvatarAssets,
+  CustomerAvatarProviderError,
+  type CustomerAvatarUnavailableError,
+} from "@deskohub/workspace-backend/features/account/backend/customer-avatar-assets";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect";
@@ -31,11 +36,6 @@ import { CustomerAccountLinkRepository } from "../customer-account-link.reposito
 import { waitForAccountAdvisoryLockWait } from "../customer-account-lock.test-utils";
 import { CustomerAccountSections } from "../customer-account-sections";
 import { CustomerAuthentication } from "../customer-authentication.service";
-import {
-  CustomerAvatarProviderError,
-  CustomerAvatarService,
-  type CustomerAvatarUnavailableError,
-} from "../customer-avatar.service";
 import { CustomerDotyposAdapter } from "../customer-dotypos-adapter.service";
 import {
   type CapturedMagicLink,
@@ -159,7 +159,7 @@ const makeTestDeletionLayers = (
         ),
         NoReservationInvitees,
         Layer.mock(CustomerDotyposAdapter, { expireCustomer }),
-        Layer.mock(CustomerAvatarService, { destroy: destroyAvatar }),
+        Layer.mock(CustomerAvatarAssets, { destroy: destroyAvatar }),
         Layer.mock(AnalyticsPersonAnonymisation, {
           anonymiseDeletedAccount: () => Effect.void,
         })

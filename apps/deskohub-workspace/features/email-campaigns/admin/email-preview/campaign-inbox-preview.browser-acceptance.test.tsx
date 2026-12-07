@@ -3,7 +3,7 @@ import { type Browser, chromium } from "@playwright/test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { m } from "@/features/administration/i18n";
 import { type Locale, locales } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles.test-utils";
 import { CampaignInboxPreview } from "./campaign-inbox-preview";

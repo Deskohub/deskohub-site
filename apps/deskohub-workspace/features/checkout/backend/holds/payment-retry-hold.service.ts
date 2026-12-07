@@ -1,14 +1,13 @@
 import { PaymentRetryHoldService as RetryHold } from "@deskohub/workspace-backend/features/checkout/backend/holds/payment-retry-hold.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { TeamTableBookingCapacityLive } from "@/features/team-table/backend/team-table-booking-capacity";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "../repositories/payment-attempt.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
@@ -41,11 +40,7 @@ export class PaymentRetryHoldService extends RetryHold {
         Layer.provide(WorkspaceDotyposLayer)
       )
     ),
-    Layer.provide(
-      ReservationHoldCleanupScheduleService.Default.pipe(
-        Layer.provide(VercelQueuePublisher)
-      )
-    ),
+    Layer.provide(ReservationHoldCleanupScheduleService.Default),
     Layer.provide(WorkspaceDatabaseAdvisoryLock.Default),
     Layer.provide(WorkspaceDotyposLayer)
   );

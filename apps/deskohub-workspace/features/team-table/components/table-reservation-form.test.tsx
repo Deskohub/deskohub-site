@@ -1,7 +1,8 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { m } from "@/features/i18n";
@@ -106,7 +107,8 @@ const availableSlots = (
 
 const renderForm = (
   selection: TableBookingSelection,
-  priorDateUnavailable = false
+  priorDateUnavailable = false,
+  invitees: readonly string[] = []
 ) =>
   render(
     <QueryClientProvider client={queries}>
@@ -115,7 +117,7 @@ const renderForm = (
         checkoutCustomer={{ status: "signed-out" }}
         initialValues={{
           ...selection,
-          people: { contactAttends: true, invitees: [] },
+          people: { contactAttends: true, invitees },
           name: "",
           email: "",
           phone: "",
@@ -150,37 +152,74 @@ test("offers live starts and only the ends for the selected start, and reprices 
     return availableCalendar();
   });
 
-  renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 4 }, true);
+  renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 4 }, true, [
+    testEmailAddress("table-a"),
+    testEmailAddress("table-b"),
+    testEmailAddress("table-c"),
+  ]);
+
+  await waitFor(() => {
+    const submit = document.querySelector<HTMLButtonElement>(
+      "[data-reservation-price-loading='true']"
+    );
+    expect(submit?.disabled).toBe(true);
+    expect(submit?.getAttribute("aria-busy")).toBe("true");
+    expect(submit?.hasAttribute("data-button-loading")).toBe(true);
+  });
 
   const start = screen.getByRole("combobox", { name: "Start time" });
   const end = screen.getByRole("combobox", { name: "End time" });
-  await within(start).findByRole("option", { name: "9:15 AM" });
-  expect(within(end).getByRole("option", { name: "9:15 AM" })).toBeDefined();
-  expect(within(end).queryByRole("option", { name: "9:45 AM" })).toBeNull();
+  await waitFor(() => {
+    expect(
+      within(end)
+        .getByRole("option", { name: "9:15 AM" })
+        .hasAttribute("disabled")
+    ).toBe(false);
+    expect(
+      within(end)
+        .getByRole("option", { name: "9:45 AM" })
+        .hasAttribute("disabled")
+    ).toBe(true);
+  });
   const usage = await screen.findByText(
-    m.invoiceTableUsageLineLabel({ minutes: 30 }, { locale })
+    m.officePeoplePriceTotal({}, { locale })
   );
   expect(usage.nextElementSibling?.textContent).toBe(
-    formatMoney(currencyCZK(4_000), locale)
+    formatMoney(currencyCZK(40_000), locale)
   );
 
   fireEvent.change(start, { target: { value: "09:15" } });
-  expect(within(end).queryByRole("option", { name: "9:15 AM" })).toBeNull();
-  expect(within(end).getByRole("option", { name: "9:45 AM" })).toBeDefined();
+  expect(
+    within(end)
+      .getByRole("option", { name: "9:45 AM" })
+      .hasAttribute("disabled")
+  ).toBe(false);
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
-    m.invoiceTableUsageLineLabel({ minutes: 15 }, { locale })
+    m.officePeoplePriceTotal({}, { locale })
   );
   expect(updatedUsage.nextElementSibling?.textContent).toBe(
-    formatMoney(currencyCZK(2_000), locale)
+    formatMoney(currencyCZK(40_000), locale)
   );
 
-  fireEvent.click(screen.getByRole("radio", { name: /Table for 6/ }));
+  const emailInput = screen.getByPlaceholderText(
+    m.officePeopleEmailLabel({}, { locale })
+  );
+  fireEvent.change(emailInput, {
+    target: { value: testEmailAddress("table-d") },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Add/ }));
   await waitFor(() => {
-    expect(within(start).queryByRole("option", { name: "9:15 AM" })).toBeNull();
     expect(
-      within(start).getByRole("option", { name: "11:00 AM" })
-    ).toBeDefined();
+      within(start)
+        .getByRole("option", { name: "9:15 AM" })
+        .hasAttribute("disabled")
+    ).toBe(true);
+    expect(
+      within(start)
+        .getByRole("option", { name: "11:00 AM" })
+        .hasAttribute("disabled")
+    ).toBe(false);
     expect(end.hasAttribute("disabled")).toBe(true);
   });
 
@@ -202,7 +241,7 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBeDefined();
 });
 
-test("waits for a replacement table size before requesting calendar and slot availability", async () => {
+test("loads minimum party availability immediately so date and time stay interactive with 1 person", async () => {
   const requests: { mode: string | null; seats: string | null }[] = [];
   globalThis.fetch = stubFetch(async (input) => {
     const { searchParams } = new URL(
@@ -219,29 +258,12 @@ test("waits for a replacement table size before requesting calendar and slot ava
       : availableCalendar();
   });
 
-  renderForm({ date, seats: 0, startTime: "", endTime: "" });
-  await act(async () => {});
-  expect(requests).toEqual([]);
-  expect(
-    screen.getByText(m.reservationTableRestoredSizeUnavailable({}, { locale }))
-  ).toBeDefined();
-  expect(
-    screen
-      .getAllByRole("radio", { name: /Table for/ })
-      .every((radio) => radio instanceof HTMLInputElement && !radio.checked)
-  ).toBe(true);
-
-  fireEvent.click(screen.getByRole("radio", { name: /Table for 6/ }));
+  renderForm({ date, seats: 2, startTime: "", endTime: "" });
   const start = screen.getByRole("combobox", { name: "Start time" });
   await within(start).findByRole("option", { name: "11:00 AM" });
-  expect(requests).toHaveLength(2);
-  expect(requests).toContainEqual({ mode: null, seats: "6" });
-  expect(requests).toContainEqual({ mode: "table-slots", seats: "6" });
-  expect(
-    screen.queryByText(
-      m.reservationTableRestoredSizeUnavailable({}, { locale })
-    )
-  ).toBeNull();
+  expect(start.hasAttribute("disabled")).toBe(false);
+  expect(requests).toContainEqual({ mode: null, seats: "2" });
+  expect(requests).toContainEqual({ mode: "table-slots", seats: "2" });
 });
 
 test("shows the appropriate degraded state without booking fields", () => {

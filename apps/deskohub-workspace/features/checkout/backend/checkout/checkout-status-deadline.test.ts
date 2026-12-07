@@ -5,6 +5,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, mock, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
+import { nexiCurrencyOverride } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-currency";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -12,7 +14,6 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
@@ -22,7 +23,6 @@ import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-que
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryQueueService } from "../payment/late-payment-recovery-queue.service";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
-import { getNexiCurrencyOverride } from "../payment/nexi-currency";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
@@ -135,7 +135,7 @@ const loadStatusPageOnTestClock = (options: {
     return { elapsedSeconds, status: yield* Fiber.join(page) };
   }).pipe(
     Effect.provide(
-      CheckoutStatusService.Default.pipe(
+      CheckoutStatusService.Configured.pipe(
         Layer.provide(testReservationPaymentWindow()),
         Layer.provide(NoReservationInvitees),
         Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -222,7 +222,7 @@ test("renders the stored status within the route limit when Nexi and Dotypos sta
 });
 
 test("defers late-payment verification when a slow lookup loses a race with a terminal transition", async () => {
-  const currency = getNexiCurrencyOverride() ?? "CZK";
+  const currency = (await Effect.runPromise(nexiCurrencyOverride)) ?? "CZK";
   const settledOrder = {
     orderStatus: {
       order: { orderId: "provider-order-id", amount: "35000", currency },

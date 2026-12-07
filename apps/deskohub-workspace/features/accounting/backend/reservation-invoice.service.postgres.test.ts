@@ -11,6 +11,11 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/features/accounting/billing-identity";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Ref, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -19,10 +24,6 @@ import {
   accountingSnapshotKeyIdSchema,
   makeAccountingDocumentSnapshot,
 } from "@/features/accounting/accounting-document-snapshot";
-import {
-  type InvoiceBuyerAddress,
-  toDotyposCustomerBillingDetails,
-} from "@/features/accounting/billing-identity";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import {
@@ -33,10 +34,7 @@ import {
   createReservationAccessCookieCapability,
   sealReservationAccessCookie,
 } from "@/features/reservation/backend/reservation-access-cookie";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,

@@ -7,12 +7,12 @@ import {
   mock,
   test,
 } from "bun:test";
-import type { ComponentProps } from "react";
-import { prerender } from "react-dom/static";
 import {
   getPublicCatalogOfferings,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import type { ComponentProps } from "react";
+import { prerender } from "react-dom/static";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { type Locale, locales, m } from "@/features/i18n";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -59,8 +59,10 @@ mock.module(
   })
 );
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-preview.server",
-  () => ({ isUnlimitedAutoRenewalPreviewEnabled: () => autoRenewalEnabled })
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
+  () => ({
+    isCoworkUnlimitedAutoRenewalEnabled: async () => autoRenewalEnabled,
+  })
 );
 
 type PriceListLoad = (
@@ -178,14 +180,14 @@ describe("PricingPage", () => {
     teamTablePrices = [
       {
         seats: 4,
-        base: currencyCZK(24_000),
-        hourly: currencyCZK(8_000),
+        base: currencyCZK(40_000),
+
         advertisedPrice: {
-          price: currencyCZK(25_600),
-          discount: currencyCZK(6_400),
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
         },
       },
-      { seats: 6, base: currencyCZK(36_000), hourly: currencyCZK(12_000) },
+      { seats: 6, base: currencyCZK(60_000) },
     ];
     const html = await renderPage("en-US");
     const text = visibleText(html).replace(/\s+/g, " ");
@@ -195,16 +197,24 @@ describe("PricingPage", () => {
       (script) => JSON.parse(script.textContent ?? "null")
     ).find((data) => data.name === "Team Table");
 
-    expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
-    expect(text).toContain("Table for 6 · CZK 360 to reserve + CZK 120/hour");
-    expect(text).toContain("CZK 256 (regular price CZK 320)");
+    const bookingLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableBookingLabel({}, { locale: "en-US" })
+    );
+    expect(bookingLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(40_000), "en-US")
+    );
+    expect(text).toContain(
+      `CZK 600${m.reservationTableBookingLabel({}, { locale: "en-US" })}`
+    );
+    expect(text).toContain("CZK 320 (regular price CZK 400)");
     expect(visibleLinks(html)).toContain("/en-US/reservation/table");
     expect(schema?.offers).toMatchObject([
       {
-        price: 256,
-        priceSpecification: [{ price: 240 }, { price: 80, unitCode: "HUR" }],
+        price: 320,
       },
-      { priceSpecification: [{ price: 360 }, { price: 120, unitCode: "HUR" }] },
+      { price: 600 },
     ]);
   });
 
@@ -220,11 +230,11 @@ describe("PricingPage", () => {
     visitorTeamTablePrices = [
       {
         seats: 4,
-        base: currencyCZK(24_000),
-        hourly: currencyCZK(8_000),
+        base: currencyCZK(40_000),
+
         advertisedPrice: {
-          price: currencyCZK(25_600),
-          discount: currencyCZK(6_400),
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
         },
       },
     ];
@@ -236,17 +246,20 @@ describe("PricingPage", () => {
     ).filter((data) => data.name === "Team Table");
 
     const text = (document.body.textContent ?? "").replace(/\s+/g, " ");
-    expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
-    expect(text).toContain("CZK 256 (regular price CZK 320)");
+    const bookingLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableBookingLabel({}, { locale: "en-US" })
+    );
+    expect(bookingLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(40_000), "en-US")
+    );
+    expect(text).toContain("CZK 320 (regular price CZK 400)");
     expect(services).toMatchObject([
       {
         offers: [
           {
-            price: 256,
-            priceSpecification: [
-              { price: 240 },
-              { price: 80, unitCode: "HUR" },
-            ],
+            price: 320,
           },
         ],
       },
@@ -417,7 +430,6 @@ describe("PricingPage", () => {
       for (const expected of [
         m.pricingPageTitle({}, { locale }),
         m.pricingOpeningHoursSpace({}, { locale }),
-        m.pricingOpeningHoursOpenSpace({ until: "17:00" }, { locale }),
         m.pricingOpeningHoursCodeAccess({}, { locale }),
         m.pricingPerDay({ price: price(29_000) }, { locale }),
         m.pricingPerDay({ price: price(41_000) }, { locale }),
@@ -469,14 +481,6 @@ describe("PricingPage", () => {
       }
     });
   }
-
-  test("says the space is open 24/7 and Open Space closes at 17:00", async () => {
-    const text = visibleText(await renderPage("en-US"));
-
-    expect(text).toContain("The space is open 24/7");
-    expect(text).toContain("until 17:00");
-    expect(text).toContain("24/7 code access");
-  });
 
   test("keeps the shared prices visible while a gate decided per visitor streams the visitor's list", async () => {
     // A gate decided per visitor stays closed in the shared list.

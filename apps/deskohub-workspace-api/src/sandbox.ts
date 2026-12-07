@@ -1,18 +1,43 @@
 import "./temporal";
 import {
+  AccountDataExportRpcHandlers,
   AccountRpcHandlers,
+  AdminAccessRpcHandlers,
+  AdminApiGatewayContainer,
+  AdminCampaignsRpcHandlers,
+  AdminCustomersRpcHandlers,
+  AdminDiscountsRpcHandlers,
+  AdminEmailsRpcHandlers,
+  AdminInvoicesRpcHandlers,
+  AdminPassesRpcHandlers,
+  AdminPaymentsRpcHandlers,
+  AdminReservationsRpcHandlers,
+  AgentToolsGatewayContainer,
+  AnalyticsWarehouseRpcHandlers,
+  AvatarRpcHandlers,
   CallerContextLive,
   CapabilityRpcHandlers,
   CheckoutRpcHandlers,
+  ContactRpcHandlers,
+  CustomerApiGatewayContainer,
+  CustomerInvoicesRpcHandlers,
   EdgeGatewayRpcHandlers,
+  EmailWebhookRpcHandlers,
   GalleryRpcHandlers,
+  LegalRpcHandlers,
   MobileRpcHandlers,
+  PassesCheckoutRpcHandlers,
+  PassesRpcHandlers,
   ReferralRpcHandlers,
   RequireCustomerLive,
   ReservationAccessRpcHandlers,
   ReservationAvailabilityRpcHandlers,
+  ReservationInviteeRpcHandlers,
   ReservationInvoiceRpcHandlers,
   ReservationPricingRpcHandlers,
+  WebMcpGatewayContainer,
+  WebMcpRpcHandlers,
+  WithdrawalRpcHandlers,
   WorkspaceBackendLive,
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
@@ -38,6 +63,7 @@ import {
 import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Config, Effect, Layer, Schema } from "effect";
 import { RpcServer } from "effect/rpc";
+import { BundledAgentToolViewDocuments } from "./agent-tool-view-documents";
 import { runWorkspaceServer, WorkspaceHttpServer } from "./http-server";
 import { rejectPreviewGeneration } from "./routes";
 import { privateRpcResponses, workspaceRpcOptions } from "./rpc-options";
@@ -69,14 +95,35 @@ const rpcRoutes = RpcServer.layerHttp({
     Layer.mergeAll(
       WorkspaceRpcHandlers,
       AccountRpcHandlers,
+      AccountDataExportRpcHandlers,
+      AdminAccessRpcHandlers,
+      AdminCampaignsRpcHandlers,
+      AdminCustomersRpcHandlers,
+      AdminDiscountsRpcHandlers,
+      AdminPassesRpcHandlers,
+      AdminInvoicesRpcHandlers,
+      AdminEmailsRpcHandlers,
+      AdminPaymentsRpcHandlers,
+      AdminReservationsRpcHandlers,
+      AnalyticsWarehouseRpcHandlers,
+      AvatarRpcHandlers,
+      CustomerInvoicesRpcHandlers,
       CapabilityRpcHandlers,
       CheckoutRpcHandlers,
+      EmailWebhookRpcHandlers,
+      ContactRpcHandlers,
       EdgeGatewayRpcHandlers,
       GalleryRpcHandlers,
+      WebMcpRpcHandlers,
+      LegalRpcHandlers,
       MobileRpcHandlers,
+      PassesCheckoutRpcHandlers,
+      PassesRpcHandlers,
+      WithdrawalRpcHandlers,
       ReferralRpcHandlers,
       RequireCustomerLive,
       ReservationAccessRpcHandlers,
+      ReservationInviteeRpcHandlers,
       ReservationAvailabilityRpcHandlers,
       ReservationInvoiceRpcHandlers,
       ReservationPricingRpcHandlers,
@@ -86,7 +133,21 @@ const rpcRoutes = RpcServer.layerHttp({
       fixtureHandlers
     )
   ),
-  Layer.provide(Layer.merge(WorkspaceBackendLive, rejectPreviewGeneration))
+  Layer.provide(
+    Layer.merge(
+      Layer.mergeAll(
+        CustomerApiGatewayContainer,
+        AgentToolsGatewayContainer,
+        AdminApiGatewayContainer,
+        WebMcpGatewayContainer
+      ).pipe(
+        Layer.provideMerge(
+          Layer.merge(WorkspaceBackendLive, BundledAgentToolViewDocuments)
+        )
+      ),
+      rejectPreviewGeneration
+    )
+  )
 );
 
 const sandbox = Layer.unwrap(

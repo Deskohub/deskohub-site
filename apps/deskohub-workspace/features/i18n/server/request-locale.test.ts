@@ -7,7 +7,9 @@ mock.module("next/root-params", () => ({
   locale: () => Promise.resolve(requestedLocale),
 }));
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   notFound: () => {
     throw notFoundError;
   },
@@ -30,7 +32,7 @@ test("rejects a missing or unsupported root route parameter", async () => {
 });
 
 test("provides the validated locale to the request scope", async () => {
-  const { getLocale } = await import("../paraglide/runtime.js");
+  const { getLocale } = await import("@deskohub/i18n/paraglide/runtime");
   const { runWithRequestLocale } = await import("./request-locale");
   requestedLocale = "cs-CZ";
 

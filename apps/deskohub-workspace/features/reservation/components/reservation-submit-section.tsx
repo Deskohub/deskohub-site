@@ -45,15 +45,15 @@ export function ReservationSubmitSection({
         data-reservation-unavailable={Boolean(unavailableMessage)}
         disabled={disabled}
         id={continues ? "reservation-continue" : "reservation-submit"}
+        loading={isPriceLoading && !submissionError}
         pending={pending}
         type="submit"
       >
-        <ArrowRight className="h-4 w-4" />
+        <ArrowRight className="size-4" />
         {m.checkoutContinueButton({}, { locale })}
       </Button>
 
       <ReservationSubmitStatus
-        isPriceLoading={isPriceLoading}
         locale={locale}
         onRetryPrice={onRetryPrice}
         priceError={priceError}
@@ -70,7 +70,6 @@ export function ReservationSubmitSection({
  * replaces the availability and price states.
  */
 function ReservationSubmitStatus({
-  isPriceLoading,
   locale,
   onRetryPrice,
   priceError,
@@ -79,7 +78,11 @@ function ReservationSubmitStatus({
   unavailableMessage,
 }: Omit<
   ReservationSubmitSectionProps,
-  "continues" | "disabled" | "isAvailabilityLoading" | "pending"
+  | "continues"
+  | "disabled"
+  | "isAvailabilityLoading"
+  | "isPriceLoading"
+  | "pending"
 >) {
   if (submissionError) {
     return <ReservationError role="alert">{submissionError}</ReservationError>;
@@ -90,18 +93,13 @@ function ReservationSubmitStatus({
       {unavailableMessage && (
         <ReservationError>{unavailableMessage}</ReservationError>
       )}
-      {isPriceLoading && (
-        <ReservationLoadingMessage>
-          {m.reservationAdvertisedPriceLoading({}, { locale })}
-        </ReservationLoadingMessage>
-      )}
       {priceError && (
         <div
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-burned-orange/20 bg-burned-orange/8 px-4 py-3 text-sm leading-6 text-burned-orange-ink"
           role="alert"
         >
           <span className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-burned-orange" />
             <span>{m.reservationAdvertisedPriceError({}, { locale })}</span>
           </span>
           <Button
@@ -136,21 +134,9 @@ function ReservationError({
     >
       <AlertTriangle
         aria-hidden="true"
-        className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange"
+        className="mt-0.5 size-4 shrink-0 text-burned-orange"
       />
       <span>{children}</span>
-    </p>
-  );
-}
-
-function ReservationLoadingMessage({
-  children,
-}: {
-  readonly children: string;
-}) {
-  return (
-    <p aria-live="polite" className="text-sm leading-6 text-navy-blue/62">
-      {children}
     </p>
   );
 }

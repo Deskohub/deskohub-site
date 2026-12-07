@@ -36,7 +36,9 @@ const { act, cleanup, fireEvent, render, waitFor, within } = await import(
 
 let workspacePathname = "/en-US/account";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => workspacePathname,
   useRouter: () => ({
     push: workspaceRouterPush,
@@ -84,6 +86,9 @@ mock.module("@/features/account/unlimited-auto-renewal-actions", () => ({
 }));
 
 mock.module("@/features/account/avatar-actions", () => ({
+  prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
+  commitCustomerAvatarUpload: () =>
+    Promise.resolve({ data: { status: "retryable" } }),
   removeCustomerAvatar: () => Promise.resolve({ data: { status: "removed" } }),
   uploadCustomerAvatar: () =>
     Promise.resolve({

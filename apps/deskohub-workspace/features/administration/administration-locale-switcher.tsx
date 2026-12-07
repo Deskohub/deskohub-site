@@ -2,8 +2,8 @@
 
 import type { LocalePreferenceSaving } from "@/features/account/switch-locale";
 import { languageNames } from "@/features/i18n/language-labels";
-import { useRouteLocale } from "@/features/i18n/route-locale";
-import { LanguageMenu } from "@/shared/components/locale-switcher";
+import { LanguageMenu } from "@/features/site-chrome/locale-switcher";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { m } from "./i18n";
 
 /**

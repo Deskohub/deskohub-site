@@ -1,6 +1,6 @@
 import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Option, Schema } from "effect";
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { env } from "@/env";
 import { workspaceDeploymentHosts } from "@/shared/backend/config/workspace-url.config";
 import { requireGoogleInvoker } from "@/shared/backend/service-route";
@@ -53,8 +53,11 @@ export const POST = defineWorkspaceRoute(
       return yield* invalidBody();
     }
 
-    for (const tag of decoded.value.tags) {
+    for (const tag of decoded.value.tags ?? []) {
       revalidateTag(tag, { expire: 0 });
+    }
+    for (const path of decoded.value.paths ?? []) {
+      revalidatePath(path);
     }
     return new Response(null, {
       status: 204,

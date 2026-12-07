@@ -17,7 +17,7 @@ import {
   type ReleaseRecord,
   templateRevisionOf,
 } from "../release/release-record";
-import { toGcpDuration } from "./queue-declarations";
+import { publishesQueueMessages, toGcpDuration } from "./queue-declarations";
 import {
   secretResourceName,
   workloadAudience,
@@ -99,6 +99,51 @@ const invokerEnvironment = (
 };
 
 /**
+ * The Cloud Tasks settings a publisher reads, for each workload that
+ * enqueues onto a queue in this stack. The tasks worker already carries
+ * the audience and invoker as the identity it accepts.
+ */
+const publishingEnvironment = (
+  config: WorkspaceStackConfig,
+  workload: WorkspaceWorkload
+) =>
+  publishesQueueMessages(config, workload)
+    ? [
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: config.projectId },
+        { name: "WORKSPACE_TASKS_LOCATION", value: config.region },
+        ...(workload === "tasks-worker"
+          ? []
+          : [
+              {
+                name: "WORKSPACE_TASKS_AUDIENCE",
+                value: workloadAudience(config, "tasks-worker"),
+              },
+              {
+                name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+                value: config.serviceAccounts.tasksInvoker,
+              },
+            ]),
+      ]
+    : [];
+
+/**
+ * The production non-secret settings every backend workload reads, in name
+ * order. Unset settings are omitted so they never change a template.
+ */
+const plainBackendEnvironment = (config: WorkspaceStackConfig) =>
+  config.stage === "production" && config.backendEnvironment
+    ? Arr.sort(
+        Object.entries(config.backendEnvironment).flatMap(([name, value]) =>
+          value === undefined ? [] : [{ name, value }]
+        ),
+        Order.mapInput(
+          Order.String,
+          (variable: { name: string }) => variable.name
+        )
+      )
+    : [];
+
+/**
  * The single container of a revision. Every service runs the same image;
  * `WORKSPACE_SERVICE_ROLE` picks the routes it mounts, so a worker never
  * serves `/rpc` and the API never serves worker paths. Telemetry goes from
@@ -112,6 +157,11 @@ const containers = (
   {
     image: workspaceImageReference(config, imageDigest),
     ports: [{ containerPort: workspaceContainerPort }],
+    resources: {
+      limits: { memory: "1Gi" },
+      cpuIdle: true,
+      startupCpuBoost: true,
+    },
     env: [
       { name: "WORKSPACE_SERVICE_ROLE", value: workload },
       { name: "WORKSPACE_DEPLOYMENT_STAGE", value: config.stage },
@@ -141,24 +191,8 @@ const containers = (
           ]
         : []),
       ...invokerEnvironment(config, workload),
-      ...(config.cacheInvalidationFrontendOrigin
-        ? [
-            { name: "WORKSPACE_TASKS_PROJECT_ID", value: config.projectId },
-            { name: "WORKSPACE_TASKS_LOCATION", value: config.region },
-            ...(workload === "tasks-worker"
-              ? []
-              : [
-                  {
-                    name: "WORKSPACE_TASKS_AUDIENCE",
-                    value: workloadAudience(config, "tasks-worker"),
-                  },
-                  {
-                    name: "WORKSPACE_TASKS_INVOKER_EMAIL",
-                    value: config.serviceAccounts.tasksInvoker,
-                  },
-                ]),
-          ]
-        : []),
+      ...publishingEnvironment(config, workload),
+      ...plainBackendEnvironment(config),
       ...(workload === "tasks-worker" && config.cacheInvalidationFrontendOrigin
         ? [
             {

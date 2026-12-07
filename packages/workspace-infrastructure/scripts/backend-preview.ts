@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
+  legacySeedRolesFrom,
   PreviewServiceReadback,
   type PreviewSnapshot,
   previewSnapshotFence,
@@ -391,6 +392,28 @@ const deploy = async (pilot: Pilot) => {
   const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
   const capabilitySigningVersion =
     process.env.PREVIEW_CAPABILITY_SIGNING_VERSION;
+  const cloudinaryVersions = {
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
+      process.env.PREVIEW_CLOUDINARY_CLOUD_NAME_VERSION || undefined,
+    CLOUDINARY_API_KEY:
+      process.env.PREVIEW_CLOUDINARY_API_KEY_VERSION || undefined,
+    CLOUDINARY_API_SECRET:
+      process.env.PREVIEW_CLOUDINARY_API_SECRET_VERSION || undefined,
+  };
+  const dotyposVersions = {
+    DOTYPOS_API_URL: process.env.PREVIEW_DOTYPOS_API_URL_VERSION || undefined,
+    DOTYPOS_BRANCH_ID:
+      process.env.PREVIEW_DOTYPOS_BRANCH_ID_VERSION || undefined,
+    DOTYPOS_CLIENT_ID:
+      process.env.PREVIEW_DOTYPOS_CLIENT_ID_VERSION || undefined,
+    DOTYPOS_CLIENT_SECRET:
+      process.env.PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION || undefined,
+    DOTYPOS_CLOUD_ID: process.env.PREVIEW_DOTYPOS_CLOUD_ID_VERSION || undefined,
+    DOTYPOS_EMPLOYEE_ID:
+      process.env.PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION || undefined,
+    DOTYPOS_REFRESH_TOKEN:
+      process.env.PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION || undefined,
+  };
   const optionalSettings: {
     cacheInvalidation?: {
       frontendOrigin: string | undefined;
@@ -398,7 +421,16 @@ const deploy = async (pilot: Pilot) => {
       invokerEmail: string | undefined;
     };
     capabilitySigningVersion?: string;
+    resendWebhookSecretVersion?: string;
+    posthogEmailWebhookSigningSecretVersion?: string;
     emailApiKeyVersion?: string;
+    sealedStateKeysVersion?: string;
+    cloudinaryVersions?: typeof cloudinaryVersions;
+    dotyposVersions?: typeof dotyposVersions;
+    accountingSnapshotKey?: {
+      keyId: string | undefined;
+      version: string | undefined;
+    };
   } = {};
   if (frontendOrigin || bypassVersion || invokerEmail) {
     optionalSettings.cacheInvalidation = {
@@ -413,6 +445,31 @@ const deploy = async (pilot: Pilot) => {
   if (process.env.PREVIEW_EMAIL_API_KEY_VERSION) {
     optionalSettings.emailApiKeyVersion =
       process.env.PREVIEW_EMAIL_API_KEY_VERSION;
+  }
+  if (process.env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION) {
+    optionalSettings.resendWebhookSecretVersion =
+      process.env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION;
+  }
+  if (process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION) {
+    optionalSettings.posthogEmailWebhookSigningSecretVersion =
+      process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION;
+  }
+  if (process.env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION) {
+    optionalSettings.sealedStateKeysVersion =
+      process.env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION;
+  }
+  if (Object.values(cloudinaryVersions).some(Boolean)) {
+    optionalSettings.cloudinaryVersions = cloudinaryVersions;
+  }
+  if (Object.values(dotyposVersions).some(Boolean)) {
+    optionalSettings.dotyposVersions = dotyposVersions;
+  }
+  const accountingSnapshotKey = {
+    keyId: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
+    version: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
+  };
+  if (accountingSnapshotKey.keyId || accountingSnapshotKey.version) {
+    optionalSettings.accountingSnapshotKey = accountingSnapshotKey;
   }
   const candidate = parse(
     PreviewCandidate,
@@ -440,7 +497,11 @@ const deploy = async (pilot: Pilot) => {
   const target = parse(
     PreviewTarget,
     "Invalid preview database secret version"
-  )({ ...candidate, databaseVersion });
+  )({
+    ...candidate,
+    databaseVersion,
+    legacySeedRoles: legacySeedRolesFrom(services),
+  });
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
   await checkPrivateServices();

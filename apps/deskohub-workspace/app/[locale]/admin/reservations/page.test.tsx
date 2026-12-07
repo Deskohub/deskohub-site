@@ -13,14 +13,18 @@ import type {
   AdministrationReservationListInput,
   AdministrationReservationPage,
 } from "@/features/administration/administration.service";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 
 mock.module("server-only", () => ({}));
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: () => Promise.resolve(),
+}));
 mock.module("@/features/passes/admin/pass-page-data.server", () => ({
   loadReservationPassLinks: () => Promise.resolve(undefined),
 }));

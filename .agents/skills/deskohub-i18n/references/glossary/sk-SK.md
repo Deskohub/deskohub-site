@@ -275,7 +275,7 @@ Defined terms are capitalised in every inflected form, exactly like the Czech (*
 
 ## Watch keys
 
-Customer catalog (`apps/deskohub-workspace/features/i18n/messages/cs-CZ.json`) unless an area is named.
+Customer catalog (`packages/i18n/messages/workspace/cs-CZ.json`) unless an area is named.
 
 | Key | Slovak risk | Rule |
 |---|---|---|

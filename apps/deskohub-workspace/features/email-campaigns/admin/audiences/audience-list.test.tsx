@@ -1,14 +1,16 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import "@/shared/testing/workspace-component-module-mocks";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { campaignAudienceIdSchema } from "../../campaign-identifiers";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale: "cs-CZ" }),
   useRouter: () => ({ push: () => undefined }),
   // The administration's export control runs browser Effects, whose runner

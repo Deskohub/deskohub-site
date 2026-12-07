@@ -7,7 +7,9 @@ import {
   MarketingPreferencesMutationError,
 } from "./backend/marketing-preferences.service";
 
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect: () => (effect: Effect.Effect<unknown>) =>
     Effect.runPromise(effect),
 }));

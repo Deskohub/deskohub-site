@@ -8,6 +8,7 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
@@ -23,7 +24,6 @@ import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfill
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";

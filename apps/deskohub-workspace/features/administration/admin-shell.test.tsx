@@ -10,7 +10,7 @@ import {
 import type { ReactNode } from "react";
 import { isLocale, type Locale } from "@/features/i18n";
 import { languageNames } from "@/features/i18n/language-labels";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -18,7 +18,9 @@ import {
 
 let currentPathname = "/en-US/admin";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => currentPathname,
   useSearchParams: () => new URLSearchParams("status=paid"),
 }));
@@ -128,6 +130,7 @@ test("groups the navigation into sections in both locales", async () => {
         ["Faktury", "/cs-CZ/admin/invoices"],
         ["Přístupové kódy", "/cs-CZ/admin/access-codes"],
         ["Administrátoři", "/cs-CZ/admin/administrators"],
+        ["Tajné údaje", "/cs-CZ/admin/secrets"],
         ["Relace CLI", "/cs-CZ/admin/cli/sessions"],
       ],
     ],
@@ -186,6 +189,7 @@ test("groups the navigation into sections in both locales", async () => {
         ["Invoices", "/en-US/admin/invoices"],
         ["Access codes", "/en-US/admin/access-codes"],
         ["Administrators", "/en-US/admin/administrators"],
+        ["Secrets", "/en-US/admin/secrets"],
         ["CLI sessions", "/en-US/admin/cli/sessions"],
       ],
     ],

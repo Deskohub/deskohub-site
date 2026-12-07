@@ -1,4 +1,4 @@
-import inlangSettings from "./project.inlang/settings.json" with {
+import inlangSettings from "@deskohub/i18n/inlang-settings" with {
   type: "json",
 };
 import { join } from "node:path";
@@ -139,6 +139,7 @@ const nextConfig = {
     "@deskohub/workspace-backend",
     "@deskohub/workspace-customer-api",
     "@deskohub/workspace-domain",
+    "@deskohub/workspace-email-body",
     "@deskohub/workspace-rpc",
     "@deskohub/workspace-telemetry",
   ],

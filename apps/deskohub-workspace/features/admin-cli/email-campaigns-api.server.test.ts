@@ -21,6 +21,7 @@ import {
   makeCliAuthenticationSecret,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { NodeCrypto, NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, Option } from "effect";
 import { HttpApiTest } from "effect/http-api";
@@ -157,6 +158,7 @@ const callCampaignsApi = <A, E>(
     Effect.provide(bearer),
     Effect.provide(
       CampaignOperations.Default.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(
           Layer.mergeAll(campaignServices(overrides), GrantedAdministrator)
         )
@@ -1023,7 +1025,11 @@ describe.skipIf(!testDatabase)(
         Effect.flatMap(call),
         Effect.provide(AdminCliCampaignsApiHandlers),
         Effect.provide(SeededSessionRequest),
-        Effect.provide(CampaignOperations.Default),
+        Effect.provide(
+          CampaignOperations.Default.pipe(
+            Layer.provide(calendarExpressionPhrasingLayer)
+          )
+        ),
         Effect.provide(
           Layer.mergeAll(
             GrantedAdministrator,

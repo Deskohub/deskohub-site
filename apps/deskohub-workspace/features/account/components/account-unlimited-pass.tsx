@@ -57,7 +57,7 @@ export function UnlimitedReservationItem({ pass, locale }: PassProps) {
     <li className="grid min-w-0 gap-x-5 gap-y-3 rounded-2xl border border-aquamarine-green/45 bg-aquamarine-green/8 p-4 @2xl:grid-cols-[10rem_minmax(0,1fr)_auto] @2xl:items-center">
       <div className="flex flex-wrap items-baseline gap-x-2 @2xl:block">
         <p className="font-bold">{getPeriodStatus({ pass, locale })}</p>
-        <p className="text-sm text-slate-600">{pass.period}</p>
+        <p className="text-sm text-muted-foreground">{pass.period}</p>
       </div>
       <div className="min-w-0">
         <p className="text-xs font-bold uppercase tracking-wider text-aquamarine-ink">
@@ -66,7 +66,7 @@ export function UnlimitedReservationItem({ pass, locale }: PassProps) {
         <h3 className="break-words font-semibold">{pass.tier}</h3>
         {pass.status === "active" && (
           <div className="mt-1 space-y-2">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-muted-foreground">
               {m.accountUnlimitedPassDaysLeft(
                 { count: pass.daysLeft },
                 { locale }
@@ -101,7 +101,7 @@ export function AccountUnlimitedRenewalUnavailable({
   readonly locale: Locale;
 }) {
   return (
-    <p role="alert" className="px-5 py-4 text-sm text-slate-600">
+    <p role="alert" className="px-5 py-4 text-sm text-muted-foreground">
       <Interpolate
         string={m.accountUnlimitedAutoRenewalUnavailable({}, { locale })}
         mapping={{
@@ -131,7 +131,7 @@ function UnlimitedPassCardFooter({
   if (!hasMetadata && !hasActions) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 @xl:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-muted bg-surface-muted px-5 py-3 @xl:px-6">
       <div className="space-y-1">
         {pass.boughtForYou && (
           <p className="flex items-center gap-2 text-sm font-semibold">
@@ -140,7 +140,7 @@ function UnlimitedPassCardFooter({
           </p>
         )}
         {pass.boughtOn && (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             {m.accountPassBoughtOn({ date: pass.boughtOn }, { locale })}
           </p>
         )}
@@ -182,7 +182,7 @@ export function AccountUnlimitedPassCard({
       : pass.seating.name;
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+    <article className="overflow-hidden rounded-2xl border border-line-muted bg-white">
       <div className="space-y-4 p-5 @xl:p-6">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -217,16 +217,16 @@ export function AccountUnlimitedPassCard({
             <UnlimitedDayMeter day={pass.day} totalDays={pass.totalDays} />
           </div>
         )}
-        <dl className="grid gap-4 border-t border-slate-200 pt-4 @xl:grid-cols-2">
+        <dl className="grid gap-4 border-t border-line-muted pt-4 @xl:grid-cols-2">
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {m.accountUnlimitedPassPeriod({}, { locale })}
             </dt>
             <dd className="mt-1 text-sm font-semibold">{pass.period}</dd>
           </div>
           {desk && (
             <div>
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+              <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {pass.seating.kind === "shared"
                   ? m.accountUnlimitedPassWhere({}, { locale })
                   : m.unlimitedAccessDesk({}, { locale })}
@@ -242,8 +242,11 @@ export function AccountUnlimitedPassCard({
       {pass.autoRenewal && pass.autoRenewal.status !== "unavailable" && (
         <AccountUnlimitedAutoRenewalControls
           autoRenewal={pass.autoRenewal}
+          endsOn={pass.endsOn}
+          hasManualRenewal={Boolean(renewalPath)}
           locale={locale}
           orderId={pass.orderId}
+          paidPeriodEnded={pass.status === "expired" || pass.status === "ended"}
         />
       )}
       <UnlimitedPassCardFooter

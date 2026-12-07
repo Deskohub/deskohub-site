@@ -89,7 +89,7 @@ const termsAndConditionsSections = (
       "5.3 The private-office price is calculated for each selected day as the daily office price plus the daily price for each confirmed seat. The meeting-room price corresponds to the selected one-hour, four-hour, or whole-day product.",
       "5.4 A discount applies only if shown in the order summary. If the price or an applicable discount changes before payment starts, the Provider will show a new summary and obtain the Client's renewed confirmation.",
       "5.5 The price of an individually arranged event space is stated in the offer according to the nature of the event.",
-      "5.6 The Team Table price consists of a base fee and a time charge. The base fee and hourly rate both depend on the table size. The time charge is prorated in 15-minute increments. The price excludes coffee.",
+      "5.6 The Team Table price is charged once per booking based on the number of seats at the table. There is no hourly charge. The price excludes coffee.",
     ],
   },
   {
@@ -105,7 +105,7 @@ const termsAndConditionsSections = (
     heading: "7. Access and Use of Services",
     body: [
       includesUnlimitedAutoRenewal
-        ? "7.1 The confirmation email contains a secure link to the Booking access page. Once the Provider issues a PIN for a confirmed Booking, the page shows the current code and its validity period. An Unlimited membership holder can find the current PIN in their Account during the paid membership period. Membership PINs change daily. Open Space is available each day from 00:00 to 17:00 Prague time and Reserved Desk is available around the clock. For Team Table, the times displayed on the access page are specified in Section 7.5."
+        ? "7.1 The confirmation email contains a secure link to the Booking access page. Once the Provider issues a PIN for a confirmed Booking, the page shows the current code and its validity period. An Unlimited membership holder can find the current PIN in their Account during the paid membership period. Membership PINs change daily. Open Space and Reserved Desk are both available around the clock. For Team Table, the times displayed on the access page are specified in Section 7.5."
         : "7.1 The confirmation email contains a secure link to the Booking access page. Once the Provider issues a PIN for a confirmed Booking, the page shows the current code and its validity period. The PIN is not included in the confirmation email. For Team Table, the times displayed on the access page are specified in Section 7.5.",
       includesUnlimitedAutoRenewal
         ? "7.2 The Provider may change the access PIN. The Client must use the current code displayed on the Booking access page or in their Account, as applicable. The Client may enter and use the Premises only within the time and scope of the confirmed Booking or paid Pass."
@@ -246,7 +246,7 @@ const termsAndConditionsSections = (
       "15.2 An individual agreement takes precedence over these GTC. If one provision is invalid or ineffective, the remaining provisions are unaffected.",
       includesUnlimitedAutoRenewal
         ? "15.3 This version applies to contracts concluded once it takes effect. The automatic renewal terms in section 16 apply when automatic renewal is offered and the Client separately authorizes it."
-        : "15.3 These GTC become effective on December 1, 2026.",
+        : "15.3 These GTC become effective on December 2, 2026.",
     ],
   },
   ...(includesUnlimitedAutoRenewal ? [unlimitedAutoRenewalSection] : []),
@@ -340,7 +340,7 @@ const operatingRulesSections = (
         ? "6.4 Users must keep personal Pass PINs private. A Client may disclose a Booking PIN only to people authorized to attend that Booking. Users must take care that an unauthorized person cannot see or learn the code."
         : "6.4 The Client may disclose an Access PIN Code only to people authorized to attend the Booking. Users must protect it from disclosure to or observation by an unauthorized person and take particular care when entering it.",
       includesUnlimitedAutoRenewal
-        ? "6.5 Users must use the current access PIN. Users may enter and remain on the premises only within the time and scope of the confirmed Booking or paid Pass. Open Space membership access runs daily from 00:00 to 17:00 Prague time. Reserved Desk membership access is available around the clock during the paid period."
+        ? "6.5 Users must use the current access PIN. Users may enter and remain on the premises only within the time and scope of the confirmed Booking or paid Pass. Open Space and Reserved Desk membership access is available around the clock during the paid period."
         : "6.5 Displaying the PIN on the Booking access page neither limits nor extends the authorized use of the Premises; acceptance of the code is determined solely by the lock system. Users may enter and remain only during the confirmed Booking time.",
       "6.6 Doors and other secured entrances must not be left open. Suspected code misuse or entry by an unauthorized person must be reported to the Operator without delay.",
       "6.7 The Client must ensure guests arrive and leave safely and must not grant them access outside the confirmed time or to other premises.",
@@ -789,7 +789,7 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "2 December 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

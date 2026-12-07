@@ -40,6 +40,7 @@ type OfficePeopleFieldProps = {
   readonly labelId: string;
   readonly locale: Locale;
   readonly seatCapacity: number;
+  readonly showNote?: boolean;
 };
 
 /**
@@ -56,6 +57,7 @@ export function OfficePeopleField({
   labelId,
   locale,
   seatCapacity,
+  showNote = true,
 }: OfficePeopleFieldProps) {
   const [candidate, setCandidate] = useState("");
   const [rejection, setRejection] = useState<OfficeInviteeAdditionRejection>();
@@ -116,7 +118,7 @@ export function OfficePeopleField({
         </span>
       </div>
 
-      <div className="overflow-hidden rounded-[1.4rem] border border-navy-blue/10 bg-white">
+      <div className="overflow-hidden rounded-tile border border-navy-blue/10 bg-white">
         <ul aria-labelledby={labelId} className="divide-y divide-navy-blue/10">
           {people.contactAttends && (
             <OfficePersonRow
@@ -239,7 +241,7 @@ export function OfficePeopleField({
           )}
           {!people.contactAttends && (hasRoom || replacesAttendee) && (
             <UnstyledButton
-              className="mt-3 inline-flex items-center gap-2 font-semibold text-burned-orange-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-burned-orange"
+              className="group mt-3"
               onClick={() => {
                 document.getElementById(inputId)?.focus();
                 setCandidate("");
@@ -251,12 +253,14 @@ export function OfficePeopleField({
                 );
               }}
             >
-              {!replacesAttendee && (
-                <Plus aria-hidden="true" className="size-4" />
-              )}
-              {replacesAttendee
-                ? m.officePeopleSwitchToYourself({}, { locale })
-                : m.officePeopleAddYourself({}, { locale })}
+              <span className="inline-flex items-center gap-2 font-semibold text-burned-orange-ink group-hover:underline">
+                {!replacesAttendee && (
+                  <Plus aria-hidden="true" className="size-4" />
+                )}
+                {replacesAttendee
+                  ? m.officePeopleSwitchToYourself({}, { locale })
+                  : m.officePeopleAddYourself({}, { locale })}
+              </span>
             </UnstyledButton>
           )}
         </div>
@@ -267,10 +271,12 @@ export function OfficePeopleField({
           {error}
         </p>
       )}
-      <p className="flex items-start gap-2 text-navy-blue/72">
-        <Mail aria-hidden="true" className="mt-1 size-4 shrink-0" />
-        {m.officePeopleNote({}, { locale })}
-      </p>
+      {showNote && (
+        <p className="flex items-start gap-2 text-navy-blue/72">
+          <Mail aria-hidden="true" className="mt-1 size-4 shrink-0" />
+          {m.officePeopleNote({}, { locale })}
+        </p>
+      )}
     </div>
   );
 }

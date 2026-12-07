@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { type Locale, locales, m } from "@/features/i18n";
 import { unlimitedPassOffers } from "@/features/passes/pass-offer";
@@ -55,22 +55,26 @@ test("prints Team Table rates and a booking link alongside Unlimited membership"
     teamTablePrices: [
       {
         seats: 4,
-        base: currencyCZK(24_000),
-        hourly: currencyCZK(8_000),
+        base: currencyCZK(40_000),
+
         advertisedPrice: {
-          price: currencyCZK(25_600),
-          discount: currencyCZK(6_400),
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
         },
       },
-      { seats: 6, base: currencyCZK(36_000), hourly: currencyCZK(12_000) },
+      { seats: 6, base: currencyCZK(60_000) },
     ],
   });
   const text = markdownPlainText(markdown);
 
   expect(headings(markdown, 2)).toContain(m.passUnlimited({}, { locale }));
-  expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
-  expect(text).toContain("Table for 6 · CZK 360 to reserve + CZK 120/hour");
-  expect(text).toContain("CZK 256 (regular price CZK 320)");
+  expect(text).toContain(
+    `${m.reservationTableBookingPrice({ price: "CZK 400" }, { locale: "en-US" })}`
+  );
+  expect(text).toContain(
+    `${m.reservationTableBookingPrice({ price: "CZK 600" }, { locale: "en-US" })}`
+  );
+  expect(text).toContain("CZK 320 (regular price CZK 400)");
   expect(markdown).toContain("https://workspace.deskohub.cz/reservation/table");
   expect(await renderPricingPage(locale, offerings)).not.toContain(
     "Team Table"
@@ -96,7 +100,6 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
     ]);
     for (const line of [
       m.pricingOpeningHoursSpace({}, { locale }),
-      m.pricingOpeningHoursOpenSpace({ until: "17:00" }, { locale }),
       m.pricingOpeningHoursCodeAccess({}, { locale }),
       `${address.street}, ${address.cityDistrict}, ${address.postalCode} ${address.city}`,
       ...[29_000, 41_000, 35_000, 98_000, 182_000, 53_000, 31_500].map(

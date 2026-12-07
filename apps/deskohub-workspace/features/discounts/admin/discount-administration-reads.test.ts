@@ -10,6 +10,11 @@ import {
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdministrationCustomerSearchResult } from "@deskohub/workspace-admin-api";
+import {
+  getAdminDiscountCodeUsage,
+  makeDiscountAdministrationReads,
+  toAdminDotyposCustomer,
+} from "@deskohub/workspace-backend/features/discounts/admin/discount-administration-reads";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { WorkspaceDatabase } from "@/db/database.service";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
@@ -21,11 +26,6 @@ import {
 } from "@/shared/backend/config/calendar-resource.config";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { discountCodeIdSchema } from "../persistence-contracts";
-import {
-  getAdminDiscountCodeUsage,
-  makeDiscountAdministrationReads,
-  toAdminDotyposCustomer,
-} from "./discount-administration-reads";
 
 describe("discount administration read models", () => {
   test("counts reserved and redeemed claims against capacity but excludes releases", () => {

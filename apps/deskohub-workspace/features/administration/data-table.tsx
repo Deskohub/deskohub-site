@@ -16,16 +16,18 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import { type ReactNode, useState } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
-  TableRow,
 } from "@/shared/components/ui/table";
-import { cn } from "@/shared/utils";
+import {
+  TableCellVariant,
+  TableHeadVariant,
+  TableRowVariant,
+} from "@/shared/components/ui/table-variants";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { AdministrationHref } from "./administration-href";
 import { m } from "./i18n";
 import { AdministrationSortHead } from "./sort-head";
@@ -91,14 +93,10 @@ function ActivatableTableRow({
 }) {
   const canActivate = activate !== undefined;
   return (
-    <TableRow
+    <TableRowVariant
+      activation={canActivate ? "focusable" : "none"}
       aria-expanded={canActivate ? expanded : undefined}
-      className={cn(
-        "relative",
-        canActivate &&
-          "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-burned-orange",
-        expanded && "bg-navy-blue/[0.025]"
-      )}
+      className="relative"
       onClick={(event) => {
         if (!activate || isTableRowControl(event.target)) {
           return;
@@ -117,14 +115,16 @@ function ActivatableTableRow({
         activate();
       }}
       tabIndex={canActivate ? 0 : undefined}
+      tone={expanded ? "selected" : "default"}
     >
       {children}
-    </TableRow>
+    </TableRowVariant>
   );
 }
 
 function AdministrationDataTableBodyRow<T extends RowData>({
   activate,
+  cells,
   expanded,
   renderActions,
   renderExpanded,
@@ -134,9 +134,9 @@ function AdministrationDataTableBodyRow<T extends RowData>({
   readonly expanded: boolean;
   readonly renderActions?: (item: T, expanded: boolean) => ReactNode;
   readonly renderExpanded?: (item: T) => ReactNode;
+  readonly cells: ReturnType<AdministrationDataTableRow<T>["getAllCells"]>;
   readonly row: AdministrationDataTableRow<T>;
 }) {
-  const cells = row.getAllCells();
   return (
     <>
       <ActivatableTableRow activate={activate} expanded={expanded}>
@@ -149,20 +149,20 @@ function AdministrationDataTableBodyRow<T extends RowData>({
           </TableCell>
         ))}
         {renderActions && (
-          <TableCell className="text-right">
+          <TableCellVariant textAlign="end">
             {renderActions(row.original, expanded)}
-          </TableCell>
+          </TableCellVariant>
         )}
       </ActivatableTableRow>
       {expanded && renderExpanded && (
-        <TableRow className="bg-[#fafafd] hover:bg-[#fafafd]">
-          <TableCell
-            className="border-t border-navy-blue/10 p-5"
+        <TableRowVariant tone="detail">
+          <TableCellVariant
             colSpan={cells.length + (renderActions ? 1 : 0)}
+            inset="detail"
           >
             {renderExpanded(row.original)}
-          </TableCell>
-        </TableRow>
+          </TableCellVariant>
+        </TableRowVariant>
       )}
     </>
   );
@@ -219,7 +219,7 @@ export function AdministrationDataTable<T extends RowData>({
     <Table aria-label={ariaLabel} className={tableClassName}>
       <TableHeader>
         {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow className="hover:bg-transparent" key={headerGroup.id}>
+          <TableRowVariant key={headerGroup.id} tone="header">
             {headerGroup.headers.map((header) => {
               const sorted = header.column.getIsSorted();
               const canSort = header.column.getCanSort();
@@ -250,11 +250,11 @@ export function AdministrationDataTable<T extends RowData>({
               );
             })}
             {renderActions && (
-              <TableHead className="w-24 text-right">
+              <TableHeadVariant textAlign="end" className="w-24">
                 {actionsLabel ?? m.administrationTableActions({}, { locale })}
-              </TableHead>
+              </TableHeadVariant>
             )}
-          </TableRow>
+          </TableRowVariant>
         ))}
       </TableHeader>
       <TableBody>
@@ -268,6 +268,8 @@ export function AdministrationDataTable<T extends RowData>({
                 onRowActivate,
                 canRowActivate
               )}
+              // Resolve cells here so a new column definition reaches the memoized row.
+              cells={row.getAllCells()}
               expanded={expanded}
               key={row.id}
               renderActions={renderActions}

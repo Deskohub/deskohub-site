@@ -5,7 +5,6 @@ import { Bold, Braces, Italic, Link2 } from "lucide-react";
 import { type ReactElement, useRef, useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -21,6 +20,8 @@ import {
 } from "@/shared/components/ui/searchable-picker";
 import { Toggle } from "@/shared/components/ui/toggle";
 import { Tooltip } from "@/shared/components/ui/tooltip";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
+import { cn } from "@/shared/utils";
 import type { EmailDraftValueDefinition } from "./email-draft-form";
 import {
   emailInlineLinkKey,
@@ -180,10 +181,12 @@ function EmailInlineLinkPicker({
           <Toggle
             aria-disabled={!available || undefined}
             aria-label={label}
-            className="aria-disabled:opacity-50"
             pressed={currentLink !== undefined}
           >
-            <Link2 aria-hidden className="size-4" />
+            <Link2
+              aria-hidden
+              className={cn("size-4", !available && "opacity-50")}
+            />
           </Toggle>
         </DropdownMenuTrigger>
       </ToolbarHint>

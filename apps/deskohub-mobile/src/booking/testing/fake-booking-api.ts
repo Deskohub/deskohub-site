@@ -448,7 +448,7 @@ export const fakeTeamTableGroup = (workspace: FakeWorkspace) => {
   const unavailable = () => new CustomerTeamTableUnavailable();
   const requireSize = (seats: number) =>
     Effect.suspend(() =>
-      booking.tableSeats.includes(seats)
+      seats >= 2 && booking.tableSeats.some((capacity) => capacity >= seats)
         ? Effect.void
         : Effect.fail(unavailable())
     );

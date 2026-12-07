@@ -6,10 +6,17 @@ import { loadInvoicePreviewPdf } from "@/features/accounting/admin/page-data.ser
  */
 export async function GET(
   _request: Request,
-  { params }: { readonly params: Promise<{ readonly previewId: string }> }
+  {
+    params,
+  }: {
+    readonly params: Promise<{
+      readonly locale: string;
+      readonly previewId: string;
+    }>;
+  }
 ) {
-  const { previewId } = await params;
-  const pdf = await loadInvoicePreviewPdf(previewId);
+  const { locale, previewId } = await params;
+  const pdf = await loadInvoicePreviewPdf(locale, previewId);
   return new Response(Uint8Array.from(pdf.bytes), {
     headers: {
       "Content-Disposition": `inline; filename="${pdf.fileName}"`,

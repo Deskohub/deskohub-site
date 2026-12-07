@@ -1,0 +1,106 @@
+import { Duration, Effect, Layer } from "effect";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
+import {
+  ContainerCalendarResources,
+  ContainerGoogleCalendar,
+} from "../../shared/container-calendar";
+import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
+import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
+import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
+import { ReservationRecords } from "../reservation/backend/reservation-records";
+import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
+import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
+import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
+import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
+import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
+import { CheckoutAnalyticsLive } from "./backend/analytics/checkout-analytics-live";
+import { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
+import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
+import { LatePaymentVerificationService } from "./backend/payment/late-payment-verification.service";
+import { ProviderPaymentFinalizationService } from "./backend/payment/provider-payment-finalization.service";
+import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
+import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
+import { PaymentLifecycleRepository } from "./backend/repositories/payment-lifecycle.repository";
+import { QrPaymentRepository } from "./backend/repositories/qr-payment.repository";
+import { getProviderRuntime, queueServices } from "./checkout-payment-runtime";
+import { fulfillingOrderHandlers } from "./fulfilling-order-handlers";
+
+const inventory = AdvisoryAvailabilityInventory.Provider.pipe(
+  Layer.provide(
+    GoogleCalendarWorkspaceLimitationsService.Default.pipe(
+      Layer.provide(
+        Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
+      )
+    )
+  )
+);
+
+/**
+ * The checkout status service in the API process. Provider settings are read
+ * when the layer is built and Nexi only when a payment is read, so importing
+ * this builds nothing. Queue messages go to Cloud Tasks; the seating map gate
+ * reads the standalone feature flags.
+ */
+export const ContainerCheckoutStatus = Layer.unwrap(
+  Effect.gen(function* () {
+    // The API has no preview bypass secret, so mock payments stay off.
+    const { providers, timeout } = yield* getProviderRuntime("nexi");
+    const verificationTimeout = Duration.millis(timeout);
+    const payments = Layer.mergeAll(
+      fulfillingOrderHandlers(),
+      PaymentPageProviderStatus.withVerificationTimeout(verificationTimeout),
+      CheckoutAnalyticsLive
+    ).pipe(
+      Layer.provide(queueServices(ConfiguredCloudTasksPublisher)),
+      Layer.provideMerge(providers)
+    );
+    return CheckoutStatusService.withVerificationTimeout(
+      verificationTimeout
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ReviewSandbox.Default,
+          ProviderPaymentFinalizationService.Default,
+          LatePaymentVerificationService.Default,
+          ReservationRecords.Provider,
+          inventory,
+          ReservationInvitees.OverDatabaseAndKeys.pipe(
+            Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
+          ),
+          SeatingMapReleaseGate.Live.pipe(
+            Layer.provide(StandaloneFeatureFlagSourcesLayer)
+          )
+        )
+      ),
+      Layer.provideMerge(payments),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          LatePaymentRecoveryRepository.Default,
+          PaymentAttemptRepository.Default,
+          PaymentLifecycleRepository.Default.pipe(
+            Layer.provide(
+              AccountingDocumentSnapshots.Default.pipe(
+                Layer.provide(AccountingSnapshotKeyService.Default)
+              )
+            )
+          ),
+          QrPaymentRepository.Default,
+          WorkspaceReservationRepository.Default
+        )
+      ),
+      Layer.provideMerge(SealedStateKeys.Default),
+      Layer.provideMerge(ContainerDotypos)
+    );
+  })
+);
+
+export type ContainerCheckoutStatusError = Layer.Error<
+  typeof ContainerCheckoutStatus
+>;
+export type ContainerCheckoutStatusRequirements = Layer.Services<
+  typeof ContainerCheckoutStatus
+>;

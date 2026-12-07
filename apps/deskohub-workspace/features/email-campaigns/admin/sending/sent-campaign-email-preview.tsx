@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CampaignInboxPreview } from "../email-preview/campaign-inbox-preview";
 
 /** The sent campaign's email per locale, switched with the language toggle. */

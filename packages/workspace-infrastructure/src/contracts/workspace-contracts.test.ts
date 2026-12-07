@@ -11,7 +11,11 @@ import {
 } from "../config/stack-config.test-utils";
 import { queueProps } from "../resources/queue-declarations";
 import { scheduleJobProps } from "../resources/schedule-declarations";
-import { cloudTasksLimits, workspaceQueueContracts } from "./queue-contracts";
+import {
+  cloudTasksLimits,
+  type QueueContract,
+  workspaceQueueContracts,
+} from "./queue-contracts";
 import {
   workspaceScheduleContracts,
   workspaceScheduleTimeZone,
@@ -67,7 +71,7 @@ describe("queue contracts", () => {
       holdCleanup: hours("workspace-reservation-hold-cleanup"),
     }).toEqual({
       campaignSend: 48,
-      automationUnit: "provider-default",
+      automationUnit: 168,
       fioPoll: 24,
       latePayment: 168,
       paidFulfillment: 24,
@@ -117,10 +121,24 @@ describe("queue contracts", () => {
       workspaceQueueContracts
         .filter((contract) => contract.activationGate !== undefined)
         .map((contract) => contract.topic)
-    ).toEqual([
-      "workspace-email-automation-unit",
-      "workspace-reservation-hold-cleanup",
-    ]);
+    ).toEqual([]);
+  });
+
+  test("keep a queue with an open activation gate without producers", () => {
+    const gated = {
+      topic: "workspace-gated",
+      queueId: "workspace-gated",
+      handlerPath: "/api/queues/workspace/gated",
+      transportLifetime: { kind: "provider-default" },
+      maxScheduleDelay: Duration.zero,
+      dispatchDeadline: Duration.seconds(60),
+      deliveryKey: "message ID",
+      activationGate: "A gate that is still open.",
+    } as const;
+    // @ts-expect-error A gated queue cannot name producers.
+    const withProducers: QueueContract = { ...gated, producers: ["api"] };
+    const withoutProducers: QueueContract = { ...gated, producers: [] };
+    expect(withProducers.activationGate).toBe(withoutProducers.activationGate);
   });
 
   test("give each sandbox run's queues the run's disposable suffix", () => {
@@ -158,6 +176,7 @@ describe("queue contracts", () => {
       },
       {
         maxAttempts: -1,
+        maxRetryDuration: "604800s",
         minBackoff: "60s",
         maxBackoff: "900s",
         maxDoublings: 4,
@@ -223,8 +242,7 @@ describe("queue contracts", () => {
 });
 
 describe("schedule contracts", () => {
-  test("match the ten Vercel crons and their UTC schedules exactly", () => {
-    expect(vercel.crons).toHaveLength(10);
+  test("match the Vercel crons and their UTC schedules exactly", () => {
     expect(
       workspaceScheduleContracts.map(({ handlerPath, schedule }) => ({
         path: handlerPath,

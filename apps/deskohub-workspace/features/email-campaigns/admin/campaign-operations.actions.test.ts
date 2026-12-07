@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { Effect, Exit, Layer } from "effect";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import type { ICampaignService } from "../backend/campaign.service";
@@ -22,7 +23,9 @@ const { access } = await mockAdministrationActionRequest({
 });
 const revalidatePath = mock((_path: string) => undefined);
 
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   revalidatePath,
   revalidateTag: () => undefined,
 }));
@@ -343,7 +346,9 @@ describe("composer preview", () => {
         Effect.provide(
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
-            StubbedCampaignOperations.Live
+            StubbedCampaignOperations.Live.pipe(
+              Layer.provide(calendarExpressionPhrasingLayer)
+            )
           )
         )
       )

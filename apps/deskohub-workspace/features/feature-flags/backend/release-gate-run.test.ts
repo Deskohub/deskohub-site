@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
-import { type Context, Effect, Exit, Layer, Logger, References } from "effect";
+import {
+  type Context,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  References,
+} from "effect";
 import { ReleaseGate } from "./release-gate";
 import {
   releaseGateOverFlags,
@@ -11,7 +19,10 @@ import {
   type ReleaseGateRunPolicy,
   releaseGateForRun,
 } from "./release-gate-run";
-import type { WorkspaceFeatureFlagService } from "./workspace-feature-flag.service";
+import {
+  type WorkspaceFeatureFlagService,
+  WorkspaceFeatureFlagSourcesLoader,
+} from "./workspace-feature-flag.service";
 import { WorkspaceFeatureFlagServiceMock } from "./workspace-feature-flag.service.mock";
 
 /** A second gate, merged after `TestReleaseGate` into one run. */
@@ -72,6 +83,32 @@ describe("releaseGateForRun", () => {
     failureCode: "test_feature_flag_unavailable",
   };
   const rejecting: ReleaseGateRunPolicy = { whenRunFails: "reject" };
+
+  test("uses the feature flag sources supplied by the runtime", async () => {
+    const loadSources = async () => ({
+      globalValues: async () => undefined,
+      globalValue: async () => true,
+      constancy: async () => ({ kind: "constant", value: true }) as const,
+      liveConstantValue: () => Effect.succeed(Option.some(true)),
+      makeRequestFlags: () => ({
+        evaluate: Effect.succeed({ getFlag: () => false }),
+        isEnabled: () => Effect.succeed(false),
+      }),
+    });
+    const { value, logs } = await recordLogs(
+      Effect.all([TestReleaseGate.isOpen, TestReleaseGate.decision]).pipe(
+        Effect.provide(
+          releaseGateForRun(TestReleaseGate, rejecting).pipe(
+            Layer.provide(
+              Layer.succeed(WorkspaceFeatureFlagSourcesLoader, loadSources)
+            )
+          )
+        )
+      )
+    );
+    expect(value).toEqual([true, true]);
+    expect(logs).toEqual([]);
+  });
 
   /**
    * Reads the gate twice per build over `builds` builds of one layer, as

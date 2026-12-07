@@ -3,10 +3,10 @@ import {
   type LocaleScript,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
+import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import localFont from "next/font/local";
 import type { CSSProperties } from "react";
 import { languageNameFontProperty } from "./language-labels";
-import type { Locale } from "./paraglide/runtime.js";
 
 /*
  * Each script the brand face (Sculpin) can't set gets faces of its own, and

@@ -11,3 +11,26 @@ export const correctiveDocumentNumberSchema = Schema.String.pipe(
 
 export type CorrectiveDocumentNumber =
   typeof correctiveDocumentNumberSchema.Type;
+
+const decodeCorrectiveDocumentNumber = Schema.decodeUnknownSync(
+  correctiveDocumentNumberSchema
+);
+
+export const formatCorrectiveDocumentNumber = (input: {
+  readonly year: number;
+  readonly sequence: number;
+}): CorrectiveDocumentNumber => {
+  if (
+    !Number.isInteger(input.year) ||
+    !Number.isInteger(input.sequence) ||
+    input.sequence < 1
+  ) {
+    throw new RangeError(
+      "Corrective document number components are outside their range."
+    );
+  }
+
+  return decodeCorrectiveDocumentNumber(
+    `WS-OD-${input.year}-${input.sequence.toString().padStart(6, "0")}`
+  );
+};

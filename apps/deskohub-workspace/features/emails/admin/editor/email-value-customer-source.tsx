@@ -2,16 +2,17 @@
 
 import type { EmailCustomerField } from "@deskohub/workspace-admin-api";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Checkbox } from "@/shared/components/ui/checkbox";
+import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import { Label } from "@/shared/components/ui/label";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type {
   EmailDraftValueDefinition,
   EmailDraftValueSource,
@@ -100,12 +101,13 @@ function EmailValueRecordFields({
                   toggleField(path, checked === true)
                 }
               />
-              <Label
+              <CompactLabel
                 htmlFor={checkboxId}
-                className="min-w-0 truncate font-mono font-normal text-[13px]"
+                className="min-w-0"
+                tone="code"
               >
                 {emailCustomerFieldPathLabel(path)}
-              </Label>
+              </CompactLabel>
             </div>
           );
         })}
@@ -162,14 +164,14 @@ function EmailValueListSort({
             value={sortPath ? pathKey(sortPath) : unsorted}
             onValueChange={chooseSortPath}
           >
-            <SelectTrigger
+            <CompactSelectTrigger
               id={sortId}
-              className="min-h-9 w-auto min-w-44 rounded-md px-3 py-1.5 text-sm"
+              className="w-auto min-w-44"
               variant={variant}
               {...sortProblems.controlProps}
             >
               <SelectValue />
-            </SelectTrigger>
+            </CompactSelectTrigger>
             <SelectContent>
               <SelectItem value={unsorted}>
                 {m.emailsEditorValuesSortNone({}, { locale })}
@@ -199,14 +201,14 @@ function EmailValueListSort({
               })
             }
           >
-            <SelectTrigger
+            <CompactSelectTrigger
               id={`${sortId}-direction`}
-              className="min-h-9 w-auto min-w-36 rounded-md px-3 py-1.5 text-sm"
+              className="w-auto min-w-36"
               variant={variant}
               {...sortProblems.controlProps}
             >
               <SelectValue />
-            </SelectTrigger>
+            </CompactSelectTrigger>
             <SelectContent>
               <SelectItem value="asc">
                 {m.emailsEditorValuesSortAscending({}, { locale })}

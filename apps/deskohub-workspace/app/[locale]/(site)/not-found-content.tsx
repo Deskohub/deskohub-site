@@ -8,7 +8,7 @@ export async function NotFoundContent() {
   const locale = await getRequestLocale();
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-[#f4f1ea] px-4 py-20 text-navy-blue">
+    <main className="grid min-h-dvh place-items-center bg-page-warm px-4 py-20 text-navy-blue">
       <div className="max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-burned-orange">
           404

@@ -61,12 +61,11 @@ export function CarouselPositionIndicator({
         <UnstyledButton
           aria-current={index === activeIndex ? "true" : undefined}
           aria-label={getLabel(index)}
-          className={cn(
-            "grid size-8 shrink-0 place-items-center rounded-full",
-            variant === "light" && "focus-visible:outline-white"
-          )}
+          className="grid size-8 shrink-0 place-items-center"
+          focusTone={variant === "light" ? "light" : "default"}
           key={getKey?.(index) ?? index}
           onClick={() => onSelect(index)}
+          shape="round"
         >
           <motion.span
             animate={{ width: index === activeIndex ? 24 : 10 }}

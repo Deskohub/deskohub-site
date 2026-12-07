@@ -1,9 +1,9 @@
 import { testEmailAddress } from "@deskohub/test-email";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Schema } from "effect";
 import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import type { Locale } from "@/features/i18n";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { instantStringSchema } from "@/shared/utils/temporal";

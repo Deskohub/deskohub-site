@@ -26,11 +26,6 @@ export interface IAccountingSnapshotKeyService {
   ) => Effect.Effect<AccountingSnapshotKey, AccountingSnapshotKeyError>;
 }
 
-export class AccountingSnapshotKeyService extends Context.Service<
-  AccountingSnapshotKeyService,
-  IAccountingSnapshotKeyService
->()("@deskohub-workspace/accounting/AccountingSnapshotKeyService") {}
-
 const readKey = (id: AccountingSnapshotKeyId) =>
   Config.NonEmptyString(`ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${id}`).pipe(
     Effect.map((secret) => ({ id, secret })),
@@ -43,23 +38,28 @@ const readKey = (id: AccountingSnapshotKeyId) =>
     )
   );
 
-export const readAccountingSnapshotKeys = Layer.succeed(
-  AccountingSnapshotKeyService,
-  {
-    getActive: Config.schema(
-      accountingSnapshotKeyIdSchema,
-      "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID"
-    ).pipe(
-      Effect.mapError(
-        () =>
-          new AccountingSnapshotKeyError({
-            keyId: "",
-            message:
-              "Active accounting snapshot key ID is unavailable or invalid.",
-          })
-      ),
-      Effect.flatMap(readKey)
+const configuredAccountingSnapshotKeys: IAccountingSnapshotKeyService = {
+  getActive: Config.schema(
+    accountingSnapshotKeyIdSchema,
+    "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID"
+  ).pipe(
+    Effect.mapError(
+      () =>
+        new AccountingSnapshotKeyError({
+          keyId: "",
+          message:
+            "Active accounting snapshot key ID is unavailable or invalid.",
+        })
     ),
-    getById: readKey,
-  }
-);
+    Effect.flatMap(readKey)
+  ),
+  getById: readKey,
+};
+
+export class AccountingSnapshotKeyService extends Context.Service<
+  AccountingSnapshotKeyService,
+  IAccountingSnapshotKeyService
+>()("@deskohub-workspace/accounting/AccountingSnapshotKeyService") {
+  /** The keys `ACCOUNTING_DOCUMENT_SNAPSHOT_*` configures, read on each use. */
+  static Default = Layer.sync(this, () => configuredAccountingSnapshotKeys);
+}

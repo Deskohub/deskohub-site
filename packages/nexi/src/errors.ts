@@ -11,5 +11,6 @@ export class ExternalAPIError extends Data.TaggedError("ExternalAPIError")<{
 export class NetworkError extends Data.TaggedError("NetworkError")<{
   readonly message: string;
   readonly url?: string;
+  readonly requestNotSent?: true;
   readonly cause?: unknown;
 }> {}

@@ -14,7 +14,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

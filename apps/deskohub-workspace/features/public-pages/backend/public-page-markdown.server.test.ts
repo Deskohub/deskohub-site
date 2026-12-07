@@ -8,8 +8,8 @@ import {
 } from "@deskohub/dotypos";
 import { GoogleCalendarEventIdSchema } from "@deskohub/google-calendar";
 import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect, Layer } from "effect";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
 import { DiscountDefinitionRepositoryMock } from "@/features/discounts/discount-definition.repository.mock";
 import type { DiscountReleaseGates } from "@/features/discounts/discount-release-gate.service";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
@@ -180,6 +180,20 @@ beforeEach(() => {
 });
 
 describe("renderPublicPageMarkdown", () => {
+  test("serves the localized developer guide without loading inventory", async () => {
+    const markdown = await renderPublicPageMarkdown(
+      "cs-CZ",
+      "/developers",
+      releases()
+    );
+
+    expect(markdown).toStartWith("# Deskohub Workspace API, MCP a CLI dhw");
+    expect(markdown).toContain(
+      "[Návod k nastavení ChatGPT a Claude](https://workspace.deskohub.cz/ai-assistants)"
+    );
+    expect(inventoryReads).toBe(0);
+  });
+
   test("uses the request's pass decision in the shared pricing render", async () => {
     const closed = await renderPublicPageMarkdown(
       "en-US",
@@ -216,10 +230,20 @@ describe("renderPublicPageMarkdown", () => {
 
     for (const page of [pricing, booking]) {
       const text = markdownPlainText(page);
-      expect(text).toContain("Table for 4 · CZK 240 to reserve + CZK 80/hour");
-      expect(text).toContain("Table for 6 · CZK 360 to reserve + CZK 120/hour");
-      expect(text).toContain("CZK 256 (regular price CZK 320)");
-      expect(text).toContain("CZK 384 (regular price CZK 480)");
+      expect(text).toContain(
+        m.reservationTableBookingPrice(
+          { price: "CZK 400" },
+          { locale: "en-US" }
+        )
+      );
+      expect(text).toContain(
+        m.reservationTableBookingPrice(
+          { price: "CZK 600" },
+          { locale: "en-US" }
+        )
+      );
+      expect(text).toContain("CZK 320 (regular price CZK 400)");
+      expect(text).toContain("CZK 480 (regular price CZK 600)");
     }
     expect(markdownLinkUrls(pricing)).toContain(
       "https://workspace.deskohub.cz/reservation/table"

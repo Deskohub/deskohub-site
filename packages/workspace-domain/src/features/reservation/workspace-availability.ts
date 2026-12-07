@@ -24,9 +24,9 @@ import {
   workspaceCoworkProductIdentitySchema,
 } from "./cowork-reservation-product";
 import {
+  canCoworkTierHaveOvernightStay,
   coworkStaySchema,
   isOvernightCoworkStay,
-  overnightCoworkStayTier,
 } from "./cowork-stay";
 import type { WorkspaceMeetingRoomProductTarget } from "./meeting-room-reservation";
 import {
@@ -79,7 +79,7 @@ const coworkWorkspaceAvailabilityQuerySchema = Schema.Struct({
     Schema.Literals(workspaceProductMonitorOptions)
   ),
   /**
-   * The Reserved Desk stay the query evaluates; absence is a day stay. An
+   * The cowork stay the query evaluates; absence is a day stay. An
    * overnight query keeps arrival dates as its dates and checks each one's
    * noon-to-noon interval.
    */
@@ -733,8 +733,8 @@ export const parseWorkspaceAvailabilityQuery = (
       const entryTier = getTierParam(searchParams.get("entryTier"));
       const monitorOption = getMonitorParam(searchParams.get("monitorOption"));
       const stay = getStayParam(searchParams.get("stay"));
-      // Only a Reserved Desk offers an overnight stay.
-      if (stay === "overnight" && entryTier !== overnightCoworkStayTier) {
+      // Only Open Space and Reserved Desk offer an overnight stay.
+      if (stay === "overnight" && !canCoworkTierHaveOvernightStay(entryTier)) {
         return Option.none();
       }
       return Option.some({

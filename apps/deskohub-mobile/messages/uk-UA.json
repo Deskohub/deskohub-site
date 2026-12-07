@@ -723,6 +723,7 @@
   "pass_choose_reserved_desk": "Зарезервований стіл",
   "pass_choose_workstation": "Зарезервований стіл із робочою станцією",
   "pass_choose_open_space_description": "Сідайте, де хочете; доступно до {until}. Залишайте достатньо місця для інших. Якщо стіл забронювала група, ми можемо попросити вас пересісти.",
+  "pass_choose_open_space_description_all_day": "Сідайте, де хочете; доступно цілодобово. Залишайте достатньо місця для інших. Якщо стіл забронювала група, ми можемо попросити вас пересісти.",
   "pass_choose_reserved_desk_description": "Ваш власний стіл для безперервної роботи.",
   "pass_choose_workstation_description": "Зарезервований стіл із двома налаштованими моніторами.",
   "pass_choose_from_per_day": "від {price} за день",
@@ -778,7 +779,7 @@
   "booking_calendar_next_month": "Наступний місяць",
   "booking_calendar_unavailable_day": "недоступно",
   "booking_addons_heading": "Доповнення",
-  "booking_cowork_open_space_closed_today": "Бронювання місця у спільному просторі на сьогодні вже не можна почати, бо день закінчується о 17:00. Оберіть, будь ласка, іншу дату.",
+  "booking_cowork_open_space_closed_today": "Бронювання місця у спільному просторі на сьогодні вже не можна почати, бо день закінчується о {time}. Оберіть, будь ласка, іншу дату.",
   "booking_cowork_offer_unavailable": "Ця пропозиція недоступна на вибрану дату. Спробуйте, будь ласка, іншу пропозицію або дату.",
   "booking_cowork_workstation_added": "Усі місця без робочої станції на цю дату повністю зайняті, тому ми обрали для вас вільну робочу станцію.",
   "booking_cowork_workstation_required": "Усі місця без робочої станції на цю дату повністю зайняті, і вільних робочих станцій теж немає. Оберіть, будь ласка, іншу дату.",
@@ -936,7 +937,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Кожен отримає PIN-код від дверей електронною поштою.",
+  "booking_office_people_pin_note": "Кожен отримає свій код доступу на електронну пошту.",
   "booking_office_people_who_is_coming": "Хто прийде",
   "booking_office_person_you": "Ви",
   "booking_office_person_remove": "Видалити {email}",
@@ -1113,7 +1114,26 @@
   "booking_checkout_line_team_table": "Командний стіл",
   "booking_team_table_for_seats": "Стіл на {seats}",
   "booking_team_table_size": "Розмір стола",
-  "booking_team_table_rate": "{base} + {hourly}/год",
+  "booking_team_table_reservation_rate": "{price} за бронювання",
+  "booking_team_table_first_hour_rate": "{price} за першу годину",
+  "booking_team_table_following_hour_rate": "+ {price} за кожну наступну годину",
+  "booking_team_table_billing_note": "Оплата кроками по 15 хвилин. Бронювання до 1 години коштує менше.",
+  "booking_team_table_first_hour_line": "Перша година",
+  "booking_team_table_additional_time_line": "Додатковий час · {duration}",
+  "booking_team_table_short_booking_line": "Командний стіл · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} год",
+        "countPlural=few": "{count} год",
+        "countPlural=many": "{count} год",
+        "countPlural=other": "{count} год"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} хв",
   "booking_team_table_start": "Час початку",
   "booking_team_table_end": "Час завершення",
   "booking_team_table_next_day": "{time} наступного дня",
@@ -1124,12 +1144,16 @@
   "reservations_table_invitee_added": "Адресу {email} додано до бронювання.",
   "reservations_table_invitee_closed": "Гостей можна додати лише до підтвердженого бронювання командного стола до його завершення.",
   "reservations_table_invitee_capacity": "Усі місця зайняті.",
-  "booking_team_table_base_fee": "Базова плата за бронювання",
-  "booking_team_table_usage_fee": "Плата за час користування",
   "reservations_table_invitee_duplicate": "Цю електронну адресу вже додано до бронювання.",
   "booking_team_table_date_unavailable": "На цю дату немає вільного столу такого розміру.",
   "booking_team_table_no_times": "На цю дату немає вільного часу.",
   "booking_team_table_people_over_capacity": "За столом бракує місць для всіх. Щоб продовжити, вилучіть когось зі списку.",
   "booking_team_table_times_unavailable": "Виберіть доступний час початку й завершення.",
-  "booking_team_table_attendee_required": "Додайте щонайменше одну людину."
+  "booking_team_table_attendee_required": "Додайте щонайменше одну людину.",
+  "booking_cowork_team_table_heading": "Потрібен цілий стіл?",
+  "booking_cowork_team_table_from_price": "від {price}",
+  "booking_cowork_team_table_seats_label": "Місць: {seats}",
+  "booking_team_table_min_people": "Додайте щонайменше 2 людей, щоб забронювати командний стіл.",
+  "booking_team_table_access_code_modal_title": "Коди доступу надійдуть на пошту",
+  "booking_team_table_access_code_modal_body": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання."
 }

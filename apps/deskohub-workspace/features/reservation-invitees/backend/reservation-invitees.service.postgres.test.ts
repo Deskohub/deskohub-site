@@ -11,6 +11,8 @@ import {
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import {
@@ -46,14 +48,12 @@ import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { StoredReservationDetails } from "@/features/reservation/backend/stored-reservation-details.server";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "@/features/reservation/backend/workspace-reservation.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import type { StoredTableReservationDetails } from "@/features/reservation/table-reservation";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
@@ -135,8 +135,8 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     Effect.runPromise(
       effect.pipe(
         Effect.provide(
-          ReservationInvitees.Live.pipe(
-            Layer.provideMerge(ReservationInviteeEmailKeys.Live),
+          ReservationInvitees.OverDatabaseAndKeys.pipe(
+            Layer.provideMerge(ReservationInviteeEmailKeys.OverSealedStateKeys),
             Layer.provide(SealedStateKeys.fromConfiguration(ring)),
             Layer.provideMerge(testDatabase.layer)
           )

@@ -20,6 +20,7 @@ export const HttpExchangeRequest = Schema.Struct({
     "customer-api",
     "admin-api",
     "agent-tools",
+    "web-mcp",
   ]),
   method: Schema.Literals([
     "GET",
@@ -48,6 +49,23 @@ export const HttpExchangeResponse = Schema.Struct({
   ),
 });
 
+/**
+ * One frame of a streamed HTTP exchange. The backend sends exactly one `Head`
+ * first, then any number of `Body` frames. New members must ship
+ * reader-first (Vercel before backend).
+ */
+export const HttpExchangeChunk = Schema.Union([
+  Schema.Struct({
+    _tag: Schema.Literal("Head"),
+    status: Schema.Int,
+    headers: HttpExchangeHeaders,
+  }),
+  Schema.Struct({
+    _tag: Schema.Literal("Body"),
+    bytes: Schema.Uint8Array,
+  }),
+]);
+
 export class GatewaySurfaceRejected extends Schema.TaggedError<GatewaySurfaceRejected>()(
   "GatewaySurfaceRejected",
   {}
@@ -58,5 +76,11 @@ export const EdgeGatewayRpcs = RpcGroup.make(
     payload: HttpExchangeRequest,
     success: HttpExchangeResponse,
     error: GatewaySurfaceRejected,
+  }),
+  Rpc.make("EdgeGateway.forwardStream", {
+    payload: HttpExchangeRequest,
+    success: HttpExchangeChunk,
+    error: GatewaySurfaceRejected,
+    stream: true,
   })
 ).middleware(CallerContext);

@@ -6,8 +6,11 @@
   "exports": {
     "./mobile": "./src/mobile.ts",
     "./gallery": "./src/gallery.ts",
+    "./web-mcp": "./src/web-mcp.ts",
+    "./analytics-warehouse": "./src/analytics-warehouse.ts",
     ".": "./src/index.ts",
     "./cache-tags": "./src/cache-tags.ts",
+    "./cli-session-lifetime": "./src/admin-access/cli-session-lifetime.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
@@ -20,6 +23,7 @@
     "@deskohub/i18n": "workspace:*",
     "@deskohub/workspace-admin-api": "workspace:*",
     "@deskohub/workspace-customer-api": "workspace:*",
+    "@js-temporal/polyfill": "^0.5.1",
     "effect": "4.1.4"
   },
   "devDependencies": {

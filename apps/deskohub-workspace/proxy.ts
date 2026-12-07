@@ -3,7 +3,11 @@ import {
   getLocalizedRedirectPathname,
   setLocaleCookie,
 } from "@deskohub/i18n/next";
-import { stripLocaleFromPathname } from "@deskohub/i18n/pathname";
+import {
+  pathnameHasLocale,
+  stripLocaleFromPathname,
+} from "@deskohub/i18n/pathname";
+import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { getSessionCookie } from "better-auth/cookies";
 import { Result } from "effect";
 import {
@@ -25,15 +29,13 @@ import {
   localeCookieName,
   locales,
 } from "@/features/i18n/routing";
-import {
-  findLegalDocumentOfPathname,
-  getInAppLegalDocumentPath,
-} from "@/features/legal/legal-document-path";
+import { getInAppLegalDocumentPath } from "@/features/legal/legal-document-path";
 import { entryPackCheckoutPath } from "@/features/passes/routes";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";
 import {
   findLocalizedPublicPage,
   getPageMarkdownRoutePath,
+  getUnmatchedPageMarkdownRoutePath,
   prefersMarkdown,
 } from "@/features/public-pages/page-markdown-negotiation";
 import {
@@ -56,6 +58,7 @@ import {
   publicUrl,
   withOrigin,
 } from "./shared/deployment/public-origin";
+import { isUnmatchedLocalePath } from "./shared/utils/locale-routes";
 import { isOpenedFromApp } from "./shared/utils/opened-from-app";
 import { markPrivateResponse } from "./shared/utils/private-response";
 import { workspaceSiteOrigin } from "./shared/utils/site-constants";
@@ -260,7 +263,8 @@ async function localizedPageResponse(
 }
 
 // The URL already names the resolved locale, so the page renders there: as
-// Markdown when a public page's request prefers it, or redirected when it is
+// Markdown when a public page's request prefers it, as a Markdown 404 when
+// no page serves a request that prefers Markdown, or redirected when it is
 // a retired account section link.
 const resolvedLocalePageResponse = (
   request: NextRequest,
@@ -289,12 +293,21 @@ const resolvedLocalePageResponse = (
       )
     );
   }
+  const notFoundMarkdown = unmatchedPathMarkdownResponse(request);
+  if (notFoundMarkdown) {
+    recordAgentPageRequest(request, locale);
+    setLocaleCookie(notFoundMarkdown, localeCookieName, locale);
+    return notFoundMarkdown;
+  }
 
   const response =
     inAppLegalDocumentResponse(request, locale) ??
     continuePageRequest(request, locale, { forwardRequestHeaders });
-  // The same URL answers with Markdown when `Accept` prefers it.
-  if (publicPage) response.headers.append("Vary", "Accept");
+  // The same URL answers with Markdown when `Accept` prefers it, as a public
+  // page or as the 404 of a path no page serves.
+  if (publicPage || isUnmatchedPagePath(request.nextUrl.pathname)) {
+    response.headers.append("Vary", "Accept");
+  }
   if (isPrivatePagePath(request.nextUrl.pathname)) {
     markPrivateResponse(response);
   } else if (isEntryPackOrderRequest(request)) {
@@ -303,6 +316,27 @@ const resolvedLocalePageResponse = (
   }
   setLocaleCookie(response, localeCookieName, locale);
   return response;
+};
+
+// Outside the administration, a localized path no page or route handler
+// serves renders the HTML not-found page.
+const isUnmatchedPagePath = (pathname: string) =>
+  !isAdministrationPath(pathname) &&
+  pathnameHasLocale(pathname, locales) &&
+  isUnmatchedLocalePath(pathname);
+
+// A page load that prefers Markdown, for a path no page serves, gets the
+// Markdown 404 instead of the HTML not-found page, under the cache policy
+// the HTML page would have.
+const unmatchedPathMarkdownResponse = (request: NextRequest) => {
+  const { pathname } = request.nextUrl;
+  if (!requestsPageMarkdown(request) || !isUnmatchedPagePath(pathname)) {
+    return undefined;
+  }
+  const response = NextResponse.rewrite(
+    new URL(getUnmatchedPageMarkdownRoutePath(pathname), request.url)
+  );
+  return isPrivatePagePath(pathname) ? markPrivateResponse(response) : response;
 };
 
 // A legal document the mobile app opened (`native=1`) renders without the
@@ -536,8 +570,15 @@ export async function proxy(request: NextRequest) {
   if (isMobileWebAppPath(pathname)) return mobileWebAppResponse(request);
 
   // A file-like path under an exact locale goes on untouched to the localized
-  // catch-all.
-  if (isFileLikePath(pathname)) return NextResponse.next();
+  // catch-all, or to its Markdown 404 when the request prefers Markdown.
+  if (isFileLikePath(pathname)) {
+    const notFoundMarkdown = unmatchedPathMarkdownResponse(request);
+    if (notFoundMarkdown) return notFoundMarkdown;
+    const response = NextResponse.next();
+    if (isUnmatchedPagePath(pathname))
+      response.headers.append("Vary", "Accept");
+    return response;
+  }
 
   if (isAdministrationPath(pathname)) {
     return markAdministrationResponse(await administrationResponse(request));

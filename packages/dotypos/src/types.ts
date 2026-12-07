@@ -1,3 +1,11 @@
+import {
+  type DotyposCustomerId,
+  DotyposCustomerIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/dotypos-customer-id";
+import {
+  type DotyposReservationId,
+  DotyposReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 import { Schema } from "effect";
 import {
   type CreateReservationRequest,
@@ -56,17 +64,15 @@ export const DotyposTableGroupIdSchema = dotyposOpaqueId(
 );
 export type DotyposTableGroupId = typeof DotyposTableGroupIdSchema.Type;
 
-export const DotyposCustomerIdSchema = dotyposOpaqueId(
-  "DotyposCustomerId",
-  "Opaque identifier assigned to a Dotypos customer."
-);
-export type DotyposCustomerId = typeof DotyposCustomerIdSchema.Type;
+export {
+  type DotyposCustomerId,
+  DotyposCustomerIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/dotypos-customer-id";
 
-export const DotyposReservationIdSchema = dotyposOpaqueId(
-  "DotyposReservationId",
-  "Opaque identifier assigned to a Dotypos reservation."
-);
-export type DotyposReservationId = typeof DotyposReservationIdSchema.Type;
+export {
+  type DotyposReservationId,
+  DotyposReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 
 export const DotyposTableIdSchema = dotyposOpaqueId(
   "DotyposTableId",
@@ -217,7 +223,8 @@ export interface ReassignDotyposReservationCustomerInput {
 
 export interface UpdateDotyposReservationInput {
   readonly reservationId: DotyposReservationId;
-  readonly note: string;
+  readonly note?: string;
+  readonly endDate?: Date;
 }
 
 export interface RestoreDotyposReservationInput {

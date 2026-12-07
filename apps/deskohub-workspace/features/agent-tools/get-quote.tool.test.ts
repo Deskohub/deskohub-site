@@ -2,12 +2,12 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
 import { Effect, Schema } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
 import { m } from "@/features/i18n";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getQuoteResultSchema } from "./get-quote.schema";
@@ -19,18 +19,20 @@ const {
   workspaceDateFromToday,
   workspaceInstantToday,
 } = await import("./agent-tools.test-utils");
-const { getQuoteTool } = await import("./get-quote.tool");
+const { getQuoteTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/get-quote.tool"
+);
 const { buildAdvertisedPrice } = await import(
   "@/features/checkout/backend/checkout/advertised-price.server"
 );
 const { getCoworkAdvertisedPriceReservation } = await import(
-  "@/features/reservation/cowork-reservation"
+  "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n"
 );
 const { getMeetingRoomDurationAdvertisedPriceRequests } = await import(
-  "@/features/reservation/meeting-room-advertised-price"
+  "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price"
 );
 const { getOfficeAdvertisedPriceRequest } = await import(
-  "@/features/reservation/office-advertised-price"
+  "@deskohub/workspace-domain/features/reservation/office-advertised-price"
 );
 
 const quote = (
@@ -93,17 +95,17 @@ describe("get_quote", () => {
 
     expect(result).toMatchObject({
       family: "table",
-      total: { amount: 360, currency: "CZK" },
+      total: { amount: 400, currency: "CZK" },
       lines: [
         {
           type: "table-base",
           seats: 4,
-          amount: { amount: 240, currency: "CZK" },
+          amount: { amount: 400, currency: "CZK" },
         },
         {
           type: "table-usage",
           duration_minutes: 90,
-          amount: { amount: 120, currency: "CZK" },
+          amount: { amount: 0, currency: "CZK" },
         },
       ],
     });

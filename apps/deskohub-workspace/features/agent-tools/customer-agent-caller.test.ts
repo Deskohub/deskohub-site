@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeMemoryRequestBudget } from "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -14,7 +15,6 @@ import {
 } from "@/features/account/backend/customer-account-services.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import { makeMemoryRequestBudget } from "@/shared/backend/request-budget/memory-request-budget.test-utils";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 
@@ -32,10 +32,17 @@ mock.module("@/shared/backend/agent-traffic/agent-traffic-events", () => ({
 // read below reaches only the faked account stores.
 const unreachableDatabase = await connectUnreachableWorkspaceDatabase();
 afterAll(() => unreachableDatabase.pool.close());
-mock.module("@/db/database-provider.server", () => ({
+const databaseProvider = () => ({
   workspaceDatabaseLayer: unreachableDatabase.database,
   workspaceDatabasePool: { options: { max: 4 } },
+});
+mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+  authDatabasePool: {},
 }));
+mock.module(
+  "@deskohub/workspace-backend/db/database-provider",
+  databaseProvider
+);
 
 const agentAccountId = customerAccountIdSchema.make("agent-account");
 const agentCustomerId = dotyposCustomerIdSchema.make("60111");
@@ -68,10 +75,20 @@ const { CustomerProfileService } = await import(
   "@/features/account/backend/customer-profile.service"
 );
 const { agentToolLocaleField, defineSignedInAgentTool } = await import(
-  "./agent-tool"
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool"
 );
-const { AgentToolAdmission } = await import("./agent-tool-admission.service");
-const { answerAgentToolMcpRequest } = await import("./agent-tool-mcp-handler");
+const { AgentToolAdmission } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-admission.service"
+);
+const { answerAgentToolMcpRequest } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-mcp-handler"
+);
+const { AgentToolViewDocuments } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-view"
+);
+const { AgentTrafficEvents } = await import(
+  "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events"
+);
 const { readMcpRequest } = await import("./agent-tool-mcp-messages");
 const { CustomerAgentToolsLive } = await import("./customer-agent-tools");
 
@@ -251,6 +268,8 @@ const answer = (request: Request) =>
         Layer.succeed(AgentToolAdmission, {
           isCallAllowed: () => Effect.succeed(true),
         }),
+        Layer.succeed(AgentTrafficEvents, { record: () => Effect.void }),
+        Layer.succeed(AgentToolViewDocuments, new Map()),
         tokenAuthority,
         makeMemoryRequestBudget().layer,
         WorkspaceDatabase.Default

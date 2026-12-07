@@ -10,6 +10,7 @@ import {
 import assert from "node:assert/strict";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { Activity, StrictMode, useState } from "react";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -310,8 +311,7 @@ describe("LandingPageInteractiveMap", () => {
       const [mode, setMode] = useState<"hidden" | "visible">("visible");
       return (
         <>
-          <button
-            type="button"
+          <UnstyledButton
             onClick={() =>
               setMode((currentMode) =>
                 currentMode === "visible" ? "hidden" : "visible"
@@ -319,7 +319,7 @@ describe("LandingPageInteractiveMap", () => {
             }
           >
             Toggle activity
-          </button>
+          </UnstyledButton>
           <Activity mode={mode}>
             <LandingPageInteractiveMap />
           </Activity>

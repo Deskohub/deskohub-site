@@ -13,13 +13,13 @@ import { signInEmailFailureMessage } from "@/features/account/components/sign-in
 import type { SignInPurpose } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {
   Form,
   FormControl,
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 
@@ -123,7 +123,7 @@ export function SignInEmailStep({
       </p>
       <div id="account-sign-in-notice" role="status">
         {showNoLongerWaiting && noticeRegionMounted && (
-          <p className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+          <p className="mt-6 rounded-xl border border-warning-border bg-warning-surface p-3 text-sm leading-6 text-warning-ink">
             {m.accountSignInNoLongerWaitingNotice({}, { locale })}
           </p>
         )}
@@ -186,13 +186,16 @@ export function SignInEmailStep({
                     ready={ready}
                   />
                 </div>
-                <FormMessage className="text-sm font-normal text-red-700" />
+                <DangerFormMessage />
               </FormItem>
             )}
           />
         </form>
       </Form>
-      <div aria-live="polite" className="mt-4 min-h-5 text-sm text-red-700">
+      <div
+        aria-live="polite"
+        className="mt-4 min-h-5 text-sm text-account-danger"
+      >
         {failure && signInEmailFailureMessage(failure, locale)}
       </div>
       {passkeysEnabled && (
@@ -207,16 +210,19 @@ export function SignInEmailStep({
 }
 
 function SignInSubmitButton({
+  loading,
   locale,
   pending,
   ready,
 }: {
+  readonly loading?: boolean;
   readonly locale: Locale;
   readonly pending: boolean;
   readonly ready: boolean;
 }) {
   return (
     <Button
+      loading={loading}
       id="account-sign-in-submit"
       className="sm:w-auto sm:shrink-0"
       fullWidth
@@ -227,7 +233,7 @@ function SignInSubmitButton({
     >
       {pending ? (
         <>
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          <Loader2 aria-hidden="true" className="size-4 animate-spin" />
           {m.accountSignInSubmitting({}, { locale })}
         </>
       ) : (

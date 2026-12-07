@@ -1,12 +1,9 @@
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
-import {
-  getTableBaseAmount,
-  getTableUsageAmount,
-} from "@/features/checkout/table-product-catalog";
+import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
+import { m } from "@/features/i18n";
 import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
-import { getTableReservationDurationMinutes } from "@/features/reservation/table-reservation-time";
-import { formatMoney, moneyWithValue } from "@/shared/money/money";
+import { formatMoney } from "@/shared/money/money";
 import type { WorkspaceE2EDateAllocation } from "../allocation";
 import {
   activateElement,
@@ -123,9 +120,17 @@ export const prepareTableE2E = (
       "assign Team Table checkout slots",
       () => {
         assert(slot && urlStateSlot, "Team Table checkout slots missing");
+        const fittingTableCount = Object.entries(
+          inventory.tableCountBySeats
+        ).reduce(
+          (sum, [capacity, count]) =>
+            Number(capacity) >= workspaceE2ETableMinimumSeats
+              ? sum + count
+              : sum,
+          0
+        );
         return {
-          exclusiveForSingleTable:
-            (inventory.tableCountBySeats[seats] ?? 0) === 1,
+          exclusiveForSingleTable: fittingTableCount === 1,
           slot,
           urlStateSlot,
         };
@@ -241,19 +246,12 @@ const assertTablePayPage = (
 ): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
     const table = yield* getTableSlot(data);
-    const durationMinutes = getTableReservationDurationMinutes(table);
-    const baseAmount = getTableBaseAmount(table.seats);
-    const usageAmount = getTableUsageAmount(table.seats, durationMinutes);
-    const totalAmount = moneyWithValue(
-      baseAmount.value + usageAmount.value,
-      baseAmount
-    );
     const expectedTexts = [
-      "Team Table base charge",
-      `Team Table time charge · ${durationMinutes} min`,
-      formatMoney(baseAmount, data.locale),
-      formatMoney(usageAmount, data.locale),
-      formatMoney(totalAmount, data.locale),
+      m.reservationTableBookingLine({}, { locale: data.locale }),
+      formatMoney(
+        getTableBaseAmount(1 + table.checkoutInvitees.length),
+        data.locale
+      ),
     ].map((text) => normalizeBrowserText(text));
 
     yield* waitForPageText({
@@ -275,7 +273,11 @@ const assertHeldTableSlotUnavailable = (
   Effect.gen(function* () {
     const table = yield* getTableSlot(data);
     yield* pollUntil(
-      loadTableSlots(config, table.date, table.seats).pipe(
+      loadTableSlots(
+        config,
+        table.date,
+        1 + table.checkoutInvitees.length
+      ).pipe(
         Effect.map((availability) => {
           const entry = availability.availableEndsByStart.find(
             (candidate) => candidate.startTime === table.startTime
@@ -313,6 +315,18 @@ const assertTeamTablePostFulfillment = ({
   readonly runStep: WorkspaceE2EStepRunner;
 }): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
+    const bookedSeats = 1 + checkoutInvitees.length;
+    const paidSeats =
+      data.expectedReservationDetails.kind === "table"
+        ? (data.expectedReservationDetails.seats ?? bookedSeats)
+        : bookedSeats;
+    if (bookedSeats >= paidSeats) {
+      log(
+        "Team Table paid seats are already filled at checkout; skipping post-confirmation invitee addition"
+      );
+      return;
+    }
+
     const expectedInviteesAfterAdd = [...checkoutInvitees, addedInvitee];
     const expectedCountAfterAdd = 1 + expectedInviteesAfterAdd.length;
 

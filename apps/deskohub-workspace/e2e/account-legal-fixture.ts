@@ -131,7 +131,7 @@ const fixtureSiteHeaderConfig = (contactHrefExpression: string) => `
 import { isCustomerSignedIn } from "@/features/account/server/customer-session.server";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import type { Locale } from "@/features/i18n";
-import type { SiteHeaderMenuItem } from "@/shared/components/site-header-links";
+import type { SiteHeaderMenuItem } from "@/features/site-chrome/site-header-links";
 
 export type SiteHeaderAccountEntry = {
   readonly label: string;
@@ -627,7 +627,7 @@ const writeFixture = async (
           "./fixture/referral-release-gate.server.ts",
         ],
         "@/shared/backend/workspace-effect": ["./fixture/workspace-effect.ts"],
-        "@/shared/components/site-header-config": [
+        "@/features/site-chrome/site-header-config": [
           "./fixture/site-header-config.ts",
         ],
         "@/*": ["./*"],

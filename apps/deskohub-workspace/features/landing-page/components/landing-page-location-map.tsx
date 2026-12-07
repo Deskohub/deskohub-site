@@ -2,6 +2,7 @@
 
 import { Move } from "lucide-react";
 import { lazy, type PointerEvent, Suspense, useRef, useState } from "react";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import type { VariableStyle } from "@/shared/utils";
 import {
   type LocationMapFraming,
@@ -55,7 +56,7 @@ export function LandingPageLocationMap({
   return (
     <section
       aria-label={label}
-      className="pointer-events-auto absolute inset-0 isolate z-0 overflow-hidden bg-[#f2efe9]"
+      className="pointer-events-auto absolute inset-0 isolate z-0 overflow-hidden bg-page-warm"
     >
       {staticMapShown && <LandingPageStaticLocationMap />}
       {requested && (
@@ -78,24 +79,23 @@ export function LandingPageLocationMap({
       )}
       {!mounted && (
         <>
-          <button
+          <UnstyledButton
             ref={activateButtonRef}
-            className="group absolute inset-0 cursor-pointer outline-none"
+            className="group absolute inset-0"
             onClick={() => setRequested(true)}
             onFocus={preloadInteractiveMap}
             onPointerEnter={preloadInteractiveMapForPointer}
-            type="button"
           >
-            <span className="absolute right-3 bottom-8 inline-flex items-center gap-2 rounded-full border border-navy-blue/15 bg-white/90 px-4 py-2 text-sm font-semibold text-navy-blue shadow-[0_12px_32px_-18px_rgba(0,2,79,0.7)] transition-colors group-hover:bg-white group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-navy-blue">
+            <span className="absolute right-3 bottom-8 inline-flex items-center gap-2 rounded-full border border-navy-blue/15 bg-white/90 px-4 py-2 text-sm font-semibold text-navy-blue shadow-float transition-colors group-hover:bg-white group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-navy-blue">
               <Move aria-hidden="true" className="size-4" />
               {activateLabel}
             </span>
-          </button>
+          </UnstyledButton>
           {/* Leaflet shows its own attribution once the map is mounted. */}
-          <span className="absolute right-0 bottom-0 bg-white/80 px-[5px] text-xs leading-[1.4] text-[#333]">
+          <span className="absolute right-0 bottom-0 bg-white/80 px-1.25 text-xs leading-[1.4] text-map-credit">
             &copy;{" "}
             <a
-              className="text-[#0078a8] hover:underline"
+              className="text-map-credit-link hover:underline"
               href="https://www.openstreetmap.org/copyright"
             >
               OpenStreetMap

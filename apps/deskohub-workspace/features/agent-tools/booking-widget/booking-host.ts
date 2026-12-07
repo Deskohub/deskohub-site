@@ -1,5 +1,9 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import {
+  type AgentToolErrorResult,
+  agentToolErrorResultSchema,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import {
   App,
   applyDocumentTheme,
   applyHostStyleVariables,
@@ -7,10 +11,6 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import { Context, Data, Deferred, Effect, Layer, Option, Schema } from "effect";
 import type { Locale } from "@/features/i18n";
-import {
-  type AgentToolErrorResult,
-  agentToolErrorResultSchema,
-} from "../agent-tool-error";
 import {
   type ListOfferingsResult,
   listOfferingsResultSchema,

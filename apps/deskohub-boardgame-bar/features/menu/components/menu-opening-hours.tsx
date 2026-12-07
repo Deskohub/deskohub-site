@@ -1,10 +1,15 @@
 import { m } from "@/features/i18n";
+import { siteConstants } from "@/shared/utils/constants";
 import {
   getWeekdayHours,
   getWeekendHours,
 } from "@/shared/utils/working-hours-helpers";
 
 export function MenuOpeningHours() {
+  if (!siteConstants.featureFlags.openingHours) {
+    return null;
+  }
+
   return (
     <div className="text-center mb-16">
       <div className="inline-flex bg-black/60 backdrop-blur-sm rounded-lg p-6 border border-green-400/20">

@@ -22,49 +22,103 @@ const signedTotal = (lines: ReadonlyArray<PriceLine>) =>
   lines.reduce((sum, line) => sum + priceLineAmount(line).value, 0);
 
 describe("priceBreakdown", () => {
-  test("splits Team Table fees before subtracting the sale", () => {
-    const summary: CustomerCheckoutSummary = {
+  const tableSummary = (
+    minutes: number,
+    discount?: number,
+    hourlyRate = 80
+  ): CustomerCheckoutSummary => {
+    const baseAmount = czk(hourlyRate === 0 ? 400 : 240);
+    const usageAmount = czk((hourlyRate * minutes) / 60);
+    const original = baseAmount.value + usageAmount.value;
+    const total = { ...baseAmount, value: original - (discount ?? 0) * 100 };
+    return {
       ...officeSixSeatsDiscounted.summary,
-      total: czk(272),
+      total,
       sections: [
         {
           key: "order",
-          total: czk(272),
+          total,
           items: [
             {
-              key: "product:table:4:75",
-              amount: czk(272),
-              originalAmount: czk(340),
-              baseAmount: czk(240),
-              usageAmount: czk(100),
-              discounts: [
-                {
-                  amount: czk(68),
-                  discount: {
-                    id: "table-sale",
-                    label: "Sale",
-                    adjustment: { kind: "percentage", basisPoints: 2000 },
+              key: `product:table:4:${minutes}`,
+              amount: total,
+              ...(discount !== undefined && {
+                originalAmount: { ...total, value: original },
+                discounts: [
+                  {
+                    amount: czk(discount),
+                    discount: {
+                      id: "table-sale",
+                      label: "Sale",
+                      adjustment: { kind: "percentage", basisPoints: 2000 },
+                    },
                   },
-                },
-              ],
+                ],
+              }),
+              baseAmount,
+              usageAmount,
             },
           ],
         },
       ],
     };
-    const { lines } = priceBreakdown(summary);
-    expect(
-      lines.map((line) => [
-        line._tag === "Charge" ? line.subject._tag : line._tag,
-        priceLineAmount(line).value,
-      ])
-    ).toEqual([
-      ["TeamTableBase", 24_000],
-      ["TeamTableUsage", 10_000],
+  };
+  const tableLines = (summary: CustomerCheckoutSummary) => {
+    const { lines, total } = priceBreakdown(summary);
+    expect(signedTotal(lines)).toBe(total.value);
+    return lines.map((line) => [
+      line._tag === "Charge" ? line.subject : line._tag,
+      priceLineAmount(line).value,
+    ]);
+  };
+
+  test("shows a flat Team Table fee as one product line before discounts", () => {
+    expect(tableLines(tableSummary(135, 80, 0))).toEqual([
+      [{ _tag: "Product", product: "table:4:135" }, 40_000],
+      ["Reduction", -8000],
+    ]);
+  });
+
+  test("prices a Team Table booking under an hour as one line", () => {
+    expect(tableLines(tableSummary(45))).toEqual([
+      [{ _tag: "TeamTableShortBooking", minutes: 45 }, 30_000],
+    ]);
+  });
+
+  test("prices a one-hour Team Table booking as its first hour", () => {
+    expect(tableLines(tableSummary(60))).toEqual([
+      [{ _tag: "TeamTableFirstHour" }, 32_000],
+    ]);
+  });
+
+  test("splits a longer Team Table booking into the first hour and the time after it", () => {
+    expect(tableLines(tableSummary(135))).toEqual([
+      [{ _tag: "TeamTableFirstHour" }, 32_000],
+      [{ _tag: "TeamTableAdditionalTime", minutes: 75 }, 10_000],
+    ]);
+  });
+
+  test("keeps the Team Table sale after the fees", () => {
+    expect(tableLines(tableSummary(75, 68))).toEqual([
+      [{ _tag: "TeamTableFirstHour" }, 32_000],
+      [{ _tag: "TeamTableAdditionalTime", minutes: 15 }, 2000],
       ["Reduction", -6800],
     ]);
-    expect(signedTotal(lines)).toBe(27_200);
   });
+
+  test("shows a Team Table line whose key carries no duration as the product", () => {
+    const summary = tableSummary(60);
+    const [section] = summary.sections;
+    const [item] = section?.items ?? [];
+    if (section === undefined || item === undefined) throw new Error("No line");
+    expect(
+      tableLines({
+        ...summary,
+        sections: [{ ...section, items: [{ ...item, key: "product:table" }] }],
+      })
+    ).toEqual([[{ _tag: "Product", product: "table" }, 32_000]]);
+  });
+
   test.each(["not-vat-payer", "vat-payer"] as const)(
     "keeps the response's %s VAT status for the total's tax note",
     (vatStatus) => {

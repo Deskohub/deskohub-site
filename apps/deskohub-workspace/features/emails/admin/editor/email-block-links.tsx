@@ -3,8 +3,8 @@
 import { Record } from "effect";
 import { Plus, Trash2 } from "lucide-react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   EmailBlockTextSetting,
   emailRowRemovalFocus,
@@ -86,7 +86,7 @@ export function EmailBlockLinks({ index }: { readonly index: number }) {
               type="button"
               variant="ghost"
             >
-              <Trash2 aria-hidden className="h-4 w-4" />
+              <Trash2 aria-hidden className="size-4" />
             </Button>
           </div>
         );
@@ -98,7 +98,7 @@ export function EmailBlockLinks({ index }: { readonly index: number }) {
         type="button"
         variant="secondary"
       >
-        <Plus aria-hidden className="h-4 w-4" />
+        <Plus aria-hidden className="size-4" />
         {m.emailsEditorBlockLinkAdd({}, { locale })}
       </Button>
     </fieldset>

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { m } from "@/features/i18n";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

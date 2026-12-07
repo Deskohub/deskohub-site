@@ -142,7 +142,7 @@ jobs:
         run: bun turbo lint --filter=deskohub-workspace-api
 
       - name: Test the Workspace API preview generation guard
-        run: bun test apps/deskohub-workspace-api/src/routes.test.ts
+        run: bun test apps/deskohub-workspace-api/src
 
       - name: Test backend preview workflow validation
         env:

@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   DotyposCustomerIdSchema,
@@ -16,13 +16,29 @@ import {
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import { startBrowserPassPurchaseTool as browserPurchaseTool } from "@deskohub/workspace-backend/features/agent-tools/agent-pass-tools";
+import { BrowserAgentAccount } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-call-budget";
+import {
+  type CustomerPassLayerSet,
+  CustomerPassLayers,
+} from "@deskohub/workspace-backend/features/customer-api/customer-pass-layers";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   ambiguousPassDayHoldCode,
   formatPassDayMarker,
   rejectedPassDayHoldCode,
 } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { eq, inArray } from "drizzle-orm";
-import { Deferred, Effect, Fiber, Layer, Result, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -49,15 +65,11 @@ import {
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { BrowserAgentAccount } from "@/features/agent-tools/agent-tool-call-budget";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
-import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { rejectCustomerEventInserts } from "@/shared/backend/customer-events/customer-event-outbox.test-utils";
 import { CustomerEventReconciler } from "@/shared/backend/customer-events/customer-event-reconciler";
@@ -84,11 +96,13 @@ import {
   purchaseStartDates,
   startPurchase,
 } from "./customer-pass-purchase";
+import { customerPassPurchaseLayers } from "./customer-pass-purchase-layers";
 import { CustomerPasses } from "./customer-passes.service";
 import { readOwnedPassPurchaseStatusPath } from "./entry-pack-order";
 import { repriceEntryPackPurchase } from "./entry-pack-purchase";
 import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
 import { settlePassPurchase } from "./entry-pack-settlement";
+import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { readPassCheckoutHandoff } from "./pass-checkout-handoff";
 import { unlimitedConfirmationDeliveryReports } from "./pass-confirmation-delivery";
 import { reconcileUnlimitedPassReleases } from "./pass-purchase-reconciliation";
@@ -113,13 +127,30 @@ import { prepareUnlimitedPassRecovery } from "./unlimited-pass-recovery";
 
 // The tool's production dependencies are replaced by the suite's PostgreSQL
 // and provider layers. Keep the actual CustomerPasses operation and locks.
-mock.module("./customer-pass-purchase-layers", () => ({
-  customerPassPurchaseLayers: { agentStart: Layer.empty },
-}));
-const { startBrowserPassPurchaseTool: browserPurchaseTool } = await import(
-  "@/features/agent-tools/agent-pass-tools"
-);
+// Purchase start reuses the suite's already built services, so provide them
+// to this layer with Layer.provideMerge. Like the production layer, it leaves
+// the shared pass services, including each call's account, to the caller.
 const browserPassPurchaseTestLayer = Layer.mergeAll(
+  Layer.unwrap(
+    Effect.map(
+      Effect.context<
+        Layer.Success<CustomerPassLayerSet["purchases"]["begin"]>
+      >(),
+      (suiteServices) =>
+        Layer.mock(CustomerPassLayers, {
+          purchases: {
+            ...customerPassPurchaseLayers,
+            begin: Layer.succeedContext(
+              Context.omit(
+                CurrentCustomerAccount,
+                CustomerPasses,
+                CoworkPassesReleaseGate
+              )(suiteServices)
+            ),
+          },
+        })
+    )
+  ),
   CustomerPasses.Default,
   CoworkPassesReleaseGate.fromEvaluation(Effect.succeed(true)),
   Layer.mock(CustomerAuthentication, {})
@@ -950,9 +981,7 @@ function unlimitedDraftLayer(
     }),
     Layer.mock(CustomerAccountContactService, {}),
     Layer.mock(DiscountService, {}),
-    Layer.mock(WorkspaceFeatureFlagService, {
-      isEnabled: () => Effect.succeed(true),
-    }),
+    passCheckoutTestServices(Effect.succeed(true)),
     WorkspaceDatabaseAdvisoryLock.makeLayer(
       requireTestDatabase(database).databasePool
     ),
@@ -1473,7 +1502,9 @@ it("recovers an Unlimited agent purchase from concurrent retries and links the b
       ).toEqual([{ id: attemptId }]);
       expect(provider.reservations.size).toBe(unlimitedPassDays);
     }).pipe(
-      Effect.provide(Layer.merge(browserPassPurchaseTestLayer, buyerServices))
+      Effect.provide(
+        browserPassPurchaseTestLayer.pipe(Layer.provideMerge(buyerServices))
+      )
     )
   );
 });
@@ -1512,10 +1543,13 @@ it("recovers payment after the buyer edits an agent's Unlimited Details handoff"
   const accountId = newAccountId();
   const email = testEmailAddress("agent-pass-details-buyer");
   const provider = makeUnlimitedDraftProvider();
-  const services = Layer.mergeAll(
-    unlimitedNewDraftLayer(accountId, email, provider.service),
-    browserPassPurchaseTestLayer,
-    SealedStateKeys.Default
+  const services = browserPassPurchaseTestLayer.pipe(
+    Layer.provideMerge(
+      Layer.merge(
+        unlimitedNewDraftLayer(accountId, email, provider.service),
+        SealedStateKeys.Default
+      )
+    )
   );
   const session = {
     ...testSessionProfile,
@@ -1685,9 +1719,7 @@ function unlimitedNewDraftLayer(
       },
     }),
     Layer.mock(CustomerAccountContactService, {}),
-    Layer.mock(WorkspaceFeatureFlagService, {
-      isEnabled: () => Effect.succeed(true),
-    }),
+    passCheckoutTestServices(Effect.succeed(true)),
     Layer.mock(DiscountService, {
       quote: ({ product, discountableSubtotal }) =>
         Effect.succeed({
@@ -1924,13 +1956,12 @@ async function checkDelayedContinue(
         selection: { tier: "reserved-desk", startDate: date(start) },
       }).pipe(
         Effect.provide(
-          Layer.mock(WorkspaceFeatureFlagService, {
-            isEnabled: () =>
-              Deferred.succeed(entered, undefined).pipe(
-                Effect.andThen(Deferred.await(proceed)),
-                Effect.as(true)
-              ),
-          })
+          passCheckoutTestServices(
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(proceed)),
+              Effect.as(true)
+            )
+          )
         ),
         Effect.forkChild
       );
@@ -2134,7 +2165,7 @@ it("replays expired service dates after losing the Continue response", async () 
 });
 
 it.each([
-  { tier: "open-space", closesAt: "2030-01-15T16:00:00Z" },
+  { tier: "open-space", closesAt: "2030-01-15T23:00:00Z" },
   { tier: "reserved-desk", closesAt: "2030-01-15T23:00:00Z" },
 ] as const)(
   "Continue voids live $tier holds at the first Prague cutoff",
@@ -2229,7 +2260,7 @@ it.each(["before", "during"] as const)(
   "Continue voids a draft when the first service day closes %s hold creation",
   async (timing) => {
     const start = Temporal.PlainDate.from("2030-01-15");
-    const cutoff = Temporal.Instant.from("2030-01-15T16:00:00Z");
+    const cutoff = Temporal.Instant.from("2030-01-15T23:00:00Z");
     const beforeCutoff = cutoff.subtract({ minutes: 2 });
     const accountId = newAccountId();
     const provider = makeInMemoryDotypos({});

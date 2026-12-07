@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { locales } from "@deskohub/i18n/paraglide/runtime";
 import { isPhoneRegion } from "@deskohub/phone-number";
-import { locales } from "./paraglide/runtime.js";
-import { defaultPhoneRegion } from "./phone-region";
+import { defaultPhoneRegion } from "@deskohub/workspace-domain/features/i18n/phone-region";
 
 describe("defaultPhoneRegion", () => {
   test.each(locales)(

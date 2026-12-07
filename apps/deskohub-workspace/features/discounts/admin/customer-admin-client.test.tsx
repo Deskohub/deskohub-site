@@ -82,7 +82,7 @@ const report = (
 ) => act(() => run(callbacksOf(action)));
 
 const renderInLocale = async (node: ReactNode) => {
-  const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+  const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
   return render(
     <RouteLocaleProvider locale={locale}>{node}</RouteLocaleProvider>
   );

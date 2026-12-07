@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @import "../../../shared/styles/brand-theme.css";
+@import "../../../shared/styles/button-loading.css";
 
 @source "./*.tsx";
 @source "../../../shared/components/ui/{button,choice-card,input,label,segmented-control}.tsx";

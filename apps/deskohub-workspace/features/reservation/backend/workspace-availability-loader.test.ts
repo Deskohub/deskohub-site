@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { ReservationAvailabilityQueryRejected } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { CheckoutUnavailableError } from "@/features/checkout/backend/checkout/checkout-unavailable";
@@ -17,7 +18,6 @@ import type {
 } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { PayableCheckoutMock } from "@/features/checkout/backend/checkout/payable-checkout.service.mock";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import type {
   WorkspaceAvailability,
@@ -131,15 +131,19 @@ const remoteAvailability = mock(
 );
 
 const rpcClient = await import("@/shared/rpc/workspace-rpc-client.server");
-mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
-  ...rpcClient,
-  withWorkspaceRpcClient: (
+const withWorkspaceRpcClient = mock(
+  (
     _caller: Parameters<typeof rpcClient.withWorkspaceRpcClient>[0],
     _preview: Parameters<typeof rpcClient.withWorkspaceRpcClient>[1],
     call: (client: {
       readonly reservationAvailability: typeof remoteAvailability;
-    }) => unknown
-  ) => call({ reservationAvailability: remoteAvailability }),
+    }) => unknown,
+    _policy: Parameters<typeof rpcClient.withWorkspaceRpcClient>[3]
+  ) => call({ reservationAvailability: remoteAvailability })
+);
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcClient,
+  withWorkspaceRpcClient,
 }));
 
 const passGates = await import(
@@ -327,6 +331,12 @@ describe("preloadAvailability", () => {
       }).pipe(Effect.provide(rpcProduction))
     );
     expect(result).toEqual([]);
+    expect(withWorkspaceRpcClient).toHaveBeenCalledWith(
+      expect.anything(),
+      undefined,
+      expect.any(Function),
+      "availability"
+    );
     expect(remoteAvailability).toHaveBeenCalledWith(
       expect.objectContaining({
         query: coworkQuery,

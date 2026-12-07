@@ -7,3 +7,7 @@ export {
   resendIdempotencyMismatchCode,
   resendRequestTimeouts,
 } from "./backend/resend-provider";
+export {
+  type ResendWebhookVerification,
+  verifyResendWebhook,
+} from "./backend/resend-webhook";

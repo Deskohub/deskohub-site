@@ -19,8 +19,8 @@ import type {
   AdministrationBookingDetail,
   AdministrationBookingSummary,
 } from "@/features/administration/administration.service";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

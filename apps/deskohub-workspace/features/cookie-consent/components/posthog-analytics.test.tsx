@@ -8,6 +8,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { act, cleanup, render } from "@testing-library/react";
 import type {
   CaptureLogOptions,
@@ -21,7 +22,6 @@ import {
   discardWorkspaceBrowserLogs,
   reportWorkspaceBrowserFailure,
 } from "@/shared/browser/workspace-browser-logs";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -254,7 +254,9 @@ mock.module("@/shared/utils/preloadable-module", () => ({
 }));
 
 let pathname = "/account";
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => pathname,
 }));
 

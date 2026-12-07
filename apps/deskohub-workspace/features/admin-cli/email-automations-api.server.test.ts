@@ -21,6 +21,7 @@ import {
   CliSessionUnauthorized,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
@@ -113,6 +114,7 @@ const callAutomationsApi = <A, E>(
     Effect.provide(options.bearer ?? authorizedCliRequest()),
     Effect.provide(
       CampaignOperations.Default.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(CampaignAudienceService, {}),

@@ -1,12 +1,20 @@
 import type { CoworkStay } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
-import { Context, Data, Effect } from "effect";
-import type { IReleaseGate } from "../../feature-flags/backend/release-gate";
-export class OvernightStayReleaseGate extends Context.Service<
-  OvernightStayReleaseGate,
-  IReleaseGate
->()("@deskohub-workspace/reservation/OvernightStayReleaseGate") {
-  static readonly isOpen = Effect.flatMap(this, (gate) => gate.isOpen);
-}
+import { Data, Effect } from "effect";
+import { ReleaseGate } from "../../feature-flags/backend/release-gate";
+import type { ReleaseGateRunPolicy } from "../../feature-flags/backend/release-gate-run";
+/** `overnight_stays`: overnight Open Space and Reserved Desk stays on every booking surface. */
+export class OvernightStayReleaseGate extends ReleaseGate<OvernightStayReleaseGate>()(
+  "@deskohub-workspace/reservation/OvernightStayReleaseGate",
+  "overnight_stays"
+) {}
+
+// The overnight stay is an optional choice on an offering that stays
+// bookable without it, so a run that fails beyond the gate's own fail-closed
+// policy answers closed: the stay is not offered.
+export const overnightStayReleaseRunPolicy = {
+  whenRunFails: "close",
+  failureCode: "reservation.overnight-stay-release-gate",
+} as const satisfies ReleaseGateRunPolicy;
 
 /** A booking asked for an overnight stay while the release gate is closed. */
 class OvernightStayUnavailableError extends Data.TaggedError(

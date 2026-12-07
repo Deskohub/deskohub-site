@@ -29,6 +29,7 @@ import { AsyncView } from "../../customer-api/async-view";
 import { isSameWorkspaceDay } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
+import { StackHeader } from "../../navigation/navigation";
 import { systemConfirmsCopy } from "../../platform/clipboard-confirmation";
 import { openContactPage } from "../../routing/open-contact-page";
 import { Card } from "../../ui/card";
@@ -37,7 +38,6 @@ import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icon";
 import { ListGroup, ListRow } from "../../ui/list";
 import { useLiveRegionAnnouncement } from "../../ui/live-announcement";
-import { StackHeader } from "../../ui/navigation";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { Skeleton } from "../../ui/skeleton";
@@ -947,7 +947,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   copyLabel: { color: color.white, flexShrink: 1 },
-  onNavyPressed: { backgroundColor: "rgba(255, 255, 255, 0.12)" },
+  onNavyPressed: { backgroundColor: color.onNavyPressed },
   pressed: { opacity: 0.7 },
   pin: {
     alignSelf: "stretch",
@@ -966,16 +966,16 @@ const styles = StyleSheet.create({
   group: { flexDirection: "row" },
   box: {
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: color.onNavyFill,
     borderColor: color.onNavyBorder,
     borderWidth: 1,
     justifyContent: "center",
   },
-  boxEmpty: { backgroundColor: "rgba(255, 255, 255, 0.08)" },
+  boxEmpty: { backgroundColor: color.onNavyFillEmpty },
   digit: { color: color.white, fontWeight: "700", textAlign: "center" },
-  digitEnded: { color: "rgba(255, 255, 255, 0.38)" },
+  digitEnded: { color: color.onNavyEnded },
   strike: {
-    backgroundColor: "rgba(255, 255, 255, 0.38)",
+    backgroundColor: color.onNavyEnded,
     height: 2,
     left: "22%",
     position: "absolute",
@@ -1011,9 +1011,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: space.xs + space.xxs,
   },
-  chipSoon: { backgroundColor: "rgba(255, 255, 255, 0.12)" },
+  chipSoon: { backgroundColor: color.onNavyPressed },
   chipLive: { backgroundColor: color.positive },
-  chipOver: { backgroundColor: "rgba(255, 255, 255, 0.12)" },
+  chipOver: { backgroundColor: color.onNavyPressed },
   chipText: { flexShrink: 1, textAlign: "center" },
   liveDot: {
     backgroundColor: color.positiveInk,

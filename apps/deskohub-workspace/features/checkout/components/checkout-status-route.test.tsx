@@ -1,8 +1,10 @@
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import "@/shared/polyfills/temporal";
 
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
@@ -10,7 +12,6 @@ import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checko
 import { m } from "@/features/i18n";
 import type { OrderKind } from "@/features/order";
 import { orderIdSchema } from "@/features/order";
-import type { EntryPackStatus } from "@/features/passes/backend/entry-pack-status";
 import { getReservationAccessCookieName } from "@/features/reservation/backend/reservation-access-cookie";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
@@ -298,9 +299,9 @@ mock.module(
 
 mock.module("@/features/withdrawal/components/withdrawal-link", () => ({
   WithdrawalLink: ({ contract }: { contract: { kind: string } }) => (
-    <button data-withdrawal-kind={contract.kind} type="button">
+    <UnstyledButton data-withdrawal-kind={contract.kind} type="button">
       Withdraw from contract
-    </button>
+    </UnstyledButton>
   ),
 }));
 

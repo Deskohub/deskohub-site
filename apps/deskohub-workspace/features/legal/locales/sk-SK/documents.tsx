@@ -70,7 +70,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.3 Cena súkromnej kancelárie sa počíta za každý vybraný deň ako denná cena za kanceláriu plus denná cena za každé potvrdené miesto. Cena zasadacej miestnosti zodpovedá vybranému jednohodinovému, štvorhodinovému alebo celodennému produktu.",
       "5.4 Zľavy sa uplatnia iba vtedy, ak sú uvedené v súhrne objednávky. Ak sa pred začatím platby zmení cena alebo uplatniteľná zľava, Poskytovateľ zobrazí nový súhrn a vyžiada si nové potvrdenie Klienta.",
       "5.5 Cena priestoru na individuálne dohodnuté podujatie je stanovená v ponuke podľa charakteru podujatia.",
-      "5.6 Cena Tímového stola sa skladá zo základného poplatku a poplatku za čas. Základný poplatok aj hodinová sadzba závisia od veľkosti stola. Poplatok za čas sa účtuje pomerne po 15 minútach. Káva nie je v cene.",
+      "5.6 Cena Tímového stola sa účtuje raz za rezerváciu podľa počtu miest pri stole. Za trvanie rezervácie sa nič nepripláca. Cena nezahŕňa kávu.",
     ],
   },
   {
@@ -210,7 +210,7 @@ const termsAndConditionsSections: LegalSection[] = [
     body: [
       "15.1 Poskytovateľ môže tieto VOP meniť pre zmluvy uzavreté po nadobudnutí účinnosti nového znenia. Na už uzavretú Rezerváciu sa použije znenie prijaté Klientom pri objednávke, ak neskoršia zmena nie je pre Klienta výhodnejšia alebo ak ju Klient výslovne neprijme.",
       "15.2 Odchylné individuálne dojednanie má prednosť pred týmito VOP. Neplatnosť alebo neúčinnosť jedného ustanovenia nemá vplyv na ostatné ustanovenia.",
-      "15.3 Tieto VOP nadobúdajú účinnosť dňa 1. 12. 2026.",
+      "15.3 Tieto VOP nadobúdajú účinnosť dňa 2. 12. 2026.",
     ],
   },
 ];
@@ -787,7 +787,7 @@ const legalDocuments = {
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "1. decembra 2026",
+    updatedAt: "2. decembra 2026",
     sections: termsAndConditionsSections,
   },
   "cookie-policy": {

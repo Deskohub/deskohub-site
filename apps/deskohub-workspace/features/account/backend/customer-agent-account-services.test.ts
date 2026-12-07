@@ -31,7 +31,7 @@ const { CustomerAuthentication } = await import(
   "./customer-authentication.service"
 );
 const { customerAgentAccountServices } = await import(
-  "./customer-agent-account-services"
+  "@deskohub/workspace-backend/features/account/backend/customer-agent-account-services"
 );
 
 const resource = "https://workspace.deskohub.test/api/mcp";

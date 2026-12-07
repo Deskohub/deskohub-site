@@ -12,9 +12,31 @@ import {
   CliSessionUnauthorized,
   type CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
+import { AdministrationAgentDocuments } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
+import {
+  administrationOperationTools,
+  makeAdministrationAgentTools,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
+import {
+  AdministrationApiClient,
+  AdministrationApiTransport,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
+import { makeAdministrationAssistantSessionsApiLayer } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-assistant-api";
+import { containerAdministrationApiClient } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-container";
+import type { CustomerAgentCaller } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
+import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
+import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import type { AgentScope } from "@/features/account/agent-scopes";
@@ -60,20 +82,10 @@ import type { AdministratorAccountActor } from "@/features/administrators/accoun
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
 import { AdministratorAssistantConnections } from "@/features/administrators/backend/administrator-assistant-connections.service";
-import type { CustomerAgentCaller } from "@/features/agent-tools/customer-agent-caller";
-import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
-import { AdministrationAgentDocuments } from "./administration-agent-documents";
-import {
-  administrationOperationTools,
-  makeAdministrationAgentTools,
-} from "./administration-agent-tools";
-import {
-  AdministrationApiClient,
-  AdministrationApiTransport,
-} from "./administration-api-client";
 import { makeAdministrationAssistantApiLayer } from "./administration-assistant-api.server";
 
 const administrator: AdministratorAccountActor = {
@@ -344,7 +356,9 @@ const makeInstanceServices = ({
       listSessions: (owner) =>
         Effect.sync(() => {
           sessionOwners.push(owner);
-          return [];
+          return owner === administrator.accountId
+            ? [{ ...cliSession, revokedAt: null }]
+            : [];
         }),
     }),
     Layer.mock(AdministrationRequestLedger, {
@@ -368,6 +382,7 @@ const makeInstanceServices = ({
       finish: () => Effect.void,
     }),
     Layer.mock(CliAuthenticationAdmission, {}),
+    DiscountMutationSettlement.Live,
     Layer.mock(AdministrationService, {
       loadReservation: (id) =>
         Effect.sync(() => {
@@ -723,6 +738,54 @@ describe("administration tools through the assistant API", () => {
     accessToken: assistantToken,
     grant: grantOf({}),
   };
+  test("lists the administrator's sessions when the container has no checkout keys", async () => {
+    const tool = makeAdministrationAgentTools(
+      administrationOperationTools
+    ).find(({ name }) => name === "admin_list_sessions");
+    if (tool === undefined) throw new Error("No list sessions tool.");
+
+    const assistant = makeAssistantServices();
+    const instance = makeInstanceServices();
+    const services = Layer.mergeAll(assistant.layer, instance.layer);
+    const checkoutKeys = SealedStateKeys.Default.pipe(
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({})))
+    );
+    const api = makeAdministrationAssistantApiLayer().pipe(
+      Layer.provide(Layer.merge(services, checkoutKeys))
+    );
+    let sessionsBuilds = 0;
+    const sessionsApi = Layer.merge(
+      makeAdministrationAssistantSessionsApiLayer().pipe(
+        Layer.provide(services)
+      ),
+      Layer.effectDiscard(
+        Effect.sync(() => {
+          sessionsBuilds += 1;
+        })
+      )
+    );
+    const serviceLayer = Layer.merge(
+      assistant.layer,
+      containerAdministrationApiClient(api, sessionsApi)
+    );
+    const callListSessions = () =>
+      Effect.runPromise(
+        tool.call({}, Option.some(caller)).pipe(Effect.provide(serviceLayer))
+      );
+    const expectedResult = {
+      result: {
+        items: [{ id: cliSession.id, clientName: cliSession.clientName }],
+      },
+    };
+    expect(await callListSessions()).toMatchObject(expectedResult);
+    expect(await callListSessions()).toMatchObject(expectedResult);
+    expect(sessionsBuilds).toBe(1);
+    expect(instance.sessionOwners).toEqual([
+      administrator.accountId,
+      administrator.accountId,
+    ]);
+  });
+
   const backfillTool = makeAdministrationAgentTools(
     administrationOperationTools
   ).find(({ name }) => name === "admin_backfill_reservation_product_details");
@@ -742,6 +805,45 @@ describe("administration tools through the assistant API", () => {
         ),
         Effect.runPromise
       );
+
+  test("reports a transport failure with safe diagnostics and no cause for the MCP logger", async () => {
+    const logs: string[] = [];
+    const privateDetail = "synthetic private transport detail";
+    const outcome = await backfillTool
+      .call({ dryRun: true, after: null }, Option.some(caller))
+      .pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            makeAssistantServices().layer,
+            AdministrationApiClient.Default.pipe(
+              Layer.provide(
+                Layer.succeed(AdministrationApiTransport, () =>
+                  Promise.reject(new Error(privateDetail))
+                )
+              )
+            ),
+            Logger.layer([
+              Logger.make<unknown, void>((entry) => {
+                logs.push(JSON.stringify(entry.message));
+              }),
+            ])
+          )
+        ),
+        Effect.result,
+        Effect.runPromise
+      );
+
+    expect(outcome).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code: "administration_unavailable" } },
+    });
+    if (outcome._tag !== "Failure") throw new Error("Expected tool failure.");
+    expect(outcome.failure.cause).toBeUndefined();
+    expect(logs.join("\n")).toContain(
+      '"Assistant administration HTTP request failed",{"status":null,"reason":"TransportError"}'
+    );
+    expect(logs.join("\n")).not.toContain(privateDetail);
+  });
 
   test("records a dry run, the preview's included, as no action, and the confirmed run as one", async () => {
     const { backfills, callers, handler } = serveAssistant();

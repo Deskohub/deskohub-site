@@ -1,7 +1,6 @@
 export {
   findOrderCoworkStay,
   findOrderDotyposReservations,
-  getOrderCoworkStay,
   type RecreatedReservation,
   rebuildAcceptedReservation,
   resumeOrCreateOrderDotyposReservation,

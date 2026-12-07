@@ -59,7 +59,9 @@ mock.module("@/features/legal/actions", () => ({
   saveMarketingPreferencesAction,
 }));
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ refresh: routerRefresh }),
 }));
 

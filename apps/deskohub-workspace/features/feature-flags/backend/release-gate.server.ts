@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cached } from "@deskohub/next-effect/cached";
+import { cached } from "@deskohub/workspace-backend/shared/cached";
 import { Effect, Layer, Result } from "effect";
 import { connection } from "next/server";
 import { cache } from "react";
@@ -84,10 +84,11 @@ export const releaseGateForRequest = <Self>(
           Effect.provide(gate.Live),
           options.whenRunFails === "close"
             ? runWorkspaceEffectOrElse(options.operation, {
+                prerender: true,
                 failureCode: options.failureCode,
                 orElse: () => Result.succeed(false),
               })
-            : runWorkspaceEffect(options.operation)
+            : runWorkspaceEffect(options.operation, { prerender: true })
         )
     );
   const answer = <E>(result: Result.Result<boolean, E>) =>

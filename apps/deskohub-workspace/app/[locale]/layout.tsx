@@ -8,15 +8,15 @@ import {
   getLocaleFontStyle,
   languageNameFontStyle,
 } from "@/features/i18n/locale-fonts";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import {
   getPublicPageTitle,
   publicSiteShareImage,
 } from "@/features/public-pages/page-metadata";
 import { siteIcons } from "@/features/public-pages/site-icons";
 import { getSharedWorkspaceSummary } from "@/features/public-pages/workspace-summary";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { TemporalLoader } from "@/shared/polyfills/temporal-loader";
-import { workspaceSiteOrigin } from "@/shared/utils";
+import { cn, workspaceSiteOrigin } from "@/shared/utils";
 import "../globals.css";
 
 // Only the regular face is preloaded: few pages render italic text, and the
@@ -102,11 +102,15 @@ export default async function LocaleLayout({
   return (
     <html
       lang={locale}
-      className={`${sculpin.variable} ${sculpinItalic.variable}`}
+      className={cn(sculpin.variable, sculpinItalic.variable)}
       style={fontStyle}
     >
       <head>
         <TemporalLoader />
+        {/* Points agents and developers from every page, the home page
+            included, to llms.txt: the site's pages and its MCP server, with
+            its sign-in and tools. */}
+        <link rel="service-doc" href="/llms.txt" />
       </head>
       <body>
         <RouteLocaleProvider locale={locale}>{children}</RouteLocaleProvider>

@@ -29,13 +29,20 @@ import {
 
 const access = mockAdministratorAccess(`cli-page-${crypto.randomUUID()}`);
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
   headers: async () => new Headers(),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
+}));
+mock.module("next/root-params", () => ({
+  locale: () => Promise.resolve("en-US"),
 }));
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();

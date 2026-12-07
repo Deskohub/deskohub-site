@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { CliSessionId } from "@deskohub/workspace-admin-api";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   workspaceRouterRefresh,
   workspaceUseAction,

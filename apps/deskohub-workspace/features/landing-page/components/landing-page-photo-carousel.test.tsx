@@ -10,6 +10,7 @@ import {
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { VenuePhoto } from "@/features/gallery/types/venue-photo";
 import { m } from "@/features/i18n";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -60,7 +61,7 @@ mock.module("yet-another-react-lightbox", () => ({
       >
         {slides.map((slide) => `${slide.alt}|${slide.title ?? ""}`).join(";")}
       </output>
-      <button data-testid="lightbox-close" onClick={close} type="button" />
+      <UnstyledButton data-testid="lightbox-close" onClick={close} />
     </>
   ),
 }));

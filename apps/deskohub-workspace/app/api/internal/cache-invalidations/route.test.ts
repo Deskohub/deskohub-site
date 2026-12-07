@@ -10,6 +10,7 @@ const frontend = "https://frontend.workspace.test";
 const tasksEmail = testEmailAddress("tasks");
 const apiEmail = testEmailAddress("api");
 const revalidateTag = mock(() => undefined);
+const revalidatePath = mock(() => undefined);
 
 const requireGoogleInvoker = mock<
   typeof import("@/shared/backend/service-route").requireGoogleInvoker
@@ -23,18 +24,24 @@ mock.module("@/env", () => ({
   },
 }));
 mock.module("@/shared/backend/service-route", () => ({ requireGoogleInvoker }));
-mock.module("next/cache", () => ({ revalidateTag }));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({
+  ...nextCache,
+  revalidatePath,
+  revalidateTag,
+}));
 
 const { POST } = await import("./route");
 
-const request = (tags: readonly string[]) =>
+const request = (tags: readonly string[], paths?: readonly string[]) =>
   new Request("http://localhost/api/internal/cache-invalidations", {
     method: "POST",
-    body: JSON.stringify({ tags }),
+    body: JSON.stringify({ tags, paths }),
   });
 
 beforeEach(() => {
   revalidateTag.mockClear();
+  revalidatePath.mockClear();
   requireGoogleInvoker.mockClear();
   requireGoogleInvoker.mockImplementation(() => Effect.void);
 });
@@ -53,6 +60,26 @@ test("authenticates for the configured origin and expires accepted tags immediat
   for (const tag of tags) {
     expect(revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 });
   }
+});
+
+test("revalidates accepted paths alongside tags", async () => {
+  const response = await POST(
+    request([workspaceCacheTags.tables], ["/en-US/faq", "/cs-CZ/faq"])
+  );
+  expect(response.status).toBe(204);
+  expect(revalidateTag).toHaveBeenCalledWith(workspaceCacheTags.tables, {
+    expire: 0,
+  });
+  expect(revalidatePath.mock.calls).toEqual([["/en-US/faq"], ["/cs-CZ/faq"]]);
+});
+
+test("rejects invalid paths without applying any invalidations", async () => {
+  for (const paths of [[], ["https://attacker.invalid/"], ["faq"]]) {
+    const response = await POST(request([workspaceCacheTags.tables], paths));
+    expect(response.status).toBe(400);
+  }
+  expect(revalidateTag).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
 });
 
 test("rejects unknown tags without applying any invalidations", async () => {

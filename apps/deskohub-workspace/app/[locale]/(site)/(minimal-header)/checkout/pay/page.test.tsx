@@ -5,6 +5,7 @@ import {
 } from "@deskohub/dotypos";
 import { NexiCorrelationIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
@@ -21,7 +22,6 @@ import {
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import type { Locale } from "@/features/i18n";
 import type { OfficeCheckoutPeople } from "@/features/office/components/office-checkout-people";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -38,13 +38,23 @@ mock.module("server-only", () => ({}));
 
 /** Configures the page's key ring as a value that doesn't parse. */
 let keyRingMalformed = false;
-mock.module("@/shared/backend/sealed-state-keys-provider.server", () => ({
-  makeSealedStateKeysLayer: () =>
-    SealedStateKeys.fromConfiguration(
-      keyRingMalformed
-        ? "malformed"
-        : (process.env.CHECKOUT_PAY_STATE_KEYS ?? "")
-    ),
+const sealedStateKeysModule = await import(
+  "@/shared/backend/sealed-state-keys.service"
+);
+class ConfigurableSealedStateKeys extends sealedStateKeysModule.SealedStateKeys {
+  static Default = Layer.unwrap(
+    Effect.sync(() =>
+      SealedStateKeys.fromConfiguration(
+        keyRingMalformed
+          ? "malformed"
+          : (process.env.CHECKOUT_PAY_STATE_KEYS ?? "")
+      )
+    )
+  );
+}
+mock.module("@/shared/backend/sealed-state-keys.service", () => ({
+  ...sealedStateKeysModule,
+  SealedStateKeys: ConfigurableSealedStateKeys,
 }));
 mock.module("next/root-params", () => ({
   locale: () => Promise.resolve("cs-CZ"),

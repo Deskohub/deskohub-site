@@ -1,24 +1,12 @@
 "use server";
 
-import { Effect, Layer, Schema } from "effect";
-import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
-import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
+import { Schema } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
-  addAuthorizedReservationInvitees,
-  addReservationInviteesServices,
-  type InvitationAddRefused,
-} from "@/features/reservation-invitees/backend/add-reservation-invitees";
-import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
+  type AddInviteesOutcome,
+  addInviteesWithTransport,
+} from "@/features/reservation-invitees/backend/reservation-invitee-transport.server";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
-
-type AddInviteesOutcome =
-  | { readonly status: "added"; readonly added: number }
-  | {
-      readonly status: "refused";
-      readonly reason: InvitationAddRefused["refusal"]["reason"];
-    }
-  | { readonly status: "failed" };
 
 const add = defineWorkspaceAction(
   {
@@ -31,40 +19,8 @@ const add = defineWorkspaceAction(
       })
     ),
   },
-  Effect.fnUntraced(
-    function* ({ orderId, emails }, { locale }) {
-      const cookies = yield* getRequestCookies;
-      return yield* addAuthorizedReservationInvitees({
-        orderId,
-        emails,
-        locale,
-        accessCookie: readReservationAccessCookie(cookies, orderId),
-      });
-    },
-    (result) =>
-      result.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            addReservationInviteesServices,
-            ReservationAuthorizationService.Live
-          )
-        ),
-        Effect.map(
-          ({ added }): AddInviteesOutcome => ({ status: "added", added })
-        ),
-        Effect.catchTag("InvitationAddRefused", ({ refusal }) =>
-          Effect.succeed<AddInviteesOutcome>({
-            status: "refused",
-            reason: refusal.reason,
-          })
-        ),
-        Effect.catch(() =>
-          Effect.logWarning("Reservation invitee addition failed", {
-            code: "reservation.invitation.add-failed",
-          }).pipe(Effect.as<AddInviteesOutcome>({ status: "failed" }))
-        )
-      )
-  )
+  ({ orderId, emails }, { locale }) =>
+    addInviteesWithTransport({ orderId, emails, locale })
 );
 
 export const addReservationInvitees = async (

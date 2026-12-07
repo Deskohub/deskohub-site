@@ -33,7 +33,7 @@ mock.module("../../auth/auth-client", () => ({
 const { accessStackHeader, ReservationAccessScreen } = await import(
   "./access-screen"
 );
-const { StackHeader } = await import("../../ui/navigation");
+const { StackHeader } = await import("../../navigation/navigation");
 const { ToastProvider } = await import("../../ui/toast");
 const navigation = await import("expo-router");
 

@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
+import * as backendRoster from "@deskohub/workspace-backend/features/administrators/backend/administrator-roster.service";
 import { Context, Effect, Layer } from "effect";
 import type { Locale } from "@/features/i18n";
 import { mockAdministratorAccess } from "../server/administrator-access.test-utils";
@@ -17,6 +18,7 @@ class StubAdministratorRoster extends Context.Service<
 mock.module(
   "@/features/administrators/backend/administrator-roster.service",
   () => ({
+    ...backendRoster,
     AdministratorRoster: Object.assign(StubAdministratorRoster, {
       Live: Layer.succeed(
         StubAdministratorRoster,
@@ -35,11 +37,15 @@ mock.module(
   })
 );
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
   headers: async () => new Headers(),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
 }));

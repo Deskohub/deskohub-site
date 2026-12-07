@@ -7,6 +7,7 @@ import {
   type CustomerAccountSession,
   CustomerAuthentication,
 } from "@/features/account/backend/customer-authentication.service";
+import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
 import {
   type CustomerAccountId,
   customerAccountIdSchema,
@@ -14,6 +15,7 @@ import {
 import { m } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 
@@ -22,8 +24,14 @@ await mockWorkspaceActionRequest();
 let previewEnabled = true;
 let passesReleased = true;
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-preview.server",
-  () => ({ isUnlimitedAutoRenewalPreviewEnabled: () => previewEnabled })
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate",
+  () => ({
+    CoworkUnlimitedAutoRenewalReleaseGate,
+    CoworkUnlimitedAutoRenewalReleaseGateForRun:
+      CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
+        Effect.sync(() => previewEnabled)
+      ),
+  })
 );
 mock.module(
   "@/features/passes/backend/cowork-passes-release-gate.server",
@@ -65,10 +73,19 @@ Object.assign(WorkspaceDatabase, {
 const cancel = mock((_accountId: CustomerAccountId, _orderId: OrderId) =>
   Effect.succeed("cancelled" as const)
 );
+const renewalManagement = await import(
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management"
+);
+// The real session read decides who cancels; only the ledger write is stubbed.
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-management",
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management",
   () => ({
+    ...renewalManagement,
     cancelUnlimitedAutoRenewal: cancel,
+    cancelSessionUnlimitedAutoRenewal: (submitted: OrderId) =>
+      Effect.flatMap(requireVerifiedSession, (user) =>
+        cancel(user.accountId, submitted)
+      ),
   })
 );
 

@@ -5,7 +5,6 @@ import {
   authGatewayScreeningHeader,
   authGatewaySignInCodeGateHeader,
 } from "@deskohub/workspace-rpc";
-import { APIError } from "better-auth";
 import {
   Config,
   Context,
@@ -24,6 +23,10 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-loc
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { CustomerAgentTokenAuthority } from "../backend/auth/customer-agent-authorization.service";
+import { CustomerAgentClientDirectory } from "../backend/auth/customer-agent-client-directory.service";
+import { containerAccountDeletion } from "../backend/container-account-deletion";
+import { CustomerAccountDeletionService } from "../backend/customer-account-deletion";
 import {
   type BetterAuthHostEnvironment,
   resolveBetterAuthAllowedHosts,
@@ -33,6 +36,7 @@ import {
 import { parseBetterAuthSecrets } from "./auth-secrets";
 import { makeWorkspaceAuth } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
+import { AccountDeletionAuthority } from "./delete-account-endpoint";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import { reviewAccountCredentialsSchema } from "./review-account-credentials";
 import { WorkspaceSessionAuthority } from "./rpc-session";
@@ -41,6 +45,8 @@ import type { RunAuthEffect, RunAuthEffectOrElse } from "./run-auth-effect";
 interface WorkspaceAuthGateway {
   readonly publicOrigin: string;
   readonly handler: (request: Request) => Promise<Response>;
+  /** Whether Better Auth trusts `origin` for its own endpoints. */
+  readonly isTrustedOrigin: (origin: string) => Promise<boolean>;
 }
 
 export class ContainerAuthGateway extends Context.Service<
@@ -190,20 +196,71 @@ export const ContainerAuthLive = Layer.effectContext(
         Layer.provideMerge(Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock))
       ),
       mirrorAnalyticsConsent: () => Effect.void,
-      deleteAccount: () =>
-        Effect.fail(
-          new APIError("FORBIDDEN", {
-            message: "Use the Workspace account deletion action.",
-          })
+      deleteAccount: (accountId) =>
+        Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
+          deletion.requestDeletion(accountId)
+        ).pipe(
+          Effect.provide(
+            containerAccountDeletion.pipe(
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(WorkspaceDatabase, database),
+                  Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock)
+                )
+              )
+            )
+          ),
+          Effect.tapCause(() =>
+            Effect.logWarning("Workspace account deletion hook failed", {
+              code: "account.deletion.provider-expiration",
+            })
+          )
         ),
     });
+
+    const clientDirectory = yield* CustomerAgentClientDirectory.pipe(
+      Effect.provide(
+        CustomerAgentClientDirectory.fromAuthority({
+          findPublicClient: (clientId) =>
+            auth.api.findCustomerAgentClient({
+              body: { clientId },
+              headers: new Headers({ host: new URL(mcp.resource).host }),
+            }),
+        })
+      )
+    );
 
     return Context.make(ContainerAuthGateway, {
       publicOrigin,
       handler: auth.handler,
+      isTrustedOrigin: async (origin) =>
+        (await auth.$context).isTrustedOrigin(origin),
     }).pipe(
+      Context.add(CustomerAgentTokenAuthority, {
+        resource: mcp.resource,
+        validateAccessToken: (token) =>
+          auth.api.verifyCustomerAgentAccessToken({
+            body: { token },
+            // Direct calls resolve the dynamic base URL from a host; the MCP
+            // resource's host is trusted and needs no request store.
+            headers: new Headers({ host: new URL(mcp.resource).host }),
+          }),
+        findUser: async (accountId) =>
+          (await auth.$context).internalAdapter.findUserById(accountId),
+      }),
+      Context.add(CustomerAgentClientDirectory, clientDirectory),
       Context.add(WorkspaceSessionAuthority, {
         getSession: (input) => auth.api.getSession(input),
+      }),
+      Context.add(AccountDeletionAuthority, {
+        deleteUser: async (headers) => {
+          const deleted = await auth.api.deleteUser({
+            body: {},
+            headers,
+            returnHeaders: true,
+          });
+          return deleted.headers;
+        },
       })
     );
   })

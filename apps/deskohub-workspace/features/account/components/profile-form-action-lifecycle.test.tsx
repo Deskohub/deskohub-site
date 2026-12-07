@@ -13,6 +13,7 @@ import React, { Activity } from "react";
 import type * as accountActions from "@/features/account/actions";
 import type * as avatarActions from "@/features/account/avatar-actions";
 import { m } from "@/features/i18n";
+import { Button } from "@/shared/components/ui/button";
 import { UnsavedChangesProvider } from "@/shared/components/unsaved-changes-guard";
 import {
   registerWorkspaceComponentTestEnv,
@@ -39,7 +40,9 @@ const updateCustomerProfile = mock<typeof accountActions.updateCustomerProfile>(
   () => Promise.resolve({ data: { status: "updated" } })
 );
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ refresh: routerRefresh }),
 }));
 
@@ -63,6 +66,9 @@ mock.module("@/features/account/analytics-customer-link", () => ({
   refreshAnalyticsDotyposCustomerId: () => undefined,
 }));
 mock.module("@/features/account/avatar-actions", (): typeof avatarActions => ({
+  prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
+  commitCustomerAvatarUpload: () =>
+    Promise.resolve({ data: { status: "retryable" } }),
   removeCustomerAvatar: () => Promise.resolve({ data: { status: "removed" } }),
   uploadCustomerAvatar: () =>
     Promise.resolve({ data: { status: "retryable" } }),
@@ -99,13 +105,13 @@ function ProfileFixture({
 
   return (
     <UnsavedChangesProvider>
-      <button type="button" onClick={() => setSection("profile")}>
+      <Button type="button" onClick={() => setSection("profile")}>
         Profile section
-      </button>
-      <button type="button" onClick={() => setSection("billing")}>
+      </Button>
+      <Button type="button" onClick={() => setSection("billing")}>
         Billing section
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
         onClick={() =>
           setActivityMode((current) =>
@@ -114,7 +120,7 @@ function ProfileFixture({
         }
       >
         Toggle activity
-      </button>
+      </Button>
       <output data-testid="active-section">{section}</output>
       <Activity mode={activityMode}>
         <ProfileFormForTest

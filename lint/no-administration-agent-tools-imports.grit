@@ -2,11 +2,12 @@ engine biome(1.0)
 language js(typescript, jsx)
 
 // Administration tools reach only administrators' agents, through the MCP
-// route's per-caller check. Only that route and the module itself import
-// them, so no customer registry, listing, llms.txt or other surface can.
+// server's per-caller check. Only the MCP route, the backend MCP entry and
+// the container serving it, and the module itself import them, so no
+// customer registry, listing, llms.txt or other surface can.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/.*\.(?:ts|tsx)$",
-  not $name <: r".*apps/deskohub-workspace/(?:app/api/mcp/route|features/administration-agent-tools/.*)\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  not $name <: r".*(?:apps/deskohub-workspace/(?:app/api/mcp/route|features/administration-agent-tools/.*)|packages/workspace-backend/src/features/(?:agent-tools/agent-tools-(?:mcp|container)|administration-agent-tools/.*))\.(?:ts|tsx)$",
   $body <: r"(?s).*administration-agent-tools.*",
   $body <: contains bubble {
     or { JsModuleSource() as $source, JsImportCallExpression() as $source } where {

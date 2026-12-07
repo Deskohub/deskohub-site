@@ -1,5 +1,5 @@
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -18,6 +18,7 @@ import {
   NexiOrderIdSchema,
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -41,7 +42,6 @@ import {
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
 import { discountIdSchema } from "@/features/discounts/contracts";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type StoredWorkspaceReservationDetails,
   type WorkspaceReservationId,
@@ -152,7 +152,7 @@ describe.skipIf(!testDatabase)(
           Effect.provide(
             AdministrationService.Default.pipe(
               // Reached only when a restore would reissue an invoice.
-              Layer.provide(Layer.mock(ReservationInvoiceService, {})),
+              Layer.provide(Layer.mock(RestoredInvoicePlans, {})),
               Layer.provide(WorkspaceReservationRepository.Default),
               Layer.provide(
                 Layer.mergeAll(

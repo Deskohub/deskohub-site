@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
 import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Button } from "@/shared/components/ui/button";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
@@ -519,7 +520,7 @@ describe("DateInput in a form", () => {
         }}
       >
         <DateInput label={dateLabel} locale="en-US" name="date" {...props} />
-        <button type="submit">Save</button>
+        <Button type="submit">Save</Button>
       </form>
     );
     const form = elementOf(

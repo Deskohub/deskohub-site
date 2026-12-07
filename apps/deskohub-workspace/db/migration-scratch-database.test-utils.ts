@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspaceMigrationsFolder } from "@deskohub/workspace-backend/db/migrations-folder";
 import { Pool } from "pg";
-import { createScratchPostgresDatabase } from "@/shared/testing/postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "@/shared/testing/postgres-scratch-database.test-utils";
 
 export { workspaceMigrationsFolder } from "@deskohub/workspace-backend/db/migrations-folder";
 
@@ -43,7 +46,7 @@ export const withScratchDatabase = async (
   try {
     await run(pool);
   } finally {
-    await pool.end();
+    await endPoolConnections(pool);
     await scratch.drop();
   }
 };

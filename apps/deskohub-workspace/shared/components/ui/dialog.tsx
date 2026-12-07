@@ -1,15 +1,17 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { baseLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type * as React from "react";
-import { baseLocale, type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const Dialog = DialogPrimitive.Root;
-const DialogTrigger = DialogPrimitive.Trigger;
-const DialogClose = DialogPrimitive.Close;
+const DialogTrigger = withButtonLoading(DialogPrimitive.Trigger);
+const DialogClose = withButtonLoading(DialogPrimitive.Close);
 
 function DialogContent({
   children,

@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { createServer } from "node:http";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Duration, Effect, Fiber, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -79,6 +80,94 @@ const readJsonBody = async ([input, init]: FetchCall) => {
     init?.body ?? (input instanceof Request ? input.clone().body : null);
   return JSON.parse(await new Response(body).text());
 };
+
+const createHostedPageAgainst = (baseUrl: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const nexi = yield* NexiService;
+      return yield* Effect.flip(
+        nexi.createHostedPaymentPage({
+          orderId: nexiOrderId("socket-test-order"),
+          correlationId: nexiCorrelationId("socket-test-correlation"),
+          amount: "5000",
+          currency: "CZK",
+          locale: "en-US",
+          resultUrl: "https://example.test/result",
+          cancelUrl: "https://example.test/cancel",
+          notificationUrl: "https://example.test/webhook",
+          customer: { name: "Synthetic customer" },
+        })
+      );
+    }).pipe(
+      Effect.provide(
+        NexiService.Live.pipe(
+          Layer.provide(
+            Layer.succeed(NexiRuntimeConfig, { ...config, baseUrl })
+          )
+        )
+      )
+    )
+  );
+
+const tcpAddress = Schema.decodeUnknownSync(
+  Schema.Struct({ port: Schema.Number })
+);
+
+describe("Nexi hosted payment single-dispatch transport", () => {
+  test("recognizes connection refusal on localhost", async () => {
+    const server = createServer();
+    await new Promise<void>((ready) => server.listen(0, ready));
+    const address = tcpAddress(server.address());
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(
+      await createHostedPageAgainst(`http://localhost:${address.port}`)
+    ).toMatchObject({
+      _tag: "NetworkError",
+      requestNotSent: true,
+    });
+  });
+
+  test.each([302, 421, "reset"] as const)(
+    "does not replay a dispatched POST after %s",
+    async (outcome) => {
+      let requests = 0;
+      const server = createServer((request, response) => {
+        requests++;
+        request.resume();
+        request.on("end", () => {
+          if (outcome === "reset") {
+            request.socket.destroy();
+            return;
+          }
+          response.writeHead(outcome, {
+            location: "http://127.0.0.1:1",
+            connection: "close",
+          });
+          response.end();
+        });
+      });
+      await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+      try {
+        const address = tcpAddress(server.address());
+        const error = await createHostedPageAgainst(
+          `http://127.0.0.1:${address.port}`
+        );
+        expect(requests).toBe(1);
+        if (outcome === "reset") {
+          expect(error._tag).toBe("NetworkError");
+          expect(error).not.toHaveProperty("requestNotSent");
+        } else {
+          expect(error).toMatchObject({
+            _tag: "ExternalAPIError",
+            statusCode: outcome,
+          });
+        }
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  );
+});
 
 describe("NexiService hosted payment pages", () => {
   test("builds and sends the hosted-page request", async () => {

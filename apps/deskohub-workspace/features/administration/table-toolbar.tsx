@@ -1,8 +1,8 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Badge } from "@/shared/components/ui/badge";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { formatCount } from "@/shared/utils/number";
 import type { AdministrationHref } from "./administration-href";
@@ -58,7 +58,7 @@ export function AdministrationTableToolbar({
           )}
         >
           {count}
-          {search && <div className="w-full sm:max-w-[32rem]">{search}</div>}
+          {search && <div className="w-full sm:max-w-128">{search}</div>}
         </div>
         <ToolbarControls
           actions={actions}

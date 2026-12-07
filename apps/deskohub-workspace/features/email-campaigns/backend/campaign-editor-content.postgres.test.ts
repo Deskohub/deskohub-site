@@ -8,8 +8,11 @@ import {
   type OperationInput,
   type OperationOutput,
 } from "@deskohub/workspace-admin-api";
-import { Effect } from "effect";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
+import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
+import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -22,9 +25,16 @@ const testDatabase = await createWorkspacePostgresSuiteDatabase(
 afterAll(() => testDatabase?.close());
 
 if (testDatabase) {
-  mock.module("@/db/database-provider.server", () => ({
+  const databaseProvider = () => ({
     workspaceDatabaseLayer: testDatabase.layer,
+  });
+  mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+    authDatabasePool: {},
   }));
+  mock.module(
+    "@deskohub/workspace-backend/db/database-provider",
+    databaseProvider
+  );
 }
 
 type Registry = CampaignOperationRegistry;
@@ -47,7 +57,13 @@ const invoke = async <Name extends CampaignOperationName>(
     Effect.flatMap((operations) => operations.invoke(name, input)),
     Effect.provideService(CurrentAdministrator, administrator),
     Effect.provide(OperationRequestLedger.unscoped),
-    Effect.provide(CampaignOperations.Live),
+    Effect.provide(
+      CampaignOperations.Live.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
+        Layer.provide(Layer.mock(AdvisoryAvailabilityInventory, {})),
+        Layer.provide(Layer.mock(QueuePublisher, {}))
+      )
+    ),
     Effect.runPromise
   );
 };

@@ -705,6 +705,7 @@
   "pass_choose_reserved_desk": "Bàn đặt riêng",
   "pass_choose_workstation": "Bàn đặt riêng có trạm làm việc",
   "pass_choose_open_space_description": "Ngồi bất cứ đâu bạn muốn, sử dụng đến {until}. Hãy chừa đủ chỗ cho người khác. Nếu một nhóm đã đặt bàn, chúng tôi có thể đề nghị bạn chuyển sang chỗ khác.",
+  "pass_choose_open_space_description_all_day": "Ngồi bất cứ đâu bạn muốn, sử dụng 24/7. Hãy chừa đủ chỗ cho người khác. Nếu một nhóm đã đặt bàn, chúng tôi có thể đề nghị bạn chuyển sang chỗ khác.",
   "pass_choose_reserved_desk_description": "Bàn riêng của bạn để làm việc liền mạch.",
   "pass_choose_workstation_description": "Bàn riêng với hai màn hình đã được lắp sẵn.",
   "pass_choose_from_per_day": "từ {price} mỗi ngày",
@@ -760,7 +761,7 @@
   "booking_calendar_next_month": "Tháng sau",
   "booking_calendar_unavailable_day": "không khả dụng",
   "booking_addons_heading": "Dịch vụ thêm",
-  "booking_cowork_open_space_closed_today": "Không thể bắt đầu đặt chỗ ngồi chung cho hôm nay nữa vì ngày kết thúc lúc 17:00. Hãy chọn ngày khác.",
+  "booking_cowork_open_space_closed_today": "Không thể bắt đầu đặt chỗ ngồi chung cho hôm nay nữa vì ngày kết thúc lúc {time}. Hãy chọn ngày khác.",
   "booking_cowork_offer_unavailable": "Lựa chọn này không khả dụng vào ngày đã chọn. Hãy thử lựa chọn hoặc ngày khác.",
   "booking_cowork_workstation_added": "Mọi chỗ ngồi không có trạm làm việc đều đã kín chỗ vào ngày này, nên chúng tôi đã chọn cho bạn một trạm làm việc còn trống.",
   "booking_cowork_workstation_required": "Mọi chỗ ngồi không có trạm làm việc đều đã kín chỗ vào ngày này, và cũng không còn trạm làm việc nào trống. Hãy chọn ngày khác.",
@@ -915,7 +916,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Mọi người đều nhận mã PIN cửa qua email.",
+  "booking_office_people_pin_note": "Mọi người sẽ nhận được mã truy cập qua email.",
   "booking_office_people_who_is_coming": "Ai sẽ đến",
   "booking_office_person_you": "Bạn",
   "booking_office_person_remove": "Xóa {email}",
@@ -1086,7 +1087,23 @@
   "booking_checkout_line_team_table": "Bàn nhóm",
   "booking_team_table_for_seats": "Bàn cho {seats} người",
   "booking_team_table_size": "Kích cỡ bàn",
-  "booking_team_table_rate": "{base} + {hourly}/giờ",
+  "booking_team_table_reservation_rate": "{price} cho mỗi lượt đặt",
+  "booking_team_table_first_hour_rate": "{price} cho giờ đầu tiên",
+  "booking_team_table_following_hour_rate": "+ {price} cho mỗi giờ tiếp theo",
+  "booking_team_table_billing_note": "Tính phí theo từng 15 phút. Đặt dưới 1 giờ sẽ rẻ hơn.",
+  "booking_team_table_first_hour_line": "Giờ đầu tiên",
+  "booking_team_table_additional_time_line": "Thời gian thêm · {duration}",
+  "booking_team_table_short_booking_line": "Bàn nhóm · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{count} giờ"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} phút",
   "booking_team_table_start": "Giờ bắt đầu",
   "booking_team_table_end": "Giờ kết thúc",
   "booking_team_table_next_day": "{time} ngày hôm sau",
@@ -1097,12 +1114,16 @@
   "reservations_table_invitee_added": "Đã thêm {email} vào đặt chỗ.",
   "reservations_table_invitee_closed": "Bạn chỉ có thể thêm khách mời vào đặt bàn nhóm đã xác nhận và chưa kết thúc.",
   "reservations_table_invitee_capacity": "Tất cả chỗ ngồi đã có người.",
-  "booking_team_table_base_fee": "Phí đặt bàn",
-  "booking_team_table_usage_fee": "Phí theo thời gian sử dụng",
   "reservations_table_invitee_duplicate": "Địa chỉ email này đã có trong lượt đặt chỗ.",
   "booking_team_table_date_unavailable": "Ngày này không còn bàn trống cỡ này.",
   "booking_team_table_no_times": "Ngày này không còn khung giờ trống.",
   "booking_team_table_people_over_capacity": "Bàn không đủ chỗ cho tất cả mọi người. Hãy bỏ bớt một người khỏi danh sách để tiếp tục.",
   "booking_team_table_times_unavailable": "Hãy chọn giờ bắt đầu và kết thúc còn trống.",
-  "booking_team_table_attendee_required": "Hãy thêm ít nhất một người tham dự."
+  "booking_team_table_attendee_required": "Hãy thêm ít nhất một người tham dự.",
+  "booking_cowork_team_table_heading": "Cần cả một bàn?",
+  "booking_cowork_team_table_from_price": "từ {price}",
+  "booking_cowork_team_table_seats_label": "Số chỗ: {seats}",
+  "booking_team_table_min_people": "Hãy thêm ít nhất 2 người để đặt Bàn nhóm.",
+  "booking_team_table_access_code_modal_title": "Mã truy cập sẽ được gửi qua email",
+  "booking_team_table_access_code_modal_body": "Mỗi người tham gia sẽ nhận được mã truy cập qua email sau khi đặt chỗ được xác nhận."
 }

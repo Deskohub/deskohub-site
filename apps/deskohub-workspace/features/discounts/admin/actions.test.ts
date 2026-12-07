@@ -26,7 +26,9 @@ const fiberState = () =>
 const sinceMutation = () => timeline.slice(timeline.indexOf("inside:mutate"));
 
 mock.module("server-only", () => ({}));
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   cacheLife: () => undefined,
   cacheTag: () => undefined,
   revalidatePath: () => undefined,
@@ -54,7 +56,9 @@ const {
   DiscountAdminConflictError,
   DiscountAdminNotFoundError,
   DiscountAdminServiceDatesError,
-} = await import("./discount-administration.service");
+} = await import(
+  "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service"
+);
 const { AccountRoleGrants } = await import(
   "@/features/administrators/backend/account-role-grants.service"
 );

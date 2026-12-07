@@ -1,9 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
+import { getPublicCatalogOfferings } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Schema } from "effect";
 import { createElement, type ReactNode } from "react";
-import { getPublicCatalogOfferings } from "@/features/checkout/public-offerings";
 import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { publicSiteShareImage } from "@/features/public-pages/page-metadata";
 import { nextFontLocal } from "@/shared/testing/next-font-local.test-utils";
 import { requireElement } from "@/shared/testing/route-element.test-utils";
@@ -155,6 +155,27 @@ describe("localized route layout", () => {
 
     expect(head.type).toBe("head");
     expect(first.type).toBe(TemporalLoader);
+  });
+
+  test("links llms.txt, the agent and developer documentation, from every page", async () => {
+    const { default: LocaleLayout } = await import("./layout");
+    type Props = { children?: ReactNode };
+    const html = requireElement<Props>(
+      await LocaleLayout({
+        children: page,
+        params: Promise.resolve({ locale: "cs-CZ" }),
+      })
+    );
+    const head = requireElement<Props>([html.props.children].flat()[0]);
+    const links = [head.props.children]
+      .flat()
+      .map((child) => requireElement<{ rel?: string; href?: string }>(child))
+      .filter((child) => child.type === "link")
+      .map((child) => child.props);
+
+    expect(links).toContainEqual(
+      expect.objectContaining({ rel: "service-doc", href: "/llms.txt" })
+    );
   });
 
   test("sets a text font stack only where the script needs one, and the language name faces everywhere", async () => {

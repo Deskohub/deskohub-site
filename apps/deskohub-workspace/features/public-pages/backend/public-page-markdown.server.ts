@@ -1,13 +1,14 @@
 import "server-only";
 
-import { Effect, Layer, Ref } from "effect";
-import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
-import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import {
   getPublicCatalogOfferings,
   type PublicOffering,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { Effect, Layer, Ref } from "effect";
+import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
 import { discoverActivePublicSales } from "@/features/discounts/active-public-sales.server";
 import {
   DiscountReleaseGateService,
@@ -24,7 +25,6 @@ import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/
 import { tableReservationPath } from "@/features/reservation/routes";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import {
   type MarkdownBlocks,
   serializeMarkdown,
@@ -47,6 +47,7 @@ export interface PublicPageMarkdownReleases {
   readonly publishedPathnames: ReadonlyArray<PublicPagePathname>;
   readonly discountReleaseGates: DiscountReleaseGates;
   readonly pricingPasses?: PublicPageMarkdownSources["pricingPasses"];
+  readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
 export const decidePublicPageMarkdownReleases = Effect.all({
@@ -219,6 +220,7 @@ export const renderFromMarkdownSources = <A>(
       ),
       saleBanner: yield* read(loadMarkdownSaleBanner(locale, releases)),
       pricingPasses: releases.pricingPasses,
+      unlimitedAutoRenewalEnabled: releases.unlimitedAutoRenewalEnabled,
     });
     return { value, complete: yield* Ref.get(complete) };
   });

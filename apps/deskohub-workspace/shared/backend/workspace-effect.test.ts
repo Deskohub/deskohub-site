@@ -1,10 +1,13 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { Cause, Clock, Context, Deferred, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { redirect } from "next/navigation";
 import * as nextServer from "next/server";
 import { installRuntimeShutdown } from "@/shared/deployment/runtime-lifecycle";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { registerVercelRuntimeHost } from "@/shared/deployment/vercel-runtime-host";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 import { CENSORED_LOG_VALUE } from "@/shared/utils/log-classification";
 import {
@@ -12,7 +15,10 @@ import {
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
 import * as serverAnalyticsDelivery from "./analytics/analytics-event-delivery.service";
-import { shareAcrossRequests } from "./share-across-requests";
+
+// Instrumentation registers the Vercel host at boot; these runs need it to
+// hand post-response work to `waitUntil`.
+registerVercelRuntimeHost();
 
 const workspaceLogs = captureWorkspaceLogs();
 const logFlushes = spyOn(workspaceLogs.loggerProvider, "forceFlush");
@@ -27,7 +33,11 @@ const ambientHeaders = mock(async () => {
     cookie: `cc_cookie=${consent}; ${POSTHOG_DISTINCT_ID_COOKIE}=ambient-visitor; ${POSTHOG_SESSION_ID_COOKIE}=ambient-session`,
   });
 });
-mock.module("next/headers", () => ({ headers: ambientHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: ambientHeaders,
+}));
 
 // Callbacks Next.js would run after the response. Outside a request scope,
 // Next's `after` throws instead.
@@ -59,9 +69,9 @@ mock.module("./analytics/analytics-event-delivery.service", () => ({
 }));
 
 const {
-  catchRecoverableCause,
   defineWorkspaceTask,
   findNextControlFlow,
+  NextControlFlowPassthroughLive,
   runWorkspaceEffect,
   runWorkspaceEffectAfterResponse,
   runWorkspaceEffectOrElse,
@@ -591,7 +601,11 @@ describe("catchRecoverableCause", () => {
       Effect.try({ try: () => redirect("/target"), catch: (thrown) => thrown })
     )
   );
-  const recover = catchRecoverableCause(() => Effect.succeed("fallback"));
+  const recover = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      catchRecoverableCause(() => Effect.succeed("fallback")),
+      Effect.provide(NextControlFlowPassthroughLive)
+    );
 
   test("answers typed failures and defects", async () => {
     for (const cause of [

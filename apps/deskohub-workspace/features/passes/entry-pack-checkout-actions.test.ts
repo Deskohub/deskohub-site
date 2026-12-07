@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { getLocale } from "@deskohub/i18n/paraglide/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer, Result, Schema } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -13,7 +14,6 @@ import { LatePaymentVerificationService } from "@/features/checkout/backend/paym
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { type Locale, m } from "@/features/i18n";
-import { getLocale } from "@/features/i18n/paraglide/runtime.js";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -22,7 +22,9 @@ import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { passPurchaseQuoteCodec } from "./pass-purchase-quote";
 
 const requestHeaders = new AsyncLocalStorage<Headers>();
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => requestHeaders.getStore() ?? new Headers(),
   cookies: async () => ({
     get: (name: string) => {
@@ -84,10 +86,17 @@ mock.module("./backend/entry-pack-order", () => ({
     }),
 }));
 
-mock.module("@/features/order/backend/order-kind", () => ({
-  findOrderKind: (orderId: OrderId) =>
-    Effect.succeed(issuedOrders.has(orderId) ? "pass-purchase" : undefined),
-}));
+const orderKindModule = await import(
+  "@deskohub/workspace-backend/features/order/backend/order-kind"
+);
+mock.module(
+  "@deskohub/workspace-backend/features/order/backend/order-kind",
+  () => ({
+    ...orderKindModule,
+    findOrderKind: (orderId: OrderId) =>
+      Effect.succeed(issuedOrders.has(orderId) ? "pass-purchase" : undefined),
+  })
+);
 
 const amount = currencyCZK(115_000);
 const observedLocales = mock((_locale: Locale) => {});

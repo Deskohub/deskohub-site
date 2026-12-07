@@ -11,12 +11,8 @@ import {
 import type { useAresBusinessLookup } from "@/features/account/components/use-ares-business-lookup";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
-import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-} from "@/shared/components/ui/form";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
+import { FormControl, FormField, FormItem } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 
@@ -78,10 +74,7 @@ export function ProfileBillingFields({
                 </option>
               </select>
             </FormControl>
-            <FormMessage
-              className="text-sm font-normal text-red-700"
-              id="account-profile-billing-error"
-            />
+            <DangerFormMessage id="account-profile-billing-error" />
           </FormItem>
         )}
       />
@@ -237,10 +230,7 @@ function CompanyIdLookupField({
                   }}
                 />
               </FormControl>
-              <FormMessage
-                className="text-sm font-normal text-red-700"
-                id="account-profile-billing-company-id-error"
-              />
+              <DangerFormMessage id="account-profile-billing-company-id-error" />
             </>
           );
         }}
@@ -288,7 +278,7 @@ function AresLookupStatus({ locale, aresLookup }: ProfileBillingFieldsProps) {
   }
   if (aresLookup.state.status === "found") {
     return (
-      <span className="text-emerald-800">
+      <span className="text-success-ink">
         {m.accountAresLookupReviewReady({}, { locale })}
       </span>
     );
@@ -300,8 +290,8 @@ function AresLookupStatus({ locale, aresLookup }: ProfileBillingFieldsProps) {
           aresLookup.state.status === "invalid-ico" ||
           aresLookup.state.status === "not-found" ||
           aresLookup.state.status === "unavailable"
-            ? "text-red-700"
-            : "text-emerald-800"
+            ? "text-account-danger"
+            : "text-success-ink"
         }
       >
         {aresLookup.state.message}

@@ -17,6 +17,18 @@ import {
 } from "@deskohub/email";
 import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
+import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
+import { readUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal";
+import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
+import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  defaultReservationBillingSelection,
+  type ReservationBillingSelection,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -51,7 +63,6 @@ import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/in
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { AccountingRecordUnavailable } from "@/features/accounting/backend/sealed-accounting-json";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
-import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
@@ -63,20 +74,12 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { DiscountService } from "@/features/discounts/discount.service";
-import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { m } from "@/features/i18n";
 import {
   getPaymentSubmitLegalDocuments,
   getPaymentSubmitLegalEvidence,
 } from "@/features/legal/payment-submit-evidence";
 import { orderIdSchema } from "@/features/order";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
-import {
-  defaultReservationBillingSelection,
-  type ReservationBillingSelection,
-} from "@/features/reservation/reservation-billing";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -86,10 +89,10 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { beginUnlimitedPassChange } from "../admin/begin-unlimited-pass-change";
 import { completePassChange } from "../admin/complete-pass-change";
 import { unlimitedPassDays } from "../pass-offer";
 import { passPurchaseQuoteCodec } from "../pass-purchase-quote";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "./cowork-unlimited-auto-renewal-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "./entry-pack-order-payment-handler";
 import {
   payForEntryPack,
@@ -100,16 +103,13 @@ import {
   canConfirmUnlimitedPass,
   settlePassPurchase,
 } from "./entry-pack-settlement";
+import { passCheckoutTestServices } from "./pass-checkout.test-utils";
+import { PassPaymentTermsLive } from "./pass-payment-terms.server";
 import {
   reconcilePassPurchases,
   reconcileUnlimitedPassReleases,
 } from "./pass-purchase-reconciliation";
-import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
-import {
-  cancelUnlimitedAutoRenewal,
-  listUnlimitedAutoRenewals,
-} from "./unlimited-auto-renewal-management";
 import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
@@ -130,8 +130,12 @@ afterAll(async () => {
 
 const it = test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL);
 const renewalPreviewEnabled = mock(() => false);
-mock.module("./unlimited-auto-renewal-preview.server", () => ({
-  isUnlimitedAutoRenewalPreviewEnabled: renewalPreviewEnabled,
+mock.module("./cowork-unlimited-auto-renewal-release-gate", () => ({
+  CoworkUnlimitedAutoRenewalReleaseGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun:
+    CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
+      Effect.sync(() => renewalPreviewEnabled())
+    ),
 }));
 const customerId = DotyposCustomerIdSchema.make("123");
 const tableId = DotyposTableIdSchema.make("42");
@@ -357,9 +361,7 @@ for (const { boundary, daysAhead } of [
                 withActiveAccount: (_id, work) =>
                   Effect.provideService(work, HeldCustomerAccount, session),
               }),
-              Layer.mock(WorkspaceFeatureFlagService, {
-                isEnabled: () => Effect.succeed(true),
-              }),
+              passCheckoutTestServices(Effect.succeed(true)),
               Layer.succeed(
                 OrderPaymentHandlers,
                 OrderPaymentHandlers.make({ "pass-purchase": handler }, () =>
@@ -517,7 +519,9 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           purchase.quote
         );
         const fingerprint = getPassPurchasePriceFingerprint(quote);
-        const renewal = readUnlimitedAutoRenewalDisclosure(purchase);
+        const renewal = yield* readUnlimitedAutoRenewalDisclosure(
+          purchase
+        ).pipe(Effect.provide(PassPaymentTermsLive));
         expect(renewal).toMatchObject({
           nextRenewalOn: purchase.validUntil,
           amount: price,
@@ -548,9 +552,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           Layer.mock(CurrentCustomerAccount, {
             requireActive: Effect.succeed(session),
           }),
-          Layer.mock(WorkspaceFeatureFlagService, {
-            isEnabled: () => Effect.succeed(true),
-          }),
+          passCheckoutTestServices(Effect.succeed(true)),
           Layer.succeed(
             OrderPaymentHandlers,
             OrderPaymentHandlers.make({ "pass-purchase": handler }, () =>
@@ -623,7 +625,9 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             productKind: "unlimited",
             accepted: true,
             billing,
-            acceptedDocuments: getPaymentSubmitLegalDocuments(purchase.locale),
+            acceptedDocuments: getPaymentSubmitLegalDocuments(purchase.locale, {
+              unlimitedAutoRenewalEnabled: renewalPreviewEnabled(),
+            }),
             displayedPriceFingerprint,
             ...(renewalAuthorization && { renewalAuthorization }),
           }).pipe(
@@ -804,7 +808,9 @@ it.each([
           });
           const paid = (purchase: typeof source) =>
             Effect.gen(function* () {
-              const disclosure = readUnlimitedAutoRenewalDisclosure(purchase);
+              const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+                purchase
+              ).pipe(Effect.provide(PassPaymentTermsLive));
               if (!disclosure) throw new Error("Missing renewal disclosure");
               const attemptId = yield* recordAttempt(purchase.id, "paid", now);
               const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
@@ -913,6 +919,162 @@ it.each([
     }
   }
 );
+
+it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Unlimited pass covering their renewal date without affecting the buyer's renewal", async () => {
+  const now = Temporal.Instant.from("2028-05-01T08:00:00Z");
+  renewalPreviewEnabled.mockReturnValue(true);
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(now.epochMilliseconds);
+        const { db, transaction } = yield* WorkspaceDatabase;
+        const recipientPass = yield* recordPurchase(
+          now,
+          5,
+          "reserved-desk",
+          true
+        );
+        const buyerPass = yield* recordPurchase(now, 5, "open-space", true);
+
+        const activateAutoRenewPass = (purchase: typeof recipientPass) =>
+          Effect.gen(function* () {
+            const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+              purchase
+            ).pipe(Effect.provide(PassPaymentTermsLive));
+            if (!disclosure) throw new Error("Missing renewal disclosure");
+            yield* createUnlimitedPassHolds(purchase);
+            const attemptId = yield* recordAttempt(purchase.id, "paid", now);
+            const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
+              purchase.quote
+            );
+            yield* transaction(
+              recordUnlimitedAutoRenewalAuthorization(
+                attemptId,
+                purchase.holderVersion,
+                disclosure,
+                getPassPurchasePriceFingerprint(quote),
+                now
+              )
+            );
+            yield* db
+              .update(orders)
+              .set({
+                paymentState: "paid",
+                activePaymentAttemptId: attemptId,
+                paidAt: now,
+              })
+              .where(eq(orders.id, purchase.id));
+            yield* settlePassPurchase(purchase.id);
+            yield* confirmUnlimitedPassDays(purchase);
+            expect(
+              (yield* settlePassPurchase(purchase.id, attemptId))?.status
+            ).toBe("active");
+            return attemptId;
+          });
+
+        const recipientAttempt = yield* activateAutoRenewPass(recipientPass);
+        const buyerAttempt = yield* activateAutoRenewPass(buyerPass);
+
+        expect(
+          (yield* listUnlimitedAutoRenewals(recipientPass.holderAccountId)).get(
+            recipientPass.id
+          )?.status
+        ).toBe("pending");
+        expect(
+          (yield* listUnlimitedAutoRenewals(buyerPass.holderAccountId)).get(
+            buyerPass.id
+          )?.status
+        ).toBe("pending");
+
+        const giftStart = Temporal.PlainDate.from(recipientPass.validUntil);
+        const gift = yield* transaction(
+          recordUnlimitedPassOrder({
+            orderId: orderIdSchema.make(crypto.randomUUID()),
+            buyer: { accountId: buyerPass.buyerAccountId, customerId },
+            holder: { accountId: recipientPass.holderAccountId, customerId },
+            locale: "en-US",
+            createdAt: now,
+            selection: {
+              tier: "open-space",
+              startDate: date(giftStart),
+              coffee: false,
+            },
+            quote: {
+              product: { kind: "unlimited", tier: "open-space" },
+              discountableSubtotal: price,
+              discounts: [],
+              totalDiscount: currencyCZK(0),
+              discountedSubtotal: price,
+            },
+            days: Array.from({ length: unlimitedPassDays }, (_, offset) => ({
+              serviceDate: date(giftStart.add({ days: offset })),
+              tableId,
+            })),
+          })
+        );
+        yield* createUnlimitedPassHolds(gift);
+        const giftAttempt = yield* recordAttempt(gift.id, "paid", now);
+        yield* db
+          .update(orders)
+          .set({
+            paymentState: "paid",
+            activePaymentAttemptId: giftAttempt,
+            paidAt: now,
+          })
+          .where(eq(orders.id, gift.id));
+        yield* settlePassPurchase(gift.id);
+        yield* confirmUnlimitedPassDays(gift);
+        expect((yield* settlePassPurchase(gift.id, giftAttempt))?.status).toBe(
+          "active"
+        );
+
+        expect(
+          (yield* listUnlimitedAutoRenewals(recipientPass.holderAccountId)).get(
+            recipientPass.id
+          )?.status
+        ).toBe("cancelled");
+        const [recipientAuth] = yield* db
+          .select()
+          .from(unlimitedAutoRenewalAuthorizations)
+          .where(
+            eq(
+              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+              recipientAttempt
+            )
+          );
+        expect(recipientAuth).toMatchObject({
+          prepaidSuccessorOrderId: gift.id,
+          cancelledAt: null,
+        });
+
+        expect(
+          (yield* listUnlimitedAutoRenewals(buyerPass.holderAccountId)).get(
+            buyerPass.id
+          )?.status
+        ).toBe("pending");
+        const [buyerAuth] = yield* db
+          .select()
+          .from(unlimitedAutoRenewalAuthorizations)
+          .where(
+            eq(
+              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+              buyerAttempt
+            )
+          );
+        expect(buyerAuth).toMatchObject({
+          prepaidSuccessorOrderId: null,
+          cancelledAt: null,
+        });
+      }).pipe(
+        Effect.provide(
+          Layer.merge(servicesFor(provider.service), TestClock.layer())
+        )
+      )
+    );
+  } finally {
+    renewalPreviewEnabled.mockReturnValue(false);
+  }
+});
 
 it("recovers a verified capture after an interrupted read of replacement holds", async () => {
   const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
@@ -1817,7 +1979,7 @@ const assertReceiptReplay = async (
       Effect.provide(
         Layer.merge(
           servicesFor(provider.service),
-          Layer.mock(ReservationAdministrationService, {})
+          Layer.mock(PassReservationCanceller, {})
         )
       )
     )

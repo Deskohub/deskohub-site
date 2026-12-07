@@ -11,6 +11,7 @@ export class BackendUnavailable extends Schema.TaggedError<BackendUnavailable>()
       "protocol",
       "transport",
     ]),
+    causeName: Schema.optionalKey(Schema.Literal("SchemaError")),
     status: Schema.optionalKey(Schema.Int),
   }
 ) {}

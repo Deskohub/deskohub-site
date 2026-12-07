@@ -71,7 +71,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.3 Giá văn phòng riêng được tính cho mỗi ngày đã chọn, bằng giá văn phòng theo ngày cộng giá theo ngày cho mỗi chỗ đã xác nhận. Giá phòng họp tương ứng với sản phẩm một giờ, bốn giờ hoặc cả ngày đã chọn.",
       "5.4 Giảm giá chỉ được áp dụng khi được nêu trong phần tóm tắt đơn hàng. Nếu giá hoặc mức giảm giá áp dụng được thay đổi trước khi bắt đầu thanh toán, Bên Cung cấp sẽ hiển thị phần tóm tắt mới và yêu cầu Khách hàng xác nhận lại.",
       "5.5 Giá mặt bằng cho sự kiện được thỏa thuận riêng được xác định trong báo giá tùy theo tính chất của sự kiện.",
-      "5.6 Giá Bàn nhóm gồm phí cơ bản và phí sử dụng theo thời gian. Mức phí cơ bản và đơn giá theo giờ đều phụ thuộc vào kích cỡ bàn. Phí sử dụng được tính theo tỷ lệ cho từng khoảng 15 phút. Giá chưa bao gồm cà phê.",
+      "5.6 Giá Bàn nhóm tính một lần cho mỗi lượt đặt bàn, dựa trên số chỗ ngồi tại bàn. Không tính phí theo giờ. Giá chưa bao gồm cà phê.",
     ],
   },
   {
@@ -212,7 +212,7 @@ const termsAndConditionsSections: LegalSection[] = [
     body: [
       "15.1 Bên Cung cấp có thể sửa đổi Điều kiện Giao dịch Chung này đối với các hợp đồng được giao kết sau khi phiên bản mới có hiệu lực. Đối với Đặt chỗ đã được giao kết, áp dụng phiên bản mà Khách hàng đã chấp nhận khi đặt hàng, trừ khi thay đổi sau đó có lợi hơn cho Khách hàng hoặc Khách hàng chấp nhận rõ ràng thay đổi đó.",
       "15.2 Thỏa thuận riêng khác biệt được ưu tiên áp dụng so với Điều kiện Giao dịch Chung này. Việc một điều khoản vô hiệu hoặc không có hiệu lực không ảnh hưởng đến các điều khoản khác.",
-      "15.3 Điều kiện Giao dịch Chung này có hiệu lực từ ngày 1 tháng 12 năm 2026.",
+      "15.3 Điều kiện Giao dịch Chung này có hiệu lực từ ngày 2 tháng 12 năm 2026.",
     ],
   },
 ];
@@ -821,7 +821,7 @@ const legalDocuments = {
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "1 tháng 12, 2026",
+    updatedAt: "2 tháng 12, 2026",
     sections: termsAndConditionsSections,
   },
   "cookie-policy": {

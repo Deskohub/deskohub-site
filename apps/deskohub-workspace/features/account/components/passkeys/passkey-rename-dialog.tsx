@@ -12,6 +12,7 @@ import {
 } from "@/features/account/passkeys";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {
   Dialog,
   DialogContent,
@@ -26,7 +27,6 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 
@@ -156,11 +156,14 @@ function PasskeyRenameForm({
                     maxLength={PASSKEY_NAME_MAXIMUM_LENGTH}
                   />
                 </FormControl>
-                <FormMessage className="text-sm font-normal text-red-700" />
+                <DangerFormMessage />
               </FormItem>
             )}
           />
-          <div aria-live="polite" className="mt-3 min-h-5 text-sm text-red-700">
+          <div
+            aria-live="polite"
+            className="mt-3 min-h-5 text-sm text-account-danger"
+          >
             {failed && m.accountPasskeyRenameFailed({}, { locale })}
           </div>
           <DialogFooter className="mt-4">

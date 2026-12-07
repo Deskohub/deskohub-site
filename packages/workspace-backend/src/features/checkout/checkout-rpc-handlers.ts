@@ -12,6 +12,7 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
 import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
@@ -22,21 +23,27 @@ import {
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
-import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
+import {
+  authorizeMockPaymentRpc,
+  decideMockPaymentRpc,
+  processMockPaymentWebhookRpc,
+} from "./mock-payment-rpc";
+import { processNexiWebhookRpc } from "./nexi-webhook-rpc";
+import { paymentReturnDestinationRpc } from "./payment-return-destination-rpc";
 import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
 import { preparePaymentRetryRpc } from "./prepare-payment-retry-rpc";
 import { reopenPaymentPageRpc } from "./reopen-payment-page-rpc";
-
 import {
   continueReservationPaymentRpc,
   submitReservationRpc,
 } from "./reservation-payment-rpc";
+import { refreshReservationStatusRpc } from "./reservation-status-rpc";
 
 const payableCheckout = PayableCheckout.Default.pipe(
   Layer.provide(
     Layer.mergeAll(PaymentAttemptRepository.Default, ContainerDotypos)
   ),
-  Layer.provideMerge(checkoutPayStateKeys)
+  Layer.provideMerge(SealedStateKeys.Default)
 );
 
 const discountMutation = <A extends object, E, R>(
@@ -75,6 +82,12 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
     "Checkout.continueReservationPayment": continueReservationPaymentRpc,
     "Checkout.preparePaymentRetry": preparePaymentRetryRpc,
     "Checkout.reopenPaymentPage": reopenPaymentPageRpc,
+    "Checkout.refreshReservationStatus": refreshReservationStatusRpc,
+    "Checkout.authorizeMockPayment": authorizeMockPaymentRpc,
+    "Checkout.decideMockPayment": decideMockPaymentRpc,
+    "Checkout.processMockPaymentWebhook": processMockPaymentWebhookRpc,
+    "Checkout.processNexiWebhook": processNexiWebhookRpc,
+    "Checkout.paymentReturnDestination": paymentReturnDestinationRpc,
     "Checkout.preparePayState": Effect.fnUntraced(function* (input) {
       const { locale } = yield* Caller;
       const submission = yield* Schema.decodeUnknownEffect(
@@ -170,7 +183,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
         locale,
         reservationKind,
       }).pipe(
-        Effect.provide(checkoutPayStateKeys),
+        Effect.provide(SealedStateKeys.Default),
         Effect.mapError(() => new PayStateRejected())
       );
       return yield* Schema.encodeEffect(signedPayStateSchema)(state).pipe(

@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { accountSectionLabel } from "@/features/account/sections";
 import { m } from "@/features/i18n";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   UnsavedChangesProvider,
   useUnsavedChanges,
@@ -25,7 +26,9 @@ const routerPush = mock((_href: string) => undefined);
 const routerRefresh = mock(() => undefined);
 const routerReplace = mock((_href: string) => undefined);
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => pathname,
   useRouter: () => ({
     push: routerPush,
@@ -38,7 +41,7 @@ mock.module("next/navigation", () => ({
 }));
 
 mock.module("@/features/account/components/sign-out-button", () => ({
-  SignOutButton: () => <button type="button">Sign out</button>,
+  SignOutButton: () => <UnstyledButton>Sign out</UnstyledButton>,
 }));
 
 class TestResizeObserver implements ResizeObserver {
@@ -127,18 +130,17 @@ function ReferralBadgePublisher({
   const { changeSection, setReferralBadge } = useAccountLayout();
   return (
     <>
-      <button
+      <UnstyledButton
         onClick={() =>
           setReferralBadge({ text: "-15%", label: "15% referral discount" })
         }
-        type="button"
       >
         Publish badge
-      </button>
+      </UnstyledButton>
       {section && (
-        <button onClick={() => changeSection(section)} type="button">
+        <UnstyledButton onClick={() => changeSection(section)}>
           Open {section}
-        </button>
+        </UnstyledButton>
       )}
     </>
   );

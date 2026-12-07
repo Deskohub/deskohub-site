@@ -4,7 +4,7 @@ import type * as React from "react";
 import { cn } from "@/shared/utils";
 
 const navItemVariants = cva(
-  "inline-flex cursor-pointer items-center gap-3 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex cursor-pointer items-center gap-3 text-nav font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       layout: {
@@ -33,15 +33,15 @@ const navItemVariants = cva(
         tone: "neutral",
         active: false,
         class:
-          "text-[#344258] hover:bg-[#f3f5f8] hover:text-navy-blue [&_svg]:text-[#718096]",
+          "text-ink-secondary hover:bg-surface-hover hover:text-navy-blue [&_svg]:text-icon-muted",
       },
       { tone: "neutral", active: true, class: "bg-navy-blue" },
       {
         tone: "danger",
         active: false,
-        class: "text-[#d71945] hover:bg-[#fff1f4]",
+        class: "text-danger hover:bg-danger-surface",
       },
-      { tone: "danger", active: true, class: "bg-[#e71545]" },
+      { tone: "danger", active: true, class: "bg-danger-strong" },
       {
         tone: "inverse",
         active: false,

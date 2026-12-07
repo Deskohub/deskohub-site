@@ -14,6 +14,7 @@ import {
   DotyposReservationSchema,
   DotyposService,
 } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -26,7 +27,6 @@ import {
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type StoredWorkspaceReservationDetails,
   type WorkspaceReservationId,
@@ -49,6 +49,7 @@ import {
   customerAccountIdSchema,
 } from "../customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
+import { ReviewSandboxHistory } from "./customer-reservation-history.service";
 import { CustomerReservationHistoryWithAccessService } from "./customer-reservation-history-with-access.service";
 import { ReservationAuthorDirectory } from "./reservation-author-directory.service";
 
@@ -185,7 +186,11 @@ const makeHistory = (input: {
         }),
         access,
         ReviewAccounts.Default.pipe(Layer.provide(testDatabaseLayer())),
-        ReviewSandbox.Default.pipe(Layer.provide(testDatabaseLayer())),
+        ReviewSandboxHistory.FromSandbox.pipe(
+          Layer.provide(
+            ReviewSandbox.Default.pipe(Layer.provide(testDatabaseLayer()))
+          )
+        ),
         ReservationAuthorDirectory.Default.pipe(
           Layer.provide(testDatabaseLayer())
         ),

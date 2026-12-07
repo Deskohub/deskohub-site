@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Skeleton } from "@/shared/components/ui/skeleton";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { m } from "./i18n";
 import { AdministrationPage } from "./page-frame";
 import { AdministrationTableFrame } from "./table-frame";
@@ -49,7 +49,9 @@ export function AdministrationCountLoading({
 }) {
   return (
     <LoadingRegion label={label}>
-      <Skeleton className="h-5 w-9 rounded-full" />
+      <div className="h-5 w-9 overflow-hidden rounded-full">
+        <Skeleton className="size-full" />
+      </div>
     </LoadingRegion>
   );
 }
@@ -225,7 +227,7 @@ export function AdministrationDetailLoading({
       <div className="mb-7">
         <Skeleton className="h-3 w-24" />
         <Skeleton className="mt-3 h-8 w-72 max-w-full" />
-        <Skeleton className="mt-3 h-4 w-[32rem] max-w-full" />
+        <Skeleton className="mt-3 h-4 w-128 max-w-full" />
       </div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
@@ -289,7 +291,7 @@ export function AdministrationModalLoading() {
         className="w-full max-w-4xl rounded-xl border border-navy-blue/10 bg-white p-6 shadow-xl"
       >
         <Skeleton className="h-7 w-72 max-w-full" />
-        <Skeleton className="mt-3 h-4 w-[34rem] max-w-full" />
+        <Skeleton className="mt-3 h-4 w-136 max-w-full" />
         <div className="mt-7 grid gap-4 sm:grid-cols-2">
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />

@@ -27,7 +27,7 @@ describe("administration route error boundary", () => {
       const { m } = await import("@/features/administration/i18n");
       const { default: AdministrationErrorPage } = await import("./error");
       const { RouteLocaleProvider } = await import(
-        "@/features/i18n/route-locale"
+        "@/shared/i18n/route-locale"
       );
       const reset = mock(() => {});
       const retry = mock(() => {});

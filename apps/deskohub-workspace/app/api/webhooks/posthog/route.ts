@@ -1,5 +1,6 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { NextResponse } from "next/server";
+import { receiveEmailWebhookOnBackend } from "@/shared/backend/email/email-webhook-transport.server";
 import { PostHogEmailDeliveryPolling } from "@/shared/backend/email/posthog-email-delivery-polling";
 import {
   defineWebhookRoute,
@@ -101,15 +102,18 @@ export const POST = defineWebhookRoute(
     operation: "postHogEmailWebhook",
     failureMessage: "PostHog webhook processing failed",
   },
-  (request) =>
-    receiveDeliveryStatusSignal(request).pipe(
+  Effect.fnUntraced(function* (request: Request) {
+    const remote = yield* receiveEmailWebhookOnBackend(request, "posthog");
+    if (Option.isSome(remote)) return remote.value;
+    return yield* receiveDeliveryStatusSignal(request).pipe(
       Effect.provide(
         Layer.mergeAll(
           PostHogEmailWebhookConfig.Default,
           PostHogEmailDeliveryPolling.Live
         )
       )
-    )
+    );
+  })
 );
 
 /**

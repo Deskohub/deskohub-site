@@ -64,6 +64,7 @@ export const PreparePayStateRequest = Schema.Struct({
 export const PreparePaymentRetryRequest = Schema.Struct({
   orderId: Schema.NonEmptyString,
   mockPayments: Schema.optionalKey(Schema.Literal(true)),
+  connectionFallback: Schema.optionalKey(Schema.Literal(true)),
   release: PreparePayStateRequest.fields.release,
 });
 
@@ -236,6 +237,109 @@ const PaymentPageReopening = Schema.Union([
   }),
 ]);
 
+export const RefreshReservationStatusRequest = Schema.Struct({
+  orderId: Schema.NonEmptyString,
+  returnOutcome: Schema.Literals(["success", "cancelled", "unknown"]),
+  includeSupportContact: Schema.optionalKey(Schema.Boolean),
+  provider: paymentProvider,
+  release: Schema.Struct({ seatingMap: Schema.Boolean }),
+});
+
+/** A hosted payment's return, to find the app screen its checkout came from. */
+export const PaymentReturnDestinationRequest = Schema.Struct({
+  orderId: Schema.NonEmptyString,
+  passReturnTarget: Schema.optionalKey(
+    Schema.Literals(["native-app", "web-app"])
+  ),
+});
+
+/** The order's status could not be read, even without refreshing it. */
+export class CheckoutStatusUnavailable extends Schema.TaggedError<CheckoutStatusUnavailable>()(
+  "CheckoutStatusUnavailable",
+  {}
+) {}
+
+/** Why the backend declined to process a Nexi notification. */
+export const nexiWebhookFailures = [
+  "inactive_provider",
+  "parse_failed",
+  "unknown_order",
+  "unsupported_order_kind",
+  "missing_security_token",
+  "invalid_currency",
+  "verification_failed",
+  "verification_mismatch",
+  "late_payment",
+  "late_payment_recovery_failed",
+  "refund_reconciliation_failed",
+  "transition_failed",
+  "fulfillment_failed",
+] as const;
+
+export const NexiWebhookRequest = Schema.Struct({
+  /** The notification body exactly as Nexi sent it. */
+  notification: Schema.Json,
+});
+
+/** A webhook also records payments that ended abandoned. */
+export const WebhookPaymentAnalytics = Schema.Union([
+  PaymentAnalytics,
+  Schema.Struct({
+    kind: Schema.Literal("abandoned"),
+    attempt: paymentAnalyticsAttempt,
+    timestamp: Schema.NonEmptyString,
+  }),
+]);
+
+const NexiWebhookResult = Schema.Struct({
+  status: Schema.Literals(["accepted", "duplicate"]),
+  orderId: Schema.optionalKey(Schema.String),
+  eventId: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * The backend refused a Nexi notification. Queue messages and analytics
+ * recorded before the refusal still reach the caller, which publishes them.
+ * `unsupported_order_kind` means the backend wrote nothing, and the caller
+ * processes the notification itself.
+ */
+export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()(
+  "NexiWebhookRefused",
+  {
+    failure: Schema.Literals(nexiWebhookFailures),
+    eventId: Schema.optionalKey(Schema.String),
+    orderId: Schema.optionalKey(Schema.String),
+    analytics: Schema.Array(WebhookPaymentAnalytics),
+    publications: Schema.Array(CheckoutQueuePublication),
+  }
+) {}
+
+export const MockPaymentCapability = Schema.Struct({
+  paymentId: Schema.String,
+  token: Schema.String,
+});
+
+export const MockPaymentDecision = Schema.Struct({
+  ...MockPaymentCapability.fields,
+  decision: Schema.Literals(["approved", "declined"]),
+});
+
+export class MockPaymentUnavailable extends Schema.TaggedError<MockPaymentUnavailable>()(
+  "MockPaymentUnavailable",
+  {}
+) {}
+
+export class MockPaymentWebhookRefused extends Schema.TaggedError<MockPaymentWebhookRefused>()(
+  "MockPaymentWebhookRefused",
+  {
+    failure: Schema.Literals(nexiWebhookFailures),
+    eventId: Schema.optionalKey(Schema.String),
+    orderId: Schema.optionalKey(Schema.String),
+    analytics: Schema.Array(WebhookPaymentAnalytics),
+    publications: Schema.Array(CheckoutQueuePublication),
+  }
+) {}
+
 export class CheckoutRpcs extends RpcGroup.make(
   Rpc.make("Checkout.submitReservation", {
     payload: SubmitReservationRequest,
@@ -275,6 +379,38 @@ export class CheckoutRpcs extends RpcGroup.make(
     ),
     error: PayStateRejected,
   }),
+  Rpc.make("Checkout.authorizeMockPayment", {
+    payload: MockPaymentCapability,
+    success: Schema.Boolean,
+    error: MockPaymentUnavailable,
+  }),
+  Rpc.make("Checkout.decideMockPayment", {
+    payload: MockPaymentDecision,
+    success: Schema.Struct({ returnUrl: Schema.optionalKey(Schema.String) }),
+    error: MockPaymentUnavailable,
+  }),
+  Rpc.make("Checkout.processMockPaymentWebhook", {
+    payload: NexiWebhookRequest,
+    success: Mutation(
+      Schema.Struct({
+        result: NexiWebhookResult,
+        analytics: Schema.Array(WebhookPaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: MockPaymentWebhookRefused,
+  }),
+  Rpc.make("Checkout.processNexiWebhook", {
+    payload: NexiWebhookRequest,
+    success: Mutation(
+      Schema.Struct({
+        result: NexiWebhookResult,
+        analytics: Schema.Array(WebhookPaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: NexiWebhookRefused,
+  }),
   Rpc.make("Checkout.reopenPaymentPage", {
     payload: Schema.Struct({
       orderId: Schema.NonEmptyString,
@@ -307,5 +443,25 @@ export class CheckoutRpcs extends RpcGroup.make(
     payload: ClearCheckoutDiscountCodeRequest,
     success: Mutation(Schema.JsonObject),
     error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.paymentReturnDestination", {
+    payload: PaymentReturnDestinationRequest,
+    success: Schema.Struct({
+      destination: Schema.optionalKey(Schema.NonEmptyString),
+    }),
+    error: CheckoutStatusUnavailable,
+  }),
+  Rpc.make("Checkout.refreshReservationStatus", {
+    payload: RefreshReservationStatusRequest,
+    success: Mutation(
+      Schema.Struct({
+        authorized: Schema.Boolean,
+        /** The domain `CheckoutStatusSnapshot` in its JSON encoding. */
+        status: Schema.JsonObject,
+        analytics: Schema.Array(PaymentAnalytics),
+        publications: Schema.Array(CheckoutQueuePublication),
+      })
+    ),
+    error: CheckoutStatusUnavailable,
   })
 ).middleware(CallerContext) {}

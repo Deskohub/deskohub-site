@@ -1,3 +1,4 @@
+import { NodeHttpClient } from "@effect/platform-node";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
   HttpClient,
@@ -85,14 +86,16 @@ interface INexiGeneratedClient {
 /** A failure the generated Nexi client raises for any operation. */
 type NexiClientFailure = HttpClientError.HttpClientError | Schema.SchemaError;
 
-const makeNexiGeneratedClient = Effect.gen(function* () {
+const makeNexiGeneratedClient = Effect.fnUntraced(function* (
+  hostedPaymentClient?: HttpClient.HttpClient
+) {
   const config = yield* NexiRuntimeConfig;
   const httpClient = yield* HttpClient.HttpClient;
 
-  const clientFor = (correlationId: NexiCorrelationId) =>
+  const clientFor = (correlationId: NexiCorrelationId, client = httpClient) =>
     makeNexiClient({
       config,
-      httpClient,
+      httpClient: client,
       headers: { "Correlation-Id": correlationId },
     });
 
@@ -105,18 +108,24 @@ const makeNexiGeneratedClient = Effect.gen(function* () {
 
   const runNexiRequest = <A>(
     effect: Effect.Effect<A, NexiClientFailure>,
-    operation: string
+    operation: string,
+    singleDispatch = false
   ) =>
     effect.pipe(
-      Effect.mapError((error) => mapNexiClientError(error, operation)),
+      Effect.mapError((error) =>
+        mapNexiClientError(error, operation, singleDispatch)
+      ),
       boundAttempt
     );
 
   return {
     createHostedPaymentPage: ({ correlationId, payload }) =>
       runNexiRequest(
-        clientFor(correlationId).createHostedPaymentPage({ payload }),
-        "Create hosted payment page"
+        clientFor(correlationId, hostedPaymentClient).createHostedPaymentPage({
+          payload,
+        }),
+        "Create hosted payment page",
+        hostedPaymentClient !== undefined
       ),
     getOrder: ({ correlationId, orderId }) =>
       runNexiRequest(
@@ -145,16 +154,50 @@ export class NexiGeneratedClient extends Context.Service<
   NexiGeneratedClient,
   INexiGeneratedClient
 >()("NexiGeneratedClient") {
-  static Default = Layer.effect(this, makeNexiGeneratedClient);
+  static Default = Layer.effect(this, makeNexiGeneratedClient());
+
+  // Fetch can transparently replay a POST after a 421 response. Use a single
+  // node:http dispatch for HPP so a connection error describes the first send.
+  static SingleDispatchHostedPayment = Layer.effect(
+    this,
+    Effect.flatMap(NodeHttpClient.makeNodeHttp, makeNexiGeneratedClient)
+  ).pipe(Layer.provide(NodeHttpClient.layerAgent));
 }
 
 export const mapNexiClientError = (
   error: NexiClientFailure,
-  operation: string
+  operation: string,
+  singleDispatch = false
 ): ExternalAPIError | NetworkError =>
   error._tag === "SchemaError"
     ? toInvalidResponseError(operation)
-    : mapHttpClientError(error, operation);
+    : mapHttpClientError(error, operation, singleDispatch);
+
+const connectionFailure = Schema.Union([
+  Schema.Struct({
+    syscall: Schema.Literal("connect"),
+    code: Schema.Literals([
+      "ECONNREFUSED",
+      "ETIMEDOUT",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+    ]),
+  }),
+  Schema.Struct({
+    syscall: Schema.Literal("getaddrinfo"),
+    code: Schema.Literals(["ENOTFOUND", "EAI_AGAIN"]),
+  }),
+  Schema.Struct({ code: Schema.Literal("UND_ERR_CONNECT_TIMEOUT") }),
+]);
+
+const isConnectionEstablishmentFailure = Schema.is(
+  Schema.Union([
+    connectionFailure,
+    Schema.Struct({
+      errors: Schema.Array(connectionFailure).check(Schema.isMinLength(1)),
+    }),
+  ])
+);
 
 const toInvalidResponseError = (operation: string) =>
   new ExternalAPIError({
@@ -164,14 +207,15 @@ const toInvalidResponseError = (operation: string) =>
   });
 
 /**
- * A transport or URL failure never reached Nexi; any other HTTP client
- * failure carries the provider's error body in its description. The
- * provider's status, message (else its first error's description), and
+ * Transport errors can occur before or after sending a request. HTTP
+ * response errors carry the provider's error body in their description. The
+ * HTTP status, provider message (else its first error's description), and
  * errors (else its error code, else the reason's cause) take precedence.
  */
 const mapHttpClientError = (
   error: HttpClientError.HttpClientError,
-  operation: string
+  operation: string,
+  singleDispatch: boolean
 ) => {
   const reason = error.reason;
   if (
@@ -181,6 +225,11 @@ const mapHttpClientError = (
     return new NetworkError({
       message: "Failed to connect to Nexi",
       url: error.request.url,
+      ...(singleDispatch &&
+        Predicate.isTagged(reason, "TransportError") &&
+        isConnectionEstablishmentFailure(reason.cause) && {
+          requestNotSent: true as const,
+        }),
       cause: error,
     });
   }
@@ -191,7 +240,7 @@ const mapHttpClientError = (
   return new ExternalAPIError({
     service: "Nexi",
     operation,
-    statusCode: providerError?.status ?? error.response?.status,
+    statusCode: error.response?.status ?? providerError?.status,
     message: providerError?.message ?? providerError?.errors?.[0]?.description,
     cause: providerError?.errors ?? providerError?.error ?? reason.cause,
   });

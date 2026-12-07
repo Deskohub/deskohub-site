@@ -1,14 +1,21 @@
 import { type Locale, m } from "@/features/i18n";
-import { offersUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal";
+import { isCoworkUnlimitedAutoRenewalEnabled } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
 import {
   unlimitedPassDays,
   unlimitedPassOffers,
 } from "@/features/passes/pass-offer";
 import { getPassTierName } from "@/features/passes/pass-offer.i18n";
+import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
 import { getUnlimitedPassPriceCopy } from "../unlimited-pass-price-copy";
 import { UnlimitedPassPurchaseButton } from "./unlimited-pass-purchase-button";
 
-export function UnlimitedPassPrices({ locale }: { readonly locale: Locale }) {
+export async function UnlimitedPassPrices({
+  locale,
+}: {
+  readonly locale: Locale;
+}) {
+  const unlimitedAutoRenewalEnabled =
+    await isCoworkUnlimitedAutoRenewalEnabled();
   return (
     <section
       aria-labelledby="pricing-unlimited-title"
@@ -21,7 +28,7 @@ export function UnlimitedPassPrices({ locale }: { readonly locale: Locale }) {
       <p className="mt-3 text-base leading-7 text-white/76">
         {m.unlimitedPassDiscoveryIntro({}, { locale })}
       </p>
-      {offersUnlimitedAutoRenewal(locale) && (
+      {offersUnlimitedAutoRenewal(locale, unlimitedAutoRenewalEnabled) && (
         <p className="mt-3 text-base leading-7 text-white/76">
           {m.unlimitedPassDiscoveryAutoRenewal(
             { days: unlimitedPassDays },

@@ -2,29 +2,29 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getReservationStatusTool } from "@deskohub/workspace-backend/features/agent-tools/get-reservation-status.tool";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
 import {
   type CustomerAgentGrant,
-  type CustomerAgentScope,
   customerAgentClientIdSchema,
-} from "@/features/account";
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   CheckoutStatusService,
   type CheckoutStatusViewModel,
 } from "@/features/checkout/backend/checkout/checkout-status.service";
 import { checkoutStatusKinds } from "@/features/checkout/checkout-status-kind";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { NoReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.test-utils";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { inMemoryCustomerAgentCallServices } from "./agent-tools.test-utils";
-import { getReservationStatusTool } from "./get-reservation-status.tool";
 
 const accountId = customerAccountIdSchema.make("account-1");
 const linkedCustomerId = dotyposCustomerIdSchema.make("60111");

@@ -23,8 +23,8 @@ import { createElement } from "react";
 import type { InvoiceAdministrationCustomer } from "@/features/accounting/admin/invoice-administration.service";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   submittedActionInput,
@@ -49,7 +49,9 @@ const invoiceActions = {
   searchAdministrationInvoiceCustomers: async () => ({}),
 };
 mock.module("./actions", () => invoiceActions);
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useParams: () => ({ locale: "en-US" }),
   useRouter: () => ({ push: workspaceRouterPush }),
   // The administration's export control runs browser Effects, whose runner

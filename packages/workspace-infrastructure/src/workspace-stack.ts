@@ -9,6 +9,7 @@ import * as Run from "@alchemy.run/gcp/Run";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import { AdoptPolicy } from "alchemy";
 import * as Output from "alchemy/Output";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -43,7 +44,11 @@ import {
   secretAccessorGrants,
   serviceInvokerGrants,
 } from "./resources/platform-declarations";
-import { queueProps } from "./resources/queue-declarations";
+import {
+  queueProducers,
+  queueProps,
+  queuePublishers,
+} from "./resources/queue-declarations";
 import {
   sandboxProofScheduleJobs,
   scheduleJobProps,
@@ -52,6 +57,7 @@ import {
   apiServiceProps,
   workerServiceProps,
 } from "./resources/service-declarations";
+import { workloadRuntimeServiceAccount } from "./resources/workload-names";
 
 const pascal = (id: string) =>
   id
@@ -95,29 +101,26 @@ export const declareWorkspaceFoundation = Effect.fn(
       queueProps(config, contract)
     )
   );
-  if (config.cacheInvalidationFrontendOrigin) {
-    const queue =
-      queues[
-        workspaceQueueContracts.findIndex(
-          ({ topic }) => topic === "workspace-cache-invalidation"
-        )
-      ];
-    if (queue === undefined) {
-      return yield* Effect.die("Cache invalidation queue declaration missing");
-    }
-    for (const [workload, account] of [
-      ["Api", config.serviceAccounts.apiRuntime],
-      ["TasksWorker", config.serviceAccounts.tasksWorkerRuntime],
-      ["SchedulerWorker", config.serviceAccounts.schedulerWorkerRuntime],
-    ]) {
-      yield* IAM.Member(`CacheInvalidationEnqueuer${workload}`, {
-        kind: "cloudtasks.queue",
-        name: queue.name,
-        role: "roles/cloudtasks.enqueuer",
-        member: `serviceAccount:${account}`,
-      });
-    }
-  }
+  yield* Effect.forEach(
+    Arr.zip(workspaceQueueContracts, queues),
+    ([contract, queue]) =>
+      Effect.forEach(queueProducers(config, contract), (workload) =>
+        IAM.Member(`${pascal(contract.queueId)}Enqueuer${pascal(workload)}`, {
+          kind: "cloudtasks.queue",
+          name: queue.name,
+          role: "roles/cloudtasks.enqueuer",
+          member: `serviceAccount:${workloadRuntimeServiceAccount(config, workload)}`,
+        })
+      )
+  );
+  yield* Effect.forEach(queuePublishers(config), (workload) =>
+    IAM.Member(`TasksInvokerActAs${pascal(workload)}`, {
+      kind: "iam.serviceAccount",
+      name: `projects/${config.projectId}/serviceAccounts/${config.serviceAccounts.tasksInvoker}`,
+      role: "roles/iam.serviceAccountUser",
+      member: `serviceAccount:${workloadRuntimeServiceAccount(config, workload)}`,
+    })
+  );
   const jobs = config.schedulesEnabled
     ? yield* Effect.forEach(workspaceScheduleContracts, (contract) =>
         CloudScheduler.Job(
@@ -268,6 +271,7 @@ export interface StackRun {
   readonly writer: Option.Option<Redacted.Redacted<string>>;
   /** Set only by a fenced release apply; null for a plain run. */
   readonly generation: number | null;
+  readonly restoreAbsence?: boolean;
 }
 
 /**
@@ -300,6 +304,15 @@ export const declareRecordedWorkspaceServices = Effect.fn(
   }
   // A teardown removes every service, even one a pre-rename record names.
   if (held.lock.operation === "destroy") {
+    return undefined;
+  }
+  if (
+    run.restoreAbsence &&
+    held.lock.operation === "restore" &&
+    run.generation !== null &&
+    record.previous === null &&
+    (record.active === null || record.pendingApply === null)
+  ) {
     return undefined;
   }
   // Declaring nothing from a lost record would delete the live services.

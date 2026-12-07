@@ -1,28 +1,17 @@
 import { collectCacheInvalidationExit } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import {
-  CacheInvalidationRequest,
-  type WorkspaceCacheTag,
-  workspaceCacheTag,
-  workspaceCacheTags,
-} from "@deskohub/workspace-rpc/cache-tags";
-import { Data, Effect, Exit, Option, Schema } from "effect";
+  CacheInvalidationEnqueueRejected,
+  enqueueCacheInvalidation,
+} from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
+import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
+import { Effect, Exit } from "effect";
 import { env } from "@/env";
-import { QueuePublisher } from "./queue-publisher";
 
 export { ConfiguredCloudTasksPublisher as CloudTasksInvalidationPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
-
-export const reservationInvalidationTags = [
-  workspaceCacheTag(workspaceCacheTags.reservations),
-  workspaceCacheTag(workspaceCacheTags.reservationRecords),
-] as const;
-
-export const cacheInvalidationTopic = "workspace-cache-invalidation";
-
-class CacheInvalidationEnqueueRejected extends Data.TaggedError(
-  "CacheInvalidationEnqueueRejected"
-)<{ readonly reason: "invalid-batch" | "cloud-tasks-required" }> {}
-
-const decodeRequest = Schema.decodeUnknownOption(CacheInvalidationRequest);
+export {
+  cacheInvalidationTopic,
+  reservationInvalidationTags,
+} from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
 
 const enqueueFrontendInvalidation = Effect.fn(
   "cache.enqueueFrontendInvalidation"
@@ -35,19 +24,7 @@ const enqueueFrontendInvalidation = Effect.fn(
       reason: "cloud-tasks-required",
     });
   }
-  const body = decodeRequest({ tags: [...new Set(tags)] });
-  if (Option.isNone(body)) {
-    return yield* new CacheInvalidationEnqueueRejected({
-      reason: "invalid-batch",
-    });
-  }
-
-  const publisher = yield* QueuePublisher;
-  yield* publisher.publish({
-    topic: cacheInvalidationTopic,
-    message: body.value,
-    options: { idempotencyKey: generation },
-  });
+  yield* enqueueCacheInvalidation({ tags }, generation);
 });
 
 /** Finish a background mutation by publishing its deduplicated invalidations. */

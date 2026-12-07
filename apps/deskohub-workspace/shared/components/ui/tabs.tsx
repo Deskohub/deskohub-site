@@ -3,8 +3,11 @@
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
+import type { ButtonLoadingProps } from "./button-loading";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const Tabs = TabsPrimitive.Root;
+const TabButton = withButtonLoading(TabsPrimitive.Trigger);
 
 function TabsList({
   className,
@@ -24,11 +27,11 @@ function TabsList({
 function TabsTrigger({
   className,
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+}: React.ComponentProps<typeof TabsPrimitive.Trigger> & ButtonLoadingProps) {
   return (
-    <TabsPrimitive.Trigger
+    <TabButton
       className={cn(
-        "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded px-3 font-medium text-navy-blue/70 text-sm transition hover:text-navy-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-white data-[state=active]:text-navy-blue data-[state=active]:shadow-sm",
+        "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded px-3 font-medium text-navy-blue/70 text-sm transition hover:text-navy-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange disabled:pointer-events-none button-disabled:opacity-50 data-[state=active]:bg-white data-[state=active]:text-navy-blue data-[state=active]:shadow-sm",
         className
       )}
       {...props}

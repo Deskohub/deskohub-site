@@ -15,14 +15,18 @@ import type {
   AdministrationCustomerListInput,
   AdministrationCustomerSummary,
 } from "@/features/administration/administration.service";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 
 mock.module("server-only", () => ({}));
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: () => Promise.resolve(),
+}));
 let routeLocale: "cs-CZ" | "en-US" = "en-US";
 
 mock.module("next/root-params", () => ({

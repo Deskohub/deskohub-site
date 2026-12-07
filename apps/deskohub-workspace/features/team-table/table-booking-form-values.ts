@@ -1,21 +1,25 @@
-import { tableSeatsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
-import { Match, Result, Schema } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
-import type { CanonicalPromotionCode } from "@/features/discounts";
-import { defaultPhoneRegion, type Locale, m } from "@/features/i18n";
-import {
-  officePeopleSchema,
-  validateOfficePeople,
-} from "@/features/office/office-people";
 import {
   defaultReservationBillingSelection,
   reservationBillingSelectionInputSchema,
-} from "@/features/reservation/reservation-billing";
-import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getTableAdvertisedPriceReservation,
   normalizedTableReservationOrderSchema,
-} from "@/features/reservation/table-reservation";
+} from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import {
+  tableMinimumSeats,
+  tableSeatsSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+import { Match, Result, Schema } from "effect";
+import type { CanonicalPromotionCode } from "@/features/discounts";
+import { defaultPhoneRegion, type Locale, m } from "@/features/i18n";
+import {
+  getOfficePeopleSeats,
+  officePeopleSchema,
+  validateOfficePeople,
+} from "@/features/office/office-people";
+import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import {
   getTableReservationInterval,
   isTableReservationBookable,
@@ -62,15 +66,22 @@ export const tableBookingFormSchema = (locale: Locale) =>
       );
     }),
     Schema.makeFilter(({ email, people, seats }) => {
+      const peopleCount = getOfficePeopleSeats(people);
+      if (peopleCount < tableMinimumSeats) {
+        return {
+          path: ["people"],
+          issue: m.reservationTableMinPeople({}, { locale }),
+        };
+      }
       const result = validateOfficePeople(people, {
         contactEmail: email,
-        seatCapacity: seats,
+        seatCapacity: Math.max(seats, peopleCount),
       });
       if (Result.isSuccess(result)) return true;
       const message = Match.valueTags(result.failure, {
         OverCapacity: () =>
           m.reservationTablePeopleOverCapacity({}, { locale }),
-        NoPeople: () => m.officePeopleNoPeople({}, { locale }),
+        NoPeople: () => m.reservationTableMinPeople({}, { locale }),
         InviteeRejected: ({ reason }) =>
           ({
             invalid: m.officePeopleInvalidEmail,

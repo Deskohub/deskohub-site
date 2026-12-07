@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
 import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Button } from "@/shared/components/ui/button";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
@@ -47,7 +48,7 @@ const renderInForm = (props: Partial<TimeInputProps> = {}) => {
       }}
     >
       <TimeInput label={timeLabel} locale="en-US" name="time" {...props} />
-      <button type="button">Elsewhere</button>
+      <Button type="button">Elsewhere</Button>
     </form>
   );
   const form = elementOf(view.container.querySelector("form"), HTMLFormElement);
@@ -278,12 +279,12 @@ describe("TimeInput", () => {
             onChange={setValue}
             value={value}
           />
-          <button onClick={() => setValue("15:00")} type="button">
+          <Button onClick={() => setValue("15:00")} type="button">
             Pick
-          </button>
-          <button onClick={() => setValue("")} type="button">
+          </Button>
+          <Button onClick={() => setValue("")} type="button">
             Clear
-          </button>
+          </Button>
         </form>
       );
     }

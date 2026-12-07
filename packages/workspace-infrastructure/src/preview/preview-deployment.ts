@@ -1,8 +1,10 @@
 import { taggedCloudRunOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Schema from "effect/Schema";
 import {
+  legacyPreviewSeedRevision,
   type PreviewRole,
   type PreviewTarget,
+  previewApiSecrets,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -75,13 +77,36 @@ export const resolvePreviewServiceOrigin = (
     : undefined;
 };
 
+const hasSeedTemplate = (
+  role: PreviewRole,
+  service: PreviewServiceReadback
+) => {
+  const name = revisionName(service.template?.revision);
+  return (
+    name === previewSeedRevision(role) ||
+    name === legacyPreviewSeedRevision(role)
+  );
+};
+
+export const legacySeedRolesFrom = (services: PreviewSnapshot) =>
+  Array.from(services).flatMap(([role, service]) =>
+    service.trafficStatuses?.some(
+      ({ revision, percent, tag }) =>
+        percent === 100 &&
+        !tag &&
+        revisionName(revision) === legacyPreviewSeedRevision(role)
+    )
+      ? [role]
+      : []
+  );
+
 export const canResumePreviewSeed = (services: PreviewSnapshot) =>
   Array.from(services).every(
     ([role, service]) =>
       !service.reconciling &&
       !service.invokerIamDisabled &&
       !service.labels?.[previewPilotLabel] &&
-      revisionName(service.template?.revision) === previewSeedRevision(role)
+      hasSeedTemplate(role, service)
   );
 
 const environmentOf = (service: PreviewServiceReadback) =>
@@ -101,10 +126,7 @@ export const requireOwnedServices = (
         "Preview service is changing or its invoker check is disabled"
       );
     }
-    if (
-      !owner &&
-      revisionName(service.template?.revision) === previewSeedRevision(role)
-    ) {
+    if (!owner && hasSeedTemplate(role, service)) {
       continue;
     }
     if (
@@ -124,9 +146,8 @@ const matchesPreviewAuth = (
   service: PreviewServiceReadback,
   target: Candidate
 ) => {
-  const email = service.template?.containers[0]?.env?.find(
-    (item) => item.name === "EMAIL_API_KEY"
-  );
+  const environment = service.template?.containers[0]?.env;
+  const email = environment?.find((item) => item.name === "EMAIL_API_KEY");
   const reference = email?.valueSource?.secretKeyRef;
   return (
     environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
@@ -134,7 +155,16 @@ const matchesPreviewAuth = (
     (target.emailApiKeyVersion
       ? reference?.secret === previewEmailSecret &&
         reference.version === target.emailApiKeyVersion
-      : email === undefined)
+      : email === undefined) &&
+    environmentOf(service).get("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID") ===
+      target.accountingSnapshotKey?.keyId &&
+    previewApiSecrets(target).every(([name, secret, version]) => {
+      const entry = environment?.find((item) => item.name === name);
+      const binding = entry?.valueSource?.secretKeyRef;
+      return version
+        ? binding?.secret === secret && binding.version === version
+        : entry === undefined;
+    })
   );
 };
 
@@ -212,7 +242,8 @@ export const verifyPreviewRouting = (
     container?.image !== target.image ||
     traffic.length !== 2 ||
     defaultTraffic?.percent !== 100 ||
-    revisionName(defaultTraffic.revision) !== previewSeedRevision(role) ||
+    revisionName(defaultTraffic.revision) !==
+      previewSeedRevision(role, target) ||
     taggedTraffic?.percent ||
     revisionName(taggedTraffic?.revision) !== revision ||
     !deterministicTagOrigin ||

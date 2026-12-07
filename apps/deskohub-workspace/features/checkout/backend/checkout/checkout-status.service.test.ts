@@ -5,13 +5,13 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { InviteeEmail } from "@/features/office/office-people";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
@@ -145,7 +145,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "0198c1a2-cc76-7c23-83b3-0a10457ef2cb";
@@ -177,7 +177,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -213,7 +213,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "review-sample-order";
@@ -241,7 +241,7 @@ describe("CheckoutStatusService", () => {
       ];
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -282,7 +282,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "0198c1a2-cc76-7c23-83b3-0a10457ef2cb";
@@ -318,7 +318,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -356,7 +356,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -448,7 +448,7 @@ describe("CheckoutStatusService", () => {
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -469,6 +469,7 @@ describe("CheckoutStatusService", () => {
       );
 
     const status = await loadStatus(true);
+    expect(status).not.toHaveProperty("supportContactPrefill");
 
     expect(status).toMatchObject({
       kind: "cowork",
@@ -533,7 +534,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -687,7 +688,7 @@ describe("CheckoutStatusService", () => {
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -745,7 +746,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -808,7 +809,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -899,7 +900,7 @@ describe("CheckoutStatusService", () => {
         "../payment/provider-payment-finalization.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { PaymentAttemptRepository } = await import(
         "../repositories/payment-attempt.repository"
@@ -956,7 +957,7 @@ describe("CheckoutStatusService", () => {
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1050,7 +1051,7 @@ describe("CheckoutStatusService", () => {
         "../payment/provider-payment-finalization.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { PaymentAttemptRepository } = await import(
         "../repositories/payment-attempt.repository"
@@ -1091,7 +1092,7 @@ describe("CheckoutStatusService", () => {
           : service.getStatus(lookup);
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow(sharedWindowExpiresAt)),
             Layer.provide(invitees),
             Layer.provide(provider.layer),
@@ -1238,8 +1239,8 @@ describe("CheckoutStatusService", () => {
           includeSupportContact: false,
           refreshedAs: "terminal",
         });
+        expect(apiStatus).not.toHaveProperty("supportContactPrefill");
         expect(apiStatus).toMatchObject({
-          supportContactPrefill: undefined,
           people: { resendable, invitees: [{ email }] },
         });
         expect(dotypos.getCustomer).not.toHaveBeenCalled();
@@ -1327,8 +1328,8 @@ describe("CheckoutStatusService", () => {
 
       expect(status).toMatchObject({
         status: "paid_awaiting_delivery",
-        supportContactPrefill: undefined,
       });
+      expect(status).not.toHaveProperty("supportContactPrefill");
       expect(dotypos.getCustomer).not.toHaveBeenCalled();
     });
 
@@ -1569,7 +1570,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1618,7 +1619,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1658,7 +1659,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1691,7 +1692,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1732,7 +1733,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1747,7 +1748,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1883,7 +1884,7 @@ describe("CheckoutStatusService retry selection", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1907,7 +1908,7 @@ describe("CheckoutStatusService retry selection", () => {
           }).pipe(Effect.provide(TestClock.layer()))
     ).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),

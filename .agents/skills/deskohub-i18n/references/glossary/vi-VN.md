@@ -233,7 +233,7 @@ Defined terms are capitalised on the first letter of each word that the defined 
 
 ## Watch keys
 
-Customer catalog (`apps/deskohub-workspace/features/i18n/messages/cs-CZ.json`) unless an area is named.
+Customer catalog (`packages/i18n/messages/workspace/cs-CZ.json`) unless an area is named.
 
 | Key | Vietnamese risk | Rule |
 |---|---|---|

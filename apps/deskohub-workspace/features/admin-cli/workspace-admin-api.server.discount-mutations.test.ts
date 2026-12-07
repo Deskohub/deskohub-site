@@ -22,6 +22,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiTest } from "effect/http-api";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 
 // Every calendar discount cache invalidation and `after` callback.
 const refreshes: string[] = [];
@@ -29,7 +30,9 @@ const refreshes: string[] = [];
 const revalidatedPaths: string[] = [];
 let refusesRevalidation = false;
 const nextServer = await import("next/server");
+const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({
+  ...nextCache,
   cacheLife: () => undefined,
   cacheTag: () => undefined,
   revalidatePath: (path: string) => {
@@ -54,7 +57,7 @@ const { UnusedAdministrationCustomerDirectory } = await import(
   "@/features/administration/customer-directory.test-utils"
 );
 const { prefixPathnameWithLocale } = await import("@deskohub/i18n/pathname");
-const { locales } = await import("@/features/i18n/paraglide/runtime.js");
+const { locales } = await import("@deskohub/i18n/paraglide/runtime");
 const { administrationHref } = await import(
   "@/features/administration/administration-href"
 );
@@ -108,6 +111,7 @@ const UnusedAdministrationServices = Layer.mergeAll(
   Layer.mock(ReservationAccessAdministration, {}),
   Layer.mock(AdministrationService, {}),
   Layer.mock(CliAuthentication, {}),
+  DiscountMutationSettlement.Live,
   // The in-memory client can't send the `dhw` version.
   Layer.succeed(CliClientCompatibility, (httpEffect) => httpEffect)
 );

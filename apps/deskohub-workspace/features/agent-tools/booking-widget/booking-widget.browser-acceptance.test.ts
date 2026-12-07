@@ -76,6 +76,53 @@ afterAll(async () => {
   }
 });
 
+test.skipIf(!chromiumAvailable)(
+  "the standalone widget stylesheet centers the shared loading die",
+  async () => {
+    if (!browser) throw new Error("The widget browser has not launched.");
+    const page = await browser.newPage();
+    try {
+      await page.setContent(widgetHtml);
+
+      const visualState = await page.evaluate(() => {
+        const button = document.createElement("button");
+        button.dataset.buttonLoading = "";
+        button.disabled = true;
+        button.textContent = "Continue";
+        const die = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "svg"
+        );
+        die.setAttribute("data-button-loading-die", "");
+        button.append(die);
+        document.body.append(button);
+        const control = button.getBoundingClientRect();
+        const icon = die.getBoundingClientRect();
+        const style = getComputedStyle(button);
+        return {
+          positioned: style.position === "relative",
+          labelHidden: style.webkitTextFillColor === "rgba(0, 0, 0, 0)",
+          dieCentered:
+            Math.abs(control.x + control.width / 2 - icon.x - icon.width / 2) <
+              1 &&
+            Math.abs(
+              control.y + control.height / 2 - icon.y - icon.height / 2
+            ) < 1,
+          dieHasSize: icon.width > 0 && icon.height > 0,
+        };
+      });
+      expect(visualState).toEqual({
+        positioned: true,
+        labelHidden: true,
+        dieCentered: true,
+        dieHasSize: true,
+      });
+    } finally {
+      await page.close();
+    }
+  }
+);
+
 type ToolCall = { readonly name: string; readonly args: Schema.JsonObject };
 
 const toolResult = (

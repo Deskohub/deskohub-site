@@ -1,12 +1,14 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
+import type { AgentToolErrorResult } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { withMeetingRoomEarlySetup } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup-link";
 import { Cause, Match, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
-import { withMeetingRoomEarlySetup } from "@/features/reservation/meeting-room-early-setup-link";
 import { Button } from "@/shared/components/ui/button";
+import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import {
   Form,
@@ -14,11 +16,12 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "@/shared/components/ui/form";
-import { Input } from "@/shared/components/ui/input";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
-import type { AgentToolErrorResult } from "../agent-tool-error";
+import {
+  ThemedFormMessage,
+  ThemedInput,
+} from "@/shared/components/ui/themed-view-controls";
 import type { AgentToolMoney } from "../agent-tool-money";
 import type { CheckAvailabilityResult } from "../check-availability.schema";
 import type { GetQuoteResult } from "../get-quote.schema";
@@ -504,14 +507,13 @@ function ScheduleFields({
                 : m.bookingWidgetDateLabel({}, { locale })}
             </FormLabel>
             <FormControl>
-              <Input
+              <ThemedInput
                 {...field}
                 min={start.today}
                 onChange={(event) => {
                   field.onChange(event);
                   onDateChange();
                 }}
-                className="bg-surface"
                 type="date"
                 variant={fieldState.invalid ? "error" : "default"}
               />
@@ -530,13 +532,12 @@ function ScheduleFields({
                 {m.bookingWidgetStartTimeLabel({}, { locale })}
               </FormLabel>
               <FormControl>
-                <Input
+                <ThemedInput
                   {...field}
                   onChange={(event) => {
                     field.onChange(event);
                     onSelectionChange();
                   }}
-                  className="bg-surface"
                   step={3600}
                   type="time"
                   variant={fieldState.invalid ? "error" : "default"}
@@ -562,9 +563,8 @@ function ScheduleFields({
               <FormItem>
                 <FormLabel>{label({}, { locale })}</FormLabel>
                 <FormControl>
-                  <Input
+                  <ThemedInput
                     {...field}
-                    className="bg-surface"
                     inputMode="numeric"
                     min={1}
                     onChange={(event) => {
@@ -1050,16 +1050,17 @@ function EarlySetupChoice({
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
   const reasonId = useId();
+  const checkboxId = useId();
 
   return (
     <div className="space-y-1">
-      <ChoiceCard align="center" tone="neutral">
-        <input
+      <ChoiceCard align="center" htmlFor={checkboxId} tone="neutral">
+        <Checkbox
           aria-describedby={available ? undefined : reasonId}
           checked={checked}
           disabled={disabled || !available}
-          onChange={(event) => onCheckedChange(event.target.checked)}
-          type="checkbox"
+          id={checkboxId}
+          onCheckedChange={(value) => onCheckedChange(value === true)}
         />
         <span className="text-sm font-medium">
           {m.reservationMeetingRoomEarlySetupLabel({}, { locale })}
@@ -1132,7 +1133,7 @@ function OfferingChoices({
 
 /** A field's validation message, in the view's small alert style. */
 function FieldMessage() {
-  return <FormMessage className="text-xs text-burned-orange-ink" />;
+  return <ThemedFormMessage />;
 }
 
 /**

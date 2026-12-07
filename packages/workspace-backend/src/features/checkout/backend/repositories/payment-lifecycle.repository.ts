@@ -44,6 +44,7 @@ import {
   AccountingDocumentSnapshots,
   type AccountingRecordUnavailable,
 } from "../../../accounting/accounting-document-snapshots";
+import { AccountingStorage } from "../../../accounting/accounting-storage";
 import {
   type DiscountCommitment,
   getDiscountCommitmentPayload,
@@ -245,6 +246,7 @@ export interface IPaymentLifecycleRepository {
      * session has been attached to it.
      */
     readonly fromAttemptStates?: readonly NonTerminalPaymentAttemptState[];
+    readonly requireTransition?: boolean;
   }) => Effect.Effect<
     PaymentLifecycleTransition,
     PaymentLifecycleRepositoryError
@@ -2066,3 +2068,11 @@ export const reserveCommittedClaims = Effect.fn(
 
   return { code, referral };
 });
+
+/** The payment lifecycle over the Workspace database and accounting records. */
+export const livePaymentLifecycleRepository =
+  PaymentLifecycleRepository.Default.pipe(
+    Layer.provide(
+      Layer.merge(AccountingStorage.Live, WorkspaceDatabase.Default)
+    )
+  );

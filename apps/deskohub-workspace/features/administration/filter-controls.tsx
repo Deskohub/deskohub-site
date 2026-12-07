@@ -1,19 +1,20 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import {
   DateInput,
   type DateInputProps,
 } from "@/shared/components/date-time/date-input";
+import {
+  FilterInput,
+  filterControlClassName,
+} from "@/shared/components/ui/filter-input";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import {
   type AdministrationHref,
   localizeAdministrationHref,
 } from "./administration-href";
-
-const controlClassName =
-  "h-10 w-full rounded-lg border border-navy-blue/15 bg-white px-3 text-sm text-navy-blue outline-none transition focus:border-burned-orange focus:ring-2 focus:ring-burned-orange/15 disabled:cursor-not-allowed disabled:opacity-50";
 
 const fieldLabelClassName = "text-xs font-semibold text-navy-blue/65";
 
@@ -67,7 +68,7 @@ export function AdministrationFilterInput({
   className,
   ...props
 }: ComponentProps<"input">) {
-  return <input className={cn(controlClassName, className)} {...props} />;
+  return <FilterInput className={className} {...props} />;
 }
 
 export function AdministrationFilterSelect({
@@ -76,7 +77,7 @@ export function AdministrationFilterSelect({
   ...props
 }: ComponentProps<"select">) {
   return (
-    <select className={cn(controlClassName, className)} {...props}>
+    <select className={cn(filterControlClassName, className)} {...props}>
       {children}
     </select>
   );

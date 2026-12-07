@@ -18,6 +18,12 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import "@/shared/polyfills/temporal";
+import {
+  GoogleCalendarWorkspaceLimitationsService,
+  WorkspaceCalendarLimitation,
+  type WorkspaceCalendarLimitation as WorkspaceCalendarLimitationType,
+} from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { workspaceCoworkCurrentTiers } from "@/features/checkout/product-catalog";
 import {
   getMeetingRoomReservationDuration,
@@ -41,13 +47,7 @@ import {
   makeProviderInventory,
 } from "./availability-inventory";
 import { decodeBookedReservation } from "./booked-reservation";
-import {
-  GoogleCalendarWorkspaceLimitationsService,
-  WorkspaceCalendarLimitation,
-  type WorkspaceCalendarLimitation as WorkspaceCalendarLimitationType,
-} from "./google-calendar-workspace-limitations.service";
 import type { WorkspaceAvailabilityService } from "./workspace-availability.service";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 const testDate = "2099-06-10";
 const nextTestDate = "2099-06-11";
@@ -240,7 +240,7 @@ const runWithInventory = async <A>(
   );
 };
 
-test("Team Table slots require an exact empty table until the usable cutoff", async () => {
+test("Team Table slots require an exact empty table through the 24/7 day", async () => {
   const { WorkspaceAvailabilityService } = await import(
     "./workspace-availability.service"
   );
@@ -282,20 +282,25 @@ test("Team Table slots require an exact empty table until the usable cutoff", as
         startDate: "2027-01-10T23:00:00Z",
         endDate: "2027-01-11T15:30:00Z",
       }),
+      makeReservation({
+        id: "occupied-6",
+        tableId: "table-6",
+        status: "CONFIRMED",
+        startDate: "2027-01-10T23:00:00Z",
+        endDate: "2027-01-11T15:30:00Z",
+      }),
     ],
   });
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     date: "2027-01-11",
     seats: 4,
     slotMinutes: 15,
     usableFrom: "00:00",
-    usableUntil: "17:00",
-    availableStarts: ["16:30", "16:45"],
-    availableEndsByStart: [
-      { startTime: "16:30", endTimes: ["16:45", "17:00"] },
-      { startTime: "16:45", endTimes: ["17:00"] },
-    ],
+    usableUntil: null,
   });
+  expect(result.availableStarts.at(0)).toBe("16:30");
+  expect(result.availableStarts.at(-1)).toBe("23:45");
+  expect(result.availableEndsByStart.at(0)?.endTimes).toContain("23:45");
 });
 
 /** The shared snapshot under test, the live provider by default. */
@@ -1424,7 +1429,7 @@ describe("WorkspaceAvailabilityService cowork offer intervals", () => {
     );
   });
 
-  test("uses the full Reserved Desk day instead of a selected Open Space interval", async () => {
+  test("closes an Open Space date for evening occupancy of its only desk", async () => {
     const availability = await getAvailability({
       date: testDate,
       entryTier: "open-space",
@@ -1453,7 +1458,7 @@ describe("WorkspaceAvailabilityService cowork offer intervals", () => {
       ],
     });
 
-    expect(availability.unavailableDates).not.toContain(testDate);
+    expect(availability.unavailableDates).toContain(testDate);
     expect(availability.reservedDeskWorkstationRequiredDates).toEqual([
       testDate,
     ]);
@@ -1602,7 +1607,7 @@ describe("WorkspaceAvailabilityService cowork offer intervals", () => {
     expect(availability.unavailableCoworkTiers).not.toContain("reserved-desk");
   });
 
-  test("does not let an after-17:00 open-space occupancy leak into the reserved-desk check", async () => {
+  test("does not let an evening open-space occupancy leak into the reserved-desk check", async () => {
     const availability = await getAvailability({
       date: testDate,
       tables: coworkOfferTables,
@@ -1616,11 +1621,11 @@ describe("WorkspaceAvailabilityService cowork offer intervals", () => {
       ],
     });
 
-    expect(availability.unavailableCoworkTiers).not.toContain("open-space");
+    expect(availability.unavailableCoworkTiers).toContain("open-space");
     expect(availability.unavailableCoworkTiers).not.toContain("reserved-desk");
   });
 
-  test("keeps Open Space offered for a selected reserved-desk query against evening-only Open Space occupancy", async () => {
+  test("closes Open Space for a selected reserved-desk query against evening-only Open Space occupancy", async () => {
     const availability = await getAvailability({
       date: testDate,
       entryTier: "reserved-desk",
@@ -1635,8 +1640,7 @@ describe("WorkspaceAvailabilityService cowork offer intervals", () => {
       ],
     });
 
-    expect(availability.unavailableCoworkTiers).not.toContain("open-space");
-    expect(availability.unavailableDates).not.toContain(testDate);
+    expect(availability.unavailableCoworkTiers).toContain("open-space");
   });
 
   test("marks a monitor option unavailable for a selected open-space query against evening-only workstation occupancy", async () => {
@@ -1769,40 +1773,41 @@ describe("WorkspaceAvailabilityService cowork offer intervals", () => {
     );
   });
 
-  test("holds the 17:00 half-open boundary parity for open-space availability", async () => {
-    // A reservation starting exactly at 17:00 Prague does not occupy the
-    // 00:00-17:00 exclusive-end open-space interval.
-    const startingAt17 = await getAvailability({
+  test("holds the midnight half-open boundary parity for open-space availability", async () => {
+    // A reservation starting exactly at the next Prague midnight does not
+    // occupy the 00:00-24:00 exclusive-end open-space interval.
+    const startingAtMidnight = await getAvailability({
       date: testDate,
       tables: [makeTable({ id: "open-1", tags: ["cowork:open-space"] })],
       reservations: [
         makeReservation({
           tableId: "open-1",
           status: "NEW",
-          startDate: "2099-06-10T15:00:00Z",
-          endDate: "2099-06-10T18:00:00Z",
+          startDate: "2099-06-10T22:00:00Z",
+          endDate: "2099-06-11T02:00:00Z",
         }),
       ],
     });
 
-    expect(startingAt17.unavailableCoworkTiers).not.toContain("open-space");
+    expect(startingAtMidnight.unavailableCoworkTiers).not.toContain(
+      "open-space"
+    );
 
-    // A reservation ending exactly at 17:00 Prague still occupies the
-    // 00:00-17:00 interval up to its exclusive end.
-    const endingAt17 = await getAvailability({
+    // A reservation in the last minutes before midnight still occupies it.
+    const endingAtMidnight = await getAvailability({
       date: testDate,
       tables: [makeTable({ id: "open-1", tags: ["cowork:open-space"] })],
       reservations: [
         makeReservation({
           tableId: "open-1",
           status: "NEW",
-          startDate: "2099-06-10T14:00:00Z",
-          endDate: "2099-06-10T15:00:00Z",
+          startDate: "2099-06-10T21:45:00Z",
+          endDate: "2099-06-10T22:00:00Z",
         }),
       ],
     });
 
-    expect(endingAt17.unavailableCoworkTiers).toContain("open-space");
+    expect(endingAtMidnight.unavailableCoworkTiers).toContain("open-space");
   });
 
   test("marks the selected open-space date unavailable for a morning occupancy", async () => {
@@ -2784,7 +2789,10 @@ describe("WorkspaceAvailabilityService overnight Reserved Desk stays", () => {
     });
 
     expect(overnight.unavailableDates).toEqual([testDate]);
-    expect(overnight.unavailableCoworkTiers).toEqual(["reserved-desk"]);
+    expect(overnight.unavailableCoworkTiers).toEqual([
+      "open-space",
+      "reserved-desk",
+    ]);
     expect(overnight.reservedDeskWorkstationRequiredDates).toEqual([]);
   });
 

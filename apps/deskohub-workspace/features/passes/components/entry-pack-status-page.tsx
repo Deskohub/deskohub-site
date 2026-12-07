@@ -1,3 +1,6 @@
+import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Check, CircleAlert, Clock, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
@@ -10,9 +13,9 @@ import { formatMoney } from "@/shared/money/money";
 import { workspaceSiteConstants } from "@/shared/utils";
 import {
   formatInstantDateTime,
+  formatPlainDate,
   formatPlainDateRange,
 } from "@/shared/utils/date-time-format";
-import type { EntryPackStatus } from "../backend/entry-pack-status";
 import { getEntryPackDetailsPath } from "../entry-pack-checkout";
 import { getEntryPackLastUsableDate } from "../pass-offer";
 import { getPassTierName } from "../pass-offer.i18n";
@@ -58,12 +61,14 @@ export function EntryPackStatusPage({
   locale,
   status,
   presentation,
+  today = getCurrentWorkspaceDate(Temporal.Now.instant()),
   withdrawal,
 }: {
   readonly allowPurchaseContinuation: boolean;
   readonly locale: Locale;
   readonly status: OrderStatus;
   readonly presentation: "page" | "modal";
+  readonly today?: PlainDate | Temporal.PlainDate;
   readonly withdrawal?: ContractWithdrawalEntry;
 }) {
   const withdrawn = withdrawal?.status === "withdrawn" ? withdrawal : undefined;
@@ -72,6 +77,14 @@ export function EntryPackStatusPage({
     status.status === "granted" || status.status === "grant_cancelled";
   const unlimited = status.entryCount === null;
   const isPending = status.status === "pending";
+  const isFutureStart =
+    (isPaid || isGrant) &&
+    Temporal.PlainDate.compare(
+      Temporal.PlainDate.from(today),
+      Temporal.PlainDate.from(status.validFrom)
+    ) < 0;
+  const activeAutoRenewal =
+    isPaid && !status.gift ? status.autoRenewal : undefined;
   const retryPath =
     allowPurchaseContinuation && "retryPath" in status
       ? status.retryPath
@@ -136,7 +149,7 @@ export function EntryPackStatusPage({
       className={
         presentation === "modal"
           ? "bg-white p-6 text-navy-blue sm:p-10"
-          : "rounded-[2.25rem] border border-white/55 bg-white/94 p-6 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm sm:p-10"
+          : "rounded-admin-panel border border-white/55 bg-white/94 p-6 text-navy-blue shadow-panel-float backdrop-blur-sm sm:p-10"
       }
       data-entry-pack-status={status.status}
     >
@@ -248,6 +261,36 @@ export function EntryPackStatusPage({
             </div>
           )}
         </dl>
+        {activeAutoRenewal && (
+          <div className="mt-5 space-y-2 border-t border-navy-blue/10 pt-4">
+            <h3 className="text-sm font-semibold">
+              {m.accountUnlimitedAutoRenewalTitle({}, { locale })}
+            </h3>
+            <p className="text-sm text-navy-blue/80">
+              {m.accountUnlimitedAutoRenewalPlan(
+                {
+                  date: formatPlainDate({
+                    date: Temporal.PlainDate.from(
+                      activeAutoRenewal.nextRenewalOn
+                    ),
+                    locale,
+                  }),
+                  amount: formatMoney(activeAutoRenewal.amount, locale),
+                },
+                { locale }
+              )}
+            </p>
+            <p className="text-sm">
+              <Link
+                className="font-medium underline underline-offset-4"
+                href={`/${locale}/account/passes`}
+                prefetch={false}
+              >
+                {m.unlimitedPassStatusManageAutoRenewal({}, { locale })}
+              </Link>
+            </p>
+          </div>
+        )}
       </div>
       <div className="mt-8 flex flex-wrap gap-3">
         {((isPaid && unlimited && !status.gift) ||
@@ -257,7 +300,9 @@ export function EntryPackStatusPage({
               href={getUnlimitedAccessPath(locale, status.orderId)}
               prefetch={false}
             >
-              {m.unlimitedPassOpenAccess({}, { locale })}
+              {(isFutureStart
+                ? m.unlimitedPassViewDetails
+                : m.unlimitedPassOpenAccess)({}, { locale })}
             </Link>
           </Button>
         )}

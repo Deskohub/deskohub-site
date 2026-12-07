@@ -8,13 +8,15 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Match, Schema } from "effect";
+import { Config, Effect, Layer, Match, Schema } from "effect";
 import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
+import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { checkoutReservationAvailabilityRuntime } from "../reservation/availability-rpc-handlers";
 import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
@@ -24,19 +26,23 @@ import { ReservationInvitees } from "../reservation-invitees/backend/reservation
 import { OpenSpaceTableMoves } from "../team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "../team-table/backend/team-table-hold-claims";
 import {
+  type AuthorizePaymentRetry,
   CheckoutPaymentRetryService,
   makeCheckoutPaymentRetry,
 } from "./backend/checkout/checkout-payment-retry.service";
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentRetryProviderCheck } from "./backend/checkout/payment-retry-provider-check";
 import { PaymentRetryHoldService } from "./backend/holds/payment-retry-hold.service";
+import type { ReservationHoldCleanupScheduleService } from "./backend/holds/reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { WorkspaceTableAssignmentService } from "./backend/reservation/workspace-table-assignment.service";
-import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
-import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
+import {
+  checkoutAccountAuthentication,
+  checkoutDiscountRuntimeFor,
+} from "./checkout-discount-runtime";
 import { collectHoldCleanup } from "./prepare-pay-state-runtime";
 import {
   checkoutProviderLookup,
@@ -44,10 +50,37 @@ import {
   reservationPaymentAuthorization,
 } from "./reopen-payment-page-rpc";
 
-const services = (
-  { release, mockPayments }: typeof PreparePaymentRetryRequest.Type,
-  schedules: ReservationHoldCleanupSchedule[]
-) => {
+/**
+ * What preparing a payment retry needs besides deciding who may retry and
+ * reading the caller's account: the holds, provider check, pricing and
+ * repositories, with the request's `release` decisions and hold cleanups
+ * scheduled through `cleanup`.
+ */
+export const paymentRetryServices = <
+  E,
+  R,
+  AuthenticationError,
+  AuthenticationR,
+>({
+  release,
+  mockPayments,
+  connectionFallback,
+  authorize,
+  authentication,
+  cleanup,
+}: {
+  readonly release: (typeof PreparePaymentRetryRequest.Type)["release"];
+  readonly mockPayments: boolean;
+  readonly connectionFallback?: boolean;
+  readonly authorize: Effect.Effect<AuthorizePaymentRetry, never, R>;
+  /** The customer the retry's discounts and referral read. */
+  readonly authentication: Layer.Layer<
+    CustomerAuthentication,
+    AuthenticationError,
+    AuthenticationR
+  >;
+  readonly cleanup: Layer.Layer<ReservationHoldCleanupScheduleService, E>;
+}) => {
   const repositories = Layer.mergeAll(
     WorkspaceReservationRepository.Default,
     PaymentAttemptRepository.Default,
@@ -60,7 +93,7 @@ const services = (
         WorkspaceTableAssignmentService.Default,
         OpenSpaceTableMoves.Default,
         TeamTableHoldClaims.Default,
-        collectHoldCleanup(schedules),
+        cleanup,
         Layer.succeed(CoworkPassesReleaseGate, {
           isOpen: Effect.succeed(release.coworkPasses),
           decision: Effect.succeed(release.coworkPasses),
@@ -69,29 +102,39 @@ const services = (
     ),
     Layer.provide(checkoutReservationAvailabilityRuntime(release))
   );
-  return makeCheckoutPaymentRetry(reservationPaymentAuthorization).pipe(
+  return makeCheckoutPaymentRetry(authorize).pipe(
     Layer.provide(
       Layer.mergeAll(
         holds,
-        reservationPaymentAccount,
         AccountingDocumentSnapshots.Default.pipe(
-          Layer.provide(readAccountingSnapshotKeys)
+          Layer.provide(AccountingSnapshotKeyService.Default)
         ),
         PaymentRetryProviderCheck.withLookup(
-          checkoutProviderLookup(mockPayments === true).pipe(
+          checkoutProviderLookup(mockPayments).pipe(
             Effect.map(({ lookup }) => lookup)
-          )
+          ),
+          Config.String("WORKSPACE_DEPLOYMENT_STAGE")
+            .pipe(
+              Config.withDefault(""),
+              Effect.map(
+                (stage) =>
+                  stage === "preview" &&
+                  mockPayments &&
+                  connectionFallback === true
+              )
+            )
+            .pipe(Effect.catch(() => Effect.succeed(false)))
         ),
         AttemptPromotionCodesRepository.Default,
         CustomerAccountLinkRepository.Default,
-        ReservationInvitees.Live.pipe(
-          Layer.provide(ReservationInviteeEmailKeys.Live)
+        ReservationInvitees.OverDatabaseAndKeys.pipe(
+          Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
         ),
-        checkoutDiscountRuntime(release)
+        checkoutDiscountRuntimeFor(release, authentication)
       )
     ),
     Layer.provide(PayableCheckout.Default),
-    Layer.provide(checkoutPayStateKeys),
+    Layer.provide(SealedStateKeys.Default),
     Layer.provide(repositories),
     Layer.provide(ContainerDotypos)
   );
@@ -127,7 +170,16 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
       )(schedules);
       return { retry, cleanup };
     }).pipe(
-      Effect.provide(services(input, schedules)),
+      Effect.provide(
+        paymentRetryServices({
+          release: input.release,
+          mockPayments: input.mockPayments === true,
+          connectionFallback: input.connectionFallback === true,
+          authorize: reservationPaymentAuthorization,
+          authentication: checkoutAccountAuthentication,
+          cleanup: collectHoldCleanup(schedules),
+        }).pipe(Layer.provide(reservationPaymentAccount))
+      ),
       Effect.mapError(() => new PayStateRejected())
     )
   );

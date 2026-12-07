@@ -19,7 +19,30 @@ import {
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import type {
+  CreateWorkspaceReservationDraftInput,
+  WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
+import {
+  type ReservationBillingSelectionInput,
+  reservationBillingSelectionSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import {
+  meetingRoomAdvertisedPriceReservationSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import {
+  normalizedOfficeReservationOrderSchema,
+  type OfficeReservationOrderInput,
+  officeAdvertisedPriceReservationSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -109,39 +132,16 @@ import { RememberedReferral } from "@/features/referrals/remembered-referral.ser
 import { agentSelectionKeySchema } from "@/features/reservation/backend/booking-agent";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import type { IWorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import type {
-  CreateWorkspaceReservationDraftInput,
-  WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   workspaceReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import {
-  normalizedOpenSpaceCoworkReservationOrderSchema,
-  normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
-import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@/features/reservation/meeting-room-reservation";
-import {
-  normalizedOfficeReservationOrderSchema,
-  type OfficeReservationOrderInput,
-  officeAdvertisedPriceReservationSchema,
-} from "@/features/reservation/office-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import {
-  type ReservationBillingSelectionInput,
-  reservationBillingSelectionSchema,
-} from "@/features/reservation/reservation-billing";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { NoReviewAccounts } from "@/features/review-accounts/backend/review-accounts.repository.mock";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
-import { savedConsentCookie } from "@/shared/testing/consent-cookie.test-utils";
 import {
   captureLogAnnotationsWithExit,
   expectScalarLogAnnotations,
@@ -166,7 +166,9 @@ const testEmailAddressForGrace = testEmailAddress("grace");
 
 mock.module("server-only", () => ({}));
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined }),
   headers: async () => new Headers({ referer: "https://deskohub.test/en-US" }),
 }));
@@ -489,7 +491,7 @@ const unusedBookingDependencies = async () => {
     "@/features/reservation/backend/reservation-holds.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { ReservationHoldCleanupScheduleService } = await import(
     "@/features/checkout/backend/holds"
@@ -781,7 +783,7 @@ const runReusableReservationScenario = async (input: {
     "@/features/reservation/backend/workspace-availability.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { BotProtectionServiceMock } = await import(
     "@/shared/backend/bot-protection/bot-protection.service.mock"
@@ -1161,7 +1163,7 @@ const runMeetingRoomNewHoldScenario = async (
     "@/features/reservation/backend/workspace-availability.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { recordCheckoutAnalytics } = await import(
     "@/features/checkout/backend/analytics/checkout-analytics.service.mock"

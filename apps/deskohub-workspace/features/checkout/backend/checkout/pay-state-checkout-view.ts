@@ -1,52 +1,23 @@
-import type { CheckoutOfficePeople } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-checkout-view";
+import { toCheckoutOfficePeople } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-office-people";
 
 export {
-  type CheckoutOfficePeople,
   getPayStateCheckoutView,
   type PayStateCheckoutView,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-checkout-view";
 
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Layer, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { Locale } from "@/features/i18n";
 import { isReservationSupersedable } from "@/features/reservation/backend/reservation-supersession";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
 import {
-  type BookedOfficePeople,
   getBookedPeopleQuery,
   ReservationInvitees,
 } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentInstant } from "@/shared/utils/temporal";
 import { PayState } from "./pay-state";
-
-const toCheckoutOfficePeople = (
-  people: BookedOfficePeople
-): CheckoutOfficePeople => ({
-  contactAttends: people.contactAttends,
-  invitees: people.invitees.map(({ email }) => email),
-});
-
-/**
- * Who is coming to a Pay state's order, when it is an office booked with a
- * people list.
- */
-export const findCheckoutOfficePeople = Effect.fn(
-  "payState.findCheckoutOfficePeople"
-)(function* (orderId: WorkspaceReservationId) {
-  const reservation = yield* WorkspaceReservationRepository.pipe(
-    Effect.flatMap((reservations) => reservations.findById(orderId))
-  );
-  if (!reservation) return Option.none<CheckoutOfficePeople>();
-  const booked = yield* ReservationInvitees.pipe(
-    Effect.flatMap((invitees) =>
-      invitees.findBookedPeople(getBookedPeopleQuery(reservation))
-    )
-  );
-  return Option.map(booked, toCheckoutOfficePeople);
-});
 
 /**
  * Reads the attendees of a held Office or Team Table when the Pay token

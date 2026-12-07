@@ -18,9 +18,16 @@ export interface TeamTableDraft {
 export const openingTeamTableDraft = (
   initialSeats: number,
   preselection?: CustomerTeamTableSelection,
-  people: OfficePeople = youOnly
+  people: OfficePeople = youOnly,
+  preselectedDate?: PragueDate
 ): TeamTableDraft => {
-  if (preselection === undefined) return { seats: initialSeats, people };
+  if (preselection === undefined) {
+    return {
+      seats: initialSeats,
+      ...(preselectedDate === undefined ? {} : { date: preselectedDate }),
+      people,
+    };
+  }
   const { seats, date, startTime, endTime } = preselection;
   return { seats, date, startTime, endTime, people };
 };
@@ -83,7 +90,7 @@ export const teamTableSelection = (
         )
       : [];
   const attendees = officePeopleCount(people);
-  const hasAttendee = attendees > 0;
+  const hasAttendee = attendees >= 2;
   const withinCapacity = attendees <= seats;
   const selection: CustomerTeamTableSelection | undefined =
     date !== undefined &&
@@ -92,7 +99,7 @@ export const teamTableSelection = (
     ends.includes(endTime) &&
     withinCapacity &&
     hasAttendee
-      ? { family: "table", seats, date, startTime, endTime }
+      ? { family: "table", seats: attendees, date, startTime, endTime }
       : undefined;
   return {
     dates,

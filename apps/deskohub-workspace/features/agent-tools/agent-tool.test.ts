@@ -2,12 +2,12 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Effect, Layer, Option, Schema } from "effect";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
+import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import {
   type CustomerAgentCaller,
-  type CustomerAgentScope,
   customerAgentClientIdSchema,
-} from "@/features/account";
-import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 
@@ -15,11 +15,17 @@ import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachabl
 // signed-in tool below reads only the customer's authentication.
 const unreachableDatabase = await connectUnreachableWorkspaceDatabase();
 afterAll(() => unreachableDatabase.pool.close());
-mock.module("@/db/database-provider.server", () => ({
+const databaseProvider = () => ({
   workspaceDatabaseLayer: unreachableDatabase.database,
   workspaceDatabaseAdvisoryLockLayer: unreachableDatabase.advisoryLock,
+});
+mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
   authDatabasePool: {},
 }));
+mock.module(
+  "@deskohub/workspace-backend/db/database-provider",
+  databaseProvider
+);
 
 const { CustomerAgentAuthorization } = await import("@/features/account");
 const { CustomerAuthentication } = await import(
@@ -30,11 +36,13 @@ const {
   defineAgentTool,
   defineSignedInAgentTool,
   getRequestedAgentToolLocale,
-} = await import("./agent-tool");
+} = await import("@deskohub/workspace-backend/features/agent-tools/agent-tool");
 const { inMemoryCustomerAgentCallServices } = await import(
   "./agent-tools.test-utils"
 );
-const { CurrentCustomerAgentGrant } = await import("./customer-agent-caller");
+const { CurrentCustomerAgentGrant } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller"
+);
 
 describe("defineAgentTool", () => {
   const tool = defineAgentTool({

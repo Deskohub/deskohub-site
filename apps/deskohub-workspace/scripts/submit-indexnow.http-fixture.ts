@@ -1,19 +1,23 @@
 /**
  * Child-process preload for submit-indexnow CLI tests. It answers the
  * production sitemap with `INDEXNOW_FIXTURE_SITEMAP_STATUS` and the
- * `INDEXNOW_FIXTURE_SITEMAP` body, and the IndexNow endpoint with
+ * body from `INDEXNOW_FIXTURE_SITEMAP_FILE`, and the IndexNow endpoint with
  * `INDEXNOW_FIXTURE_STATUS`, or a transport failure when that is
  * `unreachable`. Each IndexNow request's content type and body are appended
  * as a JSON line to `INDEXNOW_FIXTURE_RECORD`. Any other request fails.
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 
 const sitemapUrl = "https://workspace.deskohub.cz/sitemap.xml";
 const indexNowUrl = "https://api.indexnow.org/indexnow";
 
 const recordFile = process.env.INDEXNOW_FIXTURE_RECORD;
+const sitemapFile = process.env.INDEXNOW_FIXTURE_SITEMAP_FILE;
 if (!recordFile) {
   throw new Error("The IndexNow fixture needs INDEXNOW_FIXTURE_RECORD");
+}
+if (!sitemapFile) {
+  throw new Error("The IndexNow fixture needs INDEXNOW_FIXTURE_SITEMAP_FILE");
 }
 
 const fixtureFetch = async (
@@ -22,7 +26,7 @@ const fixtureFetch = async (
 ): Promise<Response> => {
   const request = new Request(input, init);
   if (request.method === "GET" && request.url === sitemapUrl) {
-    return new Response(process.env.INDEXNOW_FIXTURE_SITEMAP ?? "", {
+    return new Response(readFileSync(sitemapFile, "utf8"), {
       status: Number(process.env.INDEXNOW_FIXTURE_SITEMAP_STATUS ?? "200"),
       headers: { "Content-Type": "application/xml" },
     });

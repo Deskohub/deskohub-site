@@ -1,14 +1,13 @@
 import "server-only";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { m } from "@/features/administration/i18n";
 import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
-import { listDiscountGroups } from "@/features/discounts/discount-groups";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
-import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import type { DiscountGroupOption } from "../audience-filter-summary";
+import { loadAudienceDiscountGroups } from "../campaign-operations-transport.server";
 
 /**
  * The Dotypos discount groups an audience can filter by, by name. Undefined
@@ -21,16 +20,13 @@ export const loadDiscountGroupOptions = cache(
       "email-campaigns.admin.load-discount-groups",
       Effect.gen(function* () {
         const locale = yield* Effect.promise(() => getRequestLocale());
-        const groups = yield* listDiscountGroups;
+        const groups = yield* loadAudienceDiscountGroups(locale);
         return groups
           .map(({ id, name }) => ({
-            id: String(id),
+            id,
             name:
               name ??
-              m.emailCampaignsAudienceDiscountGroupUnnamed(
-                { id: String(id) },
-                { locale }
-              ),
+              m.emailCampaignsAudienceDiscountGroupUnnamed({ id }, { locale }),
           }))
           .toSorted((left, right) =>
             left.name.localeCompare(right.name, locale)
@@ -43,6 +39,6 @@ export const loadDiscountGroupOptions = cache(
           }).pipe(Effect.as(undefined));
         })
       ),
-      WorkspaceDotyposLayer
+      Layer.empty
     )
 );

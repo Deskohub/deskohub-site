@@ -5,16 +5,10 @@ import {
   EmailDraft,
   EmailValueSnapshot,
 } from "@deskohub/workspace-admin-api";
-import { Clock, Effect, Layer, Schema, SchemaGetter } from "effect";
+import { Effect, Layer, Schema, SchemaGetter } from "effect";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import { isCampaignImageSource } from "@/features/email-campaigns/body/campaign-body-rules";
-import { campaignImageCloudName } from "@/features/email-campaigns/body/campaign-image-account";
-import {
-  previewEmailDocument,
-  renderEmailPreview,
-  sampleEmailValues,
-} from "@/features/emails/body";
-import { locales } from "@/features/i18n";
+import { previewEmailDraft as renderEmailDraftPreview } from "@/features/emails/admin/email-administration-transport.server";
+import { type Locale, locales } from "@/features/i18n";
 import { emailsEditorActionFailureCopy } from "./editor-action-failure-copy";
 
 /**
@@ -55,33 +49,11 @@ const previewEmailDraftAction = defineAdministrationAction(
     failureCopy: emailsEditorActionFailureCopy,
     capabilities: Layer.empty,
   },
-  Effect.fn("previewEmailDraft")(function* (input) {
-    const imageCloudName = yield* campaignImageCloudName;
-    const draft = previewEmailDocument(input.draft, input.locale);
-    // Only images from the Deskohub Cloudinary account load in a preview.
-    const document = {
-      ...draft,
-      structure: draft.structure.filter(
-        (component) =>
-          component._tag !== "Image" ||
-          isCampaignImageSource(component.src, imageCloudName)
-      ),
-    };
-    const now = Temporal.Instant.fromEpochMilliseconds(
-      yield* Clock.currentTimeMillis
-    );
-    const { subject, html } = yield* renderEmailPreview({
-      document,
-      locale: input.locale,
-      values: {
-        ...sampleEmailValues(document, input.locale, now, {
-          omittedFields: input.omittedFields
-            ? new Set(input.omittedFields)
-            : undefined,
-        }),
-        ...input.values,
-      },
-    });
+  Effect.fn("previewEmailDraft")(function* (
+    input,
+    { locale }: { readonly locale: Locale }
+  ) {
+    const { subject, html } = yield* renderEmailDraftPreview(locale, input);
     return { subject, html };
   })
 );

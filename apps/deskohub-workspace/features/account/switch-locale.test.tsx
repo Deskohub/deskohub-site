@@ -24,7 +24,9 @@ const updateLocalePreference = mock(async () => ({}));
 
 mock.module("@/features/account/switch-locale", () => ({ switchLocale }));
 mock.module("@/features/account/actions", () => ({ updateLocalePreference }));
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => "/en-US/account/profile",
   useSearchParams: () => new URLSearchParams("ref=menu"),
 }));
@@ -44,7 +46,9 @@ afterAll(async () => {
 });
 
 test("the header switcher and the profile language control switch through the same client path", async () => {
-  const { LanguageMenu } = await import("@/shared/components/locale-switcher");
+  const { LanguageMenu } = await import(
+    "@/features/site-chrome/locale-switcher"
+  );
   const { ProfileScreen } = await import(
     "@/features/account/components/profile/profile-screen"
   );

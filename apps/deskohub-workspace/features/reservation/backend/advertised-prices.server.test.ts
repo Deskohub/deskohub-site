@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
-import { Deferred, Effect, Fiber, Layer, Logger, Option, Queue } from "effect";
-import { TestClock } from "effect/testing";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestBatchSize,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Deferred, Effect, Fiber, Layer, Logger, Option, Queue } from "effect";
+import { TestClock } from "effect/testing";
 import { pagePreloadDeadline } from "./page-preload";
 
 mock.module("server-only", () => ({}));

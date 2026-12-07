@@ -13,7 +13,7 @@ import { prerender } from "react-dom/static";
 import { m } from "@/features/administration/i18n";
 import { operationListQuery } from "@/features/administration/operation-list-query";
 import type { loadAdministrationOperationsPage } from "@/features/administration/page-data.server";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

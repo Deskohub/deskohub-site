@@ -16,12 +16,6 @@ const resendSends: {
   readonly text: string;
 }[] = [];
 
-mock.module("next/server", () => ({
-  after: (callback: () => unknown) => {
-    afterCallbacks.push(callback);
-  },
-}));
-
 mock.module("resend", () => ({
   Resend: class {
     emails = {
@@ -55,7 +49,10 @@ mock.module("@/shared/backend/config/email.config", () => ({
   ),
 }));
 
-const { workspaceSendMagicLink } = await import("./auth-server");
+const { makeWorkspaceSendMagicLink } = await import("./auth-server");
+const workspaceSendMagicLink = makeWorkspaceSendMagicLink((callback) => {
+  afterCallbacks.push(callback);
+});
 const { workspaceFixtures } = await import(
   "@/shared/testing/workspace-fixtures.test-utils"
 );

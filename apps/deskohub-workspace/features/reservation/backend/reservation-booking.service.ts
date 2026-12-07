@@ -3,6 +3,7 @@ import { BookingDeviceConsent } from "@deskohub/workspace-backend/features/reser
 import { BookingMarketingConsent } from "@deskohub/workspace-backend/features/reservation/backend/booking-marketing-consent";
 import { ReservationBooking as Booking } from "@deskohub/workspace-backend/features/reservation/backend/reservation-booking.service";
 import { ReviewSandboxHolds } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-holds";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
@@ -14,7 +15,6 @@ import { ReferralService } from "@/features/referrals";
 import { ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { ReservationHolds } from "./reservation-holds.service";
 

@@ -11,10 +11,12 @@ import {
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { makeWorkerPassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
 import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { readAccountingSnapshotKeys } from "../accounting/accounting-snapshot-key.service";
+import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { makeAccountingDocumentSnapshot } from "../accounting/reservation-accounting-snapshot";
 import { findOrderKind } from "../order/backend/order-kind";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
@@ -38,7 +40,10 @@ import { makeCheckoutCallbackUrls } from "./backend/payment/checkout-callback-ur
 import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
-import { OrderPaymentHandlers } from "./backend/payment/order-payment-handlers.service";
+import {
+  type HandlersByKind,
+  OrderPaymentHandlers,
+} from "./backend/payment/order-payment-handlers.service";
 import {
   type PaymentProviderAdapter,
   PaymentProviderError,
@@ -57,7 +62,6 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
-import { checkoutPayStateKeys } from "./checkout-pay-state-keys";
 import {
   checkoutNexiService,
   reservationPaymentAccount,
@@ -127,7 +131,7 @@ export const enqueueLatePaymentRecovery = ({
     })
   ).pipe(Effect.asVoid);
 
-const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
+export const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
   Layer.merge(
     Layer.succeed(PaidFulfillmentQueueService, {
       enqueue: (input) =>
@@ -138,20 +142,52 @@ const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
     ).pipe(Layer.provide(FioAccountPollRepository.Default))
   );
 
-const orderHandlers = (publisher: Layer.Layer<QueuePublisher>) =>
+/** Fulfills a paid reservation order in the calling process. */
+export type ReservationFulfillmentRun = (
+  orderId: WorkspaceReservationId
+) => Effect.Effect<void, Error>;
+
+/**
+ * The order payment handlers. Reservations always settle here; pass
+ * purchases only where their runtime passes in a handler for them.
+ *
+ * Without `fulfillReservation`, the reservation handler's own fulfillment
+ * enqueues the order, for runtimes whose caller publishes the collected
+ * messages. A process that publishes to Cloud Tasks itself passes a run, so
+ * a zero-total payment fulfills synchronously and a rejected enqueue falls
+ * back to fulfillment that does not depend on the same queue.
+ */
+export const orderHandlers = <E = never, R = never>(
+  publisher: Layer.Layer<QueuePublisher>,
+  options: {
+    readonly passPurchase?: Effect.Effect<
+      NonNullable<HandlersByKind["pass-purchase"]>,
+      E,
+      R
+    >;
+    readonly fulfillReservation?: ReservationFulfillmentRun;
+  } = {}
+) =>
   Layer.effect(
     OrderPaymentHandlers,
     Effect.gen(function* () {
+      const { passPurchase, fulfillReservation } = options;
       const fulfillment = yield* PaidFulfillmentQueueService;
       const reservation = yield* makeReservationOrderPaymentHandler({
-        fulfill: (orderId: WorkspaceReservationId) =>
-          fulfillment.enqueue({ orderId }),
+        fulfill:
+          fulfillReservation ??
+          ((orderId: WorkspaceReservationId) =>
+            fulfillment.enqueue({ orderId })),
         enqueueRecovery: (input: { paymentAttemptId: PaymentAttemptId }) =>
           enqueueLatePaymentRecovery(input).pipe(Effect.provide(publisher)),
       });
+      const passHandler = passPurchase ? yield* passPurchase : undefined;
       const context = yield* Effect.context<WorkspaceDatabase>();
-      return OrderPaymentHandlers.make({ reservation }, (orderId) =>
-        findOrderKind(orderId).pipe(Effect.provideContext(context))
+      return OrderPaymentHandlers.make(
+        passHandler
+          ? { reservation, "pass-purchase": passHandler }
+          : { reservation },
+        (orderId) => findOrderKind(orderId).pipe(Effect.provideContext(context))
       );
     })
   );
@@ -164,7 +200,7 @@ export const checkoutPaymentMode = (requested: PaymentProviderMode) =>
     )
   );
 
-const getProviderRuntime = Effect.fnUntraced(function* (
+export const getProviderRuntime = Effect.fnUntraced(function* (
   requested: PaymentProviderMode
 ) {
   const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
@@ -221,7 +257,9 @@ const getProviderRuntime = Effect.fnUntraced(function* (
       ),
   };
   const mock =
-    mode === "nexi" ? undefined : yield* makeMockPaymentProvider(() => true);
+    mode === "nexi"
+      ? undefined
+      : yield* makeMockPaymentProvider(Effect.succeed(true));
   const providers = Layer.succeed(PaymentProviders, {
     activeProviders: mock ? ["nexi", "mock"] : ["nexi"],
     selectForCustomer: (customer, retried) =>
@@ -253,8 +291,36 @@ export const getCheckoutUrls = Effect.gen(function* () {
   const reservationStatusPath: Parameters<
     typeof makeCheckoutServiceLayer
   >[0]["reservationStatusPath"] = urls.reservationStatusPath;
-  return { paymentSession, reservationStatusPath };
+  return { paymentSession, reservationStatusPath, urls };
 });
+
+/**
+ * What finalizing a provider payment outside checkout needs: the payment
+ * providers, the order payment handlers, and the provider status lookups.
+ * Queue messages are collected into `publications` for the caller to
+ * publish, and `timeout` bounds one provider request.
+ */
+export const paymentFinalizationRuntime = (input: {
+  readonly provider: PaymentProviderMode;
+  readonly analytics: ICheckoutAnalytics;
+  readonly publications: QueuePublication[];
+}) =>
+  Effect.map(getProviderRuntime(input.provider), ({ providers, timeout }) => {
+    const publisher = collectQueuePublications(input.publications);
+    return {
+      timeout: Duration.millis(timeout),
+      layer: Layer.mergeAll(
+        orderHandlers(publisher),
+        PaymentPageProviderStatus.withVerificationTimeout(
+          Duration.millis(timeout)
+        ),
+        Layer.succeed(CheckoutAnalytics, input.analytics)
+      ).pipe(
+        Layer.provide(queueServices(publisher)),
+        Layer.provideMerge(providers)
+      ),
+    };
+  });
 
 export const checkoutPaymentRuntime = (input: {
   readonly provider: PaymentProviderMode;
@@ -274,7 +340,7 @@ export const checkoutPaymentRuntime = (input: {
       const urls = yield* getCheckoutUrls;
       const publisher = collectQueuePublications(input.publications);
       const snapshot = AccountingDocumentSnapshots.Default.pipe(
-        Layer.provide(readAccountingSnapshotKeys)
+        Layer.provide(AccountingSnapshotKeyService.Default)
       );
       const checkout = makeCheckoutServiceLayer({
         ...urls,
@@ -318,9 +384,57 @@ export const checkoutPaymentRuntime = (input: {
           )
         ),
         Layer.provideMerge(providers),
-        Layer.provideMerge(checkoutPayStateKeys),
+        Layer.provideMerge(SealedStateKeys.Default),
         Layer.provide(checkoutAccountAuthentication),
         Layer.provide(ContainerDotypos)
+      );
+    })
+  );
+
+/**
+ * What settles a provider-reported payment: the order payment handlers and
+ * providers, with queue messages collected for the caller to publish.
+ */
+export const paymentSettlementRuntime = (input: {
+  readonly provider: PaymentProviderMode;
+  readonly analytics: ICheckoutAnalytics;
+  /** Collects the queue messages the caller publishes after the call. */
+  readonly publications: QueuePublication[];
+}) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const { providers } = yield* getProviderRuntime(input.provider);
+      const publisher = collectQueuePublications(input.publications);
+      const dotyposConfigured = yield* Config.option(
+        Config.String("DOTYPOS_API_URL")
+      );
+      const dotypos =
+        input.provider === "mock" && Option.isNone(dotyposConfigured)
+          ? Layer.empty
+          : ContainerDotypos;
+      return orderHandlers(publisher, {
+        passPurchase:
+          input.provider === "mock"
+            ? makeWorkerPassPurchaseOrderPaymentHandler
+            : undefined,
+      }).pipe(
+        Layer.provide(queueServices(publisher)),
+        Layer.provideMerge(PaymentLifecycleRepository.Default),
+        Layer.provide(
+          AccountingDocumentSnapshots.Default.pipe(
+            Layer.provide(AccountingSnapshotKeyService.Default)
+          )
+        ),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            WorkspaceReservationRepository.Default,
+            PaymentAttemptRepository.Default,
+            LatePaymentRecoveryRepository.Default,
+            Layer.succeed(CheckoutAnalytics, input.analytics)
+          )
+        ),
+        Layer.provideMerge(providers),
+        Layer.provide(dotypos)
       );
     })
   );

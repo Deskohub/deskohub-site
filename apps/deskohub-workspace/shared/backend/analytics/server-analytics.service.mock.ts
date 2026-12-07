@@ -1,15 +1,16 @@
-import { Effect, Layer } from "effect";
-import {
-  PostHogRuntimeConfig,
-  type PostHogRuntimeConfigObj,
-} from "@/shared/backend/config/posthog.config";
 import {
   AnalyticsEventDelivery,
   type AnalyticsEventMessage,
-} from "./analytics-event-delivery.service";
-import { ServerAnalytics } from "./server-analytics.service";
+} from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
+import { ServerAnalyticsDeployment } from "@deskohub/workspace-backend/shared/backend/analytics/server-analytics.service";
+import type { PostHogRuntimeConfig } from "@deskohub/workspace-backend/shared/backend/config/posthog.config";
+import { Effect, Layer } from "effect";
+import {
+  ServerAnalytics,
+  WorkspaceServerEventRequestContextLayer,
+} from "./server-analytics.service";
 
-export const serverAnalyticsTestConfig: PostHogRuntimeConfigObj = {
+export const serverAnalyticsTestConfig: PostHogRuntimeConfig = {
   environment: "development",
   ingestHost: "https://ingest.posthog.example",
   serviceName: "workspace-test",
@@ -21,7 +22,7 @@ export const serverAnalyticsTestConfig: PostHogRuntimeConfigObj = {
  * PostHog would receive it, before the SDK's own fields.
  */
 export const recordServerAnalytics = (
-  config: PostHogRuntimeConfigObj = serverAnalyticsTestConfig
+  config: PostHogRuntimeConfig = serverAnalyticsTestConfig
 ) => {
   const messages: AnalyticsEventMessage[] = [];
   const layer = ServerAnalytics.Default.pipe(
@@ -30,7 +31,8 @@ export const recordServerAnalytics = (
         Layer.succeed(AnalyticsEventDelivery, {
           send: (message) => Effect.sync(() => void messages.push(message)),
         }),
-        Layer.succeed(PostHogRuntimeConfig, config)
+        Layer.succeed(ServerAnalyticsDeployment, config),
+        WorkspaceServerEventRequestContextLayer
       )
     )
   );

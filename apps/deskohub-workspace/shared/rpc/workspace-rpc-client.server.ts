@@ -3,6 +3,7 @@ import "server-only";
 import { isIP } from "node:net";
 import { GoogleIdToken } from "@deskohub/google-oidc";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import {
   type AnonymousCaller,
   allowlistCallerCookies,
@@ -25,10 +26,10 @@ import { FetchHttpClient } from "effect/http";
 import { cookieStoreFromHeader } from "posthog-node";
 import { env } from "@/env";
 import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
-import { shareAcrossRequests } from "@/shared/backend/share-across-requests";
 import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
 import {
-  PreviewBackendUnavailable,
+  failPreviewBackend,
+  type PreviewBackendUnavailable,
   previewBackendTarget,
   type WorkspacePreviewBinding,
   withPreviewBackendDeadline,
@@ -152,7 +153,7 @@ export const withWorkspaceRpcClient = <A, E>(
   use: (
     client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>
   ) => Effect.Effect<A, E>,
-  policy: "standard" | "protected-reservation" = "standard",
+  policy: "standard" | "protected-reservation" | "availability" = "standard",
   previewDeadline?: Duration.Input
 ) => {
   const call = Effect.gen(function* () {
@@ -172,21 +173,61 @@ export const withWorkspaceRpcClient = <A, E>(
     Effect.provideService(FetchHttpClient.RequestInit, {
       cache: policy === "protected-reservation" ? "no-store" : undefined,
     }),
-    Effect.catchDefect(() =>
-      Effect.fail(new BackendUnavailable({ reason: "protocol" }))
+    Effect.catchDefect(
+      (
+        defect
+      ): Effect.Effect<
+        never,
+        BackendUnavailable | PreviewBackendUnavailable
+      > => {
+        let causeName = "NonErrorDefect";
+        if (Schema.isSchemaError(defect)) {
+          causeName = "SchemaError";
+        } else if (defect instanceof TypeError) {
+          causeName = "TypeError";
+        } else if (defect instanceof RangeError) {
+          causeName = "RangeError";
+        } else if (defect instanceof Error) {
+          causeName = "Error";
+        }
+        const details = { reason: "protocol" as const, causeName };
+        return preview
+          ? failPreviewBackend(details)
+          : Effect.logWarning("Workspace RPC defect", {
+              reason: details.reason,
+              causeType: causeName,
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(new BackendUnavailable({ reason: "protocol" }))
+              )
+            );
+      }
     )
   );
-  return preview
-    ? withPreviewBackendDeadline(
-        call.pipe(
-          Effect.mapError((error) =>
+  if (preview) {
+    return withPreviewBackendDeadline(
+      call.pipe(
+        Effect.catch(
+          (error): Effect.Effect<never, E | PreviewBackendUnavailable> =>
             error instanceof BackendUnavailable
-              ? new PreviewBackendUnavailable()
-              : error
-          )
-        ),
-        previewDeadline ??
-          (policy === "protected-reservation" ? "25 seconds" : "5 seconds")
+              ? failPreviewBackend({
+                  reason: error.reason,
+                  status: error.status,
+                  causeName: error.causeName ?? "BackendUnavailable",
+                })
+              : Effect.fail(error)
+        )
+      ),
+      previewDeadline ?? "25 seconds"
+    );
+  }
+  return policy === "availability"
+    ? call.pipe(
+        Effect.timeoutOrElse({
+          duration: "25 seconds",
+          orElse: () =>
+            Effect.fail(new BackendUnavailable({ reason: "protocol" })),
+        })
       )
     : call;
 };

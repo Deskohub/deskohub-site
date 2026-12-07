@@ -1,5 +1,12 @@
 "use client";
 
+import type { OfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import type {
+  ReservationOrderData,
+  ReservationOrderIssuanceData,
+} from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { FieldPath, FieldValues, UseFormReturn } from "react-hook-form";
 import { usePrepareReservationSiteTool } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
@@ -12,13 +19,6 @@ import type {
 import { CheckoutPayPageSkeleton } from "@/features/checkout/components/checkout-pay-page-skeleton";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
-import type { OfficeReservationDetails } from "@/features/reservation/office-reservation";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
-import type {
-  ReservationOrderData,
-  ReservationOrderIssuanceData,
-} from "@/features/reservation/reservation-order";
 import { Form } from "@/shared/components/ui/form";
 import type { Money } from "@/shared/money/money";
 import { ReservationBillingFields } from "./reservation-billing-fields";
@@ -98,6 +98,7 @@ type ReservationCheckoutFormProps<
   readonly getOfficeSelection?: (data: Data) => CheckoutOfficeSelection;
   readonly getReservation: (data: Data) => ReservationOrderIssuanceData;
   readonly locale: Locale;
+  readonly confirmSelection?: () => Promise<boolean>;
   readonly onEntryPackUnavailable?: () => void;
   /** The space picked at the first step, summarized at the contact step. */
   readonly selectionSummary: CheckoutStatusSummaryPresentation;
@@ -472,6 +473,7 @@ export function ReservationCheckoutForm<
   getReservation,
   heldOfficePrice,
   locale,
+  confirmSelection,
   onEntryPackUnavailable,
   selectionSummary,
   selection,
@@ -559,7 +561,15 @@ export function ReservationCheckoutForm<
               void submit({ event }).finally(finish);
               return;
             }
-            void continueReservationToContact(submission).finally(finish);
+            void (async () => {
+              if (confirmSelection) {
+                const valid = await form.trigger(fields.selection);
+                if (!valid) return;
+                const confirmed = await confirmSelection();
+                if (!confirmed) return;
+              }
+              await continueReservationToContact(submission);
+            })().finally(finish);
           }}
           ref={formRef}
         >

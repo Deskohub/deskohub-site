@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import { createRoot } from "react-dom/client";
 import { AdminShell } from "@/features/administration/admin-shell";
 import { AdministrationPage } from "@/features/administration/components";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { locales } from "@/features/i18n/routing";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { CampaignComposer } from "./campaign-composer";
 import { newCampaignComposerFields } from "./campaign-composer-fields";
 

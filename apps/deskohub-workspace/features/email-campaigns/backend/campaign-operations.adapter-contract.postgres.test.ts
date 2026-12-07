@@ -22,6 +22,7 @@ import {
   operationRequest,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { NodeCrypto, NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, Option, Schema, Struct } from "effect";
 import { HttpRouter } from "effect/http";
@@ -36,6 +37,8 @@ import {
   campaignIdSchema,
 } from "@/features/email-campaigns/campaign-identifiers";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { decodeJson } from "@/shared/testing/json-file.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -50,6 +53,12 @@ import { richCampaignBodies } from "../body/campaign-body-document.test-utils";
  * Every run empties the campaign tables, so the suite runs on a database of
  * its own.
  */
+/** Campaign operations here never read desk labels. */
+const UnusedAvailabilityInventory = Layer.mock(
+  AdvisoryAvailabilityInventory,
+  {}
+);
+
 const testDatabase = await createWorkspacePostgresSuiteDatabase(
   "campaign_operations_contract"
 );
@@ -61,27 +70,41 @@ afterAll(() => testDatabase?.close());
 const access = mockAdministratorAccess("campaign-operations-contract");
 let administrator: AdministratorAccountActor;
 if (testDatabase) {
-  mock.module("@/db/database-provider.server", () => ({
+  const databaseProvider = () => ({
     workspaceDatabaseLayer: testDatabase.layer,
+  });
+  mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
+    authDatabasePool: {},
   }));
+  mock.module(
+    "@deskohub/workspace-backend/db/database-provider",
+    databaseProvider
+  );
 }
 // Pass reminder writes are released here, without reading the live flag.
-mock.module("../automation/backend/pass-reminder-release", () => ({
-  CoworkPassesReleaseGateForReminders: CoworkPassesReleaseGate.fromEvaluation(
-    Effect.succeed(true)
-  ),
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/email-campaigns/automation/backend/pass-reminder-release",
+  () => ({
+    CoworkPassesReleaseGateForReminders: CoworkPassesReleaseGate.fromEvaluation(
+      Effect.succeed(true)
+    ),
+  })
+);
 mock.module("next/cache", () => ({
   ...nextCache,
   ...recordNextCache().module,
   revalidatePath: () => undefined,
   revalidateTag: () => undefined,
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: async () => undefined,
 }));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
   headers: async () => new Headers({ referer: "https://deskohub.test/en-US" }),
 }));
@@ -778,7 +801,11 @@ const handleCliRequest = await (async () => {
           }),
           CliClientCompatibilityLive,
           UnrecordedAdministrationActions,
-          CampaignOperations.Live,
+          CampaignOperations.Live.pipe(
+            Layer.provide(calendarExpressionPhrasingLayer),
+            Layer.provide(UnusedAvailabilityInventory),
+            Layer.provide(Layer.mock(QueuePublisher, {}))
+          ),
           AdministrationRequestLedger.Default.pipe(
             Layer.provide(testDatabase.layer)
           )
@@ -1073,7 +1100,11 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
         Effect.provide(
           Layer.mergeAll(
             OperationRequestLedger.unscoped,
-            CampaignOperations.Live
+            CampaignOperations.Live.pipe(
+              Layer.provide(calendarExpressionPhrasingLayer),
+              Layer.provide(UnusedAvailabilityInventory),
+              Layer.provide(Layer.mock(QueuePublisher, {}))
+            )
           )
         ),
         Effect.runPromise

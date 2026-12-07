@@ -1,0 +1,21 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-semantic-tokens-only`: outside `src/ui`, a value
+// import or re-export from `@deskohub/brand-tokens` (colours, fonts, marks).
+// Screens read the role-named tokens in `src/ui`, which map the brand tokens.
+file($name, $body) where {
+  $name <: r".*apps/deskohub-mobile/(?:src|app)/.*\.tsx?$",
+  not $name <: r".*apps/deskohub-mobile/src/ui/.*",
+  not $name <: r".*\.test\.tsx?$",
+  $body <: r"(?s).*@deskohub/brand-tokens.*",
+  $body <: contains bubble or { JsImport() as $import, JsExport() as $import } where {
+    $import <: contains JsModuleSource() as $source where { $source <: r"^[\"']@deskohub/brand-tokens(?:/[^\"']*)?[\"']$" },
+    not $import <: r"(?s)^(?:import|export)\s+type\b.*",
+    register_diagnostic(
+      span = $source,
+      message = "This imports the raw brand tokens, which src/ui maps to role-named tokens. Read colours, fonts and marks from src/ui, or add a token there.",
+      severity = "error"
+    )
+  }
+}

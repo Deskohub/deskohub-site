@@ -59,6 +59,7 @@ export interface OrderPaymentHandler {
       readonly state: "failed" | "cancelled" | "expired";
       readonly failureCode: string;
       readonly fromAttemptStates?: readonly NonTerminalPaymentAttemptState[];
+      readonly requireTransition?: boolean;
     }
   ) => Effect.Effect<
     PaymentLifecycleTransition,

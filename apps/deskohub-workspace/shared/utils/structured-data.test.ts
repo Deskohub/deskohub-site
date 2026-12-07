@@ -28,6 +28,11 @@ describe("getLocalBusinessStructuredData", () => {
       description: m.landingMetadataDescription({}, { locale: "cs-CZ" }),
       url: "https://workspace.deskohub.cz/",
       email: workspaceSiteConstants.contact.infoEmail,
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "customer service",
+        email: workspaceSiteConstants.contact.infoEmail,
+      },
       image,
       address: {
         "@type": "PostalAddress",

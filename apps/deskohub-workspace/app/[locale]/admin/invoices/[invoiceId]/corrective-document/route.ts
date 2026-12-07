@@ -2,10 +2,20 @@ import { loadInvoiceAdministrationCorrectiveDocumentPdf } from "@/features/accou
 
 export async function GET(
   _request: Request,
-  { params }: { readonly params: Promise<{ readonly invoiceId: string }> }
+  {
+    params,
+  }: {
+    readonly params: Promise<{
+      readonly locale: string;
+      readonly invoiceId: string;
+    }>;
+  }
 ) {
-  const { invoiceId } = await params;
-  const pdf = await loadInvoiceAdministrationCorrectiveDocumentPdf(invoiceId);
+  const { locale, invoiceId } = await params;
+  const pdf = await loadInvoiceAdministrationCorrectiveDocumentPdf(
+    locale,
+    invoiceId
+  );
   return new Response(Uint8Array.from(pdf.bytes), {
     headers: {
       "Content-Disposition": `inline; filename="${pdf.fileName}"`,

@@ -76,7 +76,9 @@ mock.module("@/features/account/analytics-identity", () => ({
   subscribeAnalyticsAccountIdentity: () => () => undefined,
 }));
 let pathname = "/en-US/account";
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   unstable_rethrow: (cause: unknown) => {
     throw cause;
   },
@@ -145,6 +147,9 @@ mock.module(
 );
 
 mock.module("@/features/account/avatar-actions", () => ({
+  prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
+  commitCustomerAvatarUpload: () =>
+    Promise.resolve({ data: { status: "retryable" } }),
   removeCustomerAvatar: () => Promise.resolve({ data: { status: "removed" } }),
   uploadCustomerAvatar: () =>
     Promise.resolve({

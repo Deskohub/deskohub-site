@@ -36,7 +36,14 @@ const draft: TeamTableDraft = {
   date,
   startTime: "23:30",
   endTime: "00:15",
-  people: youOnly,
+  people: {
+    contactAttends: true,
+    invitees: [
+      testEmailAddress("one"),
+      testEmailAddress("two"),
+      testEmailAddress("three"),
+    ],
+  },
 };
 
 describe("teamTableSelection", () => {

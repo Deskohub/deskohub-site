@@ -7,6 +7,11 @@ import {
 } from "@deskohub/analytics-posthog/feature-flags/node";
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import {
+  type PostHogFeatureFlagKey,
+  postHogFeatureFlags,
+} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
+import {
   Clock,
   type Context,
   Effect,
@@ -16,16 +21,11 @@ import {
   References,
 } from "effect";
 import type { DeploymentEnvironment } from "@/shared/deployment/deployment-stage";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
-import {
-  type PostHogFeatureFlagKey,
-  postHogFeatureFlags,
-} from "../generated/contract";
 import { classifiedConstancy } from "./feature-flag-constancy.test-utils";
 import type { ReleaseGateClass } from "./release-gate";
 
@@ -98,8 +98,9 @@ const { remoteEvaluationPolicyFor } = await import(
 );
 mock.module("./remote-evaluation-policy.server", () => ({
   remoteEvaluationPolicyFor,
-  readRemoteEvaluationPolicy: () =>
-    remoteEvaluationPolicyFor(deploymentEnvironment),
+  remoteEvaluationPolicy: Effect.sync(() =>
+    remoteEvaluationPolicyFor(deploymentEnvironment)
+  ),
 }));
 // The real global release reads the classification through `"use cache"`.
 mock.module("next/cache", () => recordNextCache().module);
@@ -108,7 +109,9 @@ mock.module("next/server", () => ({
   ...nextServer,
   connection: () => requestStarts,
 }));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => nextRequestHeaders,
   cookies: async () => ({
     get: () => undefined,

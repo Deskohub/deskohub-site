@@ -1,0 +1,53 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Port of outtrue `design-system/one-way-imports`: the layers
+// `shared/components/ui` < `shared/components` < `features` < `app` import only
+// downwards. Import paths are read through the `@/` alias; Grit can't resolve a
+// relative path against the file, so relative imports are not checked.
+
+file($name, $body) where {
+  maybe and {
+    $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments = JsCallArguments(args = [JsStringLiteralExpression() as $source]))
+    } where {
+      $source <: r"^[\"']@/(?:shared/components(?:/(?:[^u\"'][^\"']*|u[^i\"'][^\"']*|ui[^/\"'][^\"']*))?|features(?:/[^\"']*)?|app(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(
+        span = $source,
+        message = "shared/components/ui sits below the layer this imports from and can't import from it. Pass what this needs through props, or move the file up.",
+        severity = "error"
+      )
+    }
+  },
+  maybe and {
+    $name <: r".*apps/deskohub-workspace/shared/components/.*",
+    not $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments = JsCallArguments(args = [JsStringLiteralExpression() as $source]))
+    } where {
+      $source <: r"^[\"']@/(?:features(?:/[^\"']*)?|app(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(
+        span = $source,
+        message = "shared/components sits below the layer this imports from and can't import from it. Pass what this needs through props, or move the file up.",
+        severity = "error"
+      )
+    }
+  },
+  maybe and {
+    $name <: r".*apps/deskohub-workspace/features/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments = JsCallArguments(args = [JsStringLiteralExpression() as $source]))
+    } where {
+      $source <: r"^[\"']@/(?:app(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(
+        span = $source,
+        message = "features sits below the layer this imports from and can't import from it. Pass what this needs through props, or move the file up.",
+        severity = "error"
+      )
+    }
+  }
+}

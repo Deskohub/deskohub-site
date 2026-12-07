@@ -42,9 +42,14 @@ import {
   type ReferralOutage,
 } from "./contracts";
 import {
+  getReferralInvitationLabel,
+  getReferralReferrerLabel,
+} from "./referral-benefits";
+import {
   makeReferralInvitationCandidate as invitationCandidate,
   makeReferralReferrerCandidate as referrerCandidate,
 } from "./referral-candidates";
+import { ReferralReleaseGate } from "./referral-release-gate";
 import { makeReferralStandingReads } from "./referral-standing";
 import {
   evaluateReferral,
@@ -979,4 +984,17 @@ export class ReferralService extends Context.Service<
         } satisfies IReferralService;
       })
     );
+
+  /** The service labelled in the customer's locale, behind the release gate. */
+  static Default = this.withLabels({
+    invitation: getReferralInvitationLabel,
+    referrer: getReferralReferrerLabel,
+  }).pipe(
+    Layer.provide(
+      Layer.effect(
+        ReferralRelease,
+        Effect.map(ReferralReleaseGate, (gate) => gate.isOpen)
+      )
+    )
+  );
 }

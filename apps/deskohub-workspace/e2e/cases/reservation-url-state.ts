@@ -1,10 +1,10 @@
-import { Effect } from "effect";
-import type { WorkspaceProductMonitorOption } from "@/features/checkout/product-catalog";
-import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   type ReservationSelectionSearchParams,
   reservationCustomerQueryParam,
-} from "@/features/reservation/reservation-checkout-query";
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
+import { Effect } from "effect";
+import type { WorkspaceProductMonitorOption } from "@/features/checkout/product-catalog";
+import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
 import type { WorkspaceE2EDateAllocation } from "../allocation";
 import {
   openPage,
@@ -546,7 +546,7 @@ const assertTableUrlState = (
       selection: {
         date: table.date,
         endTime: table.endTime,
-        seats: String(table.seats),
+        seats: String(1 + table.checkoutInvitees.length),
         startTime: table.startTime,
       },
     };

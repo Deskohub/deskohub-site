@@ -5,12 +5,11 @@ import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
 import { EmailValueName } from "@deskohub/workspace-admin-api";
+import { CustomerValueSource } from "@deskohub/workspace-backend/features/emails/customer-value-source";
+import { CustomerActivityReads } from "@deskohub/workspace-backend/features/emails/values/customer/customer-value-source.service";
 import { Effect, Layer, Option, Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import {
-  type AdministrationCustomerActivity,
-  AdministrationService,
-} from "@/features/administration/administration.service";
+import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import {
@@ -35,7 +34,10 @@ import {
   workspaceLimitationsCalendarIdSchema,
 } from "@/shared/backend/config/calendar-resource.config";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
-import { CustomerValueSource } from "./customer-value-source.service";
+import {
+  administratorCustomerValueSource,
+  deliveryCustomerValueSource,
+} from "./customer-value-source.service";
 import { CustomerValues } from "./customer-values.service";
 
 const customerId = Schema.decodeUnknownSync(dotyposCustomerIdSchema)(
@@ -75,10 +77,10 @@ const sourceLayer = (
   input: {
     readonly allowed?: () => boolean;
     readonly loadProfile?: DiscountAdministration["Service"]["loadCustomerProfile"];
-    readonly loadActivity?: AdministrationService["Service"]["loadCustomerActivityStrict"];
+    readonly loadActivity?: CustomerActivityReads["Service"]["loadCustomerActivityStrict"];
   } = {}
 ) =>
-  CustomerValueSource.Default.pipe(
+  administratorCustomerValueSource.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(AccountRoleGrants, {
@@ -88,7 +90,7 @@ const sourceLayer = (
           loadCustomerProfile:
             input.loadProfile ?? (() => Effect.succeed(profile)),
         }),
-        Layer.mock(AdministrationService, {
+        Layer.mock(CustomerActivityReads, {
           loadCustomerActivityStrict:
             input.loadActivity ?? (() => Effect.succeed(activity)),
         })
@@ -140,13 +142,13 @@ describe("CustomerValueSource", () => {
 
   test("delivery reads need no request actor and never consult administrator grants", async () => {
     let grantChecks = 0;
-    const layer = CustomerValueSource.Delivery.pipe(
+    const layer = deliveryCustomerValueSource.pipe(
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(DiscountAdministration, {
             loadCustomerProfile: () => Effect.succeed(profile),
           }),
-          Layer.mock(AdministrationService, {
+          Layer.mock(CustomerActivityReads, {
             loadCustomerActivityStrict: () => Effect.succeed(activity),
           })
         )
@@ -175,7 +177,7 @@ describe("CustomerValueSource", () => {
       Layer.mock(DiscountAdministration, {
         loadCustomerProfile: () => Effect.succeed(profile),
       }),
-      Layer.mock(AdministrationService, {
+      Layer.mock(CustomerActivityReads, {
         loadCustomerActivityStrict: () => Effect.succeed(activity),
       })
     );
@@ -191,11 +193,19 @@ describe("CustomerValueSource", () => {
     ).pipe(Effect.result);
     const [before, delivery, after] = await Effect.all([
       resolve,
-      resolve.pipe(Effect.provide(CustomerValues.Delivery)),
+      resolve.pipe(
+        Effect.provide(
+          CustomerValues.Delivery.pipe(
+            Layer.provide(deliveryCustomerValueSource)
+          )
+        )
+      ),
       resolve,
     ]).pipe(
       Effect.provide(
-        CustomerValues.Default.pipe(Layer.provide(CustomerValueSource.Default))
+        CustomerValues.Default.pipe(
+          Layer.provide(administratorCustomerValueSource)
+        )
       ),
       Effect.provide(dependencies),
       Effect.runPromise
@@ -252,11 +262,11 @@ describe("CustomerValueSource", () => {
         )
       )
     );
-    const layer = CustomerValueSource.Default.pipe(
+    const layer = administratorCustomerValueSource.pipe(
       Layer.provide(
         Layer.mergeAll(
           discounts,
-          Layer.mock(AdministrationService, {}),
+          Layer.mock(CustomerActivityReads, {}),
           Layer.mock(AccountRoleGrants, { has: () => Effect.succeed(true) })
         )
       )

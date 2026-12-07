@@ -2,8 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import type { Locale } from "@/features/i18n";
+import { hashLegalDocument } from "./canonical-document";
 import { getLegalDocument } from "./content";
-import { getLegalDocumentVersion, hashLegalDocument } from "./document-version";
+import { getLegalDocumentVersion } from "./document-version";
 import type { LegalDocumentKey } from "./legal-document-summaries";
 
 // Versions of the published documents. Stored consents and legal evidence
@@ -16,7 +17,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "en-US",
     documentKey: "terms-and-conditions",
-    version: "e62853f945ddd26fba13ce2741649a9c959869832bfd86599e1f221168db4834",
+    version: "67c5d2be034d9b9f47799c8437ec7d1f9cf482b031b73fc7b6fb68d04502b415",
   },
   {
     locale: "en-US",
@@ -41,7 +42,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "cs-CZ",
     documentKey: "terms-and-conditions",
-    version: "963ca2e64cf125f6700e58d979bd7bee18e337d8dc3c74723f5db9c5ba217a77",
+    version: "6e8cee170e6b8a2dda94ecba03f1673e16faba541d8b5130e5948f39bf638458",
   },
   {
     locale: "cs-CZ",
@@ -66,7 +67,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "de-DE",
     documentKey: "terms-and-conditions",
-    version: "932badf0d2beaa99250cee007d0d387e797ffa2f3a5b8a1a189f04c198d74365",
+    version: "6e031ee4e7375606f06ffc14aa1c7cb74cfdd6a4289420e532a802af8eec9566",
   },
   {
     locale: "de-DE",
@@ -91,7 +92,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "uk-UA",
     documentKey: "terms-and-conditions",
-    version: "749b159ecbf785020e3de2af1f3b96a130ef719f0fbc9d0b7a8292b04e24d893",
+    version: "0496c9742c18d2bcb7817bef3efb0e82811b7bd8b161193f0a8d88a46ea792d9",
   },
   {
     locale: "uk-UA",
@@ -116,7 +117,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "sk-SK",
     documentKey: "terms-and-conditions",
-    version: "fdc4088c4644251872ae54b6663ef1e20b18b6f2efa08250a96f71a34d3cf4ae",
+    version: "a617bb5a8f847342ff57c8d1b2ab28e125600faf9be98541e461623a51c20112",
   },
   {
     locale: "sk-SK",
@@ -141,7 +142,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "vi-VN",
     documentKey: "terms-and-conditions",
-    version: "82e71e7dfe491bce3a382c828ed837534924653ffbb1d5ce2c9d5a418ae49080",
+    version: "a439a51acda7f540626ec60adbee4e16451952c56ab448fdc07753e97d61e835",
   },
   {
     locale: "vi-VN",
@@ -166,7 +167,7 @@ const publishedDocuments: ReadonlyArray<{
   {
     locale: "hi-IN",
     documentKey: "terms-and-conditions",
-    version: "621a8733caf6a6eeaddb3113524b02c3b399b503ba9c2c712a30ca6bad916d22",
+    version: "80d33524a5280aca831e8aa7d9e8d637682734c2656bc0439f1cc9c955a75cf1",
   },
   {
     locale: "hi-IN",

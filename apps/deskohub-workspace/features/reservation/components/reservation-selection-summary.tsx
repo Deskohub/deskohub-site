@@ -39,7 +39,7 @@ export function ReservationSelectionSummary({
   return (
     <section
       aria-labelledby="reservation-selection-summary-heading"
-      className="space-y-4 rounded-[1.4rem] border border-navy-blue/10 bg-white p-4 sm:p-5"
+      className="space-y-4 rounded-tile border border-navy-blue/10 bg-white p-4 sm:p-5"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-1">

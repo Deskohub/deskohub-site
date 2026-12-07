@@ -404,6 +404,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects a dynamic import", 'export const load = () => import("@/features/administration-agent-tools");\n', true],
       ["permits the MCP route", 'import { AdministrationAgentAccess } from "@/features/administration-agent-tools";\nexport const access = AdministrationAgentAccess;\n', false, "apps/deskohub-workspace/app/api/mcp/route.ts"],
       ["permits the module's own files", 'import { makeAdministrationAgentTools } from "./administration-agent-tools";\nexport const tools = makeAdministrationAgentTools;\n', false, "apps/deskohub-workspace/features/administration-agent-tools/administration-agent-access.ts"],
+      ["rejects the backend customer catalog importing them", 'import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";\nexport const access = AdministrationAgentAccess;\n', true, "packages/workspace-backend/src/features/agent-tools/customer-agent-catalog.ts"],
+      ["permits the backend MCP entry", 'import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";\nexport const access = AdministrationAgentAccess;\n', false, "packages/workspace-backend/src/features/agent-tools/agent-tools-mcp.ts"],
     ],
   },
   {
@@ -737,7 +739,6 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits the browser runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, browserRunner],
       ["permits the server runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/workspace-effect.ts"],
       ["permits the standalone runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/standalone-workspace-effect.ts"],
-      ["permits the shared-layer module", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/share-across-requests.ts"],
       ["rejects the action boundary", 'import { EffectAction } from "@deskohub/next-effect/effect-action";\n', true, "apps/deskohub-workspace/shared/backend/workspace-action.ts"],
     ],
   },
@@ -1034,6 +1035,241 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits type queries", "export type Catalog = typeof catalog;\n", false],
     ],
   },
+  {
+    name: "design-system-classname-passthrough", diagnostic: "className is taken from the props and never reaches an element",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a dropped className", "export const Card = ({ className, children }: Props) => <div>{children}</div>;\n", true],
+      ["permits a merged className", "export const Card = ({ className, children }: Props) => <div className={cn(\"p-4\", className)}>{children}</div>;\n", false],
+    ],
+  },
+  {
+    name: "design-system-closed-variants", diagnostic: "This prop accepts any string or number",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects an open variant", "interface CardProps { variant: string }\n", true],
+      ["permits a union variant", "interface CardProps { variant: \"plain\" | \"raised\" }\n", false],
+    ],
+  },
+  {
+    name: "design-system-icon-button-label", diagnostic: "This button holds only an icon",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an unlabelled icon button", "export const Close = () => <Button><CloseIcon /></Button>;\n", true],
+      ["permits a labelled icon button", "export const Close = () => <Button aria-label=\"Close\"><CloseIcon /></Button>;\n", false],
+    ],
+  },
+  {
+    name: "design-system-layout-only-classname", diagnostic: "className on a primitive can only place it",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a colour on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"bg-surface\" />;\n", true],
+      ["permits layout on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"mt-4 w-full\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-boolean-variants", diagnostic: "This is a boolean for one look",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["rejects a prefixed look boolean", "interface ButtonProps { isLarge: boolean }\n", true],
+      ["permits a look boolean outside src/ui", "interface ButtonProps { primary: boolean }\n", false, "apps/deskohub-mobile/src/booking/probe.tsx"],
+      ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-important", diagnostic: "A class forces a style with !important",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an important modifier", "export const Box = () => <div className=\"!mt-4\" />;\n", true],
+      ["permits a plain class", "export const Box = () => <div className=\"mt-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-inline-style", diagnostic: "style sets a property to a fixed value",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a fixed style value", "export const Box = () => <div style={{ width: 12 }} />;\n", true],
+      ["permits a custom property", "export const Box = () => <div style={{ \"--offset\": \"4px\" }} />;\n", false],
+      ["permits overriding the liquid-glass root style", "export const Card = () => <Glass style={{ display: \"block\" }} />;\n", false],
+      ["still rejects other components named like Glass", "export const Card = () => <GlassPanel style={{ display: \"block\" }} />;\n", true],
+      ["still rejects other fixed properties on Glass", "export const Card = () => <Glass style={{ padding: 12 }} />;\n", true],
+    ],
+  },
+  {
+    name: "design-system-no-raw-values", diagnostic: "A class hardcodes a color or a length",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an arbitrary colour", "export const Box = () => <div className=\"bg-[#fff]\" />;\n", true],
+      ["permits a token class", "export const Box = () => <div className=\"bg-surface p-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-reach-in-selectors", diagnostic: "A class on a primitive styles the inside",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a child selector on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"[&>svg]:size-4\" />;\n", true],
+      ["permits a plain element selector", "export const Box = () => <div className=\"[&>svg]:size-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-rebuilt-primitives", diagnostic: "This element rebuilds a primitive",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a raw button", "export const Save = () => <button type=\"submit\">Save</button>;\n", true],
+      ["permits a hidden input", "export const Field = () => <input type=\"hidden\" name=\"id\" value=\"1\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-template-classname", diagnostic: "className is built with a template literal",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an interpolated className", `export const Box = ({ tone }: Props) => <div className={\`p-4 \${tone}\`} />;\n`, true],
+      ["permits cn", "export const Box = ({ tone }: Props) => <div className={cn(\"p-4\", tone)} />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-one-way-imports", diagnostic: "sits below the layer this imports from",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a primitive importing a feature", "import { load } from \"@/features/reservation/load\";\nexport const probe = load;\n", true],
+      ["permits a primitive importing a utility", "import { cn } from \"@/shared/utils/cn\";\nexport const probe = cn;\n", false],
+    ],
+  },
+  {
+    name: "design-system-prefer-shorthand", diagnostic: "Use the shorthand",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects h-screen", "export const Box = () => <div className=\"h-screen\" />;\n", true],
+      ["permits h-dvh", "export const Box = () => <div className=\"h-dvh\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-prefer-shorthand", diagnostic: "Use size-* instead",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects equal width and height", "export const Box = () => <div className=\"w-4 h-4\" />;\n", true],
+      ["permits size", "export const Box = () => <div className=\"size-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-semantic-tokens-only", diagnostic: "A class uses a raw palette token",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a palette step", "export const Box = () => <div className=\"bg-red-500\" />;\n", true],
+      ["permits a semantic token", "export const Box = () => <div className=\"bg-destructive\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-wrapped-libraries", diagnostic: "This is a library the design system wraps",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a value import", "import { Dialog } from \"@base-ui/react/dialog\";\nexport const probe = Dialog;\n", true],
+      ["permits a type-only import", "import type { DialogProps } from \"@base-ui/react/dialog\";\nexport type Probe = DialogProps;\n", false],
+      ["rejects liquid-glass outside the primitives", "import { Glass } from \"@samasante/liquid-glass\";\nexport const probe = Glass;\n", true],
+    ],
+  },
+  {
+    name: "mobile-design-system-closed-variants", diagnostic: "This prop accepts any string or number",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects an open variant", "interface CardProps { variant: string }\n", true],
+      ["rejects an open size string", "interface CardProps { size?: string }\n", true],
+      ["permits a union variant", "interface CardProps { variant: \"plain\" | \"raised\" }\n", false],
+      ["permits a numeric size", "interface IconProps { size?: number }\n", false],
+      ["permits an open variant outside src/ui", "interface CardProps { variant: string }\n", false, "apps/deskohub-mobile/src/booking/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-boolean-variants", diagnostic: "This is a boolean for one look",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-inline-style", diagnostic: "style sets a property to a fixed value",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects a fixed inline number", "export const Box = () => <View style={{ padding: 12 }} />;\n", true],
+      ["permits a runtime inline value", "export const Box = ({ width }: { width: number }) => <View style={{ width }} />;\n", false],
+      ["permits a StyleSheet reference", "export const Box = () => <View style={styles.box} />;\n", false],
+      ["leaves an inline colour to no-raw-colors", "export const Box = () => <View style={{ backgroundColor: \"#ffffff\" }} />;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-raw-colors", diagnostic: "This is a hardcoded color",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects a hex colour in a style sheet", "export const styles = { box: { backgroundColor: \"#ffffff\" } };\n", true],
+      ["rejects an rgba colour prop", "export const Box = () => <Icon color=\"rgba(0, 0, 0, 0.5)\" />;\n", true],
+      ["permits a colour token", "export const styles = { box: { backgroundColor: color.surface } };\n", false],
+      ["permits a hex colour in the tokens", "export const color = { surface: \"#FFFFFF\" };\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
+    ],
+  },
+  {
+    name: "mobile-design-system-icon-button-label", diagnostic: "This pressable holds only an icon",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects an unlabelled icon pressable", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", true],
+      ["rejects an unlabelled lucide icon pressable", "import X from \"lucide-react-native/icons/x\";\nexport const Close = () => <Pressable onPress={close}><X size={20} /></Pressable>;\n", true],
+      ["permits a labelled icon pressable", "export const Close = () => <Pressable accessibilityLabel=\"Close\" onPress={close}><CloseIcon /></Pressable>;\n", false],
+      ["permits a pressable with text", "export const Close = () => <Pressable onPress={close}><Text>Close</Text></Pressable>;\n", false],
+      ["permits a pressable with a spread", "export const Close = (rest: object) => <Pressable {...rest}><CloseIcon /></Pressable>;\n", false],
+      ["permits text followed by an icon", "export const Next = () => <Pressable onPress={next}><Text>Next</Text><ChevronRightIcon /></Pressable>;\n", false],
+      ["rejects an unlabelled icon touchable", "export const Close = () => <TouchableOpacity onPress={close}><CloseIcon /></TouchableOpacity>;\n", true],
+      ["permits a test file", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", false, "apps/deskohub-mobile/src/booking/probe.test.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-rebuilt-primitives", diagnostic: "This rebuilds a primitive the design system already has",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects React Native's Modal", "import { Modal, View } from \"react-native\";\nexport { Modal, View };\n", true],
+      ["rejects React Native's ActivityIndicator", "import { ActivityIndicator } from \"react-native\";\nexport { ActivityIndicator };\n", true],
+      ["rejects React Native's Switch", "import { Switch } from \"react-native\";\nexport { Switch };\n", true],
+      ["rejects a re-export of React Native's Modal", "export { Modal } from \"react-native\";\n", true],
+      ["permits React Native's View", "import { View } from \"react-native\";\nexport { View };\n", false],
+      ["permits a type-only import", "import type { ModalProps } from \"react-native\";\nexport type { ModalProps };\n", false],
+      ["permits Modal inside src/ui", "import { Modal } from \"react-native\";\nexport { Modal };\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-wrapped-libraries", diagnostic: "This is a library the design system wraps",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects lottie outside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", true],
+      ["rejects a dynamic lottie import", "export const load = () => import(\"lottie-react-native\");\n", true],
+      ["rejects a lottie re-export", "export { default } from \"lottie-react-native\";\n", true],
+      ["permits a type-only lottie import", "import type { LottieViewProps } from \"lottie-react-native\";\nexport type Probe = LottieViewProps;\n", false],
+      ["rejects brand motion outside src/ui", "import { die } from \"@deskohub/brand-motion/loading-die\";\nexport const probe = die;\n", true],
+      ["permits lottie inside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-semantic-tokens-only", diagnostic: "This imports the raw brand tokens",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects the brand palette outside src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", true],
+      ["rejects a brand-token re-export", "export { brandColors } from \"@deskohub/brand-tokens\";\n", true],
+      ["permits the brand palette in src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
+      ["permits a type-only import", "import type { BrandColor } from \"@deskohub/brand-tokens\";\nexport type Probe = BrandColor;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-one-way-imports", diagnostic: "src/ui sits below the feature folders",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects a feature import from src/ui", "import { book } from \"../booking/book\";\nexport const probe = book;\n", true],
+      ["rejects an app import from src/ui", "import Screen from \"../../app/index\";\nexport const probe = Screen;\n", true],
+      ["rejects a feature import from a src/ui subfolder", "import { book } from \"../../booking/book\";\nexport const probe = book;\n", true, "apps/deskohub-mobile/src/ui/gallery/probe.tsx"],
+      ["permits a sibling import", "import { color } from \"./tokens\";\nexport const probe = color;\n", false],
+      ["permits a src/ui import from a subfolder", "import { color } from \"../tokens\";\nexport const probe = color;\n", false, "apps/deskohub-mobile/src/ui/gallery/probe.tsx"],
+      ["permits a package import", "import { View } from \"react-native\";\nexport { View };\n", false],
+      ["permits the i18n foundation", "import { m } from \"../i18n/messages\";\nexport const probe = m;\n", false],
+    ],
+  },
 ];
 
 const lintCases = rules.flatMap(({ name, diagnostic, module, cases }) =>
@@ -1311,7 +1547,6 @@ const workspaceExemptProbes = [
   "apps/deskohub-workspace/features/checkout/backend/repositories/generated/probe.ts",
   "apps/deskohub-workspace/features/generated/probe.ts",
   "apps/deskohub-workspace/features/i18n/paraglide/probe.ts",
-  "apps/deskohub-workspace/features/administration/i18n/paraglide/probe.ts",
 ];
 const workspaceE2eAllowedProbes = [
   "apps/deskohub-workspace/e2e/allowed.test.ts",

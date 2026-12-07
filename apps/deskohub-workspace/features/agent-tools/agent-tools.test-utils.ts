@@ -6,16 +6,22 @@ import {
   DotyposTableIdSchema,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import {
+  CurrentCustomerAgentGrant,
+  CustomerAgentCallServices,
+} from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import {
-  CustomerAccountContactService,
-  CustomerAccountReservationOwnership,
-  CustomerAccountSections,
   CustomerAgentAuthorization,
   type CustomerAgentGrant,
-} from "@/features/account";
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
+import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
+import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
 import { CustomerReservationHistoryService } from "@/features/account/backend/customer-reservation-history.service";
@@ -33,11 +39,9 @@ import { CustomerPasses } from "@/features/passes/backend/customer-passes.servic
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { ReservationBooking } from "@/features/reservation/backend/reservation-booking.service";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts/backend/review-sandbox.service";
@@ -50,10 +54,6 @@ import { moneyWithValue } from "@/shared/money/money";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import {
-  CurrentCustomerAgentGrant,
-  CustomerAgentCallServices,
-} from "./customer-agent-caller";
 
 const decodeTable = Schema.decodeSync(DotyposTableSchema);
 

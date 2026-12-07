@@ -21,6 +21,7 @@ describe("Workspace E2E environment", () => {
   test("forwards only decoded variables that Playwright decodes back unchanged", () => {
     const environment = makeWorkspaceE2EEnvironment({
       ...validE2ERuntimeEnvironment,
+      CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: "/tmp/synthetic-credentials.json",
       GITHUB_RUN_ATTEMPT: "2",
       NEXI_API_KEY: "app-only-key",
       WORKSPACE_E2E_ALLOCATION_SHARD: "1",
@@ -30,6 +31,9 @@ describe("Workspace E2E environment", () => {
     });
     const playwrightEnvironment = toPlaywrightEnvironment(environment);
 
+    expect(playwrightEnvironment.CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE).toBe(
+      "/tmp/synthetic-credentials.json"
+    );
     expect(playwrightEnvironment.GITHUB_RUN_ATTEMPT).toBe("2");
     expect(playwrightEnvironment.WORKSPACE_E2E_ALLOCATION_SHARD).toBe("1");
     expect(

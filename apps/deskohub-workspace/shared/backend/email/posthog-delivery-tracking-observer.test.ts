@@ -3,10 +3,10 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { EmailSentEvent } from "@deskohub/email";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
+import { makePostHogDeliveryTrackingObserver } from "@deskohub/workspace-backend/shared/backend/email/posthog-delivery-tracking-observer";
 import { Effect, Layer, Logger } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { databaseClient, databasePostgresLayer } from "@/db/database-client";
-import { makePostHogDeliveryTrackingObserver } from "./posthog-delivery-tracking-observer";
 
 type LogRecord = {
   readonly level: string;

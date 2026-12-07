@@ -1,12 +1,18 @@
 import { expect, mock, test } from "bun:test";
+import { legalDocumentKeys } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { renderToStaticMarkup } from "react-dom/server";
-import { legalDocumentKeys } from "@/features/legal/legal-document-path";
 import { getLegalDocumentSummary } from "@/features/legal/legal-document-summaries";
 
 mock.module("server-only", () => ({}));
 mock.module("next/root-params", () => ({
   locale: () => Promise.resolve("cs-CZ"),
 }));
+mock.module(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
+  () => ({
+    isCoworkUnlimitedAutoRenewalEnabled: async () => false,
+  })
+);
 
 const {
   default: InAppLegalDocumentPage,
@@ -39,9 +45,8 @@ test.each(legalDocumentKeys)(
 );
 
 test("renders the document in the request's locale", async () => {
-  const html = renderToStaticMarkup(
-    await InAppLegalDocumentPage(paramsOf("privacy-policy"))
-  );
+  const page = await InAppLegalDocumentPage(paramsOf("privacy-policy"));
+  const html = renderToStaticMarkup(await page.type(page.props));
 
   expect(html).toContain(
     `>${getLegalDocumentSummary("cs-CZ", "privacy-policy").title}</h1>`

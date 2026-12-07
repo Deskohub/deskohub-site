@@ -1,7 +1,6 @@
-import { Effect } from "effect";
-import { AdministrationService } from "@/features/administration/administration.service";
 import { getAdministrationCustomerExportColumns } from "@/features/administration/customer-export";
 import { customerListQuery } from "@/features/administration/customer-list-query";
+import { exportAdministrationCustomers } from "@/features/administration/customer-transport.server";
 import { defineAdministrationListExportRoute } from "@/features/administration/list-export.server";
 
 // The export reads Dotypos in sequence: the date range, then batches of
@@ -13,9 +12,10 @@ export const maxDuration = 300;
 const exportCustomers = defineAdministrationListExportRoute({
   columns: getAdministrationCustomerExportColumns,
   name: "customers",
-  rows: (params) =>
-    Effect.flatMap(AdministrationService, (administration) =>
-      administration.exportCustomers(customerListQuery.parseExport(params))
+  rows: (params, locale) =>
+    exportAdministrationCustomers(
+      locale,
+      customerListQuery.parseExport(params)
     ),
 });
 

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, type Ref, useRef } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -22,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type { InsertableStepKind } from "./automation-flow-editing";
 
@@ -67,7 +67,7 @@ export function FlowCard({
           <Icon className="size-4.5" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-semibold text-[0.7rem] text-navy-blue/55 uppercase tracking-[0.12em]">
+          <p className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
             {eyebrow}
           </p>
           <h3 className="truncate font-semibold text-base text-navy-blue">
@@ -143,7 +143,7 @@ export function InsertStepMenu({
             { locale }
           )}
         >
-          <Plus className="h-4 w-4" aria-hidden />
+          <Plus className="size-4" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -153,23 +153,21 @@ export function InsertStepMenu({
         {Struct.keys(insertableSteps)
           .map((kind) => [kind, insertableSteps[kind]] as const)
           .map(([kind, { icon: Icon, label, description }]) => (
-            <DropdownMenuItem
-              key={kind}
-              onSelect={() => onInsert(kind)}
-              className="items-start gap-3 py-2.5"
-            >
-              <span
-                aria-hidden
-                className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-navy-blue/6"
-              >
-                <Icon className="h-4 w-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block font-semibold text-sm">
-                  {label({}, { locale })}
+            <DropdownMenuItem key={kind} onSelect={() => onInsert(kind)}>
+              <span className="flex flex-1 items-start gap-3 py-1">
+                <span
+                  aria-hidden
+                  className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-navy-blue/6"
+                >
+                  <Icon className="size-4" />
                 </span>
-                <span className="block text-navy-blue/60 text-xs leading-5">
-                  {description({}, { locale })}
+                <span className="min-w-0">
+                  <span className="block font-semibold text-sm">
+                    {label({}, { locale })}
+                  </span>
+                  <span className="block text-navy-blue/60 text-xs leading-5">
+                    {description({}, { locale })}
+                  </span>
                 </span>
               </span>
             </DropdownMenuItem>
@@ -216,7 +214,7 @@ export function StepMenu({
             { locale }
           )}
         >
-          <Ellipsis className="h-4 w-4" aria-hidden />
+          <Ellipsis className="size-4" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -228,11 +226,11 @@ export function StepMenu({
         }}
       >
         <DropdownMenuItem disabled={!canMoveUp} onSelect={onMoveUp}>
-          <ArrowUp className="h-4 w-4" aria-hidden />
+          <ArrowUp className="size-4" aria-hidden />
           {m.emailAutomationFlowStepMoveUp({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuItem disabled={!canMoveDown} onSelect={onMoveDown}>
-          <ArrowDown className="h-4 w-4" aria-hidden />
+          <ArrowDown className="size-4" aria-hidden />
           {m.emailAutomationFlowStepMoveDown({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -241,10 +239,12 @@ export function StepMenu({
             deleted.current = true;
             onDelete();
           }}
-          className="text-red-700 focus:text-red-800"
+          className="group"
         >
-          <Trash2 className="h-4 w-4" aria-hidden />
-          {m.emailAutomationFlowStepDelete({}, { locale })}
+          <span className="flex items-center gap-2 text-admin-danger group-focus:text-admin-danger-strong">
+            <Trash2 className="size-4" aria-hidden />
+            {m.emailAutomationFlowStepDelete({}, { locale })}
+          </span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

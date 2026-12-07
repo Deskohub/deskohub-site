@@ -209,6 +209,101 @@ const placeOpenSpaceBookings = (
   return tryPlacement(0) ? moves : undefined;
 };
 
+export type TeamTableAvailabilityChecker = (
+  window: InstantInterval
+) => Result.Result<boolean, InvalidDotyposTableSeats>;
+
+/**
+ * Prepares table candidates and booking indexes once for repeated slot checks
+ * against the same inventory snapshot.
+ */
+export const createTeamTableAvailabilityChecker = ({
+  tables,
+  bookings,
+  seats,
+  now,
+}: {
+  readonly tables: readonly DotyposTable[];
+  readonly bookings: readonly TeamTableBooking[];
+  readonly seats: number;
+  readonly now: Temporal.Instant;
+}): Result.Result<TeamTableAvailabilityChecker, InvalidDotyposTableSeats> => {
+  const candidates = decodeTeamTableCandidates(tables);
+  if (Result.isFailure(candidates)) return Result.fail(candidates.failure);
+
+  const bookingsByTable = Map.groupBy(bookings, (booking) => booking.tableId);
+  const eligible = candidates.success
+    .filter(({ seatCapacity }) => seatCapacity >= seats)
+    .map(({ table, seatCapacity }) => ({
+      tableId: table.id,
+      seatCapacity,
+      holds: bookingsByTable.get(table.id) ?? [],
+    }));
+  if (eligible.length === 0) {
+    return Result.succeed(() => Result.succeed(false));
+  }
+
+  const today = getWorkspaceDate(now);
+  let cachedDestinations:
+    | Result.Result<
+        readonly WorkspaceTableCandidate[],
+        InvalidDotyposTableSeats
+      >
+    | undefined;
+  const getDestinations = () => {
+    cachedDestinations ??= decodeTableCandidates(
+      getWorkspaceTableCandidatesByPredicate(tables, (tags) =>
+        isWorkspaceCoworkTableCandidate(tags, { entryTier: "open-space" })
+      )
+    );
+    return cachedDestinations;
+  };
+
+  return Result.succeed((window: InstantInterval) => {
+    if (!isIncreasingInstantInterval(window)) return Result.succeed(false);
+
+    const candidateBlockers: {
+      readonly tableId: DotyposTableId;
+      readonly blockers: readonly TeamTableBooking[];
+    }[] = [];
+    for (const { tableId, holds } of eligible) {
+      let blockers: TeamTableBooking[] | undefined;
+      for (const hold of holds) {
+        if (bookingOverlaps(hold, window)) {
+          blockers ??= [];
+          blockers.push(hold);
+        }
+      }
+      if (!blockers) return Result.succeed(true);
+      candidateBlockers.push({ tableId, blockers });
+    }
+
+    const repackable = candidateBlockers.flatMap(({ tableId, blockers }) =>
+      blockers.every((booking) => isMovableOpenSpace(booking, today, now)) &&
+      new Set(blockers.map(({ move }) => move.reservationId)).size ===
+        blockers.length &&
+      new Set(blockers.map(({ move }) => move.sourceReservationId)).size ===
+        blockers.length
+        ? [{ tableId, blockers }]
+        : []
+    );
+    if (repackable.length === 0) return Result.succeed(false);
+
+    const destinations = getDestinations();
+    if (Result.isFailure(destinations))
+      return Result.fail(destinations.failure);
+    for (const { tableId, blockers } of repackable) {
+      const moves = placeOpenSpaceBookings(
+        blockers,
+        destinations.success.filter(({ table }) => table.id !== tableId),
+        bookingsByTable
+      );
+      if (moves) return Result.succeed(true);
+    }
+    return Result.succeed(false);
+  });
+};
+
 /** Plan against the active bookings and claims for the full Prague dates touched. */
 export const planTeamTable = ({
   tables,
@@ -236,11 +331,12 @@ export const planTeamTable = ({
   });
   const bookingsByTable = Map.groupBy(bookings, (booking) => booking.tableId);
   const ranked = candidates.success
-    .filter(({ seatCapacity }) => seats === seatCapacity)
-    .map(({ table }) => {
+    .filter(({ seatCapacity }) => seatCapacity >= seats)
+    .map(({ table, seatCapacity }) => {
       const holds = bookingsByTable.get(table.id) ?? [];
       return {
         tableId: table.id,
+        seatCapacity,
         blockers: holds.filter((hold) => bookingOverlaps(hold, window)),
         alreadyBooked: holds.some(
           (hold) =>
@@ -251,6 +347,7 @@ export const planTeamTable = ({
     })
     .sort(
       (left, right) =>
+        left.seatCapacity - right.seatCapacity ||
         left.blockers.length - right.blockers.length ||
         Number(right.alreadyBooked) - Number(left.alreadyBooked) ||
         left.tableId.localeCompare(right.tableId)

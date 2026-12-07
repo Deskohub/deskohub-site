@@ -7,6 +7,7 @@ import {
   CliMutationRequestId,
   campaignOperations,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import type { CampaignRow } from "@/db/schema";
@@ -79,6 +80,7 @@ const runOperations = <A, E>(
     ),
     Effect.provide(
       CampaignOperations.Default.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(AccountRoleGrants, {

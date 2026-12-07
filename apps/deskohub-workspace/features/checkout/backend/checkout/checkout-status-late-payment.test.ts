@@ -10,6 +10,10 @@ import {
   DotyposTableSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import type { LatePaymentRecoveryState } from "@/db/schema";
 import {
@@ -19,10 +23,6 @@ import {
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   workspaceReservationFixture,
@@ -128,7 +128,7 @@ const makeHarness = (options: {
   const startRecoveryIfSettled = mock(() =>
     Effect.succeed("recovery_started" as const)
   );
-  const layer = CheckoutStatusService.Default.pipe(
+  const layer = CheckoutStatusService.Configured.pipe(
     Layer.provide(testReservationPaymentWindow()),
     Layer.provide(NoReservationInvitees),
     Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -258,7 +258,8 @@ describe("CheckoutStatusService for late payments", () => {
       recovery: { state: "refund_required" },
     }).getStatus();
 
-    expect(status).toMatchObject({ supportContactPrefill: undefined });
+    expect(status.supportContactPrefill).toBeUndefined();
+    expect("supportContactPrefill" in status).toBe(false);
   });
 
   test("shows a recovered late payment as an ordinary confirmed reservation", async () => {

@@ -27,7 +27,7 @@ import {
 import {
   teamTableCapacities,
   teamTableCapacityLabel,
-  teamTableRateLabel,
+  teamTableRateLines,
 } from "./team-table-offerings";
 
 /** The board's picture heights: a half-width and a full-width card. */
@@ -164,14 +164,16 @@ function TeamTableCard({
   const rates = capacities.map((offering) => ({
     seats: offering.product.seats,
     label: teamTableCapacityLabel(offering.product.seats, locale),
-    rate: teamTableRateLabel(offering, locale),
+    ...teamTableRateLines(offering, locale),
   }));
   return (
     <Pressable
       role="link"
       accessibilityLabel={[
         name,
-        ...rates.map(({ label, rate }) => `${label}, ${rate}`),
+        ...rates.map(({ label, primary, followingHour }) =>
+          [label, primary, followingHour].filter(Boolean).join(", ")
+        ),
       ].join(", ")}
       onPress={onOpen}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
@@ -186,10 +188,13 @@ function TeamTableCard({
         <Text tone="default" style={styles.fullTitle}>
           {name}
         </Text>
-        {rates.map(({ seats, label, rate }) => (
+        {rates.map(({ seats, label, primary, followingHour }) => (
           <View key={seats} style={styles.teamTableRate}>
             <Text variant="hint">{label}</Text>
-            <Text variant="bodyStrong">{rate}</Text>
+            <View style={styles.teamTableRatePrices}>
+              <Text variant="bodyStrong">{primary}</Text>
+              {followingHour && <Text variant="hint">{followingHour}</Text>}
+            </View>
           </View>
         ))}
       </View>
@@ -458,6 +463,10 @@ const styles = StyleSheet.create({
   fullName: { flexGrow: 1, flexShrink: 1, gap: space.xxs, minWidth: "40%" },
   teamTablePicture: { height: pictureHeight.full, width: "100%" },
   teamTableText: { gap: space.xs, padding: space.lg },
+  teamTableRatePrices: {
+    alignItems: "flex-end",
+    flexShrink: 1,
+  },
   teamTableRate: {
     alignItems: "baseline",
     columnGap: space.md,

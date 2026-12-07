@@ -43,7 +43,8 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
     owner: alchemy("GCP.Run.Service"),
   },
   {
-    capability: "API and worker invoker and secret accessor IAM grants",
+    capability:
+      "API and worker invoker, tasks invoker actAs and secret accessor IAM grants",
     owner: alchemy("GCP.IAM.Member"),
   },
   {

@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { CustomerTeamTableQuote } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
@@ -27,7 +28,6 @@ import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
 } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import {
   workspaceReservationDetailsFixture,
@@ -218,11 +218,21 @@ describe("Team Table booking", () => {
         offerings: [
           {
             product: { kind: "table", seats: 4, durationMinutes: 60 },
-            price: { value: 32_000, currency: "CZK", exponent: 2 },
+            price: { value: 40_000, currency: "CZK", exponent: 2 },
+            followingHourPrice: {
+              value: 0,
+              currency: "CZK",
+              exponent: 2,
+            },
           },
           {
             product: { kind: "table", seats: 6, durationMinutes: 60 },
-            price: { value: 48_000, currency: "CZK", exponent: 2 },
+            price: { value: 60_000, currency: "CZK", exponent: 2 },
+            followingHourPrice: {
+              value: 0,
+              currency: "CZK",
+              exponent: 2,
+            },
           },
         ],
       },
@@ -398,7 +408,7 @@ describe("Team Table booking", () => {
     ]);
   });
 
-  test("quotes separate base and usage fees and passes the exact selection and people to checkout", async () => {
+  test("quotes a flat booking charge and passes the exact selection and people to checkout", async () => {
     const interval = getTableReservationInterval(date, "09:00", "10:15");
     const invitees = [testEmailAddress("guest")];
     let submitted: unknown;
@@ -431,7 +441,7 @@ describe("Team Table booking", () => {
     expect(advertisedPriceToken.length).toBeGreaterThan(0);
     expect(quote).toMatchObject({
       product: tableProduct,
-      total: { value: 34_000 },
+      total: { value: 40_000 },
       summary: {
         sections: expect.arrayContaining([
           expect.objectContaining({
@@ -439,8 +449,8 @@ describe("Team Table booking", () => {
             items: expect.arrayContaining([
               expect.objectContaining({
                 seats: 4,
-                baseAmount: { value: 24_000, currency: "CZK", exponent: 2 },
-                usageAmount: { value: 10_000, currency: "CZK", exponent: 2 },
+                baseAmount: { value: 40_000, currency: "CZK", exponent: 2 },
+                usageAmount: { value: 0, currency: "CZK", exponent: 2 },
               }),
             ]),
           }),
@@ -624,7 +634,7 @@ describe("Team Table reservation management", () => {
         invitationAdd: Layer.mergeAll(
           database.layer,
           makeRecordingAdvisoryLock().layer,
-          ReservationInviteeEmailKeys.Live.pipe(
+          ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
             Layer.provide(TestSealedStateKeys)
           ),
           Layer.mock(WorkspaceReservationRepository, {

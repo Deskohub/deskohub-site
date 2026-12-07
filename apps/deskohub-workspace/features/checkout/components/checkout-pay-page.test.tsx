@@ -12,6 +12,7 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import {
   act,
   cleanup,
@@ -28,7 +29,7 @@ import {
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { m } from "@/features/i18n";
-import { getOfficeAdvertisedPriceRequest } from "@/features/reservation/office-advertised-price";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney } from "@/shared/money/money";
 import {
@@ -196,7 +197,9 @@ describe("CheckoutPayPage payment navigation", () => {
     });
     const view = render(
       <CheckoutPayPage
-        discountCodeForm={<button type="button">Apply discount</button>}
+        discountCodeForm={
+          <UnstyledButton type="button">Apply discount</UnstyledButton>
+        }
         locale="en-US"
         payStateToken="signed-summary"
         summary={quote.summary}

@@ -675,9 +675,6 @@ describe("sandbox bootstrap script", () => {
       `gcloud projects add-iam-policy-binding deskohub-ws-sandbox --condition=None --quiet --member serviceAccount:${api} --role roles/cloudtasks.enqueuer --format=none`
     );
     expect(secondPhase).toContain(
-      `gcloud iam service-accounts add-iam-policy-binding ${sandboxServiceAccount("workspace-tasks-invoker")} --project deskohub-ws-sandbox --member serviceAccount:${api} --role roles/iam.serviceAccountUser --format=none`
-    );
-    expect(secondPhase).toContain(
       `gcloud iam service-accounts add-iam-policy-binding ${api} --project deskohub-ws-sandbox --member serviceAccount:${sandboxServiceAccount("workspace-deployer")} --role roles/iam.serviceAccountUser --format=none`
     );
     // workspace-web appears only where its old trace grants are revoked.
@@ -859,6 +856,30 @@ describe("sandbox bootstrap script", () => {
     expect(secondPhase).not.toMatch(
       /projects add-iam-policy-binding [^\n]*workspaceSecretIamManager/
     );
+
+    // The stack manages the queue publishers' actAs grants on the tasks
+    // invoker, so the deployer may set that account's IAM policy alone.
+    expect(firstPhase).not.toContain("workspaceServiceAccountIamManager");
+    const tasksInvoker = sandboxServiceAccount("workspace-tasks-invoker");
+    expect(
+      secondPhase
+        .split("\n")
+        .filter((line) =>
+          line.includes("roles/workspaceServiceAccountIamManager")
+        )
+    ).toEqual([
+      `+ gcloud iam service-accounts add-iam-policy-binding ${tasksInvoker} --project deskohub-ws-sandbox --member serviceAccount:${sandboxServiceAccount("workspace-deployer")} --role projects/deskohub-ws-sandbox/roles/workspaceServiceAccountIamManager --format=none`,
+    ]);
+    expect(secondPhase).toContain(
+      "gcloud iam roles create workspaceServiceAccountIamManager --project deskohub-ws-sandbox --title Workspace\\ service\\ account\\ IAM\\ manager --permissions iam.serviceAccounts.get\\,iam.serviceAccounts.getIamPolicy\\,iam.serviceAccounts.setIamPolicy"
+    );
+    for (const phase of [firstPhase, secondPhase]) {
+      expect(phase).not.toMatch(
+        new RegExp(
+          `add-iam-policy-binding ${tasksInvoker} [^\\n]*--member serviceAccount:workspace-(?:api|tasks-worker|scheduler-worker)@`
+        )
+      );
+    }
   });
 
   test("prints the gh variable commands and no secret values", () => {

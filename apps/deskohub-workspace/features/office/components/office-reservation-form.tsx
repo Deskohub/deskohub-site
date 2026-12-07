@@ -1,6 +1,24 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  findOfficeSeatAdvertisedPriceRequest,
+  getOfficeSeatAdvertisedPriceRequests,
+  officeSeatOptions,
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import {
+  getOfficeReservationDayCount,
+  getOfficeReservationEndsOn,
+  getOfficeReservationOrder,
+  type OfficeReservationData,
+  type OfficeReservationInput,
+  officeReservationDetailsSchema,
+  officeReservationSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Option, Result, Schema } from "effect";
 import { useId, useMemo } from "react";
 import {
@@ -9,7 +27,6 @@ import {
   useForm,
   useWatch,
 } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import type { HeldOfficePrice } from "@/features/checkout/checkout-summary-office";
 import { getWorkspaceOfficeProductTitle } from "@/features/checkout/product-catalog.i18n";
@@ -37,23 +54,6 @@ import {
 import { ReservationFormLabel } from "@/features/reservation/components/reservation-form-label";
 import { useAdvertisedOptionPrices } from "@/features/reservation/components/use-advertised-option-prices";
 import { useWatchedSelection } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  findOfficeSeatAdvertisedPriceRequest,
-  getOfficeSeatAdvertisedPriceRequests,
-  officeSeatOptions,
-} from "@/features/reservation/office-advertised-price";
-import {
-  getOfficeReservationDayCount,
-  getOfficeReservationEndsOn,
-  getOfficeReservationOrder,
-  type OfficeReservationData,
-  type OfficeReservationInput,
-  officeReservationDetailsSchema,
-  officeReservationSchema,
-} from "@/features/reservation/office-reservation";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -505,7 +505,7 @@ export function OfficeReservationForm({
             <span className="text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72">
               {m.officePeoplePriceLabel({}, { locale })}
             </span>
-            <dl className="rounded-[1.4rem] border border-aquamarine-green/25 bg-aquamarine-green/8 px-5 py-4 text-navy-blue">
+            <dl className="rounded-tile border border-aquamarine-green/25 bg-aquamarine-green/8 px-5 py-4 text-navy-blue">
               <div
                 className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-1"
                 data-office-base-price=""
@@ -595,11 +595,11 @@ export function OfficeReservationFormFallback({ locale }: { locale: Locale }) {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         <div className="space-y-2" data-office-people-fallback="">
           <ReservationSkeletonBlock className="h-4 w-40" />
-          <ReservationSkeletonBlock className="h-44 w-full rounded-[1.4rem]" />
+          <ReservationSkeletonBlock className="h-44 w-full rounded-tile" />
         </div>
         <div className="space-y-2">
           <ReservationSkeletonBlock className="h-4 w-20" />
-          <ReservationSkeletonBlock className="h-36 w-full rounded-[1.4rem] bg-aquamarine-green/15" />
+          <ReservationSkeletonBlock className="h-36 w-full rounded-tile bg-aquamarine-green/15" />
         </div>
       </div>
       <ReservationCustomerFieldsFallback />

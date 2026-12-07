@@ -17,7 +17,7 @@ export function ReservationFormSale({
 }) {
   return (
     <div
-      className="relative z-20 flex items-center gap-2 border-b border-purple-300/60 bg-purple-100 px-6 py-3 text-sm font-semibold leading-5 text-purple-900"
+      className="relative z-20 flex items-center gap-2 border-b border-sale-border/60 bg-sale-surface px-6 py-3 text-sm font-semibold leading-5 text-sale-ink"
       data-reservation-sale-banner
     >
       <Percent aria-hidden="true" className="size-4 shrink-0" />

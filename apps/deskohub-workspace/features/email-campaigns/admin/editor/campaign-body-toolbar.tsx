@@ -34,10 +34,13 @@ import {
   uploadEmailImage,
 } from "@/features/emails/admin/editor/email-image-upload";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { runWorkspaceBrowserEffectUntilAbort } from "@/shared/browser/workspace-browser-effect";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
+import {
+  CompactInput,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import {
@@ -49,11 +52,11 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { Toggle } from "@/shared/components/ui/toggle";
 import { Tooltip } from "@/shared/components/ui/tooltip";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type { CampaignBodyAttributeValue } from "../../body/campaign-body-document";
 import {
@@ -261,8 +264,10 @@ export function CampaignBodyToolbar({
                   }
                 }}
               />
-              <Label className="text-xs" htmlFor={imageRoundedCornersId}>
-                {m.emailCampaignsImageRoundCorners({}, { locale })}
+              <Label htmlFor={imageRoundedCornersId}>
+                <span className="text-xs">
+                  {m.emailCampaignsImageRoundCorners({}, { locale })}
+                </span>
               </Label>
             </div>
           )}
@@ -357,12 +362,13 @@ function BlockTypeSelect({
       }}
       value={blockType}
     >
-      <SelectTrigger
+      <CompactSelectTrigger
         aria-label={m.emailCampaignsEditorTextStyle({}, { locale })}
-        className="h-8 min-h-8 w-[8.5rem] rounded-md px-2.5 py-1 text-sm"
+        className="w-34"
+        tone="toolbar"
       >
         <SelectValue />
-      </SelectTrigger>
+      </CompactSelectTrigger>
       <SelectContent>
         <SelectItem value="paragraph">
           {m.emailCampaignsEditorParagraph({}, { locale })}
@@ -485,12 +491,14 @@ function ToolbarToggle({
   children,
   disabled,
   label,
+  loading,
   onPressedChange,
   pressed,
 }: {
   readonly children: ReactNode;
   readonly disabled: boolean;
   readonly label: string;
+  readonly loading?: boolean;
   readonly onPressedChange: () => void;
   readonly pressed: boolean;
 }) {
@@ -499,6 +507,7 @@ function ToolbarToggle({
       <Toggle
         aria-label={label}
         disabled={disabled}
+        loading={loading}
         onPressedChange={onPressedChange}
         pressed={pressed}
       >
@@ -509,11 +518,13 @@ function ToolbarToggle({
 }
 
 function ToolbarButton({
+  loading,
   children,
   disabled,
   label,
   onClick,
 }: {
+  readonly loading?: boolean;
   readonly children: ReactNode;
   readonly disabled: boolean;
   readonly label: string;
@@ -522,6 +533,7 @@ function ToolbarButton({
   return (
     <ToolbarHint label={label}>
       <Button
+        loading={loading}
         aria-label={label}
         disabled={disabled}
         onClick={onClick}
@@ -776,12 +788,15 @@ function ImageWidthControl({
 
   return (
     <div className="flex items-center gap-1.5 px-1">
-      <Label className="text-xs" htmlFor={id}>
-        {m.emailCampaignsImageWidth({}, { locale })}
+      <Label htmlFor={id}>
+        <span className="text-xs">
+          {m.emailCampaignsImageWidth({}, { locale })}
+        </span>
       </Label>
-      <Input
+      <CompactInput
         aria-invalid={!valid}
-        className="h-8 min-h-8 w-20 rounded-md px-2 py-1 text-sm"
+        className="w-20"
+        tone="toolbar"
         disabled={!editor}
         id={id}
         max={campaignBodyColumnWidth}

@@ -1,10 +1,3 @@
-import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
-import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
-import { PaymentProvidersFromNexi } from "../payment/payment-providers";
-import "@/shared/polyfills/temporal";
-import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
-import "@/shared/testing/workspace-test-env";
-
 import {
   describe,
   expect,
@@ -21,10 +14,20 @@ import {
   DotyposUnavailable,
   dotyposApiTimeoutDefaultMilliseconds,
 } from "@deskohub/dotypos";
-import { ExternalAPIError, NexiService } from "@deskohub/nexi";
+import { ExternalAPIError, NetworkError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
+import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  type NormalizedCoworkReservationOrder,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
+  ConfigProvider,
   type Context,
   Duration,
   Effect,
@@ -34,13 +37,13 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { env } from "@/env";
 import {
   type CustomerAccountSectionsFixture,
   makeCustomerAccountSections,
 } from "@/features/account/backend/customer-account-sections.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
+import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   checkoutSessionIdSchema,
   paymentAttemptIdSchema,
@@ -53,12 +56,10 @@ import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
-import type {
-  CanonicalPromotionCode,
-  DiscountQuote,
-} from "@/features/discounts/contracts";
 import {
+  type CanonicalPromotionCode,
   canonicalPromotionCodeSchema,
+  type DiscountQuote,
   discountIdSchema,
 } from "@/features/discounts/contracts";
 import {
@@ -67,23 +68,16 @@ import {
 } from "@/features/discounts/errors";
 import type { Locale } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
-import type { IWorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   dotyposHoldFixture,
   payableReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
 import {
   getStoredWorkspaceReservationDetails,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { getNexiRequestTimeoutMilliseconds } from "@/shared/backend/config/nexi.config";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
@@ -91,9 +85,14 @@ import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-uti
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import type { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
-import { WorkspacePaidFulfillmentError } from "../fulfillment/reservation-fulfillment.service";
+import {
+  type ReservationFulfillment,
+  WorkspacePaidFulfillmentError,
+} from "../fulfillment/reservation-fulfillment.service";
 import { pendingNexiAttemptFixture } from "../holds/reservation-hold-cleanup.test-utils";
+import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
+import { PaymentProviders } from "../payment/payment-provider";
+import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import type {
   IPaymentAttemptRepository,
   PaymentAttempt,
@@ -109,7 +108,6 @@ import {
   paymentPricingFrom,
   type RepricedPayment,
 } from "./checkout-pricing.service.mock";
-import { getCheckoutSubmitDeadline } from "./checkout-submit-deadline";
 import {
   CheckoutUnavailableError,
   type CheckoutUnavailableReason,
@@ -125,6 +123,15 @@ import type { PayableReservation } from "./payable-checkout.service";
 import type { PayableCheckoutMock } from "./payable-checkout.service.mock";
 import type { PaymentPageProviderObservation } from "./payment-page-provider-status";
 import { withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
+import "@/shared/polyfills/temporal";
+import "@/shared/testing/workspace-test-env";
+
+/** Runs an effect with these variables over the test process environment. */
+const withEnvironment = (values: Record<string, string>) =>
+  Effect.provideService(
+    ConfigProvider.ConfigProvider,
+    ConfigProvider.fromEnv({ env: { ...process.env, ...values } })
+  );
 
 type LogAnnotations = Context.Service.Shape<
   typeof References.CurrentLogAnnotations
@@ -637,6 +644,7 @@ type CheckoutHarnessOptions = {
     IPaymentLifecycleRepository["completeInternalPayment"]
   >;
   readonly createHostedPaymentPage?: Mock<CreateHostedPage>;
+  readonly connectionFallback?: boolean;
   readonly run?: Mock<ReservationFulfillment["Service"]["run"]>;
   readonly accountAuthority?: CustomerAccountSectionsFixture;
   readonly returnTarget?: PaymentReturnTarget;
@@ -675,7 +683,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
     "../fulfillment/reservation-fulfillment.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
 
   const createdAttempt = makeAttempt({
@@ -931,8 +939,22 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
             accountAuthority.layer,
             CheckoutPricingServiceMock(paymentPricing),
             Layer.mock(DotyposService, dotypos),
-            PaymentProvidersFromNexi.pipe(
-              Layer.provide(Layer.mock(NexiService, nexi))
+            Layer.effect(
+              PaymentProviders,
+              Effect.map(PaymentProviders, (providers) => ({
+                ...providers,
+                selectForCustomer: (customer, retry) =>
+                  options.connectionFallback &&
+                  retry?.failureCode === "workspace_e2e_nexi_fallback_eligible"
+                    ? Effect.succeed("mock")
+                    : providers.selectForCustomer(customer, retry),
+              }))
+            ).pipe(
+              Layer.provide(
+                PaymentProvidersFromNexi.pipe(
+                  Layer.provide(Layer.mock(NexiService, nexi))
+                )
+              )
             ),
             Layer.mock(WorkspaceReservationRepository, reservations),
             Layer.mock(PaymentAttemptRepository, paymentAttempts),
@@ -1774,33 +1796,21 @@ describe("CheckoutService", () => {
     });
 
     test("logs the encoded amount and sandbox currency on Nexi creation", async () => {
-      const originalOrigin = env.NEXI_API_ORIGIN;
-      const originalCurrency = env.NEXI_CHECKOUT_CURRENCY_OVERRIDE;
-      Object.assign(env, {
-        NEXI_API_ORIGIN: "https://xpaysandbox.nexigroup.com",
-        NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
-      } satisfies Pick<
-        typeof env,
-        "NEXI_API_ORIGIN" | "NEXI_CHECKOUT_CURRENCY_OVERRIDE"
-      >);
-
-      try {
-        const harness = await createCheckoutHarness({
-          orderId: "0198c1a2-fe36-79c9-8644-d2d9220d2d74",
-        });
-        const rows = await captureAnnotations(
-          harness.effect,
-          "Nexi hosted payment page creation started"
-        );
-        expect(rows).toEqual([
-          expect.objectContaining({ nexiAmount: "53000", nexiCurrency: "EUR" }),
-        ]);
-      } finally {
-        Object.assign(env, {
-          NEXI_API_ORIGIN: originalOrigin,
-          NEXI_CHECKOUT_CURRENCY_OVERRIDE: originalCurrency,
-        });
-      }
+      const harness = await createCheckoutHarness({
+        orderId: "0198c1a2-fe36-79c9-8644-d2d9220d2d74",
+      });
+      const rows = await captureAnnotations(
+        harness.effect.pipe(
+          withEnvironment({
+            NEXI_API_ORIGIN: "https://xpaysandbox.nexigroup.com",
+            NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
+          })
+        ),
+        "Nexi hosted payment page creation started"
+      );
+      expect(rows).toEqual([
+        expect.objectContaining({ nexiAmount: "53000", nexiCurrency: "EUR" }),
+      ]);
     });
 
     test("name a reused active attempt by its identifiers, never its record", async () => {
@@ -1952,7 +1962,12 @@ describe("CheckoutService", () => {
         "@/shared/backend/workspace-action"
       );
       return await effect.pipe(
-        withActionDeadline(getCheckoutSubmitDeadline(deploymentEnvironment)),
+        withActionDeadline(
+          getCheckoutSubmitDeadline(
+            deploymentEnvironment,
+            dotyposApiTimeoutDefaultMilliseconds
+          )
+        ),
         Effect.exit,
         withInstantSleeps,
         Effect.runPromise
@@ -2051,7 +2066,10 @@ describe("CheckoutService", () => {
         return await effect.pipe(
           withActionDeadline(
             includeCalendarBudget
-              ? getCheckoutSubmitDeadline(deploymentEnvironment)
+              ? getCheckoutSubmitDeadline(
+                  deploymentEnvironment,
+                  dotyposApiTimeoutDefaultMilliseconds
+                )
               : // The deadline before Calendar retries: one Dotypos request,
                 // one Nexi request, and 10 seconds of other work.
                 Duration.sum(
@@ -2530,29 +2548,28 @@ describe("CheckoutService", () => {
   });
 
   test("does not apply the sandbox currency override to a lookalike hostname", async () => {
-    const originalNexiOrigin = env.NEXI_API_ORIGIN;
-    Object.assign(env, {
-      NEXI_API_ORIGIN: "https://xpaysandbox.nexigroup.com.attacker.example/api",
-    } satisfies Pick<typeof env, "NEXI_API_ORIGIN">);
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-b057-7319-8deb-004e8e44f2e8",
+    });
 
-    try {
-      const harness = await createCheckoutHarness({
-        orderId: "0198c1a2-b057-7319-8deb-004e8e44f2e8",
-      });
-
-      await Effect.runPromise(harness.effect);
-
-      expect(harness.createPendingProviderAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          amount: expect.objectContaining({ currency: "CZK" }),
+    await Effect.runPromise(
+      harness.effect.pipe(
+        withEnvironment({
+          NEXI_API_ORIGIN:
+            "https://xpaysandbox.nexigroup.com.attacker.example/api",
+          NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
         })
-      );
-      expect(harness.createHostedPaymentPage).toHaveBeenCalledWith(
-        expect.objectContaining({ currency: "CZK" })
-      );
-    } finally {
-      Object.assign(env, { NEXI_API_ORIGIN: originalNexiOrigin });
-    }
+      )
+    );
+
+    expect(harness.createPendingProviderAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: expect.objectContaining({ currency: "CZK" }),
+      })
+    );
+    expect(harness.createHostedPaymentPage).toHaveBeenCalledWith(
+      expect.objectContaining({ currency: "CZK" })
+    );
   });
 
   test("completes a zero-total checkout internally without preparing Nexi", async () => {
@@ -3075,10 +3092,10 @@ describe("CheckoutService", () => {
     }
   });
 
-  test("rejects a new Open Space payment at the 17:00 same-day cutoff", async () => {
+  test("rejects a new Open Space payment once its day ends at midnight", async () => {
     const originalNow = Temporal.Now.instant;
-    // 17:00 Prague on the reserved date is the exclusive Open Space end.
-    Temporal.Now.instant = () => Temporal.Instant.from("2099-06-10T15:00:00Z");
+    // The next Prague midnight is the exclusive Open Space end.
+    Temporal.Now.instant = () => Temporal.Instant.from("2099-06-10T22:00:00Z");
     const endedReservation = buildSaleableCoworkReservation(
       "open-space",
       "2099-06-10"
@@ -3257,7 +3274,7 @@ describe("CheckoutService", () => {
 
   test("does not complete an internal payment when the reserved day ends during final revalidation", async () => {
     const originalNow = Temporal.Now.instant;
-    let now = Temporal.Instant.from("2099-06-10T14:59:59Z");
+    let now = Temporal.Instant.from("2099-06-10T21:59:59Z");
     Temporal.Now.instant = () => now;
     const zeroTotalReservationEndedDay = Schema.decodeUnknownSync(
       normalizedCoworkReservationOrderSchema
@@ -3283,9 +3300,9 @@ describe("CheckoutService", () => {
     const confirm = mock(() => {
       revalidationCount += 1;
       if (revalidationCount === 2) {
-        // The 17:00 Open Space cutoff arrives during the final revalidation
-        // inside the internal payment completion.
-        now = Temporal.Instant.from("2099-06-10T15:00:00Z");
+        // The Open Space day's midnight end arrives during the final
+        // revalidation inside the internal payment completion.
+        now = Temporal.Instant.from("2099-06-10T22:00:00Z");
       }
       return Effect.succeed(makeReservation(orderId));
     });
@@ -3832,28 +3849,70 @@ describe("CheckoutService", () => {
     expect(harness.updateReservation).toHaveBeenCalledTimes(1);
   });
 
-  test("retains an ambiguous HPP creation attempt for reconciliation", async () => {
-    const createHostedPaymentPage = mock(() =>
-      Effect.fail(
-        new ExternalAPIError({
-          service: "Nexi",
-          operation: "createHostedPaymentPage",
-          statusCode: 503,
-          message: "provider outcome unknown",
-        })
-      )
-    );
-    const harness = await createCheckoutHarness({
-      orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
-      createHostedPaymentPage,
-    });
+  test.each([
+    [false, "nexi_hpp_request_not_sent"],
+    [true, "workspace_e2e_nexi_fallback_eligible"],
+  ] as const)(
+    "marks a Nexi connection refusal with fallback eligibility %s",
+    async (connectionFallback, failureCode) => {
+      const orderId = "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54";
+      const harness = await createCheckoutHarness({
+        orderId,
+        connectionFallback,
+        createHostedPaymentPage: mock(() =>
+          Effect.fail(
+            new NetworkError({
+              message: "connection refused",
+              requestNotSent: true,
+            })
+          )
+        ),
+      });
 
-    await Effect.runPromise(Effect.flip(harness.effect));
+      await Effect.runPromise(Effect.flip(harness.effect));
 
-    expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
-    expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(1);
-    expect(harness.updateReservation).toHaveBeenCalledTimes(1);
-  });
+      expect(harness.markTerminalForReservation).toHaveBeenCalledWith({
+        id: `attempt-${orderId}`,
+        orderId,
+        state: "failed",
+        failureCode,
+        fromAttemptStates: ["created"],
+        requireTransition: true,
+        providerStatus: "hpp_request_not_sent",
+      });
+    }
+  );
+
+  test.each([
+    new ExternalAPIError({
+      service: "Nexi",
+      operation: "createHostedPaymentPage",
+      statusCode: 503,
+      message: "provider outcome unknown",
+    }),
+    new NetworkError({ message: "provider timed out" }),
+    new ExternalAPIError({
+      service: "Nexi",
+      operation: "createHostedPaymentPage",
+      statusCode: 421,
+    }),
+  ])(
+    "retains an ambiguous HPP creation attempt for reconciliation (%s)",
+    async (failure) => {
+      const createHostedPaymentPage = mock(() => Effect.fail(failure));
+      const harness = await createCheckoutHarness({
+        orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
+        createHostedPaymentPage,
+        connectionFallback: true,
+      });
+
+      await Effect.runPromise(Effect.flip(harness.effect));
+
+      expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
+      expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(1);
+      expect(harness.updateReservation).toHaveBeenCalledTimes(1);
+    }
+  );
 
   test("returns refreshed pricing when code claim admission loses a race", async () => {
     const requestedCode = canonicalCode("CAMPAIGN10");
@@ -4218,9 +4277,13 @@ describe("a Pay state whose entered code was removed", () => {
       { WorkspaceReservationRepository },
     ] = await Promise.all([
       import("./pay-state-discount-code"),
-      import("./pay-state-price-acceptance"),
+      import(
+        "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-price-acceptance"
+      ),
       import("./payable-checkout.service.mock"),
-      import("@/features/reservation/backend/workspace-reservation.repository"),
+      import(
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
+      ),
     ]);
     const clearedQuote = buildCoworkReservationQuote(reservationData, {
       discountQuote: undiscountedQuote,

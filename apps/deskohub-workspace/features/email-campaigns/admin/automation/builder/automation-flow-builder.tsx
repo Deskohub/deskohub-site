@@ -12,8 +12,8 @@ import { get, useController, useForm } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { isPassReminderTrigger } from "../../../automation/automation-triggers";
 import type { CampaignOperationFailureCopy } from "../../campaign-operation-failure";
@@ -183,7 +183,7 @@ export function AutomationFlowBuilder({
       {/* Locked while saving: the saved flow replaces the form's values. */}
       <fieldset
         disabled={readOnly || save.isExecuting}
-        className="mx-auto mt-6 max-w-[44rem] min-w-0"
+        className="mx-auto mt-6 max-w-176 min-w-0"
       >
         <ol key={revision}>
           <li>
@@ -332,7 +332,7 @@ function FlowToolbar({
                 unsaved: "bg-burned-orange",
                 empty: "bg-navy-blue/30",
                 pending: "bg-sunset-yellow",
-                published: "bg-emerald-600",
+                published: "bg-success-indicator",
               }[state]
             )}
           />

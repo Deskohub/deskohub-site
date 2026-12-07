@@ -13,7 +13,7 @@ import {
   reservationAccessGrantIdSchema,
 } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import { NodeCrypto } from "@effect/platform-node";
-import { and, asc, eq, inArray, lte, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import {
@@ -194,6 +194,8 @@ export interface IReservationAccessRepository {
     readonly reservationId: WorkspaceReservationId;
     readonly failureCode: string;
     readonly failedAt: Temporal.Instant;
+    readonly expectedIssued?: ReservationAccessBounds &
+      Pick<ReservationAccessGrant, "providerCredentialId" | "issuedAt">;
   }) => Effect.Effect<void, ReservationAccessStorageError>;
   /**
    * Records a reservation span that moved within the hours its issued
@@ -221,6 +223,7 @@ export interface IReservationAccessRepository {
     readonly reservationId: WorkspaceReservationId;
     readonly reconciledAt: Temporal.Instant;
     readonly provisioningStaleBefore: Temporal.Instant;
+    readonly stateAfterRemoval?: "expired" | "failed";
   }) => Effect.Effect<ReservationAccessGrant, ReservationAccessStorageError>;
   /** In the caller's transaction: locks the reservation's grant, if it has one. */
   readonly lockForReservation: (
@@ -432,6 +435,34 @@ export class ReservationAccessRepository extends Context.Service<
         return grant ?? null;
       });
 
+      // A schedule change starts a new customer delivery generation, even
+      // if an earlier sender has already claimed the old one.
+      const reopenAccessDelivery = (
+        db: WorkspaceTransaction["Service"]["db"],
+        reservationId: WorkspaceReservationId
+      ) => {
+        const now = Temporal.Now.instant();
+        return db
+          .update(workspaceReservations)
+          .set({
+            fulfillmentState: "not_started",
+            accessDeliveryRefreshAt: now,
+            accessDeliveryRefreshAfterAccepted: sql`${workspaceReservations.accessDeliveryRefreshAfterAccepted} or ${workspaceReservations.activeCustomerEmailDeliveryId} is not null`,
+            activeCustomerEmailDeliveryId: null,
+            activeCustomerEmailDeliveryLocale: null,
+            activeCustomerEmailDeliveryOpenSpaceTables: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(workspaceReservations.id, reservationId),
+              eq(workspaceReservations.reservationState, "confirmed"),
+              eq(workspaceReservations.paymentState, "paid"),
+              isNull(workspaceReservations.passId)
+            )
+          );
+      };
+
       return ReservationAccessRepository.of({
         findByReservationId,
         listForReservations,
@@ -441,48 +472,75 @@ export class ReservationAccessRepository extends Context.Service<
         ensure: Effect.fn("ReservationAccessRepository.ensure")(
           function* (input) {
             const id = yield* generateGrantId();
-            yield* db
-              .insert(reservationAccessGrants)
-              .values(newPendingGrant(id, input))
-              .onConflictDoUpdate({
-                target: reservationAccessGrants.workspaceReservationId,
-                set: {
-                  deviceId: input.deviceId,
-                  state: "pending",
-                  providerCredentialId: null,
-                  accessCode: null,
-                  scheduledAccessStartsAt: input.scheduledAccessStartsAt,
-                  accessStartsAt: input.accessStartsAt,
-                  accessEndsAt: input.accessEndsAt,
-                  provisioningStartedAt: null,
-                  issuedAt: null,
-                  failedAt: null,
-                  failureCode: null,
-                },
-                // Reset an issued grant only for the moved schedule the
-                // caller read. A request that raced a concurrent issuance or
-                // reschedule must reuse the stored PIN rather than wipe it
-                // and provision a second credential.
-                setWhere: or(
-                  inArray(reservationAccessGrants.state, ["pending", "failed"]),
-                  input.replacingIssued
-                    ? and(
-                        eq(reservationAccessGrants.state, "issued"),
-                        hasBounds(input.replacingIssued)
+            yield* transaction(
+              Effect.gen(function* () {
+                const { db } = yield* WorkspaceTransaction;
+                const [issued] = input.replacingIssued
+                  ? yield* db
+                      .select({ id: reservationAccessGrants.id })
+                      .from(reservationAccessGrants)
+                      .where(
+                        and(
+                          eq(
+                            reservationAccessGrants.workspaceReservationId,
+                            input.reservationId
+                          ),
+                          eq(reservationAccessGrants.state, "issued"),
+                          hasBounds(input.replacingIssued)
+                        )
                       )
-                    : undefined
-                ),
+                      .for("update")
+                  : [];
+                const [changed] = yield* db
+                  .insert(reservationAccessGrants)
+                  .values(newPendingGrant(id, input))
+                  .onConflictDoUpdate({
+                    target: reservationAccessGrants.workspaceReservationId,
+                    set: {
+                      deviceId: input.deviceId,
+                      state: "pending",
+                      providerCredentialId: null,
+                      accessCode: null,
+                      scheduledAccessStartsAt: input.scheduledAccessStartsAt,
+                      accessStartsAt: input.accessStartsAt,
+                      accessEndsAt: input.accessEndsAt,
+                      provisioningStartedAt: null,
+                      issuedAt: null,
+                      failedAt: null,
+                      failureCode: null,
+                    },
+                    // Reset an issued grant only for the moved schedule the
+                    // caller read. A request that raced a concurrent issuance or
+                    // reschedule must reuse the stored PIN rather than wipe it
+                    // and provision a second credential.
+                    setWhere: or(
+                      inArray(reservationAccessGrants.state, [
+                        "pending",
+                        "failed",
+                      ]),
+                      input.replacingIssued
+                        ? and(
+                            eq(reservationAccessGrants.state, "issued"),
+                            hasBounds(input.replacingIssued)
+                          )
+                        : undefined
+                    ),
+                  })
+                  .returning({ id: reservationAccessGrants.id });
+                if (changed && issued) {
+                  yield* reopenAccessDelivery(db, input.reservationId);
+                }
               })
-              .pipe(
-                Effect.mapError(
-                  () =>
-                    new ReservationAccessStorageError({
-                      operation: "ensure",
-                      reservationId: input.reservationId,
-                      message: "Reservation access grant could not be created.",
-                    })
-                )
-              );
+            ).pipe(
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "ensure",
+                    reservationId: input.reservationId,
+                    message: "Reservation access grant could not be prepared.",
+                  })
+              )
+            );
 
             const grant = yield* findByReservationId(input.reservationId);
             if (!grant) {
@@ -674,16 +732,28 @@ export class ReservationAccessRepository extends Context.Service<
               .where(
                 and(
                   eq(reservationAccessGrants.id, input.id),
-                  or(
-                    eq(reservationAccessGrants.state, "issued"),
-                    and(
-                      eq(reservationAccessGrants.state, "provisioning"),
-                      lte(
-                        reservationAccessGrants.provisioningStartedAt,
-                        input.failedAt
+                  input.expectedIssued
+                    ? and(
+                        eq(reservationAccessGrants.state, "issued"),
+                        hasBounds(input.expectedIssued),
+                        sql`${reservationAccessGrants.providerCredentialId} is not distinct from ${input.expectedIssued.providerCredentialId}`,
+                        input.expectedIssued.issuedAt === null
+                          ? isNull(reservationAccessGrants.issuedAt)
+                          : eq(
+                              reservationAccessGrants.issuedAt,
+                              input.expectedIssued.issuedAt
+                            )
                       )
-                    )
-                  )
+                    : or(
+                        eq(reservationAccessGrants.state, "issued"),
+                        and(
+                          eq(reservationAccessGrants.state, "provisioning"),
+                          lte(
+                            reservationAccessGrants.provisioningStartedAt,
+                            input.failedAt
+                          )
+                        )
+                      )
                 )
               )
               .pipe(
@@ -702,35 +772,50 @@ export class ReservationAccessRepository extends Context.Service<
         rescheduleIssued: Effect.fn(
           "ReservationAccessRepository.rescheduleIssued"
         )(function* (input) {
-          const [grant] = yield* db
-            .update(reservationAccessGrants)
-            .set({
-              scheduledAccessStartsAt: input.to.scheduledAccessStartsAt,
-              accessStartsAt: input.to.accessStartsAt,
-              accessEndsAt: input.to.accessEndsAt,
-              updatedAt: input.rescheduledAt,
+          const changed = yield* transaction(
+            Effect.gen(function* () {
+              const { db } = yield* WorkspaceTransaction;
+              const [grant] = yield* db
+                .update(reservationAccessGrants)
+                .set({
+                  scheduledAccessStartsAt: input.to.scheduledAccessStartsAt,
+                  accessStartsAt: input.to.accessStartsAt,
+                  accessEndsAt: input.to.accessEndsAt,
+                  updatedAt: input.rescheduledAt,
+                })
+                .where(
+                  and(
+                    eq(reservationAccessGrants.id, input.id),
+                    eq(reservationAccessGrants.state, "issued"),
+                    hasBounds(input.from)
+                  )
+                )
+                .returning(reservationAccessGrantSelection);
+              if (grant) yield* reopenAccessDelivery(db, input.reservationId);
+              return grant;
             })
-            .where(
-              and(
-                eq(reservationAccessGrants.id, input.id),
-                eq(reservationAccessGrants.state, "issued"),
-                // A concurrent request recording the same span succeeds too.
-                or(hasBounds(input.from), hasBounds(input.to))
-              )
+          ).pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "reschedule_issued",
+                  reservationId: input.reservationId,
+                  message:
+                    "Rescheduled reservation access could not be recorded.",
+                })
             )
-            .returning(reservationAccessGrantSelection)
-            .pipe(
-              Effect.mapError(
-                () =>
-                  new ReservationAccessStorageError({
-                    operation: "reschedule_issued",
-                    reservationId: input.reservationId,
-                    message:
-                      "Rescheduled reservation access could not be recorded.",
-                  })
-              )
-            );
-          return grant ?? null;
+          );
+          if (changed) return changed;
+          const current = yield* findByReservationId(input.reservationId);
+          return current?.id === input.id &&
+            current.state === "issued" &&
+            current.scheduledAccessStartsAt.equals(
+              input.to.scheduledAccessStartsAt
+            ) &&
+            current.accessStartsAt.equals(input.to.accessStartsAt) &&
+            current.accessEndsAt.equals(input.to.accessEndsAt)
+            ? current
+            : null;
         }),
         reconcileUncertain: Effect.fn(
           "ReservationAccessRepository.reconcileUncertain"
@@ -738,7 +823,7 @@ export class ReservationAccessRepository extends Context.Service<
           const [grant] = yield* db
             .update(reservationAccessGrants)
             .set({
-              state: "failed",
+              state: input.stateAfterRemoval ?? "failed",
               providerCredentialId: null,
               provisioningStartedAt: null,
               issuedAt: null,
@@ -754,6 +839,15 @@ export class ReservationAccessRepository extends Context.Service<
                 ),
                 or(
                   eq(reservationAccessGrants.state, "uncertain"),
+                  input.stateAfterRemoval === "expired"
+                    ? and(
+                        eq(reservationAccessGrants.state, "failed"),
+                        eq(
+                          reservationAccessGrants.failureCode,
+                          "provider_credential_removed"
+                        )
+                      )
+                    : undefined,
                   and(
                     eq(reservationAccessGrants.state, "provisioning"),
                     lte(
@@ -848,4 +942,9 @@ export class ReservationAccessRepository extends Context.Service<
   );
 
   static WithSecureRandom = this.Default.pipe(Layer.provide(NodeCrypto.layer));
+
+  /** The repository over the Workspace database. */
+  static Live = this.WithSecureRandom.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
+  );
 }

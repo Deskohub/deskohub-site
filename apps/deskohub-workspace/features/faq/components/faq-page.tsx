@@ -54,7 +54,7 @@ export function FaqPage({ locale, ...facts }: FaqPageProps) {
             <div className="mt-4 divide-y divide-white/14 border-y border-white/14">
               {group.entries.map((item) => (
                 <details key={item.value} className="group py-1">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chilean-fire focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1258]">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chilean-fire focus-visible:ring-offset-2 focus-visible:ring-offset-night-blue">
                     <h3 className="text-base font-semibold text-white sm:text-lg">
                       {item.question}
                     </h3>

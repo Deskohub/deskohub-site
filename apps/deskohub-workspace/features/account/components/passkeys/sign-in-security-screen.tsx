@@ -149,7 +149,7 @@ export function SignInSecurityScreen({
             {
               created: m.accountPasskeyCreated({}, { locale }),
               "create-failed": (
-                <span className="text-red-700">
+                <span className="text-account-danger">
                   {m.accountPasskeyCreateFailed({}, { locale })}
                 </span>
               ),
@@ -161,7 +161,7 @@ export function SignInSecurityScreen({
 
       <section
         aria-labelledby="account-security-email-title"
-        className="flex min-w-0 items-start gap-3 rounded-xl bg-[#f7f8fa] p-4 @xl:gap-4"
+        className="flex min-w-0 items-start gap-3 rounded-xl bg-surface-quiet p-4 @xl:gap-4"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-navy-blue">
           <Mail aria-hidden className="size-5" />

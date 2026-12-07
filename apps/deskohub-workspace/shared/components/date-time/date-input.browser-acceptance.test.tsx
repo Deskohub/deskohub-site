@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles.test-utils";
 import { DateInput } from "./date-input";

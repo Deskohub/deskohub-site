@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApiEndpoint } from "effect/http-api";
+import { HttpApiEndpoint, OpenApi } from "effect/http-api";
 import { Money } from "./customer-account-api";
 import {
   CustomerBookableCoworkTier,
@@ -89,6 +89,22 @@ export const CustomerOfferingAddOn = Schema.Struct({
   ),
 }).annotate({ identifier: "CustomerOfferingAddOn" });
 
+/**
+ * When a cowork day stay can be used, Prague HH:mm. An absent `endsAt` means
+ * the whole Prague calendar day (24/7). `upcoming` advertises a scheduled
+ * change taking effect on the `effectiveFrom` arrival date.
+ */
+export const CustomerCoworkDayHours = Schema.Struct({
+  endsAt: Schema.optionalKey(CustomerStartTime),
+  upcoming: Schema.optionalKey(
+    Schema.Struct({
+      effectiveFrom: CustomerPlainDate,
+      endsAt: Schema.optionalKey(CustomerStartTime),
+    })
+  ),
+}).annotate({ identifier: "CustomerCoworkDayHours" });
+export type CustomerCoworkDayHours = typeof CustomerCoworkDayHours.Type;
+
 /** One bookable product at its regular and its advertised price. */
 export const CustomerOffering = Schema.Union([
   Schema.Struct({
@@ -105,6 +121,11 @@ export const CustomerOffering = Schema.Union([
     advertisedPrice: CustomerAdvertisedPrice,
     bookableDates: CustomerBookableDates,
     addOns: Schema.Array(CustomerOfferingAddOn),
+    /**
+     * When a day stay can be used, with any scheduled change. Optional while
+     * servers that don't send it are still deployed.
+     */
+    dayHours: Schema.optionalKey(CustomerCoworkDayHours),
     /**
      * Present only while the offering can be booked as an overnight stay
      * (`stay: "overnight"`): it starts at `startTime` on the arrival date and
@@ -193,7 +214,7 @@ export const CustomerAvailabilityQuery = Schema.Struct({
   /** Cowork only. */
   monitorOption: Schema.optionalKey(CustomerMonitorOption),
   /**
-   * Cowork Reserved Desk only: the stay to check. An overnight stay keeps
+   * Cowork Open Space and Reserved Desk only: the stay to check. An overnight stay keeps
    * the dates as arrival dates. Defaults to a day stay.
    */
   stay: Schema.optionalKey(CustomerCoworkStay),
@@ -340,7 +361,10 @@ export const customerBookingCatalogEndpoints = [
     query: LocaleQuery,
     success: CustomerBookingOfferings,
     error: CustomerServiceUnavailable.schema,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the bookable products with their options and prices in the requested language."
+  ),
   HttpApiEndpoint.get("getAvailability", "/availability", {
     query: CustomerAvailabilityQuery,
     headers: AvailabilityReplacementHeaders,
@@ -349,7 +373,10 @@ export const customerBookingCatalogEndpoints = [
       CustomerBookingSelectionInvalid.schema,
       CustomerServiceUnavailable.schema,
     ],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Returns the unavailable dates and the selection constraints for a booking selection."
+  ),
   HttpApiEndpoint.get(
     "getMeetingRoomStartTimes",
     "/availability/meeting-room-start-times",
@@ -365,6 +392,9 @@ export const customerBookingCatalogEndpoints = [
         CustomerServiceUnavailable.schema,
       ],
     }
+  ).annotate(
+    OpenApi.Description,
+    "Lists the meeting room's free start times on a date for a duration."
   ),
   HttpApiEndpoint.get(
     "getMeetingRoomUnavailableDates",
@@ -382,6 +412,9 @@ export const customerBookingCatalogEndpoints = [
         CustomerServiceUnavailable.schema,
       ],
     }
+  ).annotate(
+    OpenApi.Description,
+    "Lists the dates on which the meeting room has no free time."
   ),
   HttpApiEndpoint.get("getQuote", "/quote", {
     query: Schema.Struct({
@@ -401,9 +434,15 @@ export const customerBookingCatalogEndpoints = [
       CustomerSelectionUnavailable.schema,
       CustomerServiceUnavailable.schema,
     ],
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Prices a booking selection without holding it."
+  ),
   HttpApiEndpoint.get("listLegalDocuments", "/legal-documents", {
     query: LocaleQuery,
     success: CustomerLegalDocuments,
-  }),
+  }).annotate(
+    OpenApi.Description,
+    "Lists the legal documents a customer accepts when paying, at their current versions."
+  ),
 ] as const;

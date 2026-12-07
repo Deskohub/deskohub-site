@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import {
   PreparePayStateRequest,
   workspaceCacheTags,
@@ -14,7 +15,6 @@ import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate"
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
-import { savedConsentCookie } from "@/shared/testing/consent-cookie.test-utils";
 import { preparePayStateInputSchema } from "./prepare-pay-state.schema";
 
 const orderId = "72823c14-d2de-4a19-94ec-8b70ad590242";
@@ -32,7 +32,9 @@ let publishStarted: Deferred.Deferred<void> | undefined;
 mock.module("server-only", () => ({}));
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, updateTag }));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: readCookie, set: setCookie }),
   headers: async () => new Headers(),
 }));
@@ -120,7 +122,11 @@ const { CheckoutAnalytics } = await import(
 );
 
 const book = (
-  input: { readonly referrals?: boolean; readonly cookie?: string } = {}
+  input: {
+    readonly referrals?: boolean;
+    readonly cookie?: string;
+    readonly absentOptionals?: boolean;
+  } = {}
 ) =>
   preparePayStateRemotely(
     Schema.decodeUnknownSync(preparePayStateInputSchema)({
@@ -128,7 +134,9 @@ const book = (
       checkoutSessionId: "synthetic-session",
       checkoutAttemptId: "synthetic-attempt",
       advertisedPriceToken: "synthetic-token",
+      ...(input.absentOptionals && { marketingConsent: undefined }),
       reservation: {
+        ...(input.absentOptionals && { stay: undefined }),
         kind: "cowork",
         entryTier: "open-space",
         date: "2099-07-01",
@@ -166,6 +174,15 @@ beforeEach(() => {
   analytics = false;
   replyDelay = 0;
   publishStarted = undefined;
+});
+
+test("omits explicit undefined fields at both levels of the RPC submission", async () => {
+  const result = await Effect.runPromise(book({ absentOptionals: true }));
+  expect(result.status).toBe("ready");
+  const submission = requests[0]?.submission;
+  expect(submission).toBeDefined();
+  expect(submission).not.toHaveProperty("marketingConsent");
+  expect(submission).not.toHaveProperty("reservation.stay");
 });
 
 test("omits an absent consent timestamp and applies returned cache tags", async () => {

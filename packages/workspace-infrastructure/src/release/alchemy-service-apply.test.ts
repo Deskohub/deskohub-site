@@ -13,6 +13,7 @@ import {
   alchemyStackCommand,
   commandServiceApply,
   releaseApplyGenerationVariable,
+  releaseRestoreAbsenceVariable,
   releaseWriterVariable,
 } from "./alchemy-service-apply";
 import {
@@ -68,6 +69,45 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
 };
 
 describe("alchemy service apply", () => {
+  test("limits foundation and candidate writes and fences an absence restore", () => {
+    const foundation = alchemyStackCommand(productionConfig, {
+      action: "deploy",
+      generation: null,
+      writer,
+      scope: "foundation",
+    });
+    const candidate = alchemyStackCommand(productionConfig, {
+      ...fenced(7),
+      scope: "candidate",
+    });
+    const absence = alchemyStackCommand(productionConfig, {
+      ...fenced(8),
+      scope: "absence",
+    });
+    if (
+      foundation._tag !== "StandardCommand" ||
+      candidate._tag !== "StandardCommand" ||
+      absence._tag !== "StandardCommand"
+    ) {
+      throw new Error("expected Alchemy CLI commands");
+    }
+    expect(foundation.args).toEqual(
+      expect.arrayContaining([
+        "WorkspaceApi",
+        "WorkspaceTasksWorker",
+        "WorkspaceSchedulerWorker",
+        "DeployerApiInvoker",
+      ])
+    );
+    expect(foundation.args.slice(-2)[0]).toBe("--exclude");
+    expect(candidate.args.slice(-2)).toEqual(["--include", "WorkspaceApi"]);
+    expect(absence.options.env?.[releaseApplyGenerationVariable]).toBe("8");
+    expect(absence.options.env?.[releaseRestoreAbsenceVariable]).toBe("true");
+    expect(
+      candidate.options.env?.[releaseRestoreAbsenceVariable]
+    ).toBeUndefined();
+  });
+
   test("runs the installed CLI on the config's own stage", () => {
     for (const config of [sandboxConfig, productionConfig]) {
       const deploy = alchemyStackCommand(config, fenced(12));

@@ -10,8 +10,8 @@ import { ChevronDown, ListPlus, Plus, X } from "lucide-react";
 import { Fragment, useId } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,9 +27,9 @@ import {
   SelectGroup,
   SelectItem,
   SelectLabel,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import { viewAudienceCondition } from "../../audience-filter";
 import {
@@ -288,7 +288,7 @@ function GroupEditor({
               // biome-ignore lint/suspicious/noArrayIndexKey: see above
               <li key={index} className="space-y-2">
                 {index > 0 ? (
-                  <span className="block pl-1 font-semibold text-[0.7rem] text-navy-blue/50 uppercase tracking-[0.12em]">
+                  <span className="block pl-1 font-semibold text-eyebrow text-navy-blue/50 uppercase tracking-eyebrow">
                     {operatorLabels[group.operator].joiner({}, { locale })}
                   </span>
                 ) : null}
@@ -327,9 +327,9 @@ function GroupEditor({
               size="sm"
               aria-describedby={groupError ? groupErrorId : undefined}
             >
-              <Plus className="h-4 w-4" aria-hidden />
+              <Plus className="size-4" aria-hidden />
               {m.emailCampaignsAudienceGroupAddCondition({}, { locale })}
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              <ChevronDown className="size-3.5" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -357,7 +357,7 @@ function GroupEditor({
           size="sm"
           onClick={() => add(newNestedGroup(group))}
         >
-          <ListPlus className="h-4 w-4" aria-hidden />
+          <ListPlus className="size-4" aria-hidden />
           {m.emailCampaignsAudienceGroupAddGroup({}, { locale })}
         </Button>
       </div>
@@ -520,16 +520,16 @@ function LeafPicker({
         if (item && next !== value) onChange(item.create());
       }}
     >
-      <SelectTrigger
+      <CompactSelectTrigger
         aria-label={m.emailCampaignsAudienceConditionAttributeLabel(
           {},
           { locale }
         )}
         {...fieldErrorAttributes(errorId, invalid)}
-        className="h-7 min-h-7 w-auto gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 font-semibold text-[0.7rem] text-navy-blue/65 uppercase tracking-[0.12em] hover:border-navy-blue/20"
+        tone="label"
       >
         <SelectValue />
-      </SelectTrigger>
+      </CompactSelectTrigger>
       <SelectContent>
         {menu.map(({ section, label, items }) => (
           <SelectGroup key={section}>
@@ -547,14 +547,17 @@ function LeafPicker({
 }
 
 function RemoveButton({
+  loading,
   label,
   onClick,
 }: {
+  readonly loading?: boolean;
   readonly label: string;
   readonly onClick: () => void;
 }) {
   return (
     <Button
+      loading={loading}
       type="button"
       variant="ghost"
       tone="muted"
@@ -564,7 +567,7 @@ function RemoveButton({
       title={label}
       className="ml-auto shrink-0"
     >
-      <X className="h-4 w-4" aria-hidden />
+      <X className="size-4" aria-hidden />
     </Button>
   );
 }

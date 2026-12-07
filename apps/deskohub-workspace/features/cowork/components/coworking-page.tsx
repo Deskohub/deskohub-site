@@ -1,9 +1,10 @@
 import { CloudinaryImage } from "@deskohub/cloudinary-image";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import Interpolate from "@doist/react-interpolate";
 import { ArrowDown, ArrowUpRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import { GlobalReleaseGate } from "@/features/feature-flags/components/global-release-gate";
 import type { VenuePhoto } from "@/features/gallery/types/venue-photo";
 import { type Locale, m } from "@/features/i18n";
@@ -15,11 +16,9 @@ import {
   getCoworkReservationPath,
   getMeetingRoomReservationPath,
 } from "@/features/reservation/routes";
-import { getSelectionPath } from "@/features/reservation/selection-path";
 import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
 import { formatMoney } from "@/shared/money/money";
-import { cn } from "@/shared/utils";
 import {
   getCoworkingAmenities,
   getCoworkingDesks,
@@ -87,7 +86,7 @@ function CoworkingHero({
             >
               {m.coworkingHeroTitle({}, { locale })}
             </h1>
-            <p className="mt-8 max-w-[38rem] text-lg leading-[1.65] text-silver/82 sm:text-xl">
+            <p className="mt-8 max-w-152 text-lg leading-[1.65] text-silver/82 sm:text-xl">
               {m.coworkingHeroIntro({}, { locale })}
             </p>
 
@@ -98,7 +97,7 @@ function CoworkingHero({
                 size="2xl"
                 shape="rounded"
                 caps
-                className="group sm:min-w-[17rem]"
+                className="group sm:min-w-68"
               >
                 <Link href={getCoworkReservationPath(locale)}>
                   {m.coworkReservationLink({}, { locale })}
@@ -143,8 +142,8 @@ function CoworkingHero({
           </div>
 
           {photo && (
-            <figure className="relative m-0 before:absolute before:-inset-3 before:-z-10 before:translate-x-3 before:translate-y-3 before:rounded-[2rem] before:border before:border-burned-orange/70 max-sm:before:-inset-2 max-sm:before:translate-x-2 max-sm:before:translate-y-2">
-              <div className="relative aspect-[4/5] overflow-hidden rounded-[1.75rem] border border-white/20 bg-white/6 sm:aspect-[5/4] lg:aspect-[4/5]">
+            <figure className="relative m-0 before:absolute before:-inset-3 before:-z-10 before:translate-x-3 before:translate-y-3 before:rounded-4xl before:border before:border-burned-orange/70 max-sm:before:-inset-2 max-sm:before:translate-x-2 max-sm:before:translate-y-2">
+              <div className="relative aspect-[4/5] overflow-hidden rounded-card-lg border border-white/20 bg-white/6 sm:aspect-[5/4] lg:aspect-[4/5]">
                 <CloudinaryImage
                   alt={photo.alt}
                   className="absolute inset-0 size-full object-cover"
@@ -183,62 +182,14 @@ function CoworkingDesks({
       id="coworking-desks"
     >
       <div className="mx-auto w-full max-w-8xl px-4 py-24 sm:px-6 sm:py-32 lg:px-8 xl:px-14">
-        <div className="max-w-[50rem]">
+        <div className="max-w-200">
           <h2 className={sectionHeading} id="coworking-desks-heading">
             {m.coworkingDesksTitle({}, { locale })}
           </h2>
-          <p className="mt-7 max-w-[36rem] text-lg leading-[1.65] text-silver/80">
+          <p className="mt-7 max-w-144 text-lg leading-[1.65] text-silver/80">
             {m.coworkingDesksIntro({}, { locale })}
           </p>
         </div>
-
-        <figure className="m-0 mt-16 sm:mt-20">
-          <figcaption className="text-sm text-silver/72">
-            {m.coworkingDayRulerLabel({}, { locale })}
-          </figcaption>
-          <div className="mt-6 grid gap-5">
-            {desks.map((desk) => (
-              <div
-                className="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-center sm:gap-6"
-                key={desk.tier}
-              >
-                <span className="text-lg tracking-[-0.02em]">
-                  {getWorkspaceProductTierTitle(desk.tier, locale)}
-                </span>
-                <div className="relative h-11 rounded-full bg-white/7 ring-1 ring-white/12 ring-inset">
-                  <div
-                    className={cn(
-                      "flex h-full items-center rounded-full px-4 text-sm font-semibold whitespace-nowrap",
-                      {
-                        "open-space": "bg-burned-orange",
-                        "reserved-desk": "bg-sunset-yellow text-navy-blue",
-                      }[desk.tier]
-                    )}
-                    style={{ width: `${(desk.usableUntilHour / 24) * 100}%` }}
-                  >
-                    {desk.hours}
-                  </div>
-                </div>
-              </div>
-            ))}
-            <div
-              aria-hidden="true"
-              className="grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6"
-            >
-              <div className="relative col-start-1 h-5 text-xs tabular-nums text-silver/56 sm:col-start-2">
-                {[0, 6, 12, 18, 24].map((hour) => (
-                  <span
-                    className="absolute top-0 -translate-x-1/2 first:translate-x-0 last:-translate-x-full"
-                    key={hour}
-                    style={{ left: `${(hour / 24) * 100}%` }}
-                  >
-                    {`${String(hour).padStart(2, "0")}:00`}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </figure>
 
         <div className="mt-16 grid gap-6 lg:grid-cols-2">
           {desks.map((desk) => {
@@ -252,7 +203,7 @@ function CoworkingDesks({
             return (
               <article
                 aria-labelledby={`coworking-desk-${desk.tier}`}
-                className="flex min-w-0 flex-col rounded-[1.75rem] border border-white/14 bg-navy-blue p-5 sm:p-9"
+                className="flex min-w-0 flex-col rounded-card-lg border border-white/14 bg-navy-blue p-5 sm:p-9"
                 key={desk.tier}
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
@@ -276,7 +227,7 @@ function CoworkingDesks({
                     {m.pricingSalePrice(sale, { locale })}
                   </p>
                 )}
-                <p className="mt-6 max-w-[34rem] leading-[1.65] text-silver/80">
+                <p className="mt-6 max-w-136 leading-[1.65] text-silver/80">
                   {desk.text}
                 </p>
                 <ul className="mt-6 grid gap-3 border-t border-white/12 pt-6 text-silver/90">
@@ -316,7 +267,7 @@ function CoworkingDesks({
           })}
         </div>
 
-        <div className="mt-10 flex flex-wrap items-center gap-x-[1.125rem] gap-y-3">
+        <div className="mt-10 flex flex-wrap items-center gap-x-4.5 gap-y-3">
           <p className="flex-[1_1_16rem] text-balance text-silver/76">
             <Interpolate
               string={m.coworkingPricesNote({}, { locale })}
@@ -338,7 +289,7 @@ function CoworkingDesks({
           >
             <Link
               href={`/${locale}/pricing`}
-              className="group ms-auto flex min-h-[3.125rem] w-fit max-w-full items-center gap-2 rounded-[0.625rem] border border-[#56588b] bg-[#10115a] px-2.5 py-[0.5625rem] sm:gap-3 sm:px-[0.8125rem] leading-[1.35] font-semibold text-white transition-colors hover:bg-[#1c1e66] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-sunset-yellow"
+              className="group ms-auto flex min-h-12.5 w-fit max-w-full items-center gap-2 rounded-lg border border-pass-link-border bg-pass-link px-2.5 py-2.25 sm:gap-3 sm:px-3.25 leading-[1.35] font-semibold text-white transition-colors hover:bg-pass-link-hover focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-sunset-yellow"
             >
               <PassProductMarks surface="dark" className="text-lg" />
               <span className="text-balance underline-offset-[0.18em] group-hover:underline">
@@ -407,7 +358,7 @@ function CoworkingSteps({ locale }: { readonly locale: Locale }) {
         <h2 className={sectionHeading} id="coworking-steps-heading">
           {m.coworkingStepsTitle({}, { locale })}
         </h2>
-        <ol className="mt-14 grid gap-px overflow-hidden rounded-[1.75rem] border border-white/14 bg-white/14 sm:grid-cols-2 lg:grid-cols-4">
+        <ol className="mt-14 grid gap-px overflow-hidden rounded-card-lg border border-white/14 bg-white/14 sm:grid-cols-2 lg:grid-cols-4">
           {getCoworkingSteps(locale).map((step, index) => (
             <li className="bg-navy-blue p-7 sm:p-8" key={step}>
               <span
@@ -453,7 +404,7 @@ function CoworkingPhotos({
         <div className="mt-14 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
           {photos.map((photo) => (
             <div
-              className="relative aspect-[4/3] overflow-hidden rounded-[1.25rem] bg-navy-blue/8"
+              className="relative aspect-[4/3] overflow-hidden rounded-tile bg-navy-blue/8"
               key={photo.id}
             >
               <CloudinaryImage
@@ -482,7 +433,7 @@ function CoworkingBooking({ locale }: { readonly locale: Locale }) {
       className="border-t border-white/10"
     >
       <div className="mx-auto grid w-full max-w-8xl gap-10 px-4 py-24 sm:px-6 sm:py-32 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-16 lg:px-8 xl:px-14">
-        <div className="max-w-[44rem]">
+        <div className="max-w-176">
           <h2 className={sectionHeading} id="coworking-booking-heading">
             {m.coworkingBookingTitle({}, { locale })}
           </h2>
@@ -516,7 +467,7 @@ function CoworkingBooking({ locale }: { readonly locale: Locale }) {
           size="2xl"
           shape="rounded"
           caps
-          className="group sm:min-w-[17rem]"
+          className="group sm:min-w-68"
         >
           <Link href={getCoworkReservationPath(locale)}>
             {m.coworkReservationLink({}, { locale })}

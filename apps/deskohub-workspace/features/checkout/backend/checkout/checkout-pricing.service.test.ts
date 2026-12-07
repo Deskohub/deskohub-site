@@ -3,6 +3,22 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getCoworkAdvertisedPriceReservation,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import {
+  getMeetingRoomAdvertisedPriceReservation,
+  normalizeMeetingRoomReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import {
+  getOfficeAdvertisedPriceReservation,
+  officeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  getTableAdvertisedPriceReservation,
+  tableReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Layer, Schema } from "effect";
 import { getOfficeEditPriceSummary } from "@/features/checkout/checkout-summary-office";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
@@ -23,24 +39,8 @@ import {
   PromotionCodeUnavailableError,
 } from "@/features/discounts/errors";
 import type { Locale } from "@/features/i18n";
-import {
-  getCoworkAdvertisedPriceReservation,
-  normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import {
-  getMeetingRoomAdvertisedPriceReservation,
-  normalizeMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
-import {
-  getOfficeAdvertisedPriceReservation,
-  officeReservationOrderSchema,
-} from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import {
-  getTableAdvertisedPriceReservation,
-  tableReservationOrderSchema,
-} from "@/features/reservation/table-reservation";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
   localDateTimeSchema,
@@ -195,7 +195,7 @@ const tableOrder = Schema.decodeUnknownSync(tableReservationOrderSchema("CZ"))({
   ...contact,
 });
 
-test("advertises and applies a Team Table discount to both charges", async () => {
+test("advertises and applies a Team Table discount to the booking charge", async () => {
   const advertised = await advertise({
     reservation: getTableAdvertisedPriceReservation(tableOrder),
     locale: "en-US",
@@ -205,22 +205,22 @@ test("advertises and applies a Team Table discount to both charges", async () =>
     throw new Error("expected Team Table pricing");
 
   expect(advertised.quote.items).toMatchObject([
-    { type: "table-base", seats: 4, amount: { value: 24_000 } },
-    { type: "table-usage", durationMinutes: 90, amount: { value: 12_000 } },
+    { type: "table-base", seats: 4, amount: { value: 40_000 } },
+    { type: "table-usage", durationMinutes: 90, amount: { value: 0 } },
   ]);
   expect(advertised.quote.payment).toMatchObject({
-    undiscountedPrice: { value: 36_000 },
-    expectedPrice: { value: 18_000 },
+    undiscountedPrice: { value: 40_000 },
+    expectedPrice: { value: 20_000 },
   });
   expect(getTableCheckoutSummary(advertised.quote).sections[0]).toMatchObject({
     key: "order",
     items: [
       {
         key: "product:table:4:90",
-        baseAmount: { value: 24_000 },
-        usageAmount: { value: 12_000 },
-        originalAmount: { value: 36_000 },
-        amount: { value: 18_000 },
+        baseAmount: { value: 40_000 },
+        usageAmount: { value: 0 },
+        originalAmount: { value: 40_000 },
+        amount: { value: 20_000 },
       },
     ],
   });

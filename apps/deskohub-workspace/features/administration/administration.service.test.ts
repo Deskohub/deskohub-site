@@ -1,5 +1,5 @@
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import "@/shared/testing/workspace-test-env";
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
@@ -14,6 +14,7 @@ import {
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdministrationReservationAuthor } from "@deskohub/workspace-admin-api";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import {
   type ReservationAuthor,
@@ -25,9 +26,9 @@ import {
   customerAccountIdSchema,
 } from "@/features/account/customer-account";
 import { checkoutSessionKeySchema } from "@/features/checkout/checkout-identifiers";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { NextControlFlowPassthroughLive } from "@/shared/backend/workspace-effect";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils";
@@ -60,7 +61,7 @@ const reservationAuthorsMock = (
 /** The service over a reservation repository these tests never reach. */
 const testAdministrationLayer = AdministrationService.Default.pipe(
   // Reached only when a restore would reissue an invoice.
-  Layer.provide(Layer.mock(ReservationInvoiceService, {})),
+  Layer.provide(Layer.mock(RestoredInvoicePlans, {})),
   Layer.provide(Layer.mock(WorkspaceReservationRepository, {}))
 );
 
@@ -1149,7 +1150,7 @@ describe("AdministrationService", () => {
       });
   });
 
-  test("rethrows Next prerender interruptions instead of returning unavailable details", async () => {
+  test("rethrows Next prerender interruptions on Vercel instead of returning unavailable details", async () => {
     const customerId = "dotypos-customer";
     const database = await makeRecordingWorkspaceDatabase();
     database.setRows([
@@ -1195,6 +1196,7 @@ describe("AdministrationService", () => {
           )
         )
       ),
+      Effect.provide(NextControlFlowPassthroughLive),
       Effect.exit,
       Effect.runPromise
     );
@@ -3693,7 +3695,7 @@ describe("AdministrationService reservation restoration", () => {
       Effect.provide(
         AdministrationService.Default.pipe(
           // Reached only when a restore would reissue an invoice.
-          Layer.provide(Layer.mock(ReservationInvoiceService, {})),
+          Layer.provide(Layer.mock(RestoredInvoicePlans, {})),
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(WorkspaceReservationRepository, {

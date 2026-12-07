@@ -37,7 +37,7 @@ const everyDayOfWeek = [
 ].map((day) => `https://schema.org/${day}`);
 
 /** Hours that repeat every day from midnight until `closes`, Prague time. */
-export const getEveryDayOpeningHours = (closes: string) => ({
+const getEveryDayOpeningHours = (closes: string) => ({
   "@type": "OpeningHoursSpecification",
   dayOfWeek: everyDayOfWeek,
   opens: "00:00",
@@ -74,6 +74,11 @@ export const getLocalBusinessStructuredData = ({
     description: m.landingMetadataDescription({}, { locale }),
     url: getWorkspacePageUrl("/"),
     email: contact.infoEmail,
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer service",
+      email: contact.infoEmail,
+    },
     image,
     logo: getWorkspaceCanonicalUrl("/favicon.png"),
     priceRange,

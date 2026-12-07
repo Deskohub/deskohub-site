@@ -1,7 +1,4 @@
-import {
-  accountReferralSummary,
-  currentReferralSummary,
-} from "@deskohub/workspace-backend/features/account/backend/current-referral-summary";
+import { accountReferralSummary } from "@deskohub/workspace-backend/features/account/backend/current-referral-summary";
 import {
   type ReferralAccountSummary,
   referralAccountOverview,
@@ -17,6 +14,3 @@ export const formatReferralOverview = (summary: ReferralAccountSummary) =>
 
 export const accountReferralOverview = (account: LinkedCustomerAccount) =>
   accountReferralSummary(account).pipe(Effect.flatMap(formatReferralOverview));
-
-export const currentReferralOverview = () =>
-  currentReferralSummary().pipe(Effect.flatMap(formatReferralOverview));

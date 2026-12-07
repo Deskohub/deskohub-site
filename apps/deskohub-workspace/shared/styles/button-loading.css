@@ -1,0 +1,57 @@
+@custom-variant button-disabled (&:disabled:not([data-button-loading]));
+
+@layer components {
+  [data-button-loading] {
+    position: relative;
+    pointer-events: none !important;
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+  }
+
+  [data-button-loading] > :not([data-button-loading-die]) {
+    /* Busy contents must stay hidden even when an icon sets its own opacity. */
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  [data-button-loading-input] {
+    display: contents;
+  }
+
+  [data-button-loading] > [data-button-loading-die] {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: auto;
+    height: 70%;
+    max-width: 90%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+  }
+  [data-button-loading-input] > [data-button-loading-die] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1.375rem;
+    height: 1.375rem;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  @supports (anchor-scope: --loading-input) and (position-area: center) {
+    [data-button-loading-input] {
+      anchor-scope: --loading-input;
+    }
+
+    [data-button-loading-input] > input {
+      anchor-name: --loading-input;
+    }
+
+    [data-button-loading-input] > [data-button-loading-die] {
+      inset: auto;
+      position-anchor: --loading-input;
+      position-area: center;
+      place-self: center;
+    }
+  }
+}

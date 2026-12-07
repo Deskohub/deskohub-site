@@ -1,14 +1,11 @@
 "use server";
 
-import { Effect, Layer, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
+import { Effect, Schema } from "effect";
 import { type Locale, locales } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { CoworkPassesReleaseGate } from "./backend/cowork-passes-release-gate";
-import { requestEntryPackGiftResend } from "./backend/entry-pack-gift-resend";
+import { entryPackInvitationResendWithTransport } from "./backend/passes-transport.server";
 
 const resendAction = defineWorkspaceAction(
   {
@@ -21,16 +18,9 @@ const resendAction = defineWorkspaceAction(
     ),
     logInput: false,
   },
-  ({ orderId }) =>
-    requestEntryPackGiftResend(orderId).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          CoworkPassesReleaseGate.Live,
-          CurrentCustomerAccount.Live,
-          CustomerAccountSections.Live,
-          WorkspaceDatabase.Default
-        )
-      )
+  ({ orderId, locale }) =>
+    entryPackInvitationResendWithTransport({ orderId, locale }).pipe(
+      Effect.provide(CoworkPassesReleaseGate.Live)
     )
 );
 

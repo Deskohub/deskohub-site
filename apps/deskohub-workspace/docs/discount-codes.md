@@ -10,7 +10,7 @@ Every discount defines one customer benefit:
 
 A whole-cowork target covers every cowork offer, including historical tiers in stored reservations; existing whole-cowork discounts keep that meaning. A single-offer target covers only that offer. One discount either targets the whole cowork family or lists individual cowork offers, never both.
 
-When Team Table is released, discounts and Calendar sales can target the whole Team Table family. Both the base charge and the time charge count toward the discountable subtotal. Cowork passes apply only to their cowork offers. [Team Table reservation product](reservation-products.md#team-table-planned)
+When Team Table is released, discounts and Calendar sales can target the whole Team Table family. The per-seat booking charge counts toward the discountable subtotal. Cowork passes apply only to their cowork offers. [Team Table reservation product](reservation-products.md#team-table-planned)
 
 The label shown to a customer is preserved with the completed checkout so later wording changes cannot rewrite history. A missing or blank required translation makes that discount unavailable; labels never fall back from one language to another.
 

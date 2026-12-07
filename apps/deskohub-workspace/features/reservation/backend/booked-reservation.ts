@@ -1,5 +1,4 @@
 export {
-  type BookedInterval,
   type BookedReservation,
   decodeBookedReservation,
   decodeBookedStart,

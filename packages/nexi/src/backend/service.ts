@@ -393,7 +393,7 @@ export class NexiService extends Context.Service<
   static Default = Layer.effect(this, makeNexiService);
 
   static Live = this.Default.pipe(
-    Layer.provide(NexiGeneratedClient.Default),
+    Layer.provide(NexiGeneratedClient.SingleDispatchHostedPayment),
     Layer.provide(FetchHttpClient.layer)
   );
 }

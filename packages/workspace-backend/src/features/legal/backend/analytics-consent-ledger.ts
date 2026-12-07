@@ -5,6 +5,7 @@ import type {
   AnalyticsConsentDecisionSource,
   AnalyticsConsentMirrorSource,
 } from "@deskohub/workspace-domain/features/legal/analytics-consent-decision";
+import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/document-version";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { desc, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
@@ -94,6 +95,9 @@ export interface IAnalyticsConsentLedger {
 
 const unavailable = (cause: unknown) =>
   new AnalyticsConsentUnavailable({ cause });
+
+const privacyDocumentVersion = (locale: Locale) =>
+  getLegalDocumentVersion(locale, "privacy-policy");
 
 /**
  * An account's analytics consent decisions, appended in the order they are
@@ -243,4 +247,15 @@ export class AnalyticsConsentLedger extends Context.Service<
         } satisfies IAnalyticsConsentLedger;
       })
     );
+
+  /** The ledger for a privacy document, on the Workspace database. */
+  static liveForPrivacyDocument = (documentHash: (locale: Locale) => string) =>
+    this.withPrivacyDocument(documentHash).pipe(
+      Layer.provide(WorkspaceDatabase.Default)
+    );
+
+  /** The ledger for the privacy document served in each locale, preview included. */
+  static Default = this.withPrivacyDocument(privacyDocumentVersion);
+
+  static Live = this.liveForPrivacyDocument(privacyDocumentVersion);
 }

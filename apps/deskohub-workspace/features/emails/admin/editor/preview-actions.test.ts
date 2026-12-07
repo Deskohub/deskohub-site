@@ -2,7 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { EmailDraft } from "@deskohub/workspace-admin-api";
-import { emailDiscountSampleCode } from "@/features/emails/values/discount";
+import { emailDiscountSampleCode } from "@/features/emails/values/discount/email-discount-value";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 
 const { access } = await mockAdministrationActionRequest({

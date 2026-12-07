@@ -1,5 +1,5 @@
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import {
@@ -11,9 +11,10 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
-import { Effect, Layer, Option, Result, Schema } from "effect";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Effect, Fiber, Layer, Option, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { ReservationAuthorDirectory } from "@/features/account";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
@@ -123,7 +124,7 @@ const runAdministration = async <A, E>(
     Effect.provide(
       AdministrationService.Default.pipe(
         // Reached only when a restore would reissue an invoice.
-        Layer.provide(Layer.mock(ReservationInvoiceService, {})),
+        Layer.provide(Layer.mock(RestoredInvoicePlans, {})),
         Layer.provide(Layer.mock(WorkspaceReservationRepository, {})),
         Layer.provide(
           Layer.mergeAll(
@@ -436,6 +437,27 @@ describe("AdministrationService.listReservations under the same Dotypos failures
         administration.listReservations({ from: "2026-08-01" })
     );
 
+    expect(page).toMatchObject({ dateFilterUnavailable: true, total: 0 });
+  });
+
+  test("degrades when the Dotypos date-range read hangs", async () => {
+    const { value: page } = await runAdministration(
+      {
+        dotypos: {
+          listReservations: () => Effect.never,
+          getReservationsByIds: bookingsUnavailable,
+        },
+        selects: [[[0]], []],
+      },
+      (administration) =>
+        Effect.gen(function* () {
+          const read = yield* Effect.forkChild(
+            administration.listReservations({ from: "2026-08-01" })
+          );
+          yield* TestClock.adjust("15 seconds");
+          return yield* Fiber.join(read);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
     expect(page).toMatchObject({ dateFilterUnavailable: true, total: 0 });
   });
 

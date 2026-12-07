@@ -1,16 +1,13 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { Effect, Layer } from "effect";
-import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
-import { PaymentAttemptRepository } from "@/features/checkout/backend/repositories/payment-attempt.repository";
 import {
   ReservationCancellation,
   type ReservationCancellationInput,
 } from "./reservation-cancellation.service";
 import { ReservationWithdrawals } from "./reservation-withdrawals";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
-import { WorkspaceReservationService } from "./workspace-reservation.service";
 
 const paid = { value: 300_000, exponent: 2, currency: "CZK" };
 
@@ -46,10 +43,7 @@ const cancelWith = async (
                     return { outcome: "already_cancelled" } as const;
                   }),
               }),
-              Layer.mock(WorkspaceReservationRepository, {}),
-              Layer.mock(WorkspaceReservationService, {}),
-              Layer.mock(LegalEvidenceEventRepository, {}),
-              Layer.mock(PaymentAttemptRepository, {})
+              Layer.mock(ReservationWithdrawalContracts, {})
             )
           )
         )

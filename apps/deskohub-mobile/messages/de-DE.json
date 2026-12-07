@@ -711,6 +711,7 @@
   "pass_choose_reserved_desk": "Reservierter Schreibtisch",
   "pass_choose_workstation": "Reservierter Schreibtisch mit Arbeitsplatz",
   "pass_choose_open_space_description": "Sitz, wo du willst, verfügbar bis {until}. Lass anderen genug Platz. Wenn eine Gruppe den Tisch gebucht hat, bitten wir dich gegebenenfalls, dich umzusetzen.",
+  "pass_choose_open_space_description_all_day": "Sitz, wo du willst, rund um die Uhr verfügbar. Lass anderen genug Platz. Wenn eine Gruppe den Tisch gebucht hat, bitten wir dich gegebenenfalls, dich umzusetzen.",
   "pass_choose_reserved_desk_description": "Dein eigener Schreibtisch für ungestörten Flow.",
   "pass_choose_workstation_description": "Ein reservierter Schreibtisch mit zwei eingerichteten Monitoren.",
   "pass_choose_from_per_day": "ab {price} pro Tag",
@@ -766,7 +767,7 @@
   "booking_calendar_next_month": "Nächster Monat",
   "booking_calendar_unavailable_day": "nicht verfügbar",
   "booking_addons_heading": "Zusatzoptionen",
-  "booking_cowork_open_space_closed_today": "Open-Space-Reservierungen können heute nicht mehr beginnen, weil der Tag um 17:00 endet. Wähle bitte ein anderes Datum.",
+  "booking_cowork_open_space_closed_today": "Open-Space-Reservierungen können heute nicht mehr beginnen, weil der Tag um {time} endet. Wähle bitte ein anderes Datum.",
   "booking_cowork_offer_unavailable": "Dieses Angebot ist am gewählten Datum nicht verfügbar. Versuch ein anderes Angebot oder Datum.",
   "booking_cowork_workstation_added": "Alle Plätze ohne Workstation sind an diesem Datum belegt, deshalb haben wir dir eine freie Workstation ausgewählt.",
   "booking_cowork_workstation_required": "Alle Plätze ohne Workstation sind an diesem Datum belegt, und es ist auch keine Workstation frei. Wähle bitte ein anderes Datum.",
@@ -922,7 +923,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Alle bekommen die Tür-PIN per E-Mail.",
+  "booking_office_people_pin_note": "Alle erhalten ihren Zugangscode per E-Mail.",
   "booking_office_people_who_is_coming": "Wer kommt",
   "booking_office_person_you": "Du",
   "booking_office_person_remove": "{email} entfernen",
@@ -1095,7 +1096,24 @@
   "booking_checkout_line_team_table": "Teamtisch",
   "booking_team_table_for_seats": "Tisch für {seats}",
   "booking_team_table_size": "Tischgröße",
-  "booking_team_table_rate": "{base} + {hourly}/Std.",
+  "booking_team_table_reservation_rate": "{price} pro Buchung",
+  "booking_team_table_first_hour_rate": "{price} für die erste Stunde",
+  "booking_team_table_following_hour_rate": "+ {price} für jede weitere Stunde",
+  "booking_team_table_billing_note": "Abrechnung in 15-Minuten-Schritten. Buchungen unter 1 Stunde kosten weniger.",
+  "booking_team_table_first_hour_line": "Erste Stunde",
+  "booking_team_table_additional_time_line": "Weitere Zeit · {duration}",
+  "booking_team_table_short_booking_line": "Teamtisch · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Std.",
+        "countPlural=other": "{count} Std."
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} Min.",
   "booking_team_table_start": "Beginn",
   "booking_team_table_end": "Ende",
   "booking_team_table_next_day": "{time} am Folgetag",
@@ -1106,12 +1124,16 @@
   "reservations_table_invitee_added": "{email} wurde zur Buchung hinzugefügt.",
   "reservations_table_invitee_closed": "Du kannst Gäste nur zu einer bestätigten Teamtischbuchung hinzufügen und nur bis die Buchung endet.",
   "reservations_table_invitee_capacity": "Alle Plätze sind belegt.",
-  "booking_team_table_base_fee": "Reservierungsgebühr",
-  "booking_team_table_usage_fee": "Nutzungsgebühr",
   "reservations_table_invitee_duplicate": "Diese E-Mail-Adresse steht bereits in der Reservierung.",
   "booking_team_table_date_unavailable": "An diesem Tag ist kein Tisch dieser Größe frei.",
   "booking_team_table_no_times": "An diesem Tag sind keine Zeiten mehr frei.",
   "booking_team_table_people_over_capacity": "Am Tisch ist zu wenig Platz für alle. Entferne jemanden aus der Liste, um fortzufahren.",
   "booking_team_table_times_unavailable": "Wähle einen freien Beginn und ein freies Ende.",
-  "booking_team_table_attendee_required": "Füge mindestens eine Person hinzu."
+  "booking_team_table_attendee_required": "Füge mindestens eine Person hinzu.",
+  "booking_cowork_team_table_heading": "Brauchst du einen ganzen Tisch?",
+  "booking_cowork_team_table_from_price": "ab {price}",
+  "booking_cowork_team_table_seats_label": "Plätze: {seats}",
+  "booking_team_table_min_people": "Füge mindestens 2 Personen hinzu, um einen Team-Tisch zu buchen.",
+  "booking_team_table_access_code_modal_title": "Zugangscodes werden per E-Mail gesendet",
+  "booking_team_table_access_code_modal_body": "Jede teilnehmende Person erhält ihren Zugangscode nach Bestätigung der Buchung per E-Mail."
 }

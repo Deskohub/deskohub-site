@@ -107,6 +107,9 @@ export type PendingApply = typeof PendingApply.Type;
 /** What a writer holds the release lock for. */
 export const ReleaseOperation = Schema.Literals([
   "deliver",
+  "stage",
+  "promote",
+  "foundation",
   "restore",
   "recover",
   "deploy",

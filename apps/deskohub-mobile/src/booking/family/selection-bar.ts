@@ -5,7 +5,10 @@ import type {
 import { Option } from "effect";
 import type { AppLocale } from "../../i18n/app-locale";
 import type { BookingSelection } from "../selection/booking-selection";
-import type { CoworkOvernightStay } from "../selection/cowork-selection";
+import type {
+  CoworkDayHours,
+  CoworkOvernightStay,
+} from "../selection/cowork-selection";
 import type { BookingBarSummary } from "../ui/booking-bar";
 import { bookingSummaryOf, quotedBarSummary } from "../ui/booking-summary";
 import {
@@ -51,8 +54,10 @@ export const selectionBar = ({
     readonly amount?: Money;
     /** Such as "per day". */
     readonly unit?: string;
+    /** Structured cowork day hours from the catalog. */
+    readonly dayHours?: CoworkDayHours;
     /**
-     * A Reserved Desk's overnight stay times, which an overnight selection's
+     * A cowork tier's overnight stay times, which an overnight selection's
      * summary shows.
      */
     readonly overnightStay?: CoworkOvernightStay;
@@ -92,6 +97,7 @@ export const selectionBar = ({
   const chosen = selection.value;
   const product = {
     name: from.title,
+    ...(from.dayHours === undefined ? {} : { dayHours: from.dayHours }),
     ...(from.overnightStay === undefined
       ? {}
       : { overnightStay: from.overnightStay }),

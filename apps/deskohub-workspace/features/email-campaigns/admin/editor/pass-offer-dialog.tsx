@@ -6,7 +6,6 @@ import { useId } from "react";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import { m as customerMessages, type Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import type { EntryPackSize } from "@/features/passes/pass-offer";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -27,6 +26,7 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignBodyAttributeValue } from "../../body/campaign-body-document";
 import { campaignPassOfferIssues } from "../../body/campaign-body-rules";
 import {
@@ -151,33 +151,32 @@ export function PassOfferDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       {/* The form is taller than a phone held sideways: scroll, so its actions stay reachable. */}
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
-        locale={locale}
-      >
-        <DialogHeader>
-          <DialogTitle>
-            {editing
-              ? m.emailCampaignsPassOfferEdit({}, { locale })
-              : m.emailCampaignsPassOfferInsert({}, { locale })}
-          </DialogTitle>
-          <DialogDescription>
-            {m.emailCampaignsPassOfferDescription({}, { locale })}
-          </DialogDescription>
-        </DialogHeader>
-        {open && (
-          <PassOfferForm
-            editing={editing}
-            initialAttributes={initialAttributes}
-            locale={locale}
-            onCancel={() => onOpenChange(false)}
-            onRemove={onRemove}
-            onSubmit={(values) => {
-              onSubmit(values);
-              onOpenChange(false);
-            }}
-          />
-        )}
+      <DialogContent locale={locale}>
+        <div className="-m-6 max-h-[calc(100dvh-2rem)] overflow-y-auto p-6">
+          <DialogHeader>
+            <DialogTitle>
+              {editing
+                ? m.emailCampaignsPassOfferEdit({}, { locale })
+                : m.emailCampaignsPassOfferInsert({}, { locale })}
+            </DialogTitle>
+            <DialogDescription>
+              {m.emailCampaignsPassOfferDescription({}, { locale })}
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <PassOfferForm
+              editing={editing}
+              initialAttributes={initialAttributes}
+              locale={locale}
+              onCancel={() => onOpenChange(false)}
+              onRemove={onRemove}
+              onSubmit={(values) => {
+                onSubmit(values);
+                onOpenChange(false);
+              }}
+            />
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

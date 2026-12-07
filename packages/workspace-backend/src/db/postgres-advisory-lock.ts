@@ -284,4 +284,14 @@ export class WorkspaceDatabaseAdvisoryLock extends Context.Service<
         maxConnections: pool.maxConnections,
       })
     );
+
+  /** Over the Workspace host's process-shared pool (`WorkspaceDatabase.Default`). */
+  static Default = Layer.unwrap(
+    Effect.promise(async () => {
+      const { workspaceDatabaseAdvisoryLockLayer } = await import(
+        "./database-provider"
+      );
+      return workspaceDatabaseAdvisoryLockLayer;
+    })
+  );
 }

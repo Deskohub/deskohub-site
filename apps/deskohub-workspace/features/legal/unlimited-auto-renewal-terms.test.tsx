@@ -6,12 +6,15 @@ import {
   markdownLinkUrls,
   markdownPlainText,
 } from "@/shared/markdown/markdown.test-utils";
-import { getCanonicalLegalDocument } from "./canonical-document";
+import {
+  getCanonicalLegalDocument,
+  hashLegalDocument,
+} from "./canonical-document";
 import { InAppLegalPage } from "./components/in-app-legal-page";
 import { LegalPage } from "./components/legal-page";
 import { getLegalDocument } from "./content";
 import { getServedLegalDocument } from "./content.server";
-import { getLegalDocumentVersion, hashLegalDocument } from "./document-version";
+import { getLegalDocumentVersion } from "./document-version";
 import { legalPageMarkdown } from "./legal-page-markdown";
 import {
   getPaymentSubmitLegalDocuments,
@@ -36,8 +39,10 @@ type CanonicalSections = {
 };
 
 mock.module(
-  "@/features/passes/backend/unlimited-auto-renewal-preview.server",
-  () => ({ isUnlimitedAutoRenewalPreviewEnabled: () => previewEnabled })
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
+  () => ({
+    isCoworkUnlimitedAutoRenewalEnabled: async () => previewEnabled,
+  })
 );
 
 afterEach(() => {
@@ -50,34 +55,38 @@ describe.each([
   [
     "cs-CZ",
     "16. Automatické obnovování neomezeného členství",
-    "1. prosince 2026",
+    { terms: "2. prosince 2026", other: "1. prosince 2026" },
   ],
   [
     "en-US",
     "16. Automatic renewal of Unlimited memberships",
-    "1 December 2026",
+    { terms: "2 December 2026", other: "1 December 2026" },
   ],
-] as const)("Unlimited renewal terms in %s", (locale, heading, updatedAt) => {
+] as const)("Unlimited renewal terms in %s", (locale, heading, dates) => {
   test.each(membershipDocumentKeys)(
     "serves the same %s in site HTML, in-app HTML, Markdown and version evidence",
-    (key) => {
+    async (key) => {
       const published = getLegalDocument(locale, key);
       const publishedHash = getLegalDocumentVersion(locale, key);
       previewEnabled = true;
-      const served = getServedLegalDocument(locale, key);
+      const options = { unlimitedAutoRenewalEnabled: previewEnabled };
+      const served = getServedLegalDocument(locale, key, options);
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(served)
       );
+      const updatedAt = key === documentKey ? dates.terms : dates.other;
       expect(published.updatedAt).toBe(updatedAt);
       expect(served.updatedAt).toBe(updatedAt);
       expect(served.translationNotice).toBe(published.translationNotice);
       const site = renderToStaticMarkup(
-        <LegalPage locale={locale} documentKey={key} />
+        await LegalPage({ locale, documentKey: key })
       );
       const inApp = renderToStaticMarkup(
-        <InAppLegalPage locale={locale} documentKey={key} />
+        await InAppLegalPage({ locale, documentKey: key })
       );
-      const markdown = serializeMarkdown(legalPageMarkdown(locale, key));
+      const markdown = serializeMarkdown(
+        legalPageMarkdown(locale, key, options)
+      );
       for (const html of [site, inApp]) {
         expect(html).toContain(served.updatedAt);
         // The app can add its query parameter to links to other legal pages.
@@ -106,28 +115,37 @@ describe.each([
           .filter(Boolean)
           .join("\n")
       );
-      expect(getLegalDocumentVersion(locale, key)).toBe(
+      expect(getLegalDocumentVersion(locale, key, options)).toBe(
         hashLegalDocument(served)
       );
-      expect(getLegalDocumentVersion(locale, key)).not.toBe(publishedHash);
+      expect(getLegalDocumentVersion(locale, key, options)).not.toBe(
+        publishedHash
+      );
 
       previewEnabled = false;
-      expect(getServedLegalDocument(locale, key)).toEqual(published);
-      expect(getLegalDocumentVersion(locale, key)).toBe(publishedHash);
+      expect(
+        getServedLegalDocument(locale, key, {
+          unlimitedAutoRenewalEnabled: false,
+        })
+      ).toEqual(published);
+      expect(
+        getLegalDocumentVersion(locale, key, {
+          unlimitedAutoRenewalEnabled: false,
+        })
+      ).toBe(publishedHash);
     }
   );
 
-  test("links to the numbered renewal section and localized pricing", () => {
+  test("links to the numbered renewal section and localized pricing", async () => {
     const published = markdownPlainText(
       serializeMarkdown(legalPageMarkdown(locale, documentKey))
     );
     expect(published).not.toContain(heading);
     previewEnabled = true;
-    const site = renderToStaticMarkup(
-      <LegalPage locale={locale} documentKey={documentKey} />
-    );
+    const options = { unlimitedAutoRenewalEnabled: previewEnabled };
+    const site = renderToStaticMarkup(await LegalPage({ locale, documentKey }));
     const inApp = renderToStaticMarkup(
-      <InAppLegalPage locale={locale} documentKey={documentKey} />
+      await InAppLegalPage({ locale, documentKey })
     );
     expect(site).toContain("scroll-mt-[calc(var(--site-header-height)+1rem)]");
     for (const html of [site, inApp]) {
@@ -135,7 +153,9 @@ describe.each([
       expect(html).toContain(heading);
       expect(html).toContain(`href="/${locale}/pricing"`);
     }
-    const markdown = serializeMarkdown(legalPageMarkdown(locale, documentKey));
+    const markdown = serializeMarkdown(
+      legalPageMarkdown(locale, documentKey, options)
+    );
     expect(markdownLinkUrls(markdown)).toContain(
       `https://workspace.deskohub.cz/${locale}/pricing`
     );
@@ -169,27 +189,28 @@ describe.each([
         ?.body.find((paragraph) => paragraph.startsWith("4.2 "));
     };
     expect(getOrderClause(getLegalDocument(locale, documentKey))).toBeString();
-    expect(getOrderClause(getServedLegalDocument(locale, documentKey))).toBe(
-      getOrderClause(getLegalDocument(locale, documentKey))
-    );
+    expect(
+      getOrderClause(getServedLegalDocument(locale, documentKey, options))
+    ).toBe(getOrderClause(getLegalDocument(locale, documentKey)));
   });
 
   test("keeps recurring payment references in privacy section 6 gated", () => {
-    const getRecipients = () => {
+    const getRecipients = (unlimitedAutoRenewalEnabled: boolean) => {
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(
-          getServedLegalDocument(locale, "privacy-policy")
+          getServedLegalDocument(locale, "privacy-policy", {
+            unlimitedAutoRenewalEnabled,
+          })
         )
       );
       return canonical.sections
         .find(({ heading }) => heading.startsWith("6. "))
         ?.body.join(" ");
     };
-    const publishedRecipients = getRecipients();
+    const publishedRecipients = getRecipients(false);
     expect(publishedRecipients).toBeString();
     expect(publishedRecipients).not.toContain("Nexi");
-    previewEnabled = true;
-    expect(getRecipients()).toContain("Nexi");
+    expect(getRecipients(true)).toContain("Nexi");
   });
 
   test("records the served terms and house rules and rejects older acceptance", () => {
@@ -199,13 +220,13 @@ describe.each([
       hashLegalDocument(getLegalDocument(locale, documentKey))
     );
 
-    previewEnabled = true;
-    const draftHash = getLegalDocumentVersion(locale, documentKey);
+    const enabled = { unlimitedAutoRenewalEnabled: true } as const;
+    const draftHash = getLegalDocumentVersion(locale, documentKey, enabled);
     expect(draftHash).not.toBe(publishedHash);
     expect(draftHash).toBe(
-      hashLegalDocument(getServedLegalDocument(locale, documentKey))
+      hashLegalDocument(getServedLegalDocument(locale, documentKey, enabled))
     );
-    const draftAcceptance = getPaymentSubmitLegalDocuments(locale);
+    const draftAcceptance = getPaymentSubmitLegalDocuments(locale, enabled);
     expect(draftAcceptance).toContainEqual({
       key: documentKey,
       path: `/${locale}/${documentKey}`,
@@ -216,32 +237,38 @@ describe.each([
       key: "operating-rules",
       path: `/${locale}/operating-rules`,
       hash: hashLegalDocument(
-        getServedLegalDocument(locale, "operating-rules")
+        getServedLegalDocument(locale, "operating-rules", enabled)
       ),
       hashAlgorithm: "sha256",
     });
-    expect(isCurrentPaymentSubmitLegalAcceptance(locale, draftAcceptance)).toBe(
-      true
-    );
     expect(
-      isCurrentPaymentSubmitLegalAcceptance(locale, publishedAcceptance)
+      isCurrentPaymentSubmitLegalAcceptance(locale, draftAcceptance, enabled)
+    ).toBe(true);
+    expect(
+      isCurrentPaymentSubmitLegalAcceptance(
+        locale,
+        publishedAcceptance,
+        enabled
+      )
     ).toBe(false);
-    const evidence = getPaymentSubmitLegalEvidence({
-      locale,
-      acceptedAt: "2026-11-26T12:00:00Z",
-      earlyPerformanceConsent: false,
-    });
+    const evidence = getPaymentSubmitLegalEvidence(
+      {
+        locale,
+        acceptedAt: "2026-11-26T12:00:00Z",
+        earlyPerformanceConsent: false,
+      },
+      enabled
+    );
     expect(evidence[draftHash]?.documentHash).toBe(draftHash);
     expect(evidence[publishedHash]).toBeUndefined();
 
-    previewEnabled = false;
     expect(getLegalDocumentVersion(locale, documentKey)).toBe(publishedHash);
     expect(getPaymentSubmitLegalDocuments(locale)).toEqual(publishedAcceptance);
   });
 });
 
-test("keeps other locales and documents on their published version in preview", () => {
-  previewEnabled = true;
+test("keeps other locales and documents on their published version when enabled", () => {
+  const enabled = { unlimitedAutoRenewalEnabled: true } as const;
   expect(locales.filter(supportsUnlimitedAutoRenewalTerms).toSorted()).toEqual([
     "cs-CZ",
     "en-US",
@@ -258,7 +285,7 @@ test("keeps other locales and documents on their published version in preview", 
         membershipDocumentKeys.some((document) => document === key)
       )
         continue;
-      expect(getServedLegalDocument(locale, key)).toEqual(
+      expect(getServedLegalDocument(locale, key, enabled)).toEqual(
         getLegalDocument(locale, key)
       );
     }

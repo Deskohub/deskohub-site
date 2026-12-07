@@ -18,6 +18,7 @@ import type {
 } from "@deskohub/dotypos/generated";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import { parsePhoneNumber } from "@deskohub/phone-number";
+import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
 import { Effect, Layer, Logger, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { splitCustomerName } from "@/features/checkout/backend/reservation/dotypos-customer-policy";
@@ -28,7 +29,6 @@ import {
   workspaceTableReservationTableTag,
 } from "@/features/checkout/backend/reservation/workspace-table-selection";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
-import { getOfficeReservationSeatCapacity } from "@/features/office/backend/office-reservation-capacity";
 import { decodeTeamTableCandidates } from "@/features/team-table/backend/team-table-capacity";
 import type { DatasourceConfig } from "../config";
 import {
@@ -203,7 +203,10 @@ export const validateDotypos = (
           "Dotypos customer mismatch"
         );
         assert(result.reservation._tableId, "Dotypos table id missing");
-        const expectedSeats = data.office?.seats ?? data.table?.seats ?? 1;
+        const expectedSeats =
+          data.office?.seats ??
+          (data.table ? 1 + data.table.checkoutInvitees.length : undefined) ??
+          1;
         assert(
           result.reservation.seats === String(expectedSeats),
           "Dotypos reservation seats do not match the checkout"
@@ -268,8 +271,9 @@ export const validateDotypos = (
             "Dotypos reservation is not assigned to a Team Table"
           );
           assert(
-            Number(assignedTable.seats) === data.table.seats,
-            "Dotypos Team Table seat capacity does not match the booked size"
+            Number(assignedTable.seats) >=
+              1 + data.table.checkoutInvitees.length,
+            "Dotypos Team Table seat capacity does not fit the booked party"
           );
           return assignedTable.name?.trim() || undefined;
         }

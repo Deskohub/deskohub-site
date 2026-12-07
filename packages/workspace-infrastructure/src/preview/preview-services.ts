@@ -6,6 +6,7 @@ import {
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
+import { Option } from "effect";
 import * as Schema from "effect/Schema";
 
 export const previewProject = "deskohub-workspace-sandbox";
@@ -46,6 +47,28 @@ const seedImage =
 const PreviewNumber = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,9}$/)
 );
+const PreviewDotyposVariable = Schema.Literals([
+  "DOTYPOS_API_URL",
+  "DOTYPOS_BRANCH_ID",
+  "DOTYPOS_CLIENT_ID",
+  "DOTYPOS_CLIENT_SECRET",
+  "DOTYPOS_CLOUD_ID",
+  "DOTYPOS_EMPLOYEE_ID",
+  "DOTYPOS_REFRESH_TOKEN",
+]);
+const PreviewDotyposVersions = Schema.Record(
+  PreviewDotyposVariable,
+  PreviewNumber
+);
+const PreviewCloudinaryVariable = Schema.Literals([
+  "NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME",
+  "CLOUDINARY_API_KEY",
+  "CLOUDINARY_API_SECRET",
+]);
+const PreviewCloudinaryVersions = Schema.Record(
+  PreviewCloudinaryVariable,
+  PreviewNumber
+);
 const PreviewImage = Schema.String.check(
   Schema.makeFilter((value) => {
     const [repository, digest, extra] = value.split("@");
@@ -57,6 +80,10 @@ const PreviewImage = Schema.String.check(
     );
   })
 );
+const PreviewAccountingSnapshotKey = Schema.Struct({
+  keyId: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{2,31}$/)),
+  version: PreviewNumber,
+});
 export const PreviewCandidate = Schema.Struct({
   pr: PreviewNumber,
   binding: PreviewRuntimeBinding,
@@ -70,6 +97,12 @@ export const PreviewCandidate = Schema.Struct({
     Schema.makeFilter((origin) => !origin.includes("-git-"))
   ),
   emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
+  posthogEmailWebhookSigningSecretVersion: Schema.optionalKey(PreviewNumber),
+  resendWebhookSecretVersion: Schema.optionalKey(PreviewNumber),
+  sealedStateKeysVersion: Schema.optionalKey(PreviewNumber),
+  cloudinaryVersions: Schema.optionalKey(PreviewCloudinaryVersions),
+  dotyposVersions: Schema.optionalKey(PreviewDotyposVersions),
+  accountingSnapshotKey: Schema.optionalKey(PreviewAccountingSnapshotKey),
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
   cacheInvalidation: Schema.optionalKey(
     Schema.Struct({
@@ -89,10 +122,20 @@ export const PreviewCandidate = Schema.Struct({
 export const PreviewTarget = Schema.Struct({
   ...PreviewCandidate.fields,
   databaseVersion: PreviewNumber,
+  legacySeedRoles: Schema.optionalKey(
+    Schema.Array(Schema.Literals(previewRoles))
+  ),
 });
 export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewPilot = (pr: string) => `p${pr}`;
+
+const previewApiMaxInstances = 3;
+const previewContainerResources = {
+  limits: { memory: "1Gi" },
+  cpuIdle: true,
+  startupCpuBoost: true,
+};
 
 export const previewTargetGeneration = (target: PreviewTarget) =>
   sha256Hex(
@@ -106,18 +149,30 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.workerBaseOrigin,
       target.publicOrigin,
       target.emailApiKeyVersion,
+      previewApiMaxInstances,
+      previewContainerResources,
       ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
         : []),
+      ...previewApiSecretEnvironment(target),
+      ...previewAccountingKeyEnvironment(target),
     ])
   ).slice(0, 32);
 
-export const previewSeedRevision = (role: PreviewRole) =>
+export const legacyPreviewSeedRevision = (role: PreviewRole) =>
   `${previewServices[role]}-seed`;
 
+export const previewSeedRevision = (
+  role: PreviewRole,
+  target?: PreviewTarget
+) =>
+  target?.legacySeedRoles?.includes(role)
+    ? legacyPreviewSeedRevision(role)
+    : `${previewServices[role]}-seed-v2`;
+
 export const previewRevision = (role: PreviewRole, target: PreviewTarget) =>
-  `${previewServices[role]}-g-${previewTargetGeneration(target).slice(0, 16)}`;
+  `${previewServices[role]}-${previewWorkerTag(target)}`;
 
 export const previewWorkerTag = (target: PreviewTarget) =>
   `g-${previewTargetGeneration(target).slice(0, 16)}`;
@@ -130,7 +185,76 @@ const secretEnvironment = (name: string, secret: string, version: string) => ({
   valueSource: { secretKeyRef: { secret, version } },
 });
 
+const previewWebhookSecrets = (
+  target: Pick<
+    PreviewTarget,
+    "resendWebhookSecretVersion" | "posthogEmailWebhookSigningSecretVersion"
+  >
+) =>
+  [
+    [
+      "RESEND_WEBHOOK_SECRET",
+      "workspace-backend-preview-resend-webhook-secret",
+      target.resendWebhookSecretVersion,
+    ],
+    [
+      "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+      "workspace-backend-preview-posthog-email-webhook-signing-secret",
+      target.posthogEmailWebhookSigningSecretVersion,
+    ],
+  ] as const;
+
+const previewAccountingKeySecret = (
+  key: typeof PreviewAccountingSnapshotKey.Type
+) =>
+  [
+    `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${key.keyId}`,
+    `workspace-backend-preview-accounting-snapshot-key-${key.keyId.toLowerCase().replaceAll("_", "-")}`,
+    key.version,
+  ] as const;
+
+const previewAccountingKeyEnvironment = (
+  target: Pick<PreviewTarget, "accountingSnapshotKey">
+) =>
+  target.accountingSnapshotKey
+    ? [
+        {
+          name: "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+          value: target.accountingSnapshotKey.keyId,
+        },
+      ]
+    : [];
+
+export const previewApiSecrets = (
+  target: Omit<PreviewTarget, "databaseVersion">
+) => [
+  ...previewWebhookSecrets(target),
+  ...Option.match(Option.fromUndefinedOr(target.accountingSnapshotKey), {
+    onNone: () => [],
+    onSome: (key) => [previewAccountingKeySecret(key)],
+  }),
+  [
+    "CHECKOUT_PAY_STATE_KEYS",
+    "workspace-backend-preview-checkout-pay-state-keys",
+    target.sealedStateKeysVersion,
+  ] as const,
+  ...PreviewCloudinaryVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [key, secret, target.cloudinaryVersions?.[key]] as const;
+  }),
+  ...PreviewDotyposVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [key, secret, target.dotyposVersions?.[key]] as const;
+  }),
+];
+
+const previewApiSecretEnvironment = (target: PreviewTarget) =>
+  previewApiSecrets(target).flatMap(([name, secret, version]) =>
+    version ? [secretEnvironment(name, secret, version)] : []
+  );
+
 const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
+  { name: "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID", value: "fixture-ek1" },
   { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
   { name: "WORKSPACE_SERVICE_ROLE", value: role },
   { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: target.binding.commitSha },
@@ -195,6 +319,8 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   ...(role === "api"
     ? [
         { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...previewApiSecretEnvironment(target),
+        ...previewAccountingKeyEnvironment(target),
         ...(target.emailApiKeyVersion
           ? [
               secretEnvironment(
@@ -230,7 +356,8 @@ export const previewServiceProps = (
   target?: PreviewTarget
 ) => {
   const serviceId = previewServices[role];
-  const seed = previewSeedRevision(role);
+  const maxInstanceCount = role === "api" ? previewApiMaxInstances : 1;
+  const seed = previewSeedRevision(role, target);
   const labels: Record<string, string> = target
     ? {
         [previewPilotLabel]: previewPilot(target.pr),
@@ -245,18 +372,22 @@ export const previewServiceProps = (
     ingress: "INGRESS_TRAFFIC_ALL",
     invokerIamDisabled: false,
     labels,
-    scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
+    scaling: { minInstanceCount: 0, maxInstanceCount },
     template: {
       revision: target ? previewRevision(role, target) : seed,
       labels,
       serviceAccount: `${role === "api" ? "workspace-preview-api-runtime" : "workspace-preview-worker"}@${previewProject}.iam.gserviceaccount.com`,
-      scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
+      scaling: {
+        minInstanceCount: 0,
+        maxInstanceCount: target ? maxInstanceCount : 1,
+      },
       timeout: "60s",
       containers: [
         {
           image: target?.image ?? seedImage,
           env: target ? targetEnvironment(role, target) : [],
           ports: [{ containerPort: 8080 }],
+          resources: previewContainerResources,
           startupProbe: target
             ? { httpGet: { path: "/healthz", port: 8080 } }
             : undefined,

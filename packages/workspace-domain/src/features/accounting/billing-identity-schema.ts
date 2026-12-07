@@ -92,3 +92,8 @@ export const makeBillingIdentitySchemas = (
     invoiceBuyerSchema,
   };
 };
+
+/** An invoice buyer's billing identity, whichever messages validated it. */
+export type InvoiceBuyer = ReturnType<
+  typeof makeBillingIdentitySchemas
+>["invoiceBuyerSchema"]["Type"];

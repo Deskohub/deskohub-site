@@ -13,7 +13,7 @@ import type {
 import type { WorkspaceE2EStepRunner } from "../case-runner";
 import {
   prepareCheckoutPaymentAttempt,
-  submitPaymentAndWaitForHostedPage,
+  submitPaymentWithConnectionFallback,
 } from "../checkout/payment";
 import {
   retryPaymentInPlace,
@@ -295,7 +295,7 @@ const injectPaymentTerminalState = (
           execute: Effect.gen(function* () {
             const browser = yield* openSession;
             const { checkoutPage, provider } =
-              yield* submitPaymentAndWaitForHostedPage({
+              yield* submitPaymentWithConnectionFallback(orderId, {
                 config,
                 session: browser,
               });
@@ -346,13 +346,21 @@ const preparePaymentTerminalState = ({
       }
     );
     state.checkoutRow = providerSessionRow;
+    const providerScenario = {
+      ...scenario,
+      ...paymentTerminalContract(providerSessionRow.provider, scenario.trigger),
+    };
     const checkoutRow = yield* markPaymentTerminalForE2E(
       orderId,
-      providerSessionRow.payment_attempt_id,
-      scenario
+      providerSessionRow,
+      providerScenario
     );
     state.checkoutRow = checkoutRow;
-    yield* assertPaymentTerminalRow(checkoutRow, scenario, paymentProvider);
+    yield* assertPaymentTerminalRow(
+      checkoutRow,
+      providerScenario,
+      paymentProvider
+    );
   });
 
 /** Waits until a newer attempt than the failed one paid the same order. */

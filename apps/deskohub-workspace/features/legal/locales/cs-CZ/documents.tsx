@@ -88,7 +88,7 @@ const termsAndConditionsSections = (
       "5.3 Cena soukromé kanceláře se počítá za každý vybraný den jako denní cena za kancelář plus denní cena za každé potvrzené místo. Cena zasedací místnosti odpovídá vybranému jednohodinovému, čtyřhodinovému nebo celodennímu produktu.",
       "5.4 Slevy se uplatní pouze tehdy, jsou-li uvedeny v souhrnu objednávky. Změní-li se před zahájením platby cena nebo použitelná sleva, Poskytovatel zobrazí nový souhrn a vyžádá nové potvrzení Klienta.",
       "5.5 Cena prostoru pro individuálně sjednanou akci je stanovena v nabídce podle charakteru akce.",
-      "5.6 Cena Týmového stolu se skládá ze základního poplatku a časové složky. Základní poplatek i hodinová sazba závisejí na velikosti stolu. Časová složka se účtuje poměrně po 15 minutách. Káva není v ceně.",
+      "5.6 Cena Týmového stolu se účtuje jednou za rezervaci podle počtu míst u stolu. Za dobu rezervace se nic nepřiplácí. Cena nezahrnuje kávu.",
     ],
   },
   {
@@ -104,7 +104,7 @@ const termsAndConditionsSections = (
     heading: "7. Přístup a užívání služeb",
     body: [
       includesUnlimitedAutoRenewal
-        ? "7.1 Potvrzovací e-mail obsahuje bezpečný odkaz na přístupovou stránku Rezervace. Jakmile Poskytovatel vydá PIN k potvrzené Rezervaci, stránka zobrazí aktuální kód a dobu jeho platnosti. Držitel neomezeného členství najde v zaplaceném období aktuální PIN ve svém účtu. Přístupový PIN k členství se mění každý den. Sdílené místo (Open Space) je dostupné denně od 00:00 do 17:00 pražského času a vyhrazené místo (Reserved Desk) nepřetržitě. U Týmového stolu se zobrazené časové údaje řídí článkem 7.5."
+        ? "7.1 Potvrzovací e-mail obsahuje bezpečný odkaz na přístupovou stránku Rezervace. Jakmile Poskytovatel vydá PIN k potvrzené Rezervaci, stránka zobrazí aktuální kód a dobu jeho platnosti. Držitel neomezeného členství najde v zaplaceném období aktuální PIN ve svém účtu. Přístupový PIN k členství se mění každý den. Sdílené místo (Open Space) i vyhrazené místo (Reserved Desk) jsou dostupné nepřetržitě. U Týmového stolu se zobrazené časové údaje řídí článkem 7.5."
         : "7.1 Potvrzovací e-mail obsahuje bezpečný odkaz na přístupovou stránku Rezervace. Jakmile Poskytovatel vydá PIN k potvrzené Rezervaci, stránka zobrazí aktuální kód a dobu jeho platnosti. PIN není obsažen v potvrzovacím e-mailu. U Týmového stolu se zobrazené časové údaje řídí článkem 7.5.",
       includesUnlimitedAutoRenewal
         ? "7.2 Poskytovatel může přístupový PIN změnit. Klient použije aktuální kód zobrazený na přístupové stránce Rezervace nebo ve svém účtu podle objednané Služby. Klient smí vstoupit do Prostor a užívat je pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného Balíčku."
@@ -244,7 +244,7 @@ const termsAndConditionsSections = (
       "15.2 Odchylné individuální ujednání má přednost před těmito VOP. Neplatnost nebo neúčinnost jednoho ustanovení nemá vliv na ostatní ustanovení.",
       includesUnlimitedAutoRenewal
         ? "15.3 Toto znění se použije na smlouvy uzavřené ode dne jeho účinnosti. Ustanovení článku 16 o automatickém obnovování platí, pokud je obnovování nabízeno a Klient k němu udělí samostatný souhlas."
-        : "15.3 Tyto VOP nabývají účinnosti dne 1. 12. 2026.",
+        : "15.3 Tyto VOP nabývají účinnosti dne 2. 12. 2026.",
     ],
   },
   ...(includesUnlimitedAutoRenewal ? [unlimitedAutoRenewalSection] : []),
@@ -338,7 +338,7 @@ const operatingRulesSections = (
         ? "6.4 Uživatelé nesmějí osobní PIN k Balíčku sdělit jiné osobě. PIN k Rezervaci smí Klient sdělit pouze osobám oprávněným účastnit se této Rezervace. Uživatelé dbají na to, aby kód nezjistila ani neodpozorovala neoprávněná osoba."
         : "6.4 Přístupový PIN kód smí Klient sdělit pouze osobám oprávněným účastnit se jeho rezervace. Uživatelé jej chrání před zpřístupněním nebo odpozorováním neoprávněnou osobou a při zadávání dbají zvýšené opatrnosti.",
       includesUnlimitedAutoRenewal
-        ? "6.5 Uživatelé použijí aktuální přístupový PIN. Vstoupit do prostor a pobývat v nich mohou pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného Balíčku. Členství pro sdílené místo (Open Space) umožňuje přístup denně od 00:00 do 17:00 pražského času. Členství pro vyhrazené místo (Reserved Desk) umožňuje během zaplaceného období nepřetržitý přístup."
+        ? "6.5 Uživatelé použijí aktuální přístupový PIN. Vstoupit do prostor a pobývat v nich mohou pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného Balíčku. Členství pro sdílené místo (Open Space) i pro vyhrazené místo (Reserved Desk) umožňuje během zaplaceného období nepřetržitý přístup."
         : "6.5 Zobrazení PIN kódu na přístupové stránce Rezervace nijak neomezuje ani neprodlužuje dobu oprávněného užívání prostor; o přijímání kódu rozhoduje výhradně zamykací systém. Uživatelé smějí vstoupit a pobývat v prostorách pouze v potvrzené době Rezervace.",
       "6.6 Dveře ani jiné zabezpečené vstupy nesmějí být ponechány otevřené. Podezření na zneužití kódu nebo vstup neoprávněné osoby Uživatel neprodleně oznámí Provozovateli.",
       "6.7 Klient zajistí bezpečný příchod a odchod svých hostů a nesmí jim umožnit přístup mimo potvrzenou dobu nebo do jiných než oprávněně užívaných prostor.",
@@ -794,7 +794,7 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "2. prosince 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

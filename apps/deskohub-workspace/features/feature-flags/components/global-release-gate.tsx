@@ -1,9 +1,9 @@
 import "server-only";
 
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { connection } from "next/server";
 import { type ReactNode, Suspense } from "react";
 import { loadGlobalRelease } from "@/features/feature-flags/backend/global-release.server";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 
 type GlobalReleaseGateProps = {
   /** The release gate's flag. */

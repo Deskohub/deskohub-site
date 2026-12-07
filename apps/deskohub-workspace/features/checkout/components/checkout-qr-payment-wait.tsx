@@ -123,7 +123,7 @@ export function CheckoutQrPaymentWait({
       {warning && (
         <p
           className={cn(
-            "mb-4 flex items-center justify-center gap-2 rounded-2xl border border-amber-600/40 bg-amber-100 px-4 py-3 text-center text-balance text-amber-950",
+            "mb-4 flex items-center justify-center gap-2 rounded-2xl border border-caution-border/40 bg-caution-surface px-4 py-3 text-center text-balance text-caution-ink",
             phase === "support" && "mt-6"
           )}
         >

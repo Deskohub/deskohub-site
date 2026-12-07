@@ -71,7 +71,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.3 Der Preis des Privatbüros wird für jeden gewählten Tag als Tagespreis für das Büro zuzüglich des Tagespreises für jeden bestätigten Platz berechnet. Der Preis des Meetingraums entspricht dem gewählten einstündigen, vierstündigen oder ganztägigen Produkt.",
       "5.4 Rabatte werden nur gewährt, wenn sie in der Bestellübersicht angegeben sind. Ändert sich vor Beginn der Zahlung der Preis oder ein anwendbarer Rabatt, zeigt der Anbieter eine neue Übersicht an und holt eine neue Bestätigung des Kunden ein.",
       "5.5 Der Preis für Räume für eine individuell vereinbarte Veranstaltung wird im Angebot je nach Art der Veranstaltung festgelegt.",
-      "5.6 Der Preis für den Teamtisch setzt sich aus einem Grundpreis und einem zeitabhängigen Entgelt zusammen. Grundpreis und Stundensatz richten sich nach der Tischgröße. Das zeitabhängige Entgelt wird anteilig je 15 Minuten berechnet. Kaffee ist im Preis nicht enthalten.",
+      "5.6 Der Preis für den Teamtisch richtet sich nach der Anzahl der Plätze am Tisch und wird einmal pro Buchung berechnet. Es gibt keinen Stundenpreis. Kaffee ist im Preis nicht enthalten.",
     ],
   },
   {
@@ -215,7 +215,7 @@ const termsAndConditionsSections: LegalSection[] = [
     body: [
       "15.1 Der Anbieter kann diese AGB für Verträge ändern, die nach dem Inkrafttreten der neuen Fassung geschlossen werden. Für eine bereits geschlossene Reservierung gilt die vom Kunden bei der Bestellung akzeptierte Fassung, es sei denn, eine spätere Änderung ist für den Kunden günstiger oder er akzeptiert sie ausdrücklich.",
       "15.2 Abweichende individuelle Vereinbarungen haben Vorrang vor diesen AGB. Die Ungültigkeit oder Unwirksamkeit einer Bestimmung berührt die übrigen Bestimmungen nicht.",
-      "15.3 Diese AGB treten am 1. Dezember 2026 in Kraft.",
+      "15.3 Diese AGB treten am 2. Dezember 2026 in Kraft.",
     ],
   },
 ];
@@ -833,7 +833,7 @@ const legalDocuments = {
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "1. Dezember 2026",
+    updatedAt: "2. Dezember 2026",
     sections: termsAndConditionsSections,
   },
   "cookie-policy": {

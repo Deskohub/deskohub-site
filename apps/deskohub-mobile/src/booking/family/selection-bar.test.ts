@@ -131,8 +131,7 @@ describe("selectionBar", () => {
     expect(
       price.breakdown.lines.map(({ _tag, amount }) => [_tag, amount])
     ).toEqual([
-      ["Charge", czk(240)],
-      ["Charge", czk(80)],
+      ["Charge", czk(320)],
       ["Reduction", czk(40)],
     ]);
   });
@@ -206,7 +205,11 @@ describe("selectionBar", () => {
   test("a covered Open Space booking shows the cutoff when the selected day closes", () => {
     const locale = "en-US";
     const date = "2026-11-26";
-    const { offerings } = sampleOfferings(locale, date);
+    const offerings = sampleOfferings(locale, date).offerings.map((offering) =>
+      offering.family === "cowork" && offering.tier === "open-space"
+        ? { ...offering, dayHours: { endsAt: "17:00" } }
+        : offering
+    );
     const bookableDates = sampleBookableDates(date, "cowork");
     const draft = selectCoworkDate(defaultCoworkDraft(offerings), date);
     const free = Option.some({
@@ -221,7 +224,10 @@ describe("selectionBar", () => {
       notices: [],
     });
     const readyNotice = m.booking_pass_unlimited_covers({}, { locale });
-    const cutoff = m.booking_cowork_open_space_closed_today({}, { locale });
+    const cutoff = m.booking_cowork_open_space_closed_today(
+      { time: "17:00" },
+      { locale }
+    );
     const at = (instant: string) => {
       const model = coworkBookingModel({
         draft,

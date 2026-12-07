@@ -723,6 +723,7 @@
   "pass_choose_reserved_desk": "Rezervovaný stôl",
   "pass_choose_workstation": "Rezervovaný stôl s pracovnou stanicou",
   "pass_choose_open_space_description": "Seď, kde chceš, k dispozícii do {until}. Nechaj ostatným dosť miesta. Keď má stôl rezervovaný skupina, môžeme ťa požiadať, aby si si presadol na iné miesto.",
+  "pass_choose_open_space_description_all_day": "Seď, kde chceš, k dispozícii nonstop 24/7. Nechaj ostatným dosť miesta. Keď má stôl rezervovaný skupina, môžeme ťa požiadať, aby si si presadol na iné miesto.",
   "pass_choose_reserved_desk_description": "Tvoj vlastný stôl pre nepretržitý flow.",
   "pass_choose_workstation_description": "Vyhradený stôl s dvoma pripravenými monitormi.",
   "pass_choose_from_per_day": "od {price} za deň",
@@ -778,7 +779,7 @@
   "booking_calendar_next_month": "Ďalší mesiac",
   "booking_calendar_unavailable_day": "nie je k dispozícii",
   "booking_addons_heading": "Doplnky",
-  "booking_cowork_open_space_closed_today": "Rezerváciu zdieľaného miesta na dnešok už nie je možné začať, pretože deň končí o 17:00. Vyber si, prosím, iný dátum.",
+  "booking_cowork_open_space_closed_today": "Rezerváciu zdieľaného miesta na dnešok už nie je možné začať, pretože deň končí o {time}. Vyber si, prosím, iný dátum.",
   "booking_cowork_offer_unavailable": "Táto ponuka nie je na zvolený dátum dostupná. Skús, prosím, inú ponuku alebo dátum.",
   "booking_cowork_workstation_added": "Všetky miesta bez pracovnej stanice sú na tento dátum plne obsadené, tak sme ti vybrali voľnú pracovnú stanicu.",
   "booking_cowork_workstation_required": "Všetky miesta bez pracovnej stanice sú na tento dátum plne obsadené a voľná nie je ani žiadna pracovná stanica. Vyber si, prosím, iný dátum.",
@@ -936,7 +937,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "PIN ku dverám dostane každý e-mailom.",
+  "booking_office_people_pin_note": "Každý dostane svoj prístupový kód e-mailom.",
   "booking_office_people_who_is_coming": "Kto príde",
   "booking_office_person_you": "Ty",
   "booking_office_person_remove": "Odobrať {email}",
@@ -1113,7 +1114,26 @@
   "booking_checkout_line_team_table": "Tímový stôl",
   "booking_team_table_for_seats": "Stôl pre {seats}",
   "booking_team_table_size": "Veľkosť stola",
-  "booking_team_table_rate": "{base} + {hourly}/hod.",
+  "booking_team_table_reservation_rate": "{price} za rezerváciu",
+  "booking_team_table_first_hour_rate": "{price} za prvú hodinu",
+  "booking_team_table_following_hour_rate": "+ {price} za každú ďalšiu hodinu",
+  "booking_team_table_billing_note": "Účtujeme po 15 minútach. Rezervácia kratšia ako 1 hodina vyjde lacnejšie.",
+  "booking_team_table_first_hour_line": "Prvá hodina",
+  "booking_team_table_additional_time_line": "Ďalší čas · {duration}",
+  "booking_team_table_short_booking_line": "Tímový stôl · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} h",
+        "countPlural=few": "{count} h",
+        "countPlural=many": "{count} h",
+        "countPlural=other": "{count} h"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} min",
   "booking_team_table_start": "Čas začiatku",
   "booking_team_table_end": "Čas konca",
   "booking_team_table_next_day": "{time} nasledujúci deň",
@@ -1124,12 +1144,16 @@
   "reservations_table_invitee_added": "Adresa {email} bola pridaná k rezervácii.",
   "reservations_table_invitee_closed": "Hostí môžeš pridať len k potvrdenej rezervácii tímového stola, kým sa neskončí.",
   "reservations_table_invitee_capacity": "Všetky miesta sú obsadené.",
-  "booking_team_table_base_fee": "Poplatok za rezerváciu",
-  "booking_team_table_usage_fee": "Poplatok za čas využitia",
   "reservations_table_invitee_duplicate": "Táto e-mailová adresa už je uvedená pri rezervácii.",
   "booking_team_table_date_unavailable": "V tento deň nie je voľný stôl tejto veľkosti.",
   "booking_team_table_no_times": "Na tento deň už nie sú voľné časy.",
   "booking_team_table_people_over_capacity": "Pri stole nie je dosť miest pre všetkých. Ak chceš pokračovať, odober niekoho zo zoznamu.",
   "booking_team_table_times_unavailable": "Vyber voľný začiatok a koniec rezervácie.",
-  "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu."
+  "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu.",
+  "booking_cowork_team_table_heading": "Potrebuješ celý stôl?",
+  "booking_cowork_team_table_from_price": "od {price}",
+  "booking_cowork_team_table_seats_label": "Počet miest: {seats}",
+  "booking_team_table_min_people": "Pre rezerváciu tímového stola pridajte aspoň 2 ľudí.",
+  "booking_team_table_access_code_modal_title": "Prístupové kódy pošleme e-mailom",
+  "booking_team_table_access_code_modal_body": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie."
 }

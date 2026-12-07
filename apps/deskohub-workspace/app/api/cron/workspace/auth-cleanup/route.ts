@@ -1,5 +1,5 @@
+import { AuthCleanupService } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
 import { Effect } from "effect";
-import { AuthCleanupService } from "@/features/account/backend/auth/auth-cleanup.service";
 import { defineWorkspaceCron } from "@/shared/backend/service-route";
 
 export const GET = defineWorkspaceCron({

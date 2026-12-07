@@ -1,3 +1,4 @@
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import Interpolate from "@doist/react-interpolate";
 import Link from "next/link";
 import { type Ref, useId, useState } from "react";
@@ -18,7 +19,6 @@ import {
 import { type Locale, m } from "@/features/i18n";
 import type { PaymentSubmitLegalDocument } from "@/features/legal/payment-submit-evidence";
 import type { OrderId } from "@/features/order";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
@@ -81,6 +81,7 @@ export function PassPurchasePay({
   headingRef,
   onExpire,
   onRequestPayment,
+  onSwitchToOneTime,
 }: PassPurchasePayProps &
   PassPurchasePaymentActions & {
     readonly state: PassPurchasePayState;
@@ -89,6 +90,9 @@ export function PassPurchasePay({
     readonly product: "entry-pack" | "unlimited";
     readonly orderDetail?: string;
     readonly returnExpiredQuoteToStatus?: boolean;
+    readonly onSwitchToOneTime?: (
+      appliedDiscountCode?: string
+    ) => Promise<string | undefined>;
   }) {
   const [price, setPrice] = useState(state.price);
   const [disclosure, setDisclosure] = useState(state.disclosure);
@@ -107,6 +111,7 @@ export function PassPurchasePay({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string>();
   const [expired, setExpired] = useState(false);
+  const [switchingToOneTime, setSwitchingToOneTime] = useState(false);
   const quoteUnavailable = expired || (state.autoRenew === true && !renewal);
   const renewalRequiresPayment =
     state.autoRenew === true && price.total.value <= 0;
@@ -188,7 +193,20 @@ export function PassPurchasePay({
       }
     },
   });
-  const busy = reprice.isPending || pay.isPending;
+  const busy = reprice.isPending || pay.isPending || switchingToOneTime;
+  const switchToOneTime = async () => {
+    if (!onSwitchToOneTime || busy || quoteUnavailable) return;
+    setError(undefined);
+    setSwitchingToOneTime(true);
+    try {
+      const switchError = await onSwitchToOneTime(appliedDiscountCode);
+      if (switchError) setError(switchError);
+    } catch {
+      showError();
+    } finally {
+      setSwitchingToOneTime(false);
+    }
+  };
   const updateCode = (code?: string) => {
     setError(undefined);
     reprice.execute({
@@ -383,6 +401,16 @@ export function PassPurchasePay({
             (renewalRequiresPayment &&
               m.unlimitedPassCheckoutAutoRenewRequiresPayment({}, { locale }))}
         </p>
+        {renewalRequiresPayment && !quoteUnavailable && onSwitchToOneTime && (
+          <Button
+            disabled={busy}
+            type="button"
+            variant="secondary"
+            onClick={() => void switchToOneTime()}
+          >
+            {m.unlimitedPassCheckoutSwitchToOneTime({}, { locale })}
+          </Button>
+        )}
         <CheckoutPayConsent
           checked={checked}
           disabled={busy || quoteUnavailable}

@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getOfficeReservationDayCount,
+  getOfficeReservationIntervalInput,
+  getOfficeReservationMaximumEndsOn,
+  officeReservationDetailsSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { reservationCustomerQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
 import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type {
@@ -17,13 +24,6 @@ import {
   getMeetingRoomReservationDate,
   getMeetingRoomReservationInterval,
 } from "@/features/reservation/meeting-room-reservation-time";
-import {
-  getOfficeReservationDayCount,
-  getOfficeReservationIntervalInput,
-  getOfficeReservationMaximumEndsOn,
-  officeReservationDetailsSchema,
-} from "@/features/reservation/office-reservation";
-import { reservationCustomerQueryParam } from "@/features/reservation/reservation-checkout-query";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import type { ReservationInterval } from "@/features/reservation/reservation-interval-domain";
 import {
@@ -273,6 +273,7 @@ export const makeTableCheckoutData = (
 ): CheckoutData => {
   const contact = makeCheckoutContact(flowId);
   const locale: CheckoutData["locale"] = "en-US";
+  const checkoutInvitees = getWorkspaceE2ETableCheckoutInvitees(slot.seats);
 
   return {
     checkoutUrl: `${checkoutBaseUrl}/${locale}/reservation/table?${someoneElseCustomerQuery}`,
@@ -280,7 +281,7 @@ export const makeTableCheckoutData = (
     email: contact.email,
     expectedReservationDetails: {
       kind: "table",
-      seats: slot.seats,
+      seats: 1 + checkoutInvitees.length,
       durationMinutes: getTableReservationDurationMinutes(slot),
     },
     locale,
@@ -289,7 +290,7 @@ export const makeTableCheckoutData = (
     phone: contact.phone,
     table: {
       ...slot,
-      checkoutInvitees: getWorkspaceE2ETableCheckoutInvitees(slot.seats),
+      checkoutInvitees,
     },
   };
 };

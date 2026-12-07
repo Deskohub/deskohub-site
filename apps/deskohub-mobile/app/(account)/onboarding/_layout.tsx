@@ -6,7 +6,7 @@ import { m } from "../../../src/i18n/messages";
 import {
   renderClosingStackHeader,
   stackScreenOptions,
-} from "../../../src/ui/navigation";
+} from "../../../src/navigation/navigation";
 import { useUpdateOfferHost } from "../../../src/updates/update-offer";
 
 /**

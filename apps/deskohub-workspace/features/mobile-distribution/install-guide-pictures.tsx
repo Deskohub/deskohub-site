@@ -7,31 +7,38 @@ import { cn } from "@/shared/utils";
  * decorative: the guide gives screen readers each step in words.
  */
 
-const iosBlue = "#007AFF";
-const iosLabel = "#1C1C1E";
-const iosSecondary = "#8E8E93";
-const chromeGrey = "#5F6368";
-const chromeBlue = "#1A73E8";
+/** The colour a glyph draws in, as the browser it pictures draws it. */
+const glyphTones = {
+  iosBlue: "text-ios-blue",
+  iosLabel: "text-ios-label",
+  iosSecondary: "text-ios-secondary",
+  iosDisabled: "text-ios-tertiary",
+  chromeGrey: "text-chrome-grey",
+  chromeBlue: "text-chrome-blue",
+} as const;
+
+type GlyphTone = keyof typeof glyphTones;
 
 /** A 24-unit line glyph drawn the way iOS draws its toolbar symbols. */
 function Glyph({
   children,
   size = 24,
-  color = iosBlue,
+  tone = "iosBlue",
   strokeWidth = 1.9,
 }: {
   readonly children: ReactNode;
   readonly size?: number;
-  readonly color?: string;
+  readonly tone?: GlyphTone;
   readonly strokeWidth?: number;
 }) {
   return (
     <svg
       aria-hidden
+      className={glyphTones[tone]}
       fill="none"
       focusable="false"
       height={size}
-      stroke={color}
+      stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"
       strokeWidth={strokeWidth}
@@ -99,7 +106,7 @@ function Tap({
   return (
     <span
       className={cn(
-        "inline-flex items-center justify-center bg-white shadow-[0_0_0_2.5px_#E2570F,0_0_0_7px_rgba(226,87,15,0.18)]",
+        "inline-flex items-center justify-center bg-white shadow-ios-tap-ring",
         className
       )}
     >
@@ -109,19 +116,19 @@ function Tap({
 }
 
 const pictureFrame =
-  "min-w-0 flex-1 rounded-[14px] bg-[#F2F2F7] text-[#1C1C1E] text-sm leading-[18px]";
+  "min-w-0 flex-1 rounded-ios-sheet bg-ios-surface text-ios-label text-sm leading-4.5";
 
 /** A five-button toolbar row, like Safari's bottom bar on iPhone. */
 const toolbarRow = "flex h-14 items-center justify-around px-1.5";
 
 const glassButton =
-  "inline-flex size-9 flex-none items-center justify-center rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.14)]";
+  "inline-flex size-9 flex-none items-center justify-center rounded-full bg-white shadow-ios-control";
 
 /** The address field, showing the site's host. */
 function Address({ host }: { readonly host: string }) {
   return (
-    <span className="flex h-9 min-w-0 flex-1 items-center justify-center gap-[5px] overflow-hidden whitespace-nowrap rounded-full bg-white text-[#1C1C1E] text-xs shadow-[0_1px_4px_rgba(0,0,0,0.14)]">
-      <Glyph color={iosSecondary} size={12} strokeWidth={2}>
+    <span className="flex h-9 min-w-0 flex-1 items-center justify-center gap-1.25 overflow-hidden whitespace-nowrap rounded-full bg-white text-ios-label text-xs shadow-ios-control">
+      <Glyph tone="iosSecondary" size={12} strokeWidth={2}>
         {lock}
       </Glyph>
       <span className="min-w-0 truncate">{host}</span>
@@ -134,8 +141,8 @@ export function SafariToolbarPicture() {
   return (
     <div className={cn(pictureFrame, toolbarRow)}>
       <Glyph>{back}</Glyph>
-      <Glyph color="#C7C7CC">{forward}</Glyph>
-      <Tap className="rounded-[22px] p-1.5">
+      <Glyph tone="iosDisabled">{forward}</Glyph>
+      <Tap className="rounded-ios-tap p-1.5">
         <Glyph>{share}</Glyph>
       </Tap>
       <Glyph>{bookmarks}</Glyph>
@@ -149,14 +156,14 @@ export function SafariCompactBarPicture({ host }: { readonly host: string }) {
   return (
     <div className={cn(pictureFrame, "flex h-14 items-center gap-2 px-2.5")}>
       <span className={glassButton}>
-        <Glyph color={iosLabel} size={20}>
+        <Glyph tone="iosLabel" size={20}>
           {back}
         </Glyph>
       </span>
       <Address host={host} />
-      <Tap className="rounded-[24px] p-[3px]">
-        <span className={cn(glassButton, "text-[#1C1C1E]")}>
-          <Glyph color={iosLabel}>{moreHorizontal}</Glyph>
+      <Tap className="rounded-3xl p-0.75">
+        <span className={cn(glassButton, "text-ios-label")}>
+          <Glyph tone="iosLabel">{moreHorizontal}</Glyph>
         </span>
       </Tap>
     </div>
@@ -169,7 +176,7 @@ export function SafariIpadToolbarPicture({ host }: { readonly host: string }) {
     <div className={cn(pictureFrame, "flex h-14 items-center gap-2 px-2.5")}>
       <Glyph size={20}>{back}</Glyph>
       <Address host={host} />
-      <Tap className="rounded-[22px] p-1.5">
+      <Tap className="rounded-ios-tap p-1.5">
         <Glyph>{share}</Glyph>
       </Tap>
       <Glyph size={22}>{tabs}</Glyph>
@@ -181,13 +188,13 @@ export function SafariIpadToolbarPicture({ host }: { readonly host: string }) {
 export function ChromeAddressBarPicture({ host }: { readonly host: string }) {
   return (
     <div className={cn(pictureFrame, "flex h-14 items-center px-2.5")}>
-      <span className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white pr-1.5 pl-3 text-[#1F1F1F] text-xs">
-        <Glyph color={chromeGrey} size={12} strokeWidth={2}>
+      <span className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white pr-1.5 pl-3 text-chrome-label text-xs">
+        <Glyph tone="chromeGrey" size={12} strokeWidth={2}>
           {lock}
         </Glyph>
         <span className="min-w-0 flex-1 truncate">{host}</span>
-        <Tap className="rounded-[18px] p-1">
-          <Glyph color={chromeBlue} size={20}>
+        <Tap className="rounded-ios-chip p-1">
+          <Glyph tone="chromeBlue" size={20}>
             {share}
           </Glyph>
         </Tap>
@@ -200,12 +207,12 @@ export function ChromeAddressBarPicture({ host }: { readonly host: string }) {
 export function ShareOrMorePicture({ or }: { readonly or: string }) {
   return (
     <div className={cn(pictureFrame, toolbarRow, "justify-center gap-3.5")}>
-      <Tap className="rounded-[22px] p-1.5">
+      <Tap className="rounded-ios-tap p-1.5">
         <Glyph>{share}</Glyph>
       </Tap>
-      <span className="text-[#8E8E93] text-xs">{or}</span>
-      <Tap className="rounded-[22px] p-1.5">
-        <Glyph color={iosLabel}>{moreHorizontal}</Glyph>
+      <span className="text-ios-secondary text-xs">{or}</span>
+      <Tap className="rounded-ios-tap p-1.5">
+        <Glyph tone="iosLabel">{moreHorizontal}</Glyph>
       </Tap>
     </div>
   );
@@ -215,14 +222,14 @@ export function ShareOrMorePicture({ or }: { readonly or: string }) {
 export function AndroidToolbarPicture({ host }: { readonly host: string }) {
   return (
     <div className={cn(pictureFrame, "flex h-14 items-center gap-2 px-2.5")}>
-      <span className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white px-3 text-[#1F1F1F] text-xs">
-        <Glyph color={chromeGrey} size={12} strokeWidth={2}>
+      <span className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white px-3 text-chrome-label text-xs">
+        <Glyph tone="chromeGrey" size={12} strokeWidth={2}>
           {lock}
         </Glyph>
         <span className="min-w-0 flex-1 truncate">{host}</span>
       </span>
-      <Tap className="rounded-[22px] p-1.5">
-        <Glyph color={chromeGrey}>{moreVertical}</Glyph>
+      <Tap className="rounded-ios-tap p-1.5">
+        <Glyph tone="chromeGrey">{moreVertical}</Glyph>
       </Tap>
     </div>
   );
@@ -233,9 +240,9 @@ export type MenuGlyph = "share" | "add";
 /** A placeholder row standing for the menu's other items. */
 function OtherMenuItem({ width }: { readonly width: number }) {
   return (
-    <span className="flex h-[22px] items-center justify-between gap-2.5 bg-white px-3 first:rounded-t-[10px] last:rounded-b-[10px]">
-      <i className="block h-[7px] rounded bg-[#E5E5EA]" style={{ width }} />
-      <b className="block size-4 rounded-[5px] bg-[#E5E5EA]" />
+    <span className="flex h-5.5 items-center justify-between gap-2.5 bg-white px-3 first:rounded-t-ios-row last:rounded-b-ios-row">
+      <i className="block h-1.75 rounded bg-ios-fill" style={{ width }} />
+      <b className="block size-4 rounded-sm bg-ios-fill" />
     </span>
   );
 }
@@ -251,10 +258,10 @@ export function MenuItemPicture({
   return (
     <div className={cn(pictureFrame, "flex flex-col p-1.5")}>
       <OtherMenuItem width={92} />
-      <span className="relative z-[1] flex min-h-10 items-center justify-between gap-2.5 rounded-[10px] bg-white px-3 py-1.5 text-[15px] shadow-[0_0_0_2.5px_#E2570F,0_0_0_7px_rgba(226,87,15,0.18)]">
+      <span className="relative z-1 flex min-h-10 items-center justify-between gap-2.5 rounded-ios-row bg-white px-3 py-1.5 text-callout shadow-ios-tap-ring">
         <span className="min-w-0">{label}</span>
         <span className="flex-none">
-          <Glyph color={iosLabel} size={22} strokeWidth={1.7}>
+          <Glyph tone="iosLabel" size={22} strokeWidth={1.7}>
             {{ share, add: addSquare }[glyph]}
           </Glyph>
         </span>
@@ -276,14 +283,14 @@ export function ConfirmPicture({
     <div
       className={cn(
         pictureFrame,
-        "flex h-[52px] items-center justify-between gap-2 pr-2.5 pl-3.5"
+        "flex h-13 items-center justify-between gap-2 pr-2.5 pl-3.5"
       )}
     >
-      <b className="min-w-0 truncate whitespace-nowrap font-semibold text-[13px]">
+      <b className="min-w-0 truncate whitespace-nowrap font-semibold text-footnote">
         {title}
       </b>
-      <Tap className="flex-none rounded-[14px] px-2.5 py-[5px]">
-        <span className="font-semibold text-[#007AFF] text-[15px]">
+      <Tap className="flex-none rounded-ios-sheet px-2.5 py-1.25">
+        <span className="font-semibold text-callout text-ios-blue">
           {action}
         </span>
       </Tap>
@@ -300,18 +307,17 @@ export function StepNumber({ step }: { readonly step: number }) {
   return (
     <svg
       aria-hidden
-      className="block size-6 flex-none"
+      className="block size-6 flex-none fill-navy-blue"
       focusable="false"
       height="24"
       viewBox="0 0 24 24"
       width="24"
     >
-      <circle cx="12" cy="12" fill="#00024F" r="12" />
+      <circle cx="12" cy="12" r="12" />
       <text
-        fill="#fff"
+        className="fill-white font-body tracking-normal"
         fontSize="13"
         fontWeight="600"
-        style={{ letterSpacing: 0, fontFamily: "var(--font-body)" }}
         textAnchor="middle"
         x={step === 1 ? 12.3 : 12}
         y="16.5"

@@ -5,10 +5,10 @@
 The package's Effect client is generated from PostHog's complete public OpenAPI schema. Regenerate from the repository root and commit the result:
 
 ```sh
-bun turbo run generate --filter=@deskohub/analytics-posthog
+bun turbo run generate:openapi --filter=@deskohub/analytics-posthog
 ```
 
-The task downloads `https://eu.posthog.com/api/schema/?format=json`; set `POSTHOG_OPENAPI_SCHEMA_URL` only to target another PostHog installation. It's uncached and nothing depends on it, so typecheck and consumers use the checked-in client.
+The task downloads `https://eu.posthog.com/api/schema/?format=json`; set `POSTHOG_OPENAPI_SCHEMA_URL` only to target another PostHog installation. The explicit task is uncached. Standard build, typecheck, and test tasks use the checked-in client so upstream schema changes only enter the repository through a reviewed regeneration.
 
 `scripts/generate.ts` patches the schema, never the generated client. Effect's generator drops the null member of OpenAPI 3.1 `type: [value, null]` unions, so the patch rewrites the pagination links, `UserBasic.hedgehog_config`, and `FeatureFlag.last_called_at` as `oneOf`. It also widens `FeatureFlag.surveys` and `features`, which the live endpoint returns as arrays while the schema declares objects. Remove each patch entry when its upstream issue is fixed.
 

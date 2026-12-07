@@ -13,6 +13,20 @@ import {
   readPreview,
   writeOperation,
 } from "@deskohub/workspace-admin-api";
+import {
+  AdministrationAgentDocuments,
+  type AdministrationDocument,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
+import {
+  deriveAdministrationOperationTools,
+  makeAdministrationAgentTools,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
+import {
+  AdministrationApiClient,
+  AdministrationApiTransport,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-api-client";
+import { AgentToolReply } from "@deskohub/workspace-backend/features/agent-tools/agent-tool";
+import type { CustomerAgentCaller } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-caller";
 import { NodeHttpServer } from "@effect/platform-node";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Data, Effect, Layer, Option, Schema } from "effect";
@@ -26,20 +40,6 @@ import {
 } from "effect/http-api";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AdministratorAgentAuthorization } from "@/features/administrators/backend/administrator-agent-authorization.service";
-import { AgentToolReply } from "@/features/agent-tools/agent-tool";
-import type { CustomerAgentCaller } from "@/features/agent-tools/customer-agent-caller";
-import {
-  AdministrationAgentDocuments,
-  type AdministrationDocument,
-} from "./administration-agent-documents";
-import {
-  deriveAdministrationOperationTools,
-  makeAdministrationAgentTools,
-} from "./administration-agent-tools";
-import {
-  AdministrationApiClient,
-  AdministrationApiTransport,
-} from "./administration-api-client";
 
 const Reservation = Schema.Struct({
   id: Schema.String,

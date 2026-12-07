@@ -18,11 +18,12 @@ export type PublicPageReleaseGate =
 
 export interface PublicPageDefinition {
   /**
-   * The page's own title, without the site name that the document title
-   * appends: its metadata, its llms.txt link, and a reservation page's h1 and
+   * The page's title for metadata, its llms.txt link, and a reservation page's h1 and
    * Markdown heading. Other pages keep their content heading.
    */
   readonly title: LocalizedCopy;
+  /** The title already includes the site name. */
+  readonly absoluteTitle?: true;
   readonly description?: LocalizedCopy;
   /**
    * The ISO day the page's content last changed, which the sitemap publishes
@@ -70,27 +71,33 @@ export const publicPageDefinitions: Readonly<
   "/": {
     title: m.landingMetadataTitle,
     description: m.landingMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/coworking": {
     title: m.coworkingMetadataTitle,
     description: m.coworkingMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/contact": {
     title: m.contactMetadataTitle,
     description: m.contactMetadataDescription,
-    contentDate: "2026-10-25",
+    contentDate: "2026-12-01",
   },
   "/faq": {
     title: m.faqMetadataTitle,
     description: m.faqMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-01",
   },
   "/ai-assistants": {
     title: m.aiAssistantsMetadataTitle,
     description: m.aiAssistantsMetadataDescription,
     contentDate: "2026-10-22",
+  },
+  "/developers": {
+    title: m.developersTitle,
+    description: m.developersMetadataDescription,
+    contentDate: "2026-12-06",
+    absoluteTitle: true,
   },
   "/android": {
     title: m.androidPageMetadataTitle,
@@ -100,7 +107,7 @@ export const publicPageDefinitions: Readonly<
   "/pricing": {
     title: m.pricingMetadataTitle,
     description: m.pricingMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-02",
   },
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
@@ -123,7 +130,7 @@ export const publicPageDefinitions: Readonly<
     description: m.ttrpgRoomMetadataDescription,
     contentDate: "2026-10-25",
   },
-  "/terms-and-conditions": legalPage("terms-and-conditions", "2026-12-01"),
+  "/terms-and-conditions": legalPage("terms-and-conditions", "2026-12-02"),
   "/privacy-policy": legalPage("privacy-policy", "2026-12-01"),
   "/cookie-policy": legalPage("cookie-policy", "2026-11-19"),
   "/operating-rules": legalPage("operating-rules", "2026-12-01"),
@@ -134,23 +141,23 @@ export const publicPageDefinitions: Readonly<
   "/reservation/cowork": {
     title: m.reservationCoworkMetadataTitle,
     description: m.reservationCoworkMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-02",
   },
   "/reservation/meeting-room": {
     title: m.reservationMeetingRoomMetadataTitle,
     description: m.reservationMeetingRoomMetadataDescription,
-    contentDate: "2026-10-25",
+    contentDate: "2026-12-01",
   },
   "/reservation/office": {
     title: m.reservationOfficeMetadataTitle,
     description: m.reservationOfficeMetadataDescription,
-    contentDate: "2026-11-18",
+    contentDate: "2026-12-01",
     releaseGate: "office-page",
   },
   "/reservation/table": {
     title: m.reservationTableProductTitle,
     description: m.reservationTableMetadataDescription,
-    contentDate: "2026-11-27",
+    contentDate: "2026-12-02",
     releaseGate: "team-table-page",
   },
 };

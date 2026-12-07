@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import * as backendRoster from "@deskohub/workspace-backend/features/administrators/backend/administrator-roster.service";
 import { Context, Data, Effect, Layer } from "effect";
 import {
   type CustomerAccountId,
@@ -50,6 +51,7 @@ class StubAdministratorRoster extends Context.Service<
 mock.module(
   "@/features/administrators/backend/administrator-roster.service",
   () => ({
+    ...backendRoster,
     AdministratorRoster: Object.assign(StubAdministratorRoster, {
       Live: Layer.succeed(
         StubAdministratorRoster,

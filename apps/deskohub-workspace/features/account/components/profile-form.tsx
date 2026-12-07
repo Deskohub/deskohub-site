@@ -46,8 +46,8 @@ import type {
 import { type Locale, m } from "@/features/i18n";
 import type { ReferralCode } from "@/features/referrals/client";
 import { Form } from "@/shared/components/ui/form";
-import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
+import { ReadOnlyInput } from "@/shared/components/ui/read-only-input";
 import { useUnsavedChanges } from "@/shared/components/unsaved-changes-guard";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
@@ -379,10 +379,9 @@ function ProfileCompletionLayout({
           <Label htmlFor="account-profile-email">
             {m.accountProfileEmailLabel({}, { locale })}
           </Label>
-          <Input
+          <ReadOnlyInput
             aria-readonly="true"
             autoComplete="email"
-            className="bg-navy-blue/3 text-navy-blue/70"
             id="account-profile-email"
             readOnly
             type="email"
@@ -430,6 +429,7 @@ function ProfileEditLayout({
             avatarPresentation.kind === "available" ? (
               <AvatarControl
                 avatar={avatarPresentation.avatar}
+                directUpload={avatarPresentation.directUpload === true}
                 firstName={savedIdentity.firstName}
                 lastName={savedIdentity.lastName}
                 locale={locale}

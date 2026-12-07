@@ -24,10 +24,37 @@ test("rejects duplicate, empty, oversized and unknown tag batches", () => {
   const tag = workspaceCacheTags.reservations;
   expect(() => decode({ tags: [tag, tag] })).toThrow();
   expect(() => decode({ tags: [] })).toThrow();
+  expect(() => decode({})).toThrow();
   expect(() => decode({ tags: ["workspace-unknown"] })).toThrow();
   expect(() =>
     decode({ tags: [`workspace-cdn:img:${"a".repeat(256)}`] })
   ).toThrow();
+});
+
+test("keeps tag-only payloads valid and accepts site-relative paths", () => {
+  const tags = [workspaceCacheTags.reservations] as const;
+  const wire = (payload: typeof CacheInvalidationRequest.Encoded) =>
+    JSON.stringify(decode(payload));
+  expect(wire({ tags })).toBe(JSON.stringify({ tags }));
+  const withPaths = { tags, paths: ["/en-US/faq", "/"] } as const;
+  expect(wire(withPaths)).toBe(JSON.stringify(withPaths));
+});
+
+test("rejects empty, duplicate and non-relative path batches", () => {
+  const tags = [workspaceCacheTags.reservations];
+  for (const paths of [
+    [],
+    ["/faq", "/faq"],
+    [""],
+    ["faq"],
+    ["//attacker.invalid/faq"],
+    ["https://attacker.invalid/faq"],
+    ["/faq?x=1"],
+    ["/fa q"],
+    [`/${"a".repeat(1024)}`],
+  ]) {
+    expect(() => decode({ tags, paths })).toThrow();
+  }
 });
 
 test("round trips a typed mutation", () => {
@@ -36,4 +63,10 @@ test("round trips a typed mutation", () => {
   expect(Schema.encodeSync(schema)(Schema.decodeSync(schema)(wire))).toEqual(
     wire
   );
+});
+
+test("accepts a request that carries only paths", () => {
+  expect(decode({ paths: ["/en-US/admin"] })).toEqual({
+    paths: ["/en-US/admin"],
+  });
 });

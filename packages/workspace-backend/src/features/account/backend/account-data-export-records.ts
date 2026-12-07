@@ -1,0 +1,459 @@
+import type { DotyposCustomerId } from "@deskohub/dotypos";
+import type { CustomerProfile } from "@deskohub/workspace-customer-api";
+import {
+  CustomerAccountAccessError,
+  type CustomerAccountId,
+  isCustomerAccountAccessDenial,
+} from "@deskohub/workspace-domain/features/account/customer-account";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import type { AccountDataExportSectionContents } from "@deskohub/workspace-rpc";
+import { Context, Data, Effect, Layer, Schema } from "effect";
+import { ReadLimitExceededError } from "../../../shared/backend/read-limit";
+import type { CustomerInvoiceDelivery } from "../../accounting/customer-invoice-deliveries";
+import type { InvoiceMetadata } from "../../accounting/invoice-record";
+import type { CustomerDiscountApplicationRecord } from "../../checkout/backend/repositories/discount-application.repository";
+import type { CustomerLatePaymentRecoveryRecord } from "../../checkout/backend/repositories/late-payment-recovery.repository";
+import type { CustomerLegalEvidenceEventRecord } from "../../checkout/backend/repositories/legal-evidence-event.repository";
+import type { CustomerPaymentAttemptRecord } from "../../checkout/backend/repositories/payment-attempt.repository";
+import type { CustomerMarketingConsent } from "../../legal/backend/marketing-consent-ledger";
+import type { CustomerBookedReservation } from "../../reservation/backend/customer-booked-reservations";
+import type { CustomerReservationRecord } from "../../reservation/backend/workspace-reservation.repository";
+import type { ReservationAccessGrantStatus } from "../../reservation-access/backend/reservation-access.repository";
+import type { AccountWithdrawalRecord } from "../../withdrawal/backend/account-withdrawal-records";
+import type { CustomerAccountSession } from "../auth/customer-account-session";
+import type { LinkedCustomerAccount } from "../customer-account";
+import { CurrentCustomerAccount } from "./current-customer-account";
+import { requireAccountActivity } from "./customer-account-activity";
+import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
+import { requireLinkedCustomerAccount } from "./linked-customer-account";
+
+/**
+ * The session has no active account whose data it may export: signed out,
+ * unverified, no linked Dotypos customer, a review account, or deletion
+ * pending.
+ */
+export class AccountDataExportUnavailableError extends Data.TaggedError(
+  "AccountDataExportUnavailableError"
+) {}
+
+/** Which step failed; with the failure kind, the only detail a load failure keeps or logs. */
+export type AccountDataExportFailureCode =
+  | "account.authority"
+  | "dotypos.profile"
+  | "reservations.workspace"
+  | "reservations.dotypos"
+  | "payments"
+  | "late-payment-recoveries"
+  | "discount-applications"
+  | "invoices"
+  | "invoice-deliveries"
+  | "marketing-consent"
+  | "legal-evidence"
+  | "access-grants"
+  | "withdrawals"
+  | "archive";
+
+/**
+ * `unreadable`: the source failed or returned something it couldn't vouch
+ * for. `over-limit`: the source holds more rows than the export policy
+ * allows, so nothing of it was returned.
+ */
+export type AccountDataExportFailureKind = "unreadable" | "over-limit";
+
+/**
+ * The export couldn't be read. It keeps fixed values only, never the cause
+ * or any part of the data read so far, and no partial export exists.
+ */
+export class AccountDataExportLoadError extends Data.TaggedError(
+  "AccountDataExportLoadError"
+)<{
+  readonly code: AccountDataExportFailureCode;
+  readonly kind: AccountDataExportFailureKind;
+}> {}
+
+/** Logs the step's fixed values, never its cause, and fails with them. */
+export const failAccountDataExportLoad = (
+  code: AccountDataExportFailureCode,
+  kind: AccountDataExportFailureKind
+) =>
+  Effect.logError("Account data export could not be assembled", {
+    failureCode: code,
+    failureKind: kind,
+  }).pipe(
+    Effect.andThen(Effect.fail(new AccountDataExportLoadError({ code, kind })))
+  );
+
+/**
+ * The export policy: the most rows each bounded section read may return.
+ * Every limit bounds the whole section, never one reservation's share; a
+ * customer over a limit gets no export.
+ */
+export type AccountDataExportLimits = {
+  /** Workspace reservation records, and separately Dotypos reservations. */
+  readonly reservations: number;
+  readonly payments: number;
+  readonly latePaymentRecoveries: number;
+  readonly discountApplications: number;
+  readonly invoices: number;
+  readonly invoiceDeliveries: number;
+  readonly legalEvidenceEvents: number;
+  readonly accessGrants: number;
+  readonly withdrawals: number;
+};
+
+/** The production export policy; tests provide smaller limits. */
+export const AccountDataExportLimits =
+  Context.Reference<AccountDataExportLimits>(
+    "@deskohub-workspace/account/AccountDataExportLimits",
+    {
+      defaultValue: () => ({
+        reservations: 500,
+        payments: 2000,
+        latePaymentRecoveries: 500,
+        discountApplications: 2000,
+        invoices: 500,
+        invoiceDeliveries: 500,
+        legalEvidenceEvents: 2000,
+        accessGrants: 500,
+        withdrawals: 500,
+      }),
+    }
+  );
+
+/** What decides whether a session may export its account data. */
+export type AccountDataExportAuthority =
+  | CurrentCustomerAccount
+  | CustomerAccountLinkRepository;
+
+/**
+ * The linked account whose data this session may export, and the session it
+ * was resolved from. The identity section comes from this session, so it
+ * must be the account the standing linked; the activity re-read stops a
+ * pending deletion. Every refusal fails with
+ * `AccountDataExportUnavailableError`, an unreadable authority with a load
+ * failure. The export and the legal page's offer of it both authorize here,
+ * so the page offers the download to exactly the sessions the export serves.
+ */
+export const authorizeAccountDataExport: Effect.Effect<
+  {
+    readonly account: LinkedCustomerAccount;
+    readonly session: CustomerAccountSession;
+  },
+  AccountDataExportUnavailableError | AccountDataExportLoadError,
+  AccountDataExportAuthority
+> = Effect.gen(function* () {
+  const account = yield* requireLinkedCustomerAccount;
+  // Read again after resolution, as the identity section's source: a
+  // session that ended or began awaiting deletion since is refused.
+  const session = yield* Effect.flatMap(
+    CurrentCustomerAccount,
+    (current) => current.requireActive
+  );
+  if (session.accountId !== account.accountId) {
+    return yield* new CustomerAccountAccessError({
+      reason: "unauthenticated",
+    });
+  }
+  yield* requireAccountActivity(
+    yield* CustomerAccountLinkRepository,
+    account.accountId
+  );
+  return { account, session };
+}).pipe(
+  Effect.catchTag(
+    "CustomerAccountAccessError",
+    (
+      error
+    ): Effect.Effect<
+      never,
+      AccountDataExportUnavailableError | AccountDataExportLoadError
+    > =>
+      isCustomerAccountAccessDenial(error)
+        ? Effect.fail(new AccountDataExportUnavailableError())
+        : failAccountDataExportLoad("account.authority", "unreadable")
+  )
+);
+
+type ReservationScope = {
+  readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+  readonly limit: number;
+};
+
+type CustomerScope = {
+  readonly dotyposCustomerId: DotyposCustomerId;
+  readonly limit: number;
+};
+
+/**
+ * Where each section is read from, owned by the module behind it. A read
+ * that holds more rows than `limit` fails with `ReadLimitExceededError`;
+ * any other failure makes the section unreadable.
+ */
+export interface IAccountDataExportSources {
+  readonly profile: (
+    customerId: DotyposCustomerId
+  ) => Effect.Effect<CustomerProfile | null, unknown>;
+  readonly workspaceReservations: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly CustomerReservationRecord[], unknown>;
+  readonly bookedReservations: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly CustomerBookedReservation[], unknown>;
+  readonly payments: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly CustomerPaymentAttemptRecord[], unknown>;
+  readonly latePaymentRecoveries: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly CustomerLatePaymentRecoveryRecord[], unknown>;
+  readonly discountApplications: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly CustomerDiscountApplicationRecord[], unknown>;
+  readonly invoices: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly InvoiceMetadata[], unknown>;
+  readonly invoiceDeliveries: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly CustomerInvoiceDelivery[], unknown>;
+  readonly marketingConsent: (
+    customerId: DotyposCustomerId
+  ) => Effect.Effect<CustomerMarketingConsent | null, unknown>;
+  readonly legalEvidenceEvents: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly CustomerLegalEvidenceEventRecord[], unknown>;
+  readonly accessGrants: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly ReservationAccessGrantStatus[], unknown>;
+  readonly withdrawals: (input: {
+    readonly accountId: CustomerAccountId;
+    readonly limit: number;
+  }) => Effect.Effect<readonly AccountWithdrawalRecord[], unknown>;
+}
+
+/** The modules each export section is read from. */
+export class AccountDataExportSources extends Context.Service<
+  AccountDataExportSources,
+  IAccountDataExportSources
+>()("@deskohub/workspace-backend/account/AccountDataExportSources") {}
+
+/** Each archive section's contents as the JSON its entry holds. */
+export type AccountDataExportSectionJson =
+  typeof AccountDataExportSectionContents.Type;
+
+/** The authorized export of one account, read during one request. */
+export type AccountDataExportSnapshot = {
+  readonly generatedAt: Temporal.Instant;
+  readonly sections: AccountDataExportSectionJson;
+};
+
+interface IAccountDataExportRecords {
+  /**
+   * The signed-in customer's export. Any unreadable source or exceeded
+   * limit fails the whole export.
+   */
+  readonly snapshot: Effect.Effect<
+    AccountDataExportSnapshot,
+    AccountDataExportUnavailableError | AccountDataExportLoadError
+  >;
+}
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.Json);
+
+/**
+ * A section's contents as the JSON its archive entry holds: instants become
+ * ISO strings through their own serialization.
+ */
+const toSectionJson = (content: object | null) =>
+  Effect.suspend(() => decodeJson(JSON.parse(JSON.stringify(content))));
+
+/**
+ * A signed-in customer's self-service data export. It re-authorizes from
+ * the authoritative session, then reads every section through the module
+ * that owns it, scoped to the linked Dotypos customer: reservation-keyed
+ * sections take the ids of the Workspace reservations made for that
+ * customer, so a reservation the account booked for someone else is never
+ * read. Reads are plain and sequential, without a transaction (the export
+ * spans Dotypos and Workspace, so a database snapshot wouldn't make it
+ * atomic; the manifest says so). Nothing is stored, sent, or logged beyond a
+ * fixed failure code.
+ */
+export class AccountDataExportRecords extends Context.Service<
+  AccountDataExportRecords,
+  IAccountDataExportRecords
+>()("@deskohub/workspace-backend/account/AccountDataExportRecords") {
+  static Default = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const limits = yield* AccountDataExportLimits;
+      const authority = Context.pick(
+        CurrentCustomerAccount,
+        CustomerAccountLinkRepository
+      )(yield* Effect.context<AccountDataExportAuthority>());
+      const sources = yield* AccountDataExportSources;
+
+      const authorize = authorizeAccountDataExport.pipe(
+        Effect.provideContext(authority)
+      );
+
+      const snapshot = Effect.gen(function* () {
+        const { account, session } = yield* authorize;
+        const dotyposCustomerId = account.dotyposCustomerId;
+
+        const profile = yield* readSection(
+          "dotypos.profile",
+          sources.profile(dotyposCustomerId)
+        );
+        const reservations = yield* readSection(
+          "reservations.workspace",
+          sources.workspaceReservations({
+            dotyposCustomerId,
+            limit: limits.reservations,
+          })
+        );
+        const booked = yield* readSection(
+          "reservations.dotypos",
+          sources.bookedReservations({
+            dotyposCustomerId,
+            limit: limits.reservations,
+          })
+        );
+        const workspaceReservationIds = reservations.map(({ id }) => id);
+        const paymentAttempts = yield* readSection(
+          "payments",
+          sources.payments({
+            workspaceReservationIds,
+            limit: limits.payments,
+          })
+        );
+        const recoveries = yield* readSection(
+          "late-payment-recoveries",
+          sources.latePaymentRecoveries({
+            workspaceReservationIds,
+            limit: limits.latePaymentRecoveries,
+          })
+        );
+        const discounts = yield* readSection(
+          "discount-applications",
+          sources.discountApplications({
+            workspaceReservationIds,
+            limit: limits.discountApplications,
+          })
+        );
+        const issuedInvoices = yield* readSection(
+          "invoices",
+          sources.invoices({ dotyposCustomerId, limit: limits.invoices })
+        );
+        const deliveries = yield* readSection(
+          "invoice-deliveries",
+          sources.invoiceDeliveries({
+            dotyposCustomerId,
+            limit: limits.invoiceDeliveries,
+          })
+        );
+        const marketingConsent = yield* readSection(
+          "marketing-consent",
+          sources.marketingConsent(dotyposCustomerId)
+        );
+        const legalEvidenceEvents = yield* readSection(
+          "legal-evidence",
+          sources.legalEvidenceEvents({
+            workspaceReservationIds,
+            limit: limits.legalEvidenceEvents,
+          })
+        );
+        const grants = yield* readSection(
+          "access-grants",
+          sources.accessGrants({
+            workspaceReservationIds,
+            limit: limits.accessGrants,
+          })
+        );
+        const accountWithdrawals = yield* readSection(
+          "withdrawals",
+          sources.withdrawals({
+            accountId: session.accountId,
+            limit: limits.withdrawals,
+          })
+        );
+
+        const generatedAt = yield* currentInstant;
+        const sections = yield* Effect.all({
+          "identity.json": toSectionJson({
+            accountId: session.accountId,
+            email: session.email,
+            emailVerified: true,
+            displayName: session.displayName,
+            accountCreatedAt: session.accountCreatedAt,
+            accountUpdatedAt: session.accountUpdatedAt,
+            deletionRequested: session.deletionRequested,
+          }),
+          "dotypos-profile.json": toSectionJson(profile),
+          "reservation-history.json": toSectionJson(
+            withProducts(booked, reservations)
+          ),
+          "workspace-reservations.json": toSectionJson(reservations),
+          "payments.json": toSectionJson({
+            payments: paymentAttempts,
+            latePaymentRecoveries: recoveries,
+          }),
+          "discount-applications.json": toSectionJson(discounts),
+          "invoices.json": toSectionJson({
+            invoices: issuedInvoices,
+            customerEmailDeliveries: deliveries,
+          }),
+          "consents.json": toSectionJson({
+            marketingConsent,
+            legalEvidenceEvents,
+          }),
+          "access-grants.json": toSectionJson({ accessGrants: grants }),
+          "withdrawals.json": toSectionJson(accountWithdrawals),
+        }).pipe(
+          Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
+        );
+
+        return { generatedAt, sections } satisfies AccountDataExportSnapshot;
+      }).pipe(Effect.withSpan("AccountDataExportRecords.snapshot"));
+
+      return { snapshot } satisfies IAccountDataExportRecords;
+    })
+  );
+}
+
+/**
+ * Each Dotypos reservation with the product of the customer's Workspace
+ * reservation record that names it. Dotypos holds no product, so a
+ * reservation without a Workspace record, such as one booked at the desk,
+ * has a null product.
+ */
+const withProducts = (
+  booked: readonly CustomerBookedReservation[],
+  reservations: readonly CustomerReservationRecord[]
+) => {
+  const products = new Map(
+    reservations.flatMap(({ dotyposReservationId, product }) =>
+      dotyposReservationId ? [[dotyposReservationId, product] as const] : []
+    )
+  );
+  return booked.map((reservation) => ({
+    ...reservation,
+    product: products.get(reservation.dotyposReservationId) ?? null,
+  }));
+};
+
+/**
+ * Reads one section, mapping every failure to the section's fixed code. A
+ * limit overflow is told apart so the logged code says which policy limit
+ * a customer outgrew.
+ */
+const readSection = <A>(
+  code: AccountDataExportFailureCode,
+  read: Effect.Effect<A, unknown>
+): Effect.Effect<A, AccountDataExportLoadError> =>
+  read.pipe(
+    Effect.catch((error) =>
+      failAccountDataExportLoad(
+        code,
+        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable"
+      )
+    )
+  );

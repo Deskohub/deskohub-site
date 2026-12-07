@@ -11,10 +11,10 @@ import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
+import { isCoworkUnlimitedAutoRenewalOpenAfterConnection } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
 import { readOwnedPassPurchaseOrderLocale } from "@/features/passes/backend/entry-pack-order";
 import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
 import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
-import { offersUnlimitedAutoRenewal } from "@/features/passes/backend/unlimited-auto-renewal";
 import {
   loadUnlimitedCheckoutContinuation,
   readUnlimitedCheckoutRenewal,
@@ -27,6 +27,7 @@ import {
   getUnlimitedRenewalPath,
   withPassCheckoutHandoff,
 } from "@/features/passes/routes";
+import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
 import {
   beginUnlimitedCheckout,
   getUnlimitedCheckoutAvailability,
@@ -255,7 +256,11 @@ async function UnlimitedPassPageContent({
   if (query.renew !== undefined && !Schema.is(orderIdSchema)(query.renew))
     notFound();
   const requestedRenewal = query.renew;
-  const offersAutoRenewal = offersUnlimitedAutoRenewal(locale) && !handoffToken;
+  const unlimitedAutoRenewalEnabled =
+    await isCoworkUnlimitedAutoRenewalOpenAfterConnection();
+  const offersAutoRenewal =
+    offersUnlimitedAutoRenewal(locale, unlimitedAutoRenewalEnabled) &&
+    !handoffToken;
   const requestedAutoRenew = offersAutoRenewal && query.autoRenew === "true";
   const orderId = order?.kind === "edit" ? undefined : order?.orderId;
   const isPaymentStep = order?.kind === "resume" && query.step === "pay";
@@ -367,15 +372,23 @@ async function UnlimitedPassPageContent({
       : undefined;
   if (renewsPassId && (!resumesDraft || !draft) && !renewal) notFound();
   if (renewal?.pendingOrderId) {
+    const pendingDraft = requestedAutoRenew
+      ? await readContinuation(renewal.pendingOrderId, "draft")
+      : undefined;
+    const replacePending =
+      requestedAutoRenew &&
+      pendingDraft?.kind !== "status" &&
+      pendingDraft?.autoRenew !== true;
     redirect(
       getUnlimitedPassDetailsPath(
         locale,
         renewal.selection,
         {
-          kind: "resume",
+          kind: replacePending ? "replace" : "resume",
           orderId: renewal.pendingOrderId,
         },
-        renewsPassId
+        renewsPassId,
+        requestedAutoRenew
       )
     );
   }

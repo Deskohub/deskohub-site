@@ -1,4 +1,3 @@
-import { brandFontVariation } from "@deskohub/brand-tokens";
 import type { CustomerLocale } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
@@ -14,6 +13,7 @@ import { shrinkToFitLine } from "../../ui/shrink-to-fit";
 import { Text } from "../../ui/text";
 import {
   color,
+  fontVariation,
   radius,
   shadow,
   space,
@@ -451,19 +451,19 @@ const styles = StyleSheet.create({
   dayNumber: {
     ...typeScale.subhead,
     color: color.navy,
-    fontVariationSettings: brandFontVariation(500),
+    fontVariationSettings: fontVariation(500),
     fontWeight: "500",
   },
   pastNumber: { color: color.calendarPast },
   unavailableNumber: { color: color.calendarUnavailable },
   bandNumber: {
     color: color.actionPressed,
-    fontVariationSettings: brandFontVariation(600),
+    fontVariationSettings: fontVariation(600),
     fontWeight: "600",
   },
   selectedNumber: {
     color: color.white,
-    fontVariationSettings: brandFontVariation(700),
+    fontVariationSettings: fontVariation(700),
     fontWeight: "700",
   },
   // A short diagonal line through the day number.

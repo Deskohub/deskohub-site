@@ -42,7 +42,7 @@ const accessCodes = ReservationAccessService.Default.pipe(
   )
 );
 
-const inviteeKeys = ReservationInviteeEmailKeys.Live.pipe(
+const inviteeKeys = ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
   Layer.provide(
     Layer.unwrap(
       Config.Redacted("CHECKOUT_PAY_STATE_KEYS").pipe(

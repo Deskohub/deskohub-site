@@ -711,6 +711,7 @@
   "pass_choose_reserved_desk": "Reserved Desk",
   "pass_choose_workstation": "Reserved Desk with workstation",
   "pass_choose_open_space_description": "Sit wherever you like, available until {until}. Leave room for others. If a group has booked the table, we may ask you to move to another seat.",
+  "pass_choose_open_space_description_all_day": "Sit wherever you like, available 24/7. Leave room for others. If a group has booked the table, we may ask you to move to another seat.",
   "pass_choose_reserved_desk_description": "Your own desk for uninterrupted flow.",
   "pass_choose_workstation_description": "A Reserved Desk with two monitors set up for you.",
   "pass_choose_from_per_day": "from {price} / day",
@@ -766,7 +767,7 @@
   "booking_calendar_next_month": "Next month",
   "booking_calendar_unavailable_day": "not available",
   "booking_addons_heading": "Extras",
-  "booking_cowork_open_space_closed_today": "Open Space reservations for today can no longer be started because the day ends at 17:00. Please choose another date.",
+  "booking_cowork_open_space_closed_today": "Open Space reservations for today can no longer be started because the day ends at {time}. Please choose another date.",
   "booking_cowork_offer_unavailable": "This offer isn't available on this date. Please try another offer or date.",
   "booking_cowork_workstation_added": "All desks without a workstation are fully booked for this date, so we picked a free workstation for you.",
   "booking_cowork_workstation_required": "All desks without a workstation are fully booked for this date, and no workstation is free either. Please choose another date.",
@@ -922,7 +923,7 @@
       }
     }
   ],
-  "booking_office_people_pin_note": "Everyone gets the door PIN by email.",
+  "booking_office_people_pin_note": "Everyone gets their access code by email.",
   "booking_office_people_who_is_coming": "Who is coming",
   "booking_office_person_you": "You",
   "booking_office_person_remove": "Remove {email}",
@@ -1095,7 +1096,24 @@
   "booking_checkout_line_team_table": "Team Table",
   "booking_team_table_for_seats": "Table for {seats}",
   "booking_team_table_size": "Table size",
-  "booking_team_table_rate": "{base} + {hourly}/hour",
+  "booking_team_table_reservation_rate": "{price} per reservation",
+  "booking_team_table_first_hour_rate": "{price} for first hour",
+  "booking_team_table_following_hour_rate": "+ {price} for every following hour",
+  "booking_team_table_billing_note": "Billed in 15-minute steps. Bookings under 1 hour cost less.",
+  "booking_team_table_first_hour_line": "First hour",
+  "booking_team_table_additional_time_line": "Additional time · {duration}",
+  "booking_team_table_short_booking_line": "Team Table · {duration}",
+  "booking_team_table_duration_hours": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} hr",
+        "countPlural=other": "{count} hrs"
+      }
+    }
+  ],
+  "booking_team_table_duration_minutes": "{count} min",
   "booking_team_table_start": "Start time",
   "booking_team_table_end": "End time",
   "booking_team_table_next_day": "{time} next day",
@@ -1106,12 +1124,16 @@
   "reservations_table_invitee_added": "{email} was added to the reservation.",
   "reservations_table_invitee_closed": "You can only add invitees to a confirmed Team Table reservation before it ends.",
   "reservations_table_invitee_capacity": "All the seats are taken.",
-  "booking_team_table_base_fee": "Base booking fee",
-  "booking_team_table_usage_fee": "Usage fee",
   "reservations_table_invitee_duplicate": "This email address is already on the reservation.",
   "booking_team_table_date_unavailable": "No table of this size is available on this date.",
   "booking_team_table_no_times": "No times are available on this date.",
   "booking_team_table_people_over_capacity": "There aren’t enough seats for everyone. Remove someone to continue.",
   "booking_team_table_times_unavailable": "Choose an available start and end time.",
-  "booking_team_table_attendee_required": "Add at least one attendee."
+  "booking_team_table_attendee_required": "Add at least one attendee.",
+  "booking_cowork_team_table_heading": "Need a whole table?",
+  "booking_cowork_team_table_from_price": "from {price}",
+  "booking_cowork_team_table_seats_label": "Seats: {seats}",
+  "booking_team_table_min_people": "Add at least 2 people to book a Team Table.",
+  "booking_team_table_access_code_modal_title": "Access codes will be emailed",
+  "booking_team_table_access_code_modal_body": "Every participant will obtain their access code via email once the reservation is confirmed."
 }

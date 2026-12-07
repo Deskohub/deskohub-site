@@ -1,12 +1,17 @@
 import { expect, mock, test } from "bun:test";
 import { Cause, Effect, Exit, Logger } from "effect";
 import { notFound } from "next/navigation";
+import { NextRequestHeaderReaderLive } from "@/shared/backend/utils/request-headers";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 
 const ambientHeaders = mock(() => {
   throw new Error("Request context is no longer available");
 });
-mock.module("next/headers", () => ({ headers: ambientHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: ambientHeaders,
+}));
 mock.module("@/env", () => ({
   env: {
     BETTER_AUTH_SECRETS: "1:test-only-strong-secret-value-9f2c7a41b8e6d530417c",
@@ -73,6 +78,7 @@ test("an RSC read without captured headers fails closed when the request store i
       (authentication) => authentication.currentUser
     ).pipe(
       Effect.provide(CustomerAuthentication.Default),
+      Effect.provide(NextRequestHeaderReaderLive),
       Effect.provide(
         Logger.layer([
           Logger.make((options) => {
@@ -124,6 +130,7 @@ test("an RSC read lets Next.js control flow from the request store propagate", a
       (authentication) => authentication.currentUser
     ).pipe(
       Effect.provide(CustomerAuthentication.Default),
+      Effect.provide(NextRequestHeaderReaderLive),
       Effect.provide(
         Logger.layer([
           Logger.make((options) => {

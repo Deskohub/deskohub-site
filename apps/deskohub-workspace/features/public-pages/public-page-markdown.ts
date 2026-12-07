@@ -1,9 +1,10 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import { aiAssistantsPageMarkdown } from "@/features/ai-assistants/ai-assistants-page-markdown";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { contactPageMarkdown } from "@/features/contact/contact-page-markdown";
 import { coworkReservationPageMarkdown } from "@/features/cowork/cowork-reservation-page-markdown";
 import { coworkingPageMarkdown } from "@/features/cowork/coworking-page-markdown";
+import { developersPageMarkdown } from "@/features/developers/developers-page-markdown";
 import { faqPageMarkdown } from "@/features/faq/faq-page-markdown";
 import { galleryPageMarkdown } from "@/features/gallery/gallery-page-markdown";
 import type { Locale } from "@/features/i18n";
@@ -48,6 +49,8 @@ export interface PublicPageMarkdownSources {
   readonly saleBanner: Effect.Effect<LandingPageSaleBannerContent | undefined>;
   /** Pass purchase options shown on the pricing page while released. */
   readonly pricingPasses?: { readonly offersAutoRenewal: boolean };
+  /** Whether legal pages include the Unlimited Pass automatic renewal terms. */
+  readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
 export interface PublicPageMarkdown {
@@ -61,7 +64,12 @@ export interface PublicPageMarkdown {
 
 const legalPage = (documentKey: LegalDocumentKey): PublicPageMarkdown => ({
   topic: "legal",
-  render: (locale) => Effect.succeed(legalPageMarkdown(locale, documentKey)),
+  render: (locale, sources) =>
+    Effect.succeed(
+      legalPageMarkdown(locale, documentKey, {
+        unlimitedAutoRenewalEnabled: sources.unlimitedAutoRenewalEnabled,
+      })
+    ),
 });
 
 const reservationPage = (
@@ -91,6 +99,7 @@ export const publicPageMarkdown = {
   "/contact": { topic: "contact", render: contactPageMarkdown },
   "/faq": { topic: "offer", render: faqPageMarkdown },
   "/ai-assistants": { topic: "booking", render: aiAssistantsPageMarkdown },
+  "/developers": { topic: "booking", render: developersPageMarkdown },
   "/android": { topic: "booking", render: androidDownloadPageMarkdown },
   "/pricing": { topic: "prices", render: pricingPageMarkdown },
   "/meeting-room": { topic: "offer", render: meetingRoomPageMarkdown },

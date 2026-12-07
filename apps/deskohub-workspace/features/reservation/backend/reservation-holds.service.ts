@@ -3,7 +3,7 @@ import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
-import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
+import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { PassDayMoves } from "@/features/passes/backend/unlimited-pass-day-moves";
@@ -11,7 +11,6 @@ import { WorkspaceReservationRepository } from "@/features/reservation/backend/w
 import { TeamTableBookingCapacityLive } from "@/features/team-table/backend/team-table-booking-capacity";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 
 export type { ReservationHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
@@ -31,9 +30,7 @@ export class ReservationHolds extends HoldService {
           Layer.provide(WorkspaceDatabaseAdvisoryLock.Default),
           Layer.provide(WorkspaceDotyposLayer)
         ),
-        ReservationHoldCleanupScheduleService.Default.pipe(
-          Layer.provide(VercelQueuePublisher)
-        ),
+        ReservationHoldCleanupScheduleService.Default,
         CheckoutAnalytics.Live,
         TeamTableHoldClaims.Default.pipe(
           Layer.provide(

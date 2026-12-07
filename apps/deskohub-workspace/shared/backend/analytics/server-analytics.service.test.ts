@@ -2,23 +2,26 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { ServerEvent } from "@deskohub/workspace-backend/shared/backend/analytics/server-analytics.service";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { Effect, Layer } from "effect";
 import { PostHog } from "posthog-node";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { unclassifiedTraffic } from "@/shared/agent-traffic/agent-traffic";
-import { PostHogRuntimeConfig } from "@/shared/backend/config/posthog.config";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
 import {
   POSTHOG_DISTINCT_ID_COOKIE,
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
-import type { ServerEvent } from "./server-analytics.service";
 
 const { AnalyticsEventDelivery, makePostHogEventDelivery } = await import(
-  "./analytics-event-delivery.service"
+  "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service"
 );
-const { ServerAnalytics } = await import("./server-analytics.service");
+const { ServerAnalyticsDeployment } = await import(
+  "@deskohub/workspace-backend/shared/backend/analytics/server-analytics.service"
+);
+const { ServerAnalytics, WorkspaceServerEventRequestContextLayer } =
+  await import("./server-analytics.service");
 const { recordServerAnalytics, serverAnalyticsTestConfig } = await import(
   "./server-analytics.service.mock"
 );
@@ -204,7 +207,7 @@ describe("ServerAnalytics", () => {
       name: "agent tool call",
       subject: {
         kind: "anonymous",
-        traffic: { category: "ai_user_agent", name: "claude" },
+        agentTraffic: { agent_category: "ai_user_agent", agent_name: "claude" },
       },
       properties: { tool: "book" },
       timestamp,
@@ -235,7 +238,8 @@ describe("ServerAnalytics", () => {
           Layer.succeed(AnalyticsEventDelivery, {
             send: () => Effect.die(new Error("synthetic delivery defect")),
           }),
-          Layer.succeed(PostHogRuntimeConfig, serverAnalyticsTestConfig)
+          Layer.succeed(ServerAnalyticsDeployment, serverAnalyticsTestConfig),
+          WorkspaceServerEventRequestContextLayer
         )
       )
     );
@@ -287,7 +291,8 @@ describe("PostHog event delivery", () => {
             AnalyticsEventDelivery,
             makePostHogEventDelivery(client)
           ),
-          Layer.succeed(PostHogRuntimeConfig, serverAnalyticsTestConfig)
+          Layer.succeed(ServerAnalyticsDeployment, serverAnalyticsTestConfig),
+          WorkspaceServerEventRequestContextLayer
         )
       )
     );

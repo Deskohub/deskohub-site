@@ -1,10 +1,10 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
+import { withMeetingRoomEarlySetup } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup-link";
 import { Cause, Exit, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ComponentProps } from "react";
 import { type Locale, m } from "@/features/i18n";
-import { withMeetingRoomEarlySetup } from "@/features/reservation/meeting-room-early-setup-link";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -142,7 +142,7 @@ const choose = (label: string) =>
   );
 const alert = () => screen.queries.getByRole("alert");
 const earlySetupChoice = () =>
-  screen.queries.getByRole<HTMLInputElement>("checkbox", {
+  screen.queries.getByRole<HTMLButtonElement>("checkbox", {
     name: m.reservationMeetingRoomEarlySetupLabel({}, { locale: "en-US" }),
   });
 const reserve = () =>
@@ -335,12 +335,12 @@ describe("BookingForm", () => {
     });
 
     const choice = earlySetupChoice();
-    expect(choice.checked).toBe(false);
+    expect(choice.getAttribute("aria-checked")).toBe("false");
     expect(choice.disabled).toBe(false);
     expect(choice.hasAttribute("aria-describedby")).toBe(false);
 
     fireEvent.click(choice);
-    expect(earlySetupChoice().checked).toBe(true);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("true");
     reserve();
 
     expect(onReserve).toHaveBeenCalledWith(meetingRoomSelection, true);
@@ -362,7 +362,7 @@ describe("BookingForm", () => {
     });
 
     const choice = earlySetupChoice();
-    expect(choice.checked).toBe(false);
+    expect(choice.getAttribute("aria-checked")).toBe("false");
     expect(choice.disabled).toBe(true);
     const reasonId = choice.getAttribute("aria-describedby");
     expect(
@@ -385,7 +385,7 @@ describe("BookingForm", () => {
         startTime: "11:00",
       }),
     });
-    expect(earlySetupChoice().checked).toBe(false);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("false");
     expect(earlySetupChoice().disabled).toBe(true);
     reserve();
     expect(onReserve).toHaveBeenLastCalledWith(
@@ -395,7 +395,7 @@ describe("BookingForm", () => {
 
     // A later free start asks again rather than restoring the choice.
     rerender({ check: meetingRoomCheck({ earlySetupAvailable: true }) });
-    expect(earlySetupChoice().checked).toBe(false);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("false");
     expect(earlySetupChoice().disabled).toBe(false);
   });
 
@@ -417,7 +417,7 @@ describe("BookingForm", () => {
       }),
     });
 
-    expect(earlySetupChoice().checked).toBe(true);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("true");
     reserve();
     expect(onReserve).toHaveBeenCalledWith(
       { ...meetingRoomSelection, start_time: "11:00" },
@@ -431,13 +431,13 @@ describe("BookingForm", () => {
     fireEvent.click(earlySetupChoice());
 
     rerender({ check: AsyncResult.waiting(check) });
-    expect(earlySetupChoice().checked).toBe(true);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("true");
     expect(earlySetupChoice().disabled).toBe(true);
     reserve();
     expect(onReserve).not.toHaveBeenCalled();
 
     rerender({ check: meetingRoomCheck({ earlySetupAvailable: true }) });
-    expect(earlySetupChoice().checked).toBe(true);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("true");
     reserve();
     expect(onReserve).toHaveBeenCalledWith(meetingRoomSelection, true);
   });
@@ -451,12 +451,12 @@ describe("BookingForm", () => {
       check,
       reservation: AsyncResult.waiting(AsyncResult.initial()),
     });
-    expect(earlySetupChoice().checked).toBe(true);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("true");
     expect(earlySetupChoice().disabled).toBe(true);
 
     rerender({ check, reservation: AsyncResult.success(reservationResult()) });
 
-    expect(earlySetupChoice().checked).toBe(true);
+    expect(earlySetupChoice().getAttribute("aria-checked")).toBe("true");
     expect(earlySetupChoice().disabled).toBe(true);
   });
 

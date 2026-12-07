@@ -1,0 +1,72 @@
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { Context, type Effect } from "effect";
+import { makePaymentSubmitLegalEvidence } from "./payment-submit-evidence";
+
+/** A published document a payment submission accepts, at its current version. */
+export type PaymentSubmitDocument = {
+  readonly path: string;
+  readonly hash: string;
+};
+
+/** The terms and operating rules a payment submission accepts in one locale. */
+export type PaymentSubmitDocumentSet = {
+  readonly termsAndConditions: PaymentSubmitDocument;
+  readonly operatingRules: PaymentSubmitDocument;
+  /** Whether the terms in this locale cover automatic Unlimited renewal. */
+  readonly unlimitedAutoRenewalOffered: boolean;
+};
+
+/**
+ * The current payment-submit documents. The legal content lives with the
+ * Workspace site, so its caller supplies them per locale.
+ */
+export class PaymentSubmitDocuments extends Context.Service<
+  PaymentSubmitDocuments,
+  {
+    readonly forLocale: (
+      locale: SupportedLocale
+    ) => Effect.Effect<PaymentSubmitDocumentSet>;
+  }
+>()("@deskohub-workspace/checkout/PaymentSubmitDocuments") {}
+
+/**
+ * Whether a client accepted exactly the current terms and operating rules. A
+ * client that showed an older version, or left one out, shows them again.
+ */
+export const isCurrentPaymentSubmitAcceptance = (
+  documents: PaymentSubmitDocumentSet,
+  acceptedDocuments: ReadonlyArray<{
+    readonly key: string;
+    readonly hash: string;
+  }>
+) => {
+  const current = new Map([
+    ["terms-and-conditions", documents.termsAndConditions.hash],
+    ["operating-rules", documents.operatingRules.hash],
+  ]);
+  const accepted = new Map(
+    acceptedDocuments.map(({ key, hash }) => [key, hash])
+  );
+  return (
+    acceptedDocuments.length === current.size &&
+    accepted.size === current.size &&
+    [...current].every(([key, hash]) => accepted.get(key) === hash)
+  );
+};
+
+/** The evidence a payment submission records for the supplied documents. */
+export const makePaymentSubmitDocumentEvidence = (
+  documents: PaymentSubmitDocumentSet,
+  input: Omit<
+    Parameters<typeof makePaymentSubmitLegalEvidence>[0],
+    "termsAndConditions" | "operatingRules"
+  >
+) =>
+  makePaymentSubmitLegalEvidence({
+    ...input,
+    termsAndConditions: {
+      ...documents.termsAndConditions,
+      hashAlgorithm: "sha256",
+    },
+    operatingRules: { ...documents.operatingRules, hashAlgorithm: "sha256" },
+  });

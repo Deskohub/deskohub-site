@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import {
   advertisedCatalogOfferings,
   catalogPriceLines,
@@ -39,23 +39,15 @@ const render = (locale: Locale, discount = 0) =>
  */
 const pageFacts = (locale: Locale) => [
   m.reservationOpenSpaceTitle({}, { locale }),
-  m.reservationOpenSpaceDescription(
-    { until: workspaceSiteConstants.openingHours.openSpaceUsableUntil },
-    { locale }
-  ),
-  m.reservationOpenSpaceBulletDesk(
-    { until: workspaceSiteConstants.openingHours.openSpaceUsableUntil },
-    { locale }
-  ),
+  m.reservationOpenSpaceDescription({}, { locale }),
+  m.reservationOpenSpaceBulletDesk({}, { locale }),
+  m.reservationOpenSpacePerkAccess({}, { locale }),
   m.reservationOpenSpacePerkWifi({}, { locale }),
-  m.publicOfferingOpenSpaceUsage(
-    { until: workspaceSiteConstants.openingHours.openSpaceUsableUntil },
-    { locale }
-  ),
+  m.publicOfferingOpenSpaceUsage({}, { locale }),
   m.reservationReservedDeskTitle({}, { locale }),
   m.reservationReservedDeskDescription({}, { locale }),
   m.reservationReservedDeskBulletDesk({}, { locale }),
-  m.reservationReservedDeskPerkAccess({}, { locale }),
+  m.reservationReservedDeskPerkOwnDesk({}, { locale }),
   m.reservationReservedDeskPerkCoffee({}, { locale }),
   m.reservationReservedDeskPerkMonitor({}, { locale }),
   m.publicOfferingReservedDeskUsage({}, { locale }),

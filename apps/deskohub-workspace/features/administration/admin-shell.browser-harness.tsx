@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { isLocale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { AdminShell } from "./admin-shell";
 import { AdministrationLocaleSwitcher } from "./administration-locale-switcher";
 

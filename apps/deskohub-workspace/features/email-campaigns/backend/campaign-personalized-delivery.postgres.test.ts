@@ -29,6 +29,8 @@ import {
   CliMutationRequestId,
   EmailDraft,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
+import { CustomerValueUnavailable } from "@deskohub/workspace-backend/features/emails/customer-value-source";
 import { NodeCrypto } from "@effect/platform-node";
 import {
   Cause,
@@ -56,13 +58,10 @@ import { DiscountDefinitionRepository } from "@/features/discounts/discount-defi
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import { PromotionCodeRepository } from "@/features/discounts/promotion-code.repository";
 import { PromotionCodeProvider } from "@/features/discounts/promotion-code-provider.service";
-import { EmailPersistence } from "@/features/emails/backend";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
 import { writeEmailDraft } from "@/features/emails/backend/write-email-draft";
-import {
-  CustomerValues,
-  CustomerValueUnavailable,
-} from "@/features/emails/values/customer";
-import { EmailPreparationRetry } from "@/features/emails/values/preparation";
+import { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
+import { EmailPreparationRetry } from "@/features/emails/values/preparation/email-value-generation";
 import type { Locale } from "@/features/i18n";
 import { analyticsConsentLedgerOf } from "@/features/legal/backend/analytics-consent-ledger.test-utils";
 import { stubFetch } from "@/shared/testing/fetch-stub.test-utils";
@@ -376,6 +375,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
       Layer.provideMerge(database.layer)
     );
     const operations = CampaignOperations.Default.pipe(
+      Layer.provide(calendarExpressionPhrasingLayer),
       Layer.provide(
         Layer.mergeAll(
           sending,

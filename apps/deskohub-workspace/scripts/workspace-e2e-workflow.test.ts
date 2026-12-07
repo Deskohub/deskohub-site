@@ -455,6 +455,12 @@ describe("workspace E2E workflow", () => {
         "pull-requests": "read",
         statuses: "write",
       },
+      "test-nightly-e2e": {
+        actions: "read",
+        contents: "read",
+        "pull-requests": "read",
+        "id-token": "write",
+      },
       // Cancels only its own run, and runs no exact-SHA code.
       "cancel-superseded-run": { actions: "write", "pull-requests": "read" },
       "confirm-backend-preview": { contents: "read" },
@@ -642,6 +648,17 @@ describe("workspace E2E workflow", () => {
     );
     for (const [name, job] of Object.entries(doc.jobs)) {
       if (name === "test-e2e") continue;
+      if (name === "test-nightly-e2e") {
+        expect(job.concurrency).toEqual({
+          group: "workspace-e2e-nightly-workers",
+          "cancel-in-progress": false,
+        });
+        expect(job.if).toContain("github.ref_protected");
+        expect(job.if).toContain("outputs.nightly == 'true'");
+        expect(job.steps).toEqual(testJob.steps);
+        expect(job.environment).toBe("workspace-nightly-e2e");
+        continue;
+      }
       if (
         name === "publish-final-status" ||
         name === "publish-status-without-run"
@@ -669,6 +686,56 @@ describe("workspace E2E workflow", () => {
     expect(coordinatorCheckoutIndex).toBeLessThan(leaseIndex);
     expect(leaseIndex).toBeLessThan(runIndex);
     expect(runIndex).toBeLessThan(releaseIndex);
+  });
+
+  test("fences nightly workers and checks pending work under the preview lease", () => {
+    const verifyName = "Verify the immutable nightly preview";
+    const preflightName = "Fence previous nightly workers before migration";
+    const fenceName = "Fence nightly workers before releasing the database";
+    expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
+      stepNames.indexOf(verifyName)
+    );
+    expect(stepNames.indexOf(verifyName)).toBeLessThan(
+      stepNames.indexOf("Resolve Neon branch backing the preview")
+    );
+    expect(stepByName(verifyName).run).toContain(
+      'git/ref/heads/$PREVIEW_BRANCH"'
+    );
+    expect(stepByName(verifyName).run).toContain(
+      '[[ "$branch_sha" != "$TARGET_SHA" ]]'
+    );
+    expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
+      stepNames.indexOf(preflightName)
+    );
+    expect(stepNames.indexOf(preflightName)).toBeLessThan(
+      stepNames.indexOf("Migrate preview database")
+    );
+    expect(stepByName(preflightName).run).toContain(
+      "nightly-workers.ts check-queue"
+    );
+    expect(stepNames.indexOf("Run checkout E2E")).toBeLessThan(
+      stepNames.indexOf(fenceName)
+    );
+    expect(stepNames.indexOf(fenceName)).toBeLessThan(
+      stepNames.indexOf("Release date shard")
+    );
+    expect(stepByName(fenceName).if).toContain("always()");
+    expect(stepByName("Release date shard").if).toContain(
+      "steps.fence-nightly-workers.outcome == 'success'"
+    );
+  });
+
+  test("builds the nightly worker image without attestations", () => {
+    const deploy = stepByName(
+      "Deploy exact-SHA nightly workers under the database lease"
+    );
+
+    expect(deploy.run).toMatch(
+      /docker buildx build(?:[^\n]*\\\n)*[^\n]*--provenance=false\b/
+    );
+    expect(deploy.run).toMatch(
+      /docker buildx build(?:[^\n]*\\\n)*[^\n]*--sbom=false\b/
+    );
   });
 
   test("passes allocated shard and provider coordination through Turborepo", () => {
@@ -855,17 +922,23 @@ describe("workspace E2E workflow", () => {
     ).toEqual([...rootTurbo.tasks["test:e2e"].passThroughEnv].sort());
   });
 
-  test("keeps the Vercel log-read secret inside the account Playwright execution only", () => {
+  test("scopes the Vercel read secret to deployment verification and checkout", () => {
     expect(stepByName("Run checkout E2E").env?.WORKSPACE_E2E_VERCEL_TOKEN).toBe(
       `\${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}`
     );
 
-    // Only the Playwright checkout step holds it, in its env and its own
-    // script's nightly preview check.
+    expect(
+      stepByName("Verify the immutable nightly preview").env
+        ?.WORKSPACE_E2E_VERCEL_TOKEN
+    ).toBe(`\${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}`);
     const withoutCheckoutStep = JSON.stringify(
       Object.values(doc.jobs).map((job) => ({
         ...job,
-        steps: job.steps?.filter((step) => step.name !== "Run checkout E2E"),
+        steps: job.steps?.filter(
+          (step) =>
+            step.name !== "Run checkout E2E" &&
+            step.name !== "Verify the immutable nightly preview"
+        ),
       }))
     );
     expect(withoutCheckoutStep).not.toContain("WORKSPACE_E2E_VERCEL_TOKEN");
@@ -893,13 +966,45 @@ describe("workspace E2E workflow", () => {
   test("scopes the preview signing secrets to validation and checkout", () => {
     const checkout = stepByName("Run checkout E2E");
     const validation = stepByName("Validate the backend preview signer");
+    const stepsGrantingSignerAccess = Object.entries(doc.jobs).flatMap(
+      ([job, config]) =>
+        (config.steps ?? []).flatMap((step) =>
+          /WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/.test(
+            JSON.stringify(step)
+          )
+            ? [[job, step.name]]
+            : []
+        )
+    );
+    expect(stepsGrantingSignerAccess).toEqual([
+      ["test-e2e", validation.name],
+      ["test-e2e", checkout.name],
+      ["test-nightly-e2e", validation.name],
+      ["test-nightly-e2e", checkout.name],
+    ]);
+    const approvedKeys = new Map([
+      [validation.name, "BETTER_AUTH_SECRETS"],
+      [checkout.name, "WORKSPACE_E2E_BETTER_AUTH_SECRETS"],
+    ]);
+    const jobsWithoutApprovedSignerBindings = Object.fromEntries(
+      Object.entries(doc.jobs).map(([job, config]) => [
+        job,
+        {
+          ...config,
+          steps: config.steps?.map((step) => {
+            if (job !== "test-e2e" && job !== "test-nightly-e2e") return step;
+            const approvedKey = approvedKeys.get(step.name);
+            if (!approvedKey) return step;
+            const env = { ...step.env };
+            delete env[approvedKey];
+            return { ...step, env };
+          }),
+        },
+      ])
+    );
     expect(
-      serializedWorkflow.split("WORKSPACE_E2E_BETTER_AUTH_SECRETS").length - 1
-    ).toBe(2);
-    expect(
-      serializedWorkflow.split("WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS")
-        .length - 1
-    ).toBe(2);
+      JSON.stringify({ ...doc, jobs: jobsWithoutApprovedSignerBindings })
+    ).not.toMatch(/WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/);
     expect(testJob?.steps).toContain(checkout);
     expect(testJob?.steps).toContain(validation);
     expect(testJob).toHaveProperty("environment", "workspace-checkout-e2e");
@@ -1344,6 +1449,7 @@ describe("workspace E2E workflow", () => {
       "resolve-backend-preview": "read",
       "fill-bun-package-cache": "write",
       "test-e2e": "read",
+      "test-nightly-e2e": "read",
       "cancel-superseded-run": "read",
       "confirm-backend-preview": "read",
       "publish-final-status": "read",

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@/shared/polyfills/temporal";
+import { Button } from "@/shared/components/ui/button";
 import { DateInput } from "./date-input";
 import { DateTimeInput } from "./date-time-input";
 
@@ -48,7 +49,7 @@ function SubmissionForm() {
         timeLabel="Starts time"
       />
       <DateInput label="Service date" locale="en-US" name="serviceDate" />
-      <button type="submit">Save</button>
+      <Button type="submit">Save</Button>
     </form>
   );
 }
@@ -81,7 +82,7 @@ function BoundedSubmissionForm() {
         stepMinutes={60}
         timeLabel="Evening start time"
       />
-      <button type="submit">Book the evening</button>
+      <Button type="submit">Book the evening</Button>
     </form>
   );
 }
@@ -90,10 +91,10 @@ function BoundedSubmissionForm() {
 function NarrowCellPicker() {
   return (
     <div className="flex items-start gap-3">
-      <div data-narrow-cell style={{ width: 150 }}>
+      <div className="w-37.5" data-narrow-cell>
         <DateInput label="Datum v úzké buňce" locale="cs-CZ" />
       </div>
-      <button type="button">Po úzké buňce</button>
+      <Button type="button">Po úzké buňce</Button>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
+import { cn } from "@/shared/utils";
 import type { AdminPassDetail } from "./pass-reads";
 
 const calendarStates = {
@@ -66,7 +67,10 @@ export function UnlimitedDayCalendar({
             const display = calendarStates[state];
             return (
               <li
-                className={`rounded-lg border px-1 py-2 text-center text-xs font-semibold ${display.classes}`}
+                className={cn(
+                  "rounded-lg border px-1 py-2 text-center text-xs font-semibold",
+                  display.classes
+                )}
                 key={id}
               >
                 <time dateTime={date}>
@@ -89,7 +93,7 @@ export function UnlimitedDayCalendar({
               <li className="flex items-center gap-1.5" key={state}>
                 <span
                   aria-hidden
-                  className={`size-3 rounded-sm border ${display.classes}`}
+                  className={cn("size-3 rounded-sm border", display.classes)}
                 />
                 {display.label({}, { locale })}
               </li>

@@ -1,4 +1,11 @@
 import { expect, test } from "bun:test";
+import { makeWorkspaceCustomerApiLayer } from "@deskohub/workspace-backend/features/customer-api/customer-api";
+import { localWorkspaceAvailabilityLoads } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  makeMemoryRequestBudget,
+  unavailableRequestBudget,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils";
 import {
   customerApiClientHeader,
   customerApiPathPrefix,
@@ -66,7 +73,6 @@ import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnig
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { ReservationInviteeEmailKeys } from "@/features/reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInviteeNoticeWorker } from "@/features/reservation-invitees/backend/reservation-invitee-notice-worker";
@@ -76,20 +82,17 @@ import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-r
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
-import {
-  makeMemoryRequestBudget,
-  unavailableRequestBudget,
-} from "@/shared/backend/request-budget/memory-request-budget.test-utils";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
+import { WorkspaceRouterRequestContext } from "@/shared/backend/workspace-router-request-context";
 import { makeMeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import {
   CustomerAccountLayers,
   type CustomerAccountServiceLayers,
+  websiteAccountHost,
 } from "./customer-account-layers";
-import { makeWorkspaceCustomerApiLayer } from "./customer-api.server";
 import {
   type CustomerBookingCatalogLayerSet,
   CustomerBookingCatalogLayers,
@@ -204,6 +207,7 @@ export const makeCustomerApiTestServer = (
     Layer.succeed(CustomerAccountLayers, {
       services: { ...unusedAccountServices, ...options.services },
       releases: { ...closedReleases, ...options.releases },
+      host: websiteAccountHost,
     }),
     Layer.succeed(CustomerBookingCatalogLayers, {
       ...unusedBookingCatalog,
@@ -219,13 +223,19 @@ export const makeCustomerApiTestServer = (
     }),
     CustomerPassLayers.withLayers({
       release: CoworkPassesReleaseGate.fromDecision(false),
+      // Pass and reservation handlers read the same signed-in account.
+      currentAccount:
+        options.reservations?.currentAccount ??
+        unusedReservationServices.currentAccount,
       ...options.passes,
     })
   );
 
   const handle = continueMutationsAfterDisconnect(
     toWorkspaceWebHandler(
-      makeWorkspaceCustomerApiLayer().pipe(Layer.provide(fakes))
+      makeWorkspaceCustomerApiLayer(WorkspaceRouterRequestContext).pipe(
+        Layer.provide(fakes)
+      )
     )
   );
 
@@ -284,7 +294,9 @@ const unusedReservationServices: CustomerReservationServiceLayers = {
     Layer.unwrap(
       Effect.promise(async () => (await makeRecordingWorkspaceDatabase()).layer)
     ),
-    ReservationInviteeEmailKeys.Live.pipe(Layer.provide(TestSealedStateKeys))
+    ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
+      Layer.provide(TestSealedStateKeys)
+    )
   ),
   currentAccount: Layer.mock(CurrentCustomerAccount, {}),
   history: () => Layer.mock(CustomerReservationHistoryWithAccessService, {}),
@@ -410,6 +422,7 @@ const unusedBookingCatalog: CustomerBookingCatalogLayerSet = {
     Layer.mock(PayableCheckout, {}),
     TestSealedStateKeys
   ),
+  availabilityLoads: localWorkspaceAvailabilityLoads,
   sealedStateKeys: TestSealedStateKeys,
   entryPackQuote: Layer.mergeAll(
     CoworkPassesReleaseGate.fromDecision(false),

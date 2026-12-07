@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import { cleanup, render, within } from "@testing-library/react";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
