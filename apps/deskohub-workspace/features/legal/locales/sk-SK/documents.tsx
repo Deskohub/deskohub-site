@@ -39,7 +39,8 @@ const termsAndConditionsSections: LegalSection[] = [
       "2.6 Prístupovým PIN kódom sa rozumie aktuálny kód umožňujúci vstup do priestorov Poskytovateľa.",
       "2.7 Rezerváciou sa rozumie objednávka konkrétneho coworkingového vstupu, termínu zasadacej miestnosti, termínu, počtu dní a počtu miest v súkromnej kancelárii alebo termínu a veľkosti Tímového stola. Coworkingový vstup je možné rezervovať samostatne alebo využiť vstup z balíka.",
       "2.8 Balíkom sa rozumie balík vstupov alebo neobmedzené členstvo. Balík vstupov oprávňuje určeného držiteľa využiť stanovený počet coworkingových vstupov. Neobmedzené členstvo oprávňuje určeného držiteľa na prístup v každom zaplatenom období 30 kalendárnych dní v časoch a rozsahu podľa zvoleného variantu.",
-      "2.9 Balíky vstupov a neobmedzené členstvo majú obmedzenú dobu platnosti. Balík slúži na osobné užívanie určeným držiteľom. Rezervácia môže v potvrdenej kapacite zahŕňať oprávnených hostí.",
+      "2.9 Balíky vstupov a neobmedzené členstvo majú obmedzenú dobu platnosti. Balík slúži na osobné užívanie určeným držiteľom. Klientom je kupujúci, ktorý Balík objednal; patria mu práva zo zmluvy vrátane práva od nej odstúpiť a prípadného vrátenia ceny. Držiteľa Klient určí pri objednávke, inak je držiteľom sám Klient. Iný držiteľ získa Balík prihlásením s overenou e-mailovou adresou, ktorú Klient uviedol. Klient ani držiteľ nemôžu Balík previesť na inú osobu. Pred prvým využitím Balíka môže Poskytovateľ držiteľa zmeniť. Rezervácia môže v potvrdenej kapacite zahŕňať oprávnených hostí.",
+      "2.10 Balík vstupov platí od dátumu nákupu podľa pražského času: 2 kalendárne mesiace pri 5 vstupoch, 3 kalendárne mesiace pri 10 vstupoch. Vstup možno využiť iba na Rezerváciu vo variante balíka. Každá návšteva sa musí začať počas doby platnosti a na jeden deň možno využiť jeden vstup. Vstupy nevyužité do konca platnosti zanikajú bez náhrady a nevyužité dni neobmedzeného členstva sa nenahrádzajú. Tým nie sú dotknuté zákonné práva Klienta ani články 6.4 a 9.",
     ],
   },
   {
@@ -58,7 +59,7 @@ const termsAndConditionsSections: LegalSection[] = [
     heading: "4. Uzavretie zmluvy",
     body: [
       "4.1 Údaje o Službách na webe predstavujú výzvu na podanie objednávky. Klient pred odoslaním objednávky skontroluje vybranú Službu, termín, rozsah, konečnú cenu a kontaktné alebo fakturačné údaje a aktívne prijme tieto VOP a Prevádzkový poriadok.",
-      "4.2 Kliknutím na tlačidlo „Objednať s povinnosťou platby“ Klient odosiela záväznú objednávku s povinnosťou zaplatiť uvedenú konečnú cenu. Zmluva je uzavretá doručením potvrdenia Poskytovateľa po úspešnej platbe, alebo pri objednávke s nulovou konečnou cenou doručením potvrdenia o jej dokončení. Potvrdenie obsahuje dohodnuté údaje Rezervácie a bezpečný odkaz na jej stav a prístupové informácie.",
+      "4.2 Kliknutím na tlačidlo „Objednať s povinnosťou platby“ Klient odosiela záväznú objednávku s povinnosťou zaplatiť uvedenú konečnú cenu. Zmluva je uzavretá doručením potvrdenia Poskytovateľa po úspešnej platbe, alebo pri objednávke s nulovou konečnou cenou doručením potvrdenia o jej dokončení. Potvrdenie obsahuje dohodnuté údaje objednávky, bezpečný odkaz na jej stav a prípadne prístupové informácie.",
       "4.3 Do uzavretia zmluvy ide iba o dočasné blokovanie kapacity. Poskytovateľ môže objednávku odmietnuť najmä pri nedostupnosti, zjavnej chybe v cene, podozrení z podvodu alebo nesplnení podmienok Rezervácie; prijatú platbu v takom prípade vráti bez zbytočného odkladu.",
       "4.4 Požiadavky na kávu, konkrétne pracovné miesto, monitor, vybavenie alebo iné doplnky podliehajú dostupnosti a sú záväzné iba vtedy, ak sú uvedené v potvrdení.",
       "4.5 Zmluva o priestore na individuálne dohodnuté podujatie je uzavretá prijatím konkrétnej ponuky Poskytovateľa Klientom.",
@@ -73,14 +74,14 @@ const termsAndConditionsSections: LegalSection[] = [
       "5.4 Zľavy sa uplatnia iba vtedy, ak sú uvedené v súhrne objednávky. Ak sa pred začatím platby zmení cena alebo uplatniteľná zľava, Poskytovateľ zobrazí nový súhrn a vyžiada si nové potvrdenie Klienta.",
       "5.5 Cena priestoru na individuálne dohodnuté podujatie je stanovená v ponuke podľa charakteru podujatia.",
       "5.6 Cena Tímového stola sa účtuje raz za rezerváciu podľa počtu miest pri stole. Za trvanie rezervácie sa nič nepripláca. Cena nezahŕňa kávu.",
-      "5.7 Cena Balíka závisí od zvoleného variantu a uhrádza sa celá pri objednávke. Rezervácia uhradená vstupom z balíka vstupov si nevyžaduje ďalšiu platbu za miesto ani za doplnky zahrnuté vo variante balíka. Ostatné doplnky, ktoré si Klient k Rezervácii zvolí, uhradí pri jej objednaní. Varianty neobmedzeného členstva s vyhradeným miestom majú kávu v cene. K neobmedzenému členstvu pre Open Space si možno kávu na celé obdobie prikúpiť pri objednávke.",
+      "5.7 Cena Balíka závisí od zvoleného variantu, pri balíku vstupov od počtu vstupov a pri neobmedzenom členstve od zvolených doplnkov. Uhrádza sa celá pri objednávke. Rezervácia uhradená vstupom z balíka vstupov si nevyžaduje ďalšiu platbu za miesto ani za doplnky zahrnuté vo variante balíka. Ostatné doplnky, ktoré si Klient k Rezervácii zvolí, uhradí pri jej objednaní. Varianty neobmedzeného členstva s vyhradeným miestom majú kávu v cene. K neobmedzenému členstvu pre Open Space si možno kávu na celé obdobie prikúpiť pri objednávke.",
     ],
   },
   {
     heading: "6. Dostupnosť a zmeny Rezervácie",
     body: [
       "6.1 Dostupnosť je potvrdená iba pre termín, rozsah, kapacitu a produkt uvedený v potvrdení. Zmena dátumu, času, dĺžky, počtu dní, počtu miest alebo produktu si vyžaduje novú Rezerváciu alebo výslovné potvrdenie Poskytovateľa.",
-      "6.2 Rezerváciu nie je možné previesť ani ďalej predať bez predchádzajúceho súhlasu Poskytovateľa.",
+      "6.2 Rezerváciu ani Balík nie je možné previesť ani ďalej predať bez predchádzajúceho súhlasu Poskytovateľa. Pre Balík platí aj článok 2.9.",
       "6.3 Ponuku, ceny a obsah Služieb môže Poskytovateľ meniť pre budúce objednávky. Zmena nemá vplyv na už uzavretú zmluvu.",
       "6.4 Ak Poskytovateľ nemôže potvrdenú Službu poskytnúť, ponúkne Klientovi podľa okolností porovnateľný náhradný termín alebo priestor, primeranú zľavu, alebo mu vráti cenu za neposkytnutú časť Služby. Tým nie sú dotknuté ďalšie zákonné práva Klienta.",
     ],
@@ -88,8 +89,8 @@ const termsAndConditionsSections: LegalSection[] = [
   {
     heading: "7. Prístup a používanie služieb",
     body: [
-      "7.1 Potvrdzujúci e-mail obsahuje bezpečný odkaz na prístupovú stránku Rezervácie. Keď Poskytovateľ vydá PIN k potvrdenej Rezervácii, stránka zobrazí aktuálny kód a čas jeho platnosti. Držiteľ neobmedzeného členstva nájde v zaplatenom období aktuálny PIN vo svojom účte. Prístupový PIN k členstvu sa mení každý deň. Zdieľané miesto (Open Space) aj vyhradené miesto (Reserved Desk) sú dostupné nepretržite. Pri Tímovom stole sa zobrazené časové údaje riadia článkom 7.5.",
-      "7.2 Poskytovateľ môže prístupový PIN zmeniť. Klient použije aktuálny kód zobrazený na prístupovej stránke Rezervácie alebo vo svojom účte podľa objednanej Služby. Klient smie vstúpiť do Priestorov a užívať ich iba v čase a rozsahu potvrdenej Rezervácie alebo zaplateného Balíka.",
+      "7.1 Potvrdzujúci e-mail obsahuje bezpečný odkaz na prístupovú stránku Rezervácie. Keď Poskytovateľ vydá PIN k potvrdenej Rezervácii, stránka zobrazí aktuálny kód a čas jeho platnosti. Držiteľ neobmedzeného členstva nájde v zaplatenom období aktuálny PIN na prístupovej stránke členstva, ktorú otvorí zo svojho účtu. Prístupový PIN k členstvu sa mení každý deň. Zdieľané miesto (Open Space) aj vyhradené miesto (Reserved Desk) sú dostupné nepretržite. Pri Tímovom stole sa zobrazené časové údaje riadia článkom 7.5.",
+      "7.2 Poskytovateľ môže prístupový PIN zmeniť. Klient použije aktuálny kód zobrazený na prístupovej stránke Rezervácie alebo vo svojom účte podľa objednanej Služby. Klient smie vstúpiť do Priestorov a užívať ich iba v čase a rozsahu potvrdenej Rezervácie alebo zaplateného neobmedzeného členstva.",
       "7.3 Držiteľ Balíka nesmie nikomu oznámiť svoj osobný PIN. Klient smie PIN k Rezervácii oznámiť iba osobám oprávneným zúčastniť sa na tejto Rezervácii a zodpovedá za to, ako ho použijú títo hostia. Podozrenie zo zneužitia bezodkladne oznámi Poskytovateľovi.",
       "7.4 Klient a jeho hostia sú povinní dodržiavať kapacitu, účel Rezervácie, potvrdený čas a Prevádzkový poriadok. Klient zabezpečí, aby hostia opustili Priestory najneskôr na konci Rezervácie.",
       "7.5 Pri Tímovom stole Klient a jeho hostia používajú spoločný prístupový PIN kód. Prístupová stránka zobrazuje presný začiatok a koniec Rezervácie. Uzamykací systém môže zaokrúhliť začiatok platnosti PIN kódu nadol a koniec nahor na celé hodiny. Potvrdená doba užívania sa nemení.",
@@ -141,7 +142,7 @@ const termsAndConditionsSections: LegalSection[] = [
       "9.4 Po platnom odstúpení vráti Poskytovateľ prijaté peňažné prostriedky bez zbytočného odkladu, najneskôr do 14 dní, rovnakým spôsobom, akým boli prijaté, ak sa strany nedohodnú inak bez vzniku ďalších nákladov Spotrebiteľa.",
       "9.5 Vzor oznámenia: „Oznamujem, že odstupujem od zmluvy na túto Službu: [opis a číslo objednávky], objednanú dňa [dátum]. Meno a priezvisko Spotrebiteľa: [doplniť]. Adresa Spotrebiteľa: [doplniť]. Dátum: [doplniť]. Podpis iba pri listinnom podaní.“ Použitie vzoru nie je povinné.",
       "9.6 Práva podľa tohto článku patria iba Spotrebiteľovi a platia popri prípadných výhodnejších podmienkach zrušenia uvedených v súhrne objednávky alebo v individuálnej ponuke.",
-      "9.7 Spotrebiteľ, ktorý platne odstúpi po výslovnej žiadosti o začatie plnenia pred uplynutím lehoty na odstúpenie, uhradí pomernú časť ceny iba pri splnení zákonných podmienok. Pri balíku vstupov Poskytovateľ vráti skutočne zaplatenú cenu vynásobenú počtom nevyužitých vstupov a vydelenú celkovým počtom vstupov v balíku. Za využité sa počítajú predchádzajúce návštevy a vstup rezervovaný na deň odstúpenia. Neskoršie Rezervácie sa zrušia a tieto vstupy sa počítajú ako nevyužité. Pri neobmedzenom členstve Poskytovateľ vráti skutočne zaplatenú cenu za obdobie vynásobenú počtom nevyužitých kalendárnych dní podľa pražského času a vydelenú číslom 30. Ak sa poskytovanie služby už začalo, Spotrebiteľ má prístup ešte do konca dňa odstúpenia. Tento deň sa počíta ako využitý. V oboch prípadoch sa vracaná suma zaokrúhli nadol na celé české koruny.",
+      "9.7 Spotrebiteľ, ktorý platne odstúpi po výslovnej žiadosti o začatie plnenia pred uplynutím lehoty na odstúpenie, uhradí pomernú časť ceny iba pri splnení zákonných podmienok. Ak Spotrebiteľ takúto žiadosť nepodal alebo odstúpi pred začatím plnenia, vráti mu Poskytovateľ celú zaplatenú cenu. Pri balíku vstupov Poskytovateľ vráti skutočne zaplatenú cenu vynásobenú počtom nevyužitých vstupov a vydelenú celkovým počtom vstupov v balíku. Za využité sa počítajú predchádzajúce návštevy a vstup rezervovaný na deň odstúpenia. Neskoršie Rezervácie sa zrušia a tieto vstupy sa počítajú ako nevyužité. Pri neobmedzenom členstve Poskytovateľ vráti skutočne zaplatenú cenu za obdobie vynásobenú počtom nevyužitých kalendárnych dní podľa pražského času a vydelenú číslom 30. Ak sa poskytovanie služby už začalo, Spotrebiteľ má prístup ešte do konca dňa odstúpenia. Tento deň sa počíta ako využitý. V oboch prípadoch sa vracaná suma zaokrúhli nadol na celé české koruny.",
       "9.8 Na účely odstúpenia tvorí Rezervácia Tímového stola jeden celok. Spotrebiteľ môže v 14-dňovej lehote podľa článku 9.1 odstúpiť od celej Rezervácie iba pred jej potvrdeným začiatkom. Poskytovateľ v takom prípade vráti celú zaplatenú cenu. Od potvrdeného začiatku Rezervácie už nemožno odstúpiť ani od jej zostávajúcej časti.",
     ],
   },
@@ -253,7 +254,7 @@ const operatingRulesSections: LegalSection[] = [
       "d) vykonávať činnosti v rozpore s právnymi predpismi,",
       "e) poškodzovať vybavenie alebo zariadenie priestorov,",
       "f) obťažovať ostatných používateľov nevhodným alebo agresívnym správaním,",
-      "g) prekročiť potvrdenú kapacitu, prenechať alebo ďalej predať rezerváciu neoprávnenej osobe,",
+      "g) prekročiť potvrdenú kapacitu, prenechať alebo ďalej predať rezerváciu alebo Balík neoprávnenej osobe,",
       "h) bez písomnej dohody používať adresu priestorov ako sídlo, miesto podnikania, prevádzkareň alebo doručovaciu adresu.",
     ],
   },
@@ -266,11 +267,11 @@ const operatingRulesSections: LegalSection[] = [
       "4.4 Používateľ nesmie bez súhlasu Prevádzkovateľa premiestňovať vybavenie, vykonávať úpravy, inštalovať zariadenia alebo zasahovať do technických rozvodov.",
       "4.5 Používateľ používa audiovizuálne, konferenčné a iné vybavenie podľa pokynov a bez zbytočného odkladu oznámi poruchu. Po skončení rezervácie zariadenie bezpečne vypne, ak si to vyžaduje jeho povaha.",
       <>
-        4.6 Používateľ môže na pridelenom vyhradenom mieste (Reserved Desk)
-        nechať svoje veci cez noc, kým trvá jeho zaplatený prístup. Veci musí
-        odniesť najneskôr pri skončení zaplateného prístupu. Vyzdvihnutie vecí
-        ponechaných v priestoroch si môže dohodnúť s Prevádzkovateľom na
-        adrese{" "}
+        4.6 Používateľ s plateným prístupom k vyhradenému miestu (Reserved Desk)
+        môže na pridelenom mieste nechať veci cez noc, iba ak má to isté miesto
+        zaplatené aj na nasledujúci deň. Inak ich odnesie najneskôr na konci
+        zaplateného prístupu. Vyzdvihnutie vecí ponechaných v priestoroch si
+        môže dohodnúť s Prevádzkovateľom na adrese{" "}
         <a
           className="text-burned-orange underline underline-offset-4"
           href={`mailto:${contactEmail}`}
@@ -297,7 +298,7 @@ const operatingRulesSections: LegalSection[] = [
       "6.2 Používateľ nesmie blokovať únikové cesty ani inak ohrozovať bezpečnú prevádzku priestorov.",
       "6.3 Používateľ je povinný bez zbytočného odkladu upozorniť Prevádzkovateľa na vznik nebezpečnej situácie alebo poruchy.",
       "6.4 Používatelia nesmú osobný PIN k Balíku oznámiť inej osobe. PIN k Rezervácii smie Klient oznámiť iba osobám oprávneným zúčastniť sa na tejto Rezervácii. Používatelia dbajú na to, aby kód nezistila ani neodpozorovala neoprávnená osoba.",
-      "6.5 Používatelia použijú aktuálny prístupový PIN. Vstúpiť do priestorov a zdržiavať sa v nich môžu iba v čase a rozsahu potvrdenej Rezervácie alebo zaplateného Balíka. Členstvo pre zdieľané miesto (Open Space) aj pre vyhradené miesto (Reserved Desk) umožňuje počas zaplateného obdobia nepretržitý prístup.",
+      "6.5 Používatelia použijú aktuálny prístupový PIN. Vstúpiť do priestorov a zdržiavať sa v nich môžu iba v čase a rozsahu potvrdenej Rezervácie alebo zaplateného neobmedzeného členstva. Členstvo pre zdieľané miesto (Open Space) aj pre vyhradené miesto (Reserved Desk) umožňuje počas zaplateného obdobia nepretržitý prístup.",
       "6.6 Dvere ani iné zabezpečené vstupy nesmú zostať otvorené. Podozrenie zo zneužitia kódu alebo zo vstupu neoprávnenej osoby Používateľ bezodkladne oznámi Prevádzkovateľovi.",
       "6.7 Klient zabezpečí bezpečný príchod a odchod svojich hostí a nesmie im umožniť prístup mimo potvrdeného času alebo do iných než oprávnene užívaných priestorov.",
       "6.8 Prevádzkovateľ alebo ním poverená osoba môže vstúpiť do rezervovaného priestoru, ak je to potrebné z dôvodu mimoriadnej udalosti, bezpečnosti, odvrátenia škody alebo nevyhnutnej údržby; ak to okolnosti dovoľujú, Klienta vopred informuje.",
