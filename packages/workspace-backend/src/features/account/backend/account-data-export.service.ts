@@ -132,11 +132,20 @@ export class AccountDataExportService extends Context.Service<
 const toJsonFile = (content: object | Schema.Json) =>
   `${JSON.stringify(content, null, 2)}\n`;
 
-/** The manifest's description of a PDF document entry, by its directory. */
+/**
+ * The manifest's description of a PDF document entry: a `.pdf` file directly
+ * in one document kind's directory. Undefined for any other path.
+ */
 const documentDescription = (path: string) =>
-  accountDataExportDocumentKinds.find(({ directory }) =>
-    path.startsWith(directory)
-  )?.manifestDescription;
+  accountDataExportDocumentKinds.find(({ directory }) => {
+    const name = path.slice(directory.length);
+    return (
+      path.startsWith(directory) &&
+      name.endsWith(".pdf") &&
+      name.length > ".pdf".length &&
+      !name.includes("/")
+    );
+  })?.manifestDescription;
 
 /**
  * Packs the export into the archive, the manifest first, then the sections

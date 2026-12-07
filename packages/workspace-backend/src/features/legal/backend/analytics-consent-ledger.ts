@@ -16,12 +16,12 @@ import {
 import { toStoredInstant } from "../../../db/instant";
 import { accountAnalyticsConsentDecisions as decisions } from "../../../db/schema";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
+import { WorkspaceLocks } from "../../../db/workspace-locks";
 import {
-  ReadLimitExceededError,
+  type ReadLimitExceededError,
   readLimitSentinel,
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
-import { WorkspaceLocks } from "../../../db/workspace-locks";
 
 /** The analytics consent ledger could not be read or written. */
 export class AnalyticsConsentUnavailable extends Data.TaggedError(
@@ -186,9 +186,7 @@ export class AnalyticsConsentLedger extends Context.Service<
         });
 
         /** The account's decisions, oldest first, up to `limit` rows. */
-        const listDecisions = Effect.fn(
-          "AnalyticsConsentLedger.listDecisions"
-        )(
+        const listDecisions = Effect.fn("AnalyticsConsentLedger.listDecisions")(
           function* (accountId: CustomerAccountId, limit: number) {
             return yield* db
               .select({

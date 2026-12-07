@@ -32,7 +32,7 @@ export type ZipArchiveEntry = {
 
 /** The entry's content as the bytes the archive stores. */
 const entryBytes = ({ content }: ZipArchiveEntry): Uint8Array =>
-  typeof content === "string" ? Buffer.from(content, "utf8") : content;
+  content instanceof Uint8Array ? content : Buffer.from(content, "utf8");
 
 /**
  * A path that is safe to use verbatim as an archive entry name: nonblank,

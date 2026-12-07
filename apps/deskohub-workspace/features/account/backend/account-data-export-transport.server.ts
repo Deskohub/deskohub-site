@@ -106,10 +106,7 @@ const remoteAccountDataExportRecords = (
         (client) => client.accountDataExport(),
         "protected-reservation"
       )
-    ).pipe(
-      Effect.catch(exportFailure),
-      Effect.flatMap(readRemoteSnapshot)
-    ),
+    ).pipe(Effect.catch(exportFailure), Effect.flatMap(readRemoteSnapshot)),
   });
 
 /**

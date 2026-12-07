@@ -1,9 +1,9 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import type { CustomerProfile } from "@deskohub/workspace-customer-api";
 import {
   type AccountDataExportSectionPath,
   accountDataExportDocumentKinds,
 } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
-import type { CustomerProfile } from "@deskohub/workspace-customer-api";
 import {
   CustomerAccountAccessError,
   type CustomerAccountId,
@@ -117,6 +117,12 @@ export type AccountDataExportLimits = {
   readonly passkeys: number;
   readonly connectedAssistants: number;
   readonly analyticsConsentDecisions: number;
+  /**
+   * The most bytes the sections' JSON and the PDF documents may hold
+   * together. It keeps an export inside one Workspace RPC frame (16 MiB) and
+   * the Customer API's one forwarded response.
+   */
+  readonly archiveBytes: number;
 };
 
 /** The production export policy; tests provide smaller limits. */
@@ -137,6 +143,7 @@ export const AccountDataExportLimits =
         passkeys: 500,
         connectedAssistants: 500,
         analyticsConsentDecisions: 2000,
+        archiveBytes: 14 * 1024 * 1024,
       }),
     }
   );
@@ -245,7 +252,7 @@ export interface IAccountDataExportSources {
    * cancelled one; a document that can't be rendered fails the read.
    */
   readonly invoiceDocuments: (
-    input: CustomerScope
+    input: CustomerScope & { readonly maxBytes: number }
   ) => Effect.Effect<readonly AccountExportDocument[], unknown>;
   readonly marketingConsent: (
     customerId: DotyposCustomerId
@@ -458,6 +465,7 @@ export class AccountDataExportRecords extends Context.Service<
           sources.invoiceDocuments({
             dotyposCustomerId,
             limit: limits.invoices,
+            maxBytes: limits.archiveBytes,
           })
         );
 
@@ -500,10 +508,15 @@ export class AccountDataExportRecords extends Context.Service<
           Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
         );
 
+        const documents = toArchiveDocuments(invoiceDocuments);
+        if (archiveByteLength(sections, documents) > limits.archiveBytes) {
+          return yield* failAccountDataExportLoad("archive", "over-limit");
+        }
+
         return {
           generatedAt,
           sections,
-          documents: toArchiveDocuments(invoiceDocuments),
+          documents,
         } satisfies AccountDataExportSnapshot;
       }).pipe(Effect.withSpan("AccountDataExportRecords.snapshot"));
 
@@ -511,6 +524,16 @@ export class AccountDataExportRecords extends Context.Service<
     })
   );
 }
+
+/** The bytes the export's sections and documents hold together. */
+const archiveByteLength = (
+  sections: AccountDataExportSectionJson,
+  documents: readonly AccountDataExportDocument[]
+) =>
+  documents.reduce(
+    (total, { content }) => total + content.byteLength,
+    Buffer.byteLength(JSON.stringify(sections), "utf8")
+  );
 
 /**
  * The PDF documents as archive entries, grouped by kind in the catalog's

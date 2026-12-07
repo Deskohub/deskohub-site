@@ -8,7 +8,10 @@ import {
   test,
 } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { accountDataExportSections } from "@/features/account/account-data-export-sections";
+import {
+  accountDataExportDocumentKinds,
+  accountDataExportSections,
+} from "@/features/account/account-data-export-sections";
 import {
   flushWorkspaceComponentWork,
   registerWorkspaceComponentTestEnv,
@@ -119,7 +122,7 @@ describe("AccountDataExport", () => {
     }
   );
 
-  test("lists one entry per catalog section plus the manifest", () => {
+  test("lists one entry per catalog section and document kind plus the manifest", () => {
     const { contents, toggle } = renderExport();
 
     fireEvent.click(toggle());
@@ -127,7 +130,11 @@ describe("AccountDataExport", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(contents().hidden).toBe(false);
     const items = Array.from(contents().querySelectorAll("li"));
-    expect(items).toHaveLength(accountDataExportSections.length + 1);
+    expect(items).toHaveLength(
+      accountDataExportSections.length +
+        accountDataExportDocumentKinds.length +
+        1
+    );
     for (const item of items) expect(item.textContent).not.toBe("");
     expect(new Set(items.map((item) => item.textContent)).size).toBe(
       items.length
