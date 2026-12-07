@@ -1,4 +1,8 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import {
+  type AccountDataExportSectionPath,
+  accountDataExportDocumentKinds,
+} from "@deskohub/workspace-domain/features/account/account-data-export-sections";
 import type { CustomerProfile } from "@deskohub/workspace-customer-api";
 import {
   CustomerAccountAccessError,
@@ -16,6 +20,7 @@ import type { CustomerDiscountApplicationRecord } from "../../checkout/backend/r
 import type { CustomerLatePaymentRecoveryRecord } from "../../checkout/backend/repositories/late-payment-recovery.repository";
 import type { CustomerLegalEvidenceEventRecord } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import type { CustomerPaymentAttemptRecord } from "../../checkout/backend/repositories/payment-attempt.repository";
+import type { StoredAnalyticsConsentDecision } from "../../legal/backend/analytics-consent-ledger";
 import type { CustomerMarketingConsent } from "../../legal/backend/marketing-consent-ledger";
 import type { CustomerBookedReservation } from "../../reservation/backend/customer-booked-reservations";
 import type { CustomerReservationRecord } from "../../reservation/backend/workspace-reservation.repository";
@@ -23,6 +28,11 @@ import type { ReservationAccessGrantStatus } from "../../reservation-access/back
 import type { AccountWithdrawalRecord } from "../../withdrawal/backend/account-withdrawal-records";
 import type { CustomerAccountSession } from "../auth/customer-account-session";
 import type { LinkedCustomerAccount } from "../customer-account";
+import type { AccountExportDocument } from "./account-export-invoice-documents";
+import type {
+  AccountExportConnectedAssistant,
+  AccountExportPasskey,
+} from "./auth/account-auth-export-records";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { requireAccountActivity } from "./customer-account-activity";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
@@ -52,6 +62,10 @@ export type AccountDataExportFailureCode =
   | "legal-evidence"
   | "access-grants"
   | "withdrawals"
+  | "passkeys"
+  | "connected-assistants"
+  | "analytics-consent"
+  | "invoice-documents"
   | "archive";
 
 /**
@@ -100,6 +114,9 @@ export type AccountDataExportLimits = {
   readonly legalEvidenceEvents: number;
   readonly accessGrants: number;
   readonly withdrawals: number;
+  readonly passkeys: number;
+  readonly connectedAssistants: number;
+  readonly analyticsConsentDecisions: number;
 };
 
 /** The production export policy; tests provide smaller limits. */
@@ -117,6 +134,9 @@ export const AccountDataExportLimits =
         legalEvidenceEvents: 2000,
         accessGrants: 500,
         withdrawals: 500,
+        passkeys: 500,
+        connectedAssistants: 500,
+        analyticsConsentDecisions: 2000,
       }),
     }
   );
@@ -185,6 +205,11 @@ type CustomerScope = {
   readonly limit: number;
 };
 
+type AccountScope = {
+  readonly accountId: CustomerAccountId;
+  readonly limit: number;
+};
+
 /**
  * Where each section is read from, owned by the module behind it. A read
  * that holds more rows than `limit` fails with `ReadLimitExceededError`;
@@ -215,6 +240,13 @@ export interface IAccountDataExportSources {
   readonly invoiceDeliveries: (
     input: CustomerScope
   ) => Effect.Effect<readonly CustomerInvoiceDelivery[], unknown>;
+  /**
+   * The PDF of every invoice in `invoices`, then of every credit note that
+   * cancelled one; a document that can't be rendered fails the read.
+   */
+  readonly invoiceDocuments: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly AccountExportDocument[], unknown>;
   readonly marketingConsent: (
     customerId: DotyposCustomerId
   ) => Effect.Effect<CustomerMarketingConsent | null, unknown>;
@@ -224,10 +256,18 @@ export interface IAccountDataExportSources {
   readonly accessGrants: (
     input: ReservationScope
   ) => Effect.Effect<readonly ReservationAccessGrantStatus[], unknown>;
-  readonly withdrawals: (input: {
-    readonly accountId: CustomerAccountId;
-    readonly limit: number;
-  }) => Effect.Effect<readonly AccountWithdrawalRecord[], unknown>;
+  readonly withdrawals: (
+    input: AccountScope
+  ) => Effect.Effect<readonly AccountWithdrawalRecord[], unknown>;
+  readonly passkeys: (
+    input: AccountScope
+  ) => Effect.Effect<readonly AccountExportPasskey[], unknown>;
+  readonly connectedAssistants: (
+    input: AccountScope
+  ) => Effect.Effect<readonly AccountExportConnectedAssistant[], unknown>;
+  readonly analyticsConsentDecisions: (
+    input: AccountScope
+  ) => Effect.Effect<readonly StoredAnalyticsConsentDecision[], unknown>;
 }
 
 /** The modules each export section is read from. */
@@ -236,14 +276,31 @@ export class AccountDataExportSources extends Context.Service<
   IAccountDataExportSources
 >()("@deskohub/workspace-backend/account/AccountDataExportSources") {}
 
-/** Each archive section's contents as the JSON its entry holds. */
-export type AccountDataExportSectionJson =
-  typeof AccountDataExportSectionContents.Type;
+/**
+ * Each archive section's contents as the JSON its entry holds. Every
+ * section is present: the wire contract leaves newer ones optional only so
+ * an older backend's answer still decodes, and the website refuses it.
+ */
+export type AccountDataExportSectionJson = Required<
+  typeof AccountDataExportSectionContents.Type
+> &
+  Record<AccountDataExportSectionPath, Schema.Json>;
+
+/**
+ * One PDF document entry of the archive: its archive path, under its kind's
+ * directory, and its bytes.
+ */
+export type AccountDataExportDocument = {
+  readonly path: string;
+  readonly content: Uint8Array;
+};
 
 /** The authorized export of one account, read during one request. */
 export type AccountDataExportSnapshot = {
   readonly generatedAt: Temporal.Instant;
   readonly sections: AccountDataExportSectionJson;
+  /** The invoice PDFs, then the credit note PDFs. */
+  readonly documents: readonly AccountDataExportDocument[];
 };
 
 interface IAccountDataExportRecords {
@@ -375,6 +432,34 @@ export class AccountDataExportRecords extends Context.Service<
             limit: limits.withdrawals,
           })
         );
+        const passkeys = yield* readSection(
+          "passkeys",
+          sources.passkeys({
+            accountId: session.accountId,
+            limit: limits.passkeys,
+          })
+        );
+        const connectedAssistants = yield* readSection(
+          "connected-assistants",
+          sources.connectedAssistants({
+            accountId: session.accountId,
+            limit: limits.connectedAssistants,
+          })
+        );
+        const analyticsConsentDecisions = yield* readSection(
+          "analytics-consent",
+          sources.analyticsConsentDecisions({
+            accountId: session.accountId,
+            limit: limits.analyticsConsentDecisions,
+          })
+        );
+        const invoiceDocuments = yield* readSection(
+          "invoice-documents",
+          sources.invoiceDocuments({
+            dotyposCustomerId,
+            limit: limits.invoices,
+          })
+        );
 
         const generatedAt = yield* currentInstant;
         const sections = yield* Effect.all({
@@ -383,10 +468,13 @@ export class AccountDataExportRecords extends Context.Service<
             email: session.email,
             emailVerified: true,
             displayName: session.displayName,
+            localePreference: session.localePreference ?? null,
             accountCreatedAt: session.accountCreatedAt,
             accountUpdatedAt: session.accountUpdatedAt,
             deletionRequested: session.deletionRequested,
           }),
+          "passkeys.json": toSectionJson(passkeys),
+          "connected-assistants.json": toSectionJson(connectedAssistants),
           "dotypos-profile.json": toSectionJson(profile),
           "reservation-history.json": toSectionJson(
             withProducts(booked, reservations)
@@ -403,6 +491,7 @@ export class AccountDataExportRecords extends Context.Service<
           }),
           "consents.json": toSectionJson({
             marketingConsent,
+            analyticsConsentDecisions,
             legalEvidenceEvents,
           }),
           "access-grants.json": toSectionJson({ accessGrants: grants }),
@@ -411,13 +500,33 @@ export class AccountDataExportRecords extends Context.Service<
           Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
         );
 
-        return { generatedAt, sections } satisfies AccountDataExportSnapshot;
+        return {
+          generatedAt,
+          sections,
+          documents: toArchiveDocuments(invoiceDocuments),
+        } satisfies AccountDataExportSnapshot;
       }).pipe(Effect.withSpan("AccountDataExportRecords.snapshot"));
 
       return { snapshot } satisfies IAccountDataExportRecords;
     })
   );
 }
+
+/**
+ * The PDF documents as archive entries, grouped by kind in the catalog's
+ * order, each under its kind's directory and named after its number.
+ */
+const toArchiveDocuments = (
+  documents: readonly AccountExportDocument[]
+): readonly AccountDataExportDocument[] =>
+  accountDataExportDocumentKinds.flatMap(({ kind, directory }) =>
+    documents
+      .filter((document) => document.kind === kind)
+      .map(({ fileName, bytes }) => ({
+        path: `${directory}${fileName}`,
+        content: bytes,
+      }))
+  );
 
 /**
  * Each Dotypos reservation with the product of the customer's Workspace

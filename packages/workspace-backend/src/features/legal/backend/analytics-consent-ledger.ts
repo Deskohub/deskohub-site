@@ -7,7 +7,7 @@ import type {
 } from "@deskohub/workspace-domain/features/legal/analytics-consent-decision";
 import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/document-version";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import {
   WorkspaceDatabase,
@@ -16,6 +16,11 @@ import {
 import { toStoredInstant } from "../../../db/instant";
 import { accountAnalyticsConsentDecisions as decisions } from "../../../db/schema";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
+import {
+  ReadLimitExceededError,
+  readLimitSentinel,
+  requireWithinReadLimit,
+} from "../../../shared/backend/read-limit";
 import { WorkspaceLocks } from "../../../db/workspace-locks";
 
 /** The analytics consent ledger could not be read or written. */
@@ -52,7 +57,7 @@ export type AnalyticsConsentMirrorRecord = AnalyticsConsentDecisionInput & {
 };
 
 /** A stored analytics consent decision. */
-type StoredAnalyticsConsentDecision = {
+export type StoredAnalyticsConsentDecision = {
   readonly decision: AnalyticsConsentDecision;
   /** The privacy notice version the decision was given under. */
   readonly documentHash: string;
@@ -90,6 +95,18 @@ export interface IAnalyticsConsentLedger {
   ) => Effect.Effect<
     Option.Option<StoredAnalyticsConsentDecision>,
     AnalyticsConsentUnavailable
+  >;
+  /**
+   * Every decision the account made, oldest decision first, ties in the
+   * order they were recorded. Fails with `ReadLimitExceededError`,
+   * returning no rows, when the account made more than `limit` decisions.
+   */
+  readonly listForAccount: (input: {
+    readonly accountId: CustomerAccountId;
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly StoredAnalyticsConsentDecision[],
+    AnalyticsConsentUnavailable | ReadLimitExceededError
   >;
 }
 
@@ -168,6 +185,31 @@ export class AnalyticsConsentLedger extends Context.Service<
           return Option.fromNullishOr(latest?.decidedAt);
         });
 
+        /** The account's decisions, oldest first, up to `limit` rows. */
+        const listDecisions = Effect.fn(
+          "AnalyticsConsentLedger.listDecisions"
+        )(
+          function* (accountId: CustomerAccountId, limit: number) {
+            return yield* db
+              .select({
+                decision: decisions.decision,
+                documentHash: decisions.documentHash,
+                locale: decisions.locale,
+                decidedAt: decisions.decidedAt,
+                source: decisions.source,
+              })
+              .from(decisions)
+              .where(eq(decisions.accountId, accountId))
+              .orderBy(
+                asc(decisions.decidedAt),
+                asc(decisions.createdAt),
+                asc(decisions.id)
+              )
+              .limit(readLimitSentinel(limit));
+          },
+          Effect.mapError(unavailable)
+        );
+
         return {
           record: Effect.fn("AnalyticsConsentLedger.record")(
             (input) =>
@@ -243,6 +285,12 @@ export class AnalyticsConsentLedger extends Context.Service<
               return Option.fromNullishOr(current);
             },
             Effect.mapError(unavailable)
+          ),
+          listForAccount: Effect.fn("AnalyticsConsentLedger.listForAccount")(
+            function* ({ accountId, limit }) {
+              const rows = yield* listDecisions(accountId, limit);
+              return yield* requireWithinReadLimit(rows, limit);
+            }
           ),
         } satisfies IAnalyticsConsentLedger;
       })

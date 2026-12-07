@@ -439,6 +439,45 @@ export const makeInvoiceReads = Effect.gen(function* () {
   );
 
   /**
+   * The customer's issued invoices, oldest issue first, and no other
+   * customer's. Fails with `ReadLimitExceededError` before decrypting any
+   * invoice when the customer has more than `limit`.
+   */
+  const listBoundedForCustomer = Effect.fn(
+    "InvoiceRepository.listBoundedForCustomer"
+  )(function* (input: {
+    readonly dotyposCustomerId: DotyposCustomerId;
+    readonly limit: number;
+  }) {
+    const rows = yield* db
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.dotyposCustomerId, input.dotyposCustomerId),
+          isVisibleToCustomer()
+        )
+      )
+      .orderBy(asc(invoices.issuedAt), asc(invoices.id))
+      .limit(readLimitSentinel(input.limit));
+    const bounded = yield* requireWithinReadLimit(rows, input.limit);
+    const loaded = yield* Effect.flatMap(
+      workspaceStatementConcurrency,
+      (concurrency) =>
+        Effect.all(
+          bounded.map(({ id }) =>
+            loadCustomerInvoice(
+              input.dotyposCustomerId,
+              invoiceIdSchema.make(id)
+            )
+          ),
+          { concurrency }
+        )
+    );
+    return loaded.filter((invoice) => invoice !== null);
+  });
+
+  /**
    * The customer's invoice metadata, oldest issue first. Selects no document
    * or key column, so nothing is decrypted.
    */
@@ -522,6 +561,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
     findLiveByReservationId,
     findManualIssuerProfileLinks,
     list,
+    listBoundedForCustomer,
     listForCustomer,
     listManualInvoiceProvenance,
     listMetadataForCustomer,

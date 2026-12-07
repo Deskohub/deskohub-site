@@ -1,4 +1,5 @@
 import { AccountDataExportService as Capability } from "@deskohub/workspace-backend/features/account/backend/account-data-export.service";
+import { AccountAuthExportRecords } from "@deskohub/workspace-backend/features/account/backend/auth/account-auth-export-records";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -8,6 +9,7 @@ import { DiscountApplicationRepository } from "@/features/checkout/backend/repos
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "@/features/checkout/backend/repositories/payment-attempt.repository";
+import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { CustomerBookedReservations } from "@/features/reservation/backend/customer-booked-reservations";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
@@ -55,6 +57,10 @@ export class AccountDataExportService extends Capability {
           Layer.provide(WorkspaceDatabase.Default)
         ),
         AccountingStorage.Live,
+        AnalyticsConsentLedger.Live,
+        AccountAuthExportRecords.Default.pipe(
+          Layer.provide(WorkspaceDatabase.Default)
+        ),
         InvoiceEmailDeliveryRepository.Live,
         MarketingConsentLedger.Live,
         ReservationAccessRepository.Live

@@ -30,6 +30,10 @@ export class AccountDataExportLoadFailed extends Schema.TaggedError<AccountDataE
       "legal-evidence",
       "access-grants",
       "withdrawals",
+      "passkeys",
+      "connected-assistants",
+      "analytics-consent",
+      "invoice-documents",
       "archive",
     ]),
     kind: Schema.Literals(["unreadable", "over-limit"]),
@@ -39,9 +43,14 @@ export class AccountDataExportLoadFailed extends Schema.TaggedError<AccountDataE
 /**
  * Each archive section's owner projection as JSON, keyed by its archive
  * entry name. Instants are ISO strings and amounts exact minor-unit money.
+ * Sections added after the first contract are optional on the wire only, so
+ * a website and backend of different releases still decode each other; the
+ * website refuses an export missing any of them.
  */
 export const AccountDataExportSectionContents = Schema.Struct({
   "identity.json": Schema.Json,
+  "passkeys.json": Schema.optionalKey(Schema.Json),
+  "connected-assistants.json": Schema.optionalKey(Schema.Json),
   "dotypos-profile.json": Schema.Json,
   "reservation-history.json": Schema.Json,
   "workspace-reservations.json": Schema.Json,
@@ -53,11 +62,22 @@ export const AccountDataExportSectionContents = Schema.Struct({
   "withdrawals.json": Schema.Json,
 });
 
-/** The authorized export: when it was read and every section's contents. */
+/** One PDF document entry of the archive: its archive path and bytes. */
+export const AccountDataExportDocument = Schema.Struct({
+  path: Schema.String,
+  content: Schema.Uint8Array,
+});
+
+/**
+ * The authorized export: when it was read, every section's contents, and
+ * its PDF documents. `documents` is optional on the wire only, like the
+ * newer sections.
+ */
 export const AccountDataExportSnapshot = Schema.Struct({
   /** An ISO instant. */
   generatedAt: Schema.String,
   sections: AccountDataExportSectionContents,
+  documents: Schema.optionalKey(Schema.Array(AccountDataExportDocument)),
 });
 
 /**
