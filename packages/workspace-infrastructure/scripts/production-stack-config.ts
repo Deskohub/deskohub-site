@@ -115,6 +115,20 @@ export const optionalSecrets = [
     versionVariable: "GCP_PRODUCTION_POSTHOG_API_KEY_VERSION",
     consumers: backendWorkloads,
   },
+  {
+    environmentVariable: "MOBILE_UPDATES_SIGNING_PRIVATE_KEY",
+    secretId: "workspace-mobile-updates-signing-private-key",
+    versionVariable:
+      "GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION",
+    // Only the API serves the mobile update RPCs.
+    consumers: ["api"],
+  },
+  {
+    environmentVariable: "MOBILE_UPDATES_PUBLISH_TOKEN",
+    secretId: "workspace-mobile-updates-publish-token",
+    versionVariable: "GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION",
+    consumers: ["api"],
+  },
 ] as const;
 
 type OptionalSecret = (typeof optionalSecrets)[number]["environmentVariable"];
