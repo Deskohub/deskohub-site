@@ -242,6 +242,8 @@ export const BackendPlainEnvironment = Schema.Struct({
   IGLOOHOME_CLIENT_ID: Schema.optionalKey(plainValue),
   NEXI_API_ORIGIN: Schema.optionalKey(httpsOrigin),
   NEXI_CHECKOUT_CURRENCY_OVERRIDE: Schema.optionalKey(Schema.Literal("EUR")),
+  // The Workspace media account the gallery and campaign images read.
+  NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: Schema.optionalKey(plainValue),
   POSTHOG_API_HOST: Schema.optionalKey(httpsOrigin),
   POSTHOG_PROJECT_ID: Schema.optionalKey(positiveInteger),
   // Production never runs mock or fallback payments.
