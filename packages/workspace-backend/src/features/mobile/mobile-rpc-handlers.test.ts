@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { layerCallerContextClient } from "@deskohub/workspace-rpc";
 import { MobileRpcs } from "@deskohub/workspace-rpc/mobile";
+import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
 import { ConfigProvider, Effect, Layer, Logger, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
-import { mobileRpcHandlersOver } from "./mobile-rpc-handlers";
+import { MobileRpcHandlersOver } from "./mobile-rpc-handlers";
 import { MobileUpdatePublications } from "./mobile-update-publications.service";
 
 const makeClient = () => RpcTest.makeClient(MobileRpcs, { flatten: true });
@@ -15,18 +16,31 @@ const call = async <A, E>(
   use: (client: MobileClient) => Effect.Effect<A, E>
 ) => {
   const errors: unknown[] = [];
+  const handlers = MobileRpcHandlersOver.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        // No publication exists yet, as on a fresh deployment.
+        Layer.mock(MobileUpdatePublications)({
+          latest: () => Effect.succeedNone,
+        }),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
+        Logger.layer([
+          Logger.make((options) => {
+            if (options.logLevel === "Error") {
+              errors.push(censorLoggerOptions(options).message);
+            }
+          }),
+        ])
+      )
+    )
+  );
   const result = await Effect.runPromise(
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(use(client))),
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
-          // No publication exists yet, as on a fresh deployment.
-          mobileRpcHandlersOver(
-            Layer.mock(MobileUpdatePublications)({
-              latest: () => Effect.succeedNone,
-            })
-          ),
+          handlers,
           CallerContextLive,
           layerCallerContextClient({
             correlationId: crypto.randomUUID(),
@@ -35,17 +49,6 @@ const call = async <A, E>(
             userAgent: Option.none(),
           })
         )
-      ),
-      Effect.provideService(
-        ConfigProvider.ConfigProvider,
-        ConfigProvider.fromEnv({ env })
-      ),
-      Effect.provide(
-        Logger.layer([
-          Logger.make(({ logLevel, message }) => {
-            if (logLevel === "Error") errors.push(message);
-          }),
-        ])
       )
     )
   );
