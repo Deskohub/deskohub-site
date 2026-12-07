@@ -14,6 +14,7 @@ import {
   CampaignDeliveryIncomplete,
   type DeliveredAttempt,
   type PersistedBatch,
+  type PersonalizedBatchRequest,
 } from "../../backend/campaign-batch-delivery.service";
 import { CampaignEmailConfig } from "../../backend/campaign-email.config";
 import {
@@ -96,7 +97,10 @@ export const makePassHolderGuard = Effect.gen(function* () {
   /**
    * The request of a persisted batch of the send: with the profiles it was
    * persisted from on the first request, or re-read for a replay. A send
-   * whose version froze an Email Library email delivers its rendering.
+   * whose version froze an Email Library email delivers its rendering; one
+   * whose email issues each recipient a discount code (`personalized`)
+   * replays the values saved for the recipient and passes the offer's
+   * admission as well as the guard.
    */
   const request =
     (input: {
@@ -106,13 +110,15 @@ export const makePassHolderGuard = Effect.gen(function* () {
     (
       send: DeliveredAttempt,
       batch: PersistedBatch,
-      frozenEmailVersionId: EmailVersionId | null
+      frozenEmailVersionId: EmailVersionId | null,
+      personalized: PersonalizedBatchRequest | undefined
     ) =>
       batches.request(
         BatchRequest.Guarded({
           batch,
           claim: input.claim,
           failureCodeOnStalePayload: passHolderGuardRecipientChangedCode,
+          ...(personalized && { personalized }),
           prepare: Effect.gen(function* () {
             const [id, ...others] = batch.dotyposCustomerIds;
             if (id === undefined || others.length > 0) return Option.none();
@@ -121,7 +127,7 @@ export const makePassHolderGuard = Effect.gen(function* () {
               onNone: () => profilesFor(batch),
             });
             const delivered =
-              frozenEmailVersionId === null
+              frozenEmailVersionId === null || personalized
                 ? send
                 : {
                     ...send,

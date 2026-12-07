@@ -6,6 +6,7 @@ import {
   DotyposCloudIdSchema,
   type DotyposCustomer,
   type DotyposCustomerId,
+  DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
@@ -21,9 +22,25 @@ import {
   AdministrationVoucherUpdateInput,
 } from "@deskohub/workspace-admin-api";
 import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
-import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
+import { emailCampaignAutomations } from "@/db/schema";
+import {
+  type StoredDiscountId,
+  storedDiscountIdSchema,
+} from "@/features/discounts/persistence-contracts";
 import type { WorkspaceProductTarget } from "@/features/discounts/product-target";
+import { seedAutomationRun } from "@/features/email-campaigns/automation/backend/automation-steps.test-utils";
+import {
+  deleteAutomatedCampaigns,
+  discountEmailDocumentFixture,
+  seedAutomatedCampaign,
+  seedAutomation,
+  seedAutomationVersion,
+  seedCampaignDiscount,
+  seedPublishedEmail,
+} from "@/features/email-campaigns/backend/email-campaigns.test-utils";
+import type { CampaignId } from "@/features/email-campaigns/campaign-identifiers";
 import {
   CalendarResourceConfig,
   salesCalendarIdSchema,
@@ -62,8 +79,15 @@ describe.skipIf(!testDatabase)(
     if (!testDatabase) return;
     const labels: string[] = [];
     const codes: string[] = [];
+    const campaignIds: CampaignId[] = [];
+    const automationDiscountIds: StoredDiscountId[] = [];
 
     afterAll(async () => {
+      await deleteAutomatedCampaigns(testDatabase.db, campaignIds);
+      await testDatabase.pool.query(
+        "delete from discounts where id = any($1)",
+        [automationDiscountIds]
+      );
       const discountIds =
         "select id from discounts where labels->>'en-US' = any($1)";
       await testDatabase.pool.query(
@@ -257,11 +281,148 @@ describe.skipIf(!testDatabase)(
         _tag: "Failure",
         failure: {
           _tag: "DiscountAdminConflictError",
-          message:
-            "This discount is still referenced by a discount code and cannot be deleted.",
+          reason: "discount-referenced",
         },
       });
       expect(await countDiscounts(label)).toBe(1);
+    });
+
+    /**
+     * A discount whose code an automated campaign's frozen email issues
+     * (unless `referenced` is false), its automation in `state` and its
+     * version with an optional run in `run` status.
+     */
+    const seedAutomationEmailDiscount = async (input: {
+      readonly state: "draft" | "active" | "paused" | "archived";
+      readonly run?: "active" | "ended";
+      readonly referenced?: boolean;
+    }) => {
+      const { db } = testDatabase;
+      const at = Temporal.Instant.from("2026-12-01T09:00:00Z");
+      const discountId = await seedCampaignDiscount(db);
+      automationDiscountIds.push(discountId);
+      const fixture = discountEmailDocumentFixture(discountId);
+      const email = await seedPublishedEmail(db, {
+        document:
+          input.referenced === false
+            ? {
+                ...fixture,
+                translations: {
+                  "cs-CZ": {
+                    subject: [{ _tag: "Text", text: "Synthetic offer" }],
+                    preheader: [],
+                    texts: { body: [{ _tag: "Text", text: "No code" }] },
+                  },
+                },
+              }
+            : fixture,
+      });
+      const campaignId = await seedAutomatedCampaign(db, {
+        purpose: "marketing",
+        status: input.state,
+        emailId: email.emailId,
+      });
+      campaignIds.push(campaignId);
+      if (input.state === "draft") {
+        await Effect.runPromise(
+          db.insert(emailCampaignAutomations).values({
+            campaignId,
+            flow: { trigger: { _tag: "reservation-booked" }, steps: [] },
+          })
+        );
+        return discountId;
+      }
+      const versionId = await seedAutomationVersion(db, {
+        campaignId,
+        purpose: "marketing",
+        emailId: email.emailId,
+        frozenEmailVersionId: email.versionId,
+      });
+      await seedAutomation(db, {
+        campaignId,
+        activeVersionId: versionId,
+        acceptingSince: input.state === "active" ? at : null,
+        pausedAt: input.state === "paused" ? at : null,
+      });
+      if (input.state === "archived") {
+        await Effect.runPromise(
+          db
+            .update(emailCampaignAutomations)
+            .set({ archivedAt: at })
+            .where(eq(emailCampaignAutomations.campaignId, campaignId))
+        );
+      }
+      if (input.run) {
+        const runId = await seedAutomationRun(db, {
+          campaignId,
+          versionId,
+          customerId: DotyposCustomerIdSchema.make(
+            `synthetic-${crypto.randomUUID()}`
+          ),
+          stepId: "send",
+          phase: "ready",
+          stepEnteredAt: at,
+          dueAt: at,
+        });
+        if (input.run === "ended") {
+          await testDatabase.pool.query(
+            "update email_campaign_automation_runs set status = 'ended', phase = null, due_at = null, outcome = 'sent', ended_at = now() where id = $1",
+            [runId]
+          );
+        }
+      }
+      return discountId;
+    };
+
+    const countDiscountsById = async (id: StoredDiscountId) =>
+      (
+        await testDatabase.pool.query("select 1 from discounts where id = $1", [
+          id,
+        ])
+      ).rowCount;
+
+    test.each([
+      ["an active automation", { state: "active" }],
+      ["a paused automation", { state: "paused" }],
+      [
+        "an archived automation's open run",
+        { state: "archived", run: "active" },
+      ],
+    ] as const)(
+      "rejects deleting a discount the email of %s issues",
+      async (_, automation) => {
+        const id = await seedAutomationEmailDiscount(automation);
+
+        expect(
+          await run((administration) => administration.deleteDiscount({ id }))
+        ).toMatchObject({
+          _tag: "Failure",
+          failure: {
+            _tag: "DiscountAdminConflictError",
+            reason: "discount-referenced-by-automation",
+          },
+        });
+        expect(await countDiscountsById(id)).toBe(1);
+      }
+    );
+
+    test.each([
+      [
+        "an archived automation with only ended runs",
+        { state: "archived", run: "ended" },
+      ],
+      ["a draft automation", { state: "draft" }],
+      [
+        "an active automation's email that never shows the value",
+        { state: "active", referenced: false },
+      ],
+    ] as const)("deletes a discount only %s links", async (_, automation) => {
+      const id = await seedAutomationEmailDiscount(automation);
+
+      expect(
+        await run((administration) => administration.deleteDiscount({ id }))
+      ).toMatchObject({ _tag: "Success" });
+      expect(await countDiscountsById(id)).toBe(0);
     });
 
     test("stores, keeps, replaces, and clears a code's service dates", async () => {

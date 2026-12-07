@@ -21,6 +21,8 @@ const failureCopy = {
   "voucher-final-audience-customer": m.discountsErrorVoucherFinalCustomer,
   "promotion-code-taken": m.discountsErrorPromotionCodeTaken,
   "discount-referenced": m.discountsErrorDiscountReferenced,
+  "discount-referenced-by-automation":
+    m.discountsErrorDiscountReferencedByAutomation,
   "discount-code-claimed": m.discountsErrorCodeClaimed,
   "voucher-claimed": m.discountsErrorVoucherClaimed,
   "voucher-credit-below-usage": m.discountsErrorVoucherCreditBelowUsage,

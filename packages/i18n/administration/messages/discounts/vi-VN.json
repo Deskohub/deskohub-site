@@ -247,6 +247,7 @@
   "discountsErrorVoucherFinalCustomer": "Nếu gỡ khách hàng cuối cùng, voucher sẽ không còn giới hạn. Vui lòng dùng “Bỏ giới hạn” thay thế.",
   "discountsErrorPromotionCodeTaken": "Đã tồn tại mã khuyến mãi với giá trị này.",
   "discountsErrorDiscountReferenced": "Mức giảm giá này vẫn đang được một mã giảm giá tham chiếu nên không thể xóa.",
+  "discountsErrorDiscountReferencedByAutomation": "Một chiến dịch tự động đang hoạt động hoặc tạm dừng, hoặc vẫn đang hoàn tất các lượt chạy, gửi email cấp mã từ mức giảm giá này. Hãy lưu trữ chiến dịch hoặc kích hoạt một phiên bản có email không dùng mức giảm giá này, rồi đợi các lượt chạy kết thúc trước khi xóa mức giảm giá.",
   "discountsErrorCodeClaimed": "Mã giảm giá này đã được áp dụng nên không thể xóa.",
   "discountsErrorVoucherClaimed": "Voucher này đã được áp dụng nên không thể xóa.",
   "discountsErrorVoucherCreditBelowUsage": "Tín dụng voucher không thể thấp hơn giá trị đang giữ và đã áp dụng.",

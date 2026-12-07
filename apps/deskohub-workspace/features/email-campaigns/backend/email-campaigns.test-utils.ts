@@ -21,6 +21,8 @@ import {
 } from "@/db/database.service";
 import type { RootDatabaseClient } from "@/db/database-client";
 import {
+  discountProductTargets,
+  discounts,
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationRuns,
   emailCampaignAutomationScheduleFires,
@@ -34,6 +36,7 @@ import {
   emails,
   emailVersions,
 } from "@/db/schema";
+import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import type { Locale } from "@/features/i18n";
 import type { AudienceFilter } from "../audience-filter";
 import type { AutomationVersionId } from "../automation/automation-identifiers";
@@ -360,6 +363,48 @@ export const seedPublishedEmail = async (
   assert(version, "Expected an inserted email version");
   return { emailId: email.id, versionId: version.id };
 };
+
+/** Inserts a synthetic cowork discount that Email Library values can issue codes from. */
+export const seedCampaignDiscount = async (db: WorkspaceDatabaseClient) => {
+  const discountId = storedDiscountIdSchema.make(crypto.randomUUID());
+  await Effect.runPromise(
+    db.insert(discounts).values({
+      id: discountId,
+      labels: { "cs-CZ": "Návratová sleva", "en-US": "Return offer" },
+      percentageBasisPoints: 3000,
+    })
+  );
+  await Effect.runPromise(
+    db
+      .insert(discountProductTargets)
+      .values({ discountId, productTarget: { kind: "cowork" } })
+  );
+  return discountId;
+};
+
+/** A marketing Email Library document whose `offer` value issues a code from `discountId`. */
+export const discountEmailDocumentFixture = (
+  discountId: string
+): typeof EmailDocument.Encoded => ({
+  purpose: "marketing",
+  templateKey: "workspace",
+  values: [
+    { name: "offer", source: { kind: "discount", discountId, validDays: 30 } },
+  ],
+  structure: [{ _tag: "Paragraph", id: "body", textKey: "body" }],
+  translations: {
+    "cs-CZ": {
+      subject: [{ _tag: "Text", text: "Synthetic offer" }],
+      preheader: [],
+      texts: {
+        body: [
+          { _tag: "Text", text: "Code " },
+          { _tag: "Value", name: "offer", field: ["code"] },
+        ],
+      },
+    },
+  },
+});
 
 /**
  * Inserts an automated campaign in `status` (Active by default) whose own

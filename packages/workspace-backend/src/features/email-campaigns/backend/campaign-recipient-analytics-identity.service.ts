@@ -4,7 +4,10 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
 import { and, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "../../../db/database.service";
+import {
+  WorkspaceDatabase,
+  workspaceStatementConcurrency,
+} from "../../../db/database.service";
 import { customerAccounts } from "../../../db/schema/customer-accounts";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
 import {
@@ -103,11 +106,13 @@ export class CampaignRecipientAnalyticsIdentity extends Context.Service<
         if (customerIds.length === 0) return noIdentities();
 
         const accounts = yield* linkedAccounts(customerIds);
+        // Inside a transaction its statements run one at a time.
+        const statements = yield* workspaceStatementConcurrency;
         const consented = yield* Effect.filter(
           accounts,
           ({ accountId }) => allows(accountId),
           {
-            concurrency: consentReadConcurrency,
+            concurrency: statements === 1 ? 1 : consentReadConcurrency,
           }
         );
         return new Map(

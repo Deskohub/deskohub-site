@@ -221,6 +221,7 @@
   "emailAutomationRunsSkipAlreadySentOnce": "zákazníkovi už byl odeslán",
   "emailAutomationRunsFailureDeliveryRefused": "doručení odmítnuto",
   "emailAutomationRunsFailureEvaluationUnavailable": "vyhodnocení nedostupné",
+  "emailAutomationRunsFailureDiscountUnavailable": "sleva nedostupná",
   "emailAutomationRunsStatusWaitingUntil": "Čeká do {date}",
   "emailAutomationRunsStatusInProgress": "Probíhá",
   "emailAutomationRunsStatusSending": "Odesílá se",

@@ -32,6 +32,7 @@ import {
   EmailDraft,
   EmailValueDefinition,
 } from "./emails";
+import type { AdministrationStoredDiscountId } from "./workspace-admin-api";
 
 type DraftComponent = NonNullable<EmailDraft["structure"]>[number];
 type DraftTranslation = NonNullable<EmailDraft["translations"]>[string];
@@ -283,16 +284,23 @@ export const emailDocumentRequiredTriggers = (
 ): readonly EmailTriggerEvent[] =>
   documentEmailTriggerEvents(document, referencedEmailValueNames(document));
 
-/** Whether the document's referenced values issue recipient discount codes. */
-export const emailDocumentUsesDiscounts = (
+/** The stored discounts the document's referenced values issue codes from. */
+export const emailDocumentDiscountIds = (
   document: EmailDocument
-): boolean => {
+): ReadonlySet<AdministrationStoredDiscountId> => {
   const referenced = referencedEmailValueNames(document);
-  return document.values.some(
-    (definition) =>
-      referenced.has(definition.name) && definition.source.kind === "discount"
+  return new Set(
+    document.values.flatMap(({ name, source }) =>
+      referenced.has(name) && source.kind === "discount"
+        ? [source.discountId]
+        : []
+    )
   );
 };
+
+/** Whether the document's referenced values issue recipient discount codes. */
+export const emailDocumentUsesDiscounts = (document: EmailDocument): boolean =>
+  emailDocumentDiscountIds(document).size > 0;
 
 // Like publication, settings of another component or source kind are dropped.
 const decodeDefinition = Schema.decodeUnknownOption(EmailValueDefinition);

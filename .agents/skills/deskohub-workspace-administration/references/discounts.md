@@ -15,6 +15,7 @@ The [discount specification](../../../../apps/deskohub-workspace/docs/discount-c
 - `insertDiscountCode` doesn't take service dates, so the administration service writes them onto the new code in the same transaction.
 - An empty audience is unrestricted, so removing the last customer broadens access and needs explicit confirmation.
 - Deleting a code or voucher must fail when immutable claims reference it. Prefer disabling.
+- Deleting a discount fails with `discount-referenced` while a discount code references it (foreign key), and with `discount-referenced-by-automation` while an automation issues codes from it: the frozen email of the live version of an active or paused automated campaign, or of any version with unended runs (`automationEmailsUseDiscount`). `deleteDiscount` locks the discount `FOR UPDATE` before that non-locking check; activation locks the linked email's discounts `FOR SHARE` in id order (`lockLinkedEmailDiscounts`), so one of them waits for the other.
 - Calendar sales: validate the discount definition before associating it with a sale. Load `deskohub-workspace-domain` for Calendar sale semantics.
 
 ## Cowork tier targets

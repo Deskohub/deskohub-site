@@ -35674,7 +35674,8 @@
                     "type": "string",
                     "enum": [
                       "delivery-refused",
-                      "evaluation-unavailable"
+                      "evaluation-unavailable",
+                      "discount-unavailable"
                     ]
                   }
                 },

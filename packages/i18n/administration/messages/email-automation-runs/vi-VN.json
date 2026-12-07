@@ -199,6 +199,7 @@
   "emailAutomationRunsSkipAlreadySentOnce": "đã gửi cho khách hàng này",
   "emailAutomationRunsFailureDeliveryRefused": "bị từ chối gửi",
   "emailAutomationRunsFailureEvaluationUnavailable": "không thể đánh giá",
+  "emailAutomationRunsFailureDiscountUnavailable": "giảm giá không khả dụng",
   "emailAutomationRunsStatusWaitingUntil": "Đang chờ đến {date}",
   "emailAutomationRunsStatusInProgress": "Đang diễn ra",
   "emailAutomationRunsStatusSending": "Đang gửi",

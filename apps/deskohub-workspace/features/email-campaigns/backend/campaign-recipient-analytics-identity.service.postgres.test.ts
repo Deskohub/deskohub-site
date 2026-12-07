@@ -6,7 +6,9 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
+import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import {
   analyticsConsentLedgerOf,
   type TestAnalyticsConsent,
@@ -122,6 +124,34 @@ describe.skipIf(!testDatabase)(
       expect(String(identities.get(granted))).toBe(
         `workspace-account:${grantedAccount}`
       );
+    });
+
+    test("reads each linked account's consent one statement at a time inside a transaction", async () => {
+      const customers = [
+        "in-transaction-a",
+        "in-transaction-b",
+        "in-transaction-c",
+      ].map(customerId);
+      for (const customer of customers) await linkAccount(customer);
+
+      const identities = await Effect.runPromise(
+        Effect.gen(function* () {
+          const { transaction } = yield* WorkspaceDatabase;
+          const identity = yield* CampaignRecipientAnalyticsIdentity;
+          return yield* transaction(identity.forRecipients(customers));
+        }).pipe(
+          Effect.provide(
+            Layer.provideMerge(
+              CampaignRecipientAnalyticsIdentity.Default.pipe(
+                Layer.provide(AnalyticsConsentLedger.Default)
+              ),
+              testDatabase.layer
+            )
+          )
+        )
+      );
+
+      expect(identities).toEqual(new Map());
     });
   }
 );

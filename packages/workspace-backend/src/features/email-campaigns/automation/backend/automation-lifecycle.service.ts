@@ -90,6 +90,7 @@ import {
   hashCampaignEmailVersion,
 } from "../../body/campaign-content-hash";
 import type { AutomationDraftHash } from "../automation-draft-hash";
+import { lockLinkedEmailDiscounts } from "./automation-email-discounts";
 import { lockAutomationForLifecycle } from "./automation-lifecycle-lock";
 import { closePreview } from "./automation-previews";
 import { AutomationRunTransitions } from "./automation-run-transitions";
@@ -608,6 +609,7 @@ const validateActivation = (input: {
           publication.document,
           input.publishable.flow.trigger
         );
+        yield* lockLinkedEmailDiscounts(publication.document);
       })
     ),
     Effect.flatMap(() =>

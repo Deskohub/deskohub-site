@@ -939,6 +939,40 @@ describe("dhw automations lifecycle and runs", () => {
     expect(rows[1]!.split("\t").at(-1)).not.toContain("missing-email");
   });
 
+  test("runs names each failed run's reason, and prints an unknown reason as its code", async () => {
+    const failed = (customerId: string, outcomeReason: string) =>
+      Schema.decodeUnknownSync(AutomationRunSummary)({
+        ...run,
+        timeline: undefined,
+        runId: `run-${customerId}`,
+        customerId,
+        customerProfileStatus: "not-found",
+        outcome: "failed",
+        outcomeReason,
+      });
+    const fake = makeAutomationLayer({
+      listAutomationRuns: () =>
+        Effect.succeed({
+          runs: [
+            failed("customer-1", "discount-unavailable"),
+            failed("customer-2", "reason-from-a-newer-server"),
+          ],
+          nextCursor: null,
+        }),
+    });
+
+    await runSuccess(["automations", "runs", campaignId], fake.layer);
+
+    const progress = fake.output
+      .join("\n")
+      .split("\n")
+      .slice(1)
+      .map((row) => row.split("\t").at(-1));
+    expect(progress[0]).toStartWith("failed (");
+    expect(progress[0]).not.toContain("discount-unavailable");
+    expect(progress[1]).toBe("failed (reason-from-a-newer-server)");
+  });
+
   test("stats prints the skipped runs by each reason that has any", async () => {
     const requested: unknown[] = [];
     const fake = makeAutomationLayer({
@@ -1039,6 +1073,36 @@ describe("dhw automations lifecycle and runs", () => {
     expect(fake.output.join("\n")).toContain(
       `1\t${timestamp}\tskipped\tsend\t{"reason":"no-consent"}`
     );
+  });
+  test("run names a failed entry's reason instead of its JSON detail", async () => {
+    const fake = makeAutomationLayer({
+      getAutomationRun: () =>
+        Effect.succeed(
+          Schema.decodeUnknownSync(AutomationRunDetail)({
+            ...run,
+            outcome: "failed",
+            outcomeReason: "discount-unavailable",
+            timeline: [
+              {
+                sequence: 0,
+                stepId: "send",
+                at: timestamp,
+                kind: "failed",
+                detail: { reason: "discount-unavailable" },
+              },
+            ],
+          })
+        ),
+    });
+
+    await runSuccess(["automations", "run", "run-1"], fake.layer);
+
+    const entry = fake.output
+      .join("\n")
+      .split("\n")
+      .find((line) => line.startsWith(`0\t${timestamp}\tfailed\t`));
+    expect(entry).toBeDefined();
+    expect(entry).not.toContain("discount-unavailable");
   });
 });
 
