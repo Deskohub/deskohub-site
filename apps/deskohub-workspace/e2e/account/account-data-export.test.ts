@@ -194,7 +194,7 @@ const documentProblemCases = (): [string, AccountDataExportDelivery][] => {
     throw new Error("missing synthetic documents");
   const misplaced = { ...invoice, path: "receipts/E2E-2026-0001.pdf" };
   const notPdfName = { ...invoice, path: "invoices/E2E-2026-0001.html" };
-  const emptyName = { ...invoice, path: "invoices/.pdf" };
+  const emptyNames = ["invoices/.pdf", "invoices/E2E/.pdf", "invoices//.pdf"];
   return [
     [
       "a PDF entry the manifest does not list",
@@ -212,10 +212,10 @@ const documentProblemCases = (): [string, AccountDataExportDelivery][] => {
       "a document without a .pdf name",
       downloaded(entriesWithDocuments([notPdfName])),
     ],
-    [
-      "a document with an empty file name",
-      downloaded(entriesWithDocuments([emptyName])),
-    ],
+    ...emptyNames.map((path): [string, AccountDataExportDelivery] => [
+      `a document with an empty file name (${path})`,
+      downloaded(entriesWithDocuments([{ ...invoice, path }])),
+    ]),
     [
       "a document whose bytes are not a PDF",
       downloaded({
@@ -244,6 +244,24 @@ const documentProblemCases = (): [string, AccountDataExportDelivery][] => {
 describe("findAccountDataExportDeliveryProblem", () => {
   test("accepts the contract without documents", () => {
     expect(findAccountDataExportDeliveryProblem(delivered())).toBeNull();
+  });
+
+  test("accepts a document named after a number that contains a slash", () => {
+    expect(
+      findAccountDataExportDeliveryProblem(
+        downloaded(
+          entriesWithDocuments([listedDocument(invoiceKind, "2026/0001.pdf")])
+        )
+      )
+    ).toBeNull();
+  });
+
+  test("reports an old manifest's schema version before its missing documents", () => {
+    expect(
+      findAccountDataExportDeliveryProblem(
+        downloaded(completeEntries({ schemaVersion: 4 }))
+      )
+    ).toBe("the export manifest does not carry the current schema version");
   });
 
   test("accepts the contract with several documents of every kind", () => {
@@ -337,19 +355,27 @@ describe("findAccountDataExportDeliveryProblem", () => {
     );
   });
 
-  test("only counts problem documents, never naming one", () => {
-    const secretName = listedDocument(invoiceKind, "synthetic-secret-name.pdf");
+  test("only counts problem documents, never naming or quoting one", () => {
+    const secret = "synthetic-secret";
+    const listed = listedDocument(invoiceKind, `${secret}-name.pdf`);
+    const described = { ...listed, description: `${secret} description` };
+    const misplaced = { ...listed, path: `receipts/${secret}-name.pdf` };
+    const misnamed = { ...listed, path: `invoices/${secret}-name.txt` };
     for (const delivery of [
-      downloaded(completeEntries(manifestOf([secretName]))),
-      downloaded(completeEntries(manifestOf(), [secretName])),
+      downloaded(completeEntries(manifestOf([listed]))),
+      downloaded(completeEntries(manifestOf(), [listed])),
       downloaded({
-        ...entriesWithDocuments([secretName]),
-        [secretName.path]: "<html>",
+        ...entriesWithDocuments([listed]),
+        [listed.path]: "<html>",
       }),
+      downloaded(completeEntries(manifestOf([listed, listed]), [listed])),
+      downloaded(entriesWithDocuments([misplaced])),
+      downloaded(entriesWithDocuments([misnamed])),
+      downloaded(entriesWithDocuments([described])),
     ]) {
       const problem = findAccountDataExportDeliveryProblem(delivery);
       expect(problem).toBeString();
-      expect(problem).not.toContain("synthetic-secret-name");
+      expect(problem).not.toContain(secret);
     }
   });
 

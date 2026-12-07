@@ -165,10 +165,13 @@ const documentKindOf = (path: string) =>
     path.startsWith(directory)
   );
 
-/** A `<directory><name>.pdf` path with a non-empty name. */
-const hasPdfFileName = (path: string, directory: string): boolean =>
-  path.endsWith(pdfExtension) &&
-  path.length > directory.length + pdfExtension.length;
+/** A path whose last segment is `<name>.pdf` with a non-empty name. */
+const hasPdfFileName = (path: string): boolean => {
+  const fileName = path.slice(path.lastIndexOf("/") + 1);
+  return (
+    fileName.endsWith(pdfExtension) && fileName.length > pdfExtension.length
+  );
+};
 
 /**
  * Why the manifest's document list and the archive's document entries
@@ -190,10 +193,7 @@ const findDocumentProblem = (
   ).length;
   if (outsideDirectories > 0)
     return `the export manifest lists ${outsideDirectories} documents outside the document directories`;
-  const misnamed = paths.filter((path) => {
-    const kind = documentKindOf(path);
-    return kind !== undefined && !hasPdfFileName(path, kind.directory);
-  }).length;
+  const misnamed = paths.filter((path) => !hasPdfFileName(path)).length;
   if (misnamed > 0)
     return `the export manifest lists ${misnamed} documents without a PDF file name`;
   const misdescribed = documents.filter(
