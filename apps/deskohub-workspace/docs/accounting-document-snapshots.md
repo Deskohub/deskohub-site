@@ -37,6 +37,10 @@ An issued invoice is never changed or deleted. Cancelling it issues a corrective
 - Operators may hide a cancelled invoice from the administration list. Only cancelled invoices can be hidden. A hidden invoice remains retained and is reachable through the administration API; hiding changes nothing for the customer.
 - Refunds are unaffected: a cancelled paid reservation still needs its refund, as before.
 
+## Pass purchases
+
+Each payment attempt of a pass purchase receives the same protected source snapshot. The purchase follows the reservation rules for purpose and billing: a business purchase always gets an invoice, and a personal purchase gets one when the buyer asks for it. The invoice bills the pass, uses the next number in the same invoice sequence, and is issued from the snapshot after payment is confirmed. Withdrawing from a pass or an operator cancelling it does not by itself cancel its invoice. [Cowork passes](passes.md)
+
 ## Reservation purpose and invoice request
 
 Every new reservation is explicitly made for either personal or business use. This purpose belongs to the reservation, not the mutable customer profile, and remains fixed so consumer and business transactions can be distinguished later. Historical reservations whose purpose was not collected remain unknown rather than being inferred.

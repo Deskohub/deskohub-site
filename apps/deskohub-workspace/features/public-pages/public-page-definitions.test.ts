@@ -36,9 +36,9 @@ const legalDocumentKeys = [
   "marketing-communications",
 ] as const satisfies ReadonlyArray<LegalDocumentKey>;
 
-const teamTableLegalPages = [
-  ["/terms-and-conditions", "2026-12-02"],
-  ["/operating-rules", "2026-12-01"],
+const revisedLegalPages = [
+  ["/terms-and-conditions", "2026-12-07"],
+  ["/operating-rules", "2026-12-07"],
 ] as const;
 
 // The legal pages print their date in each locale's long form; English uses
@@ -79,7 +79,7 @@ describe("public page content dates", () => {
         expect(date.toString()).toBe(isoDate);
         const scheduledLegalRevision =
           isoDate === contentDate &&
-          teamTableLegalPages.some(
+          revisedLegalPages.some(
             ([page, effectiveDate]) =>
               page === pathname && effectiveDate === isoDate
           );
@@ -92,8 +92,8 @@ describe("public page content dates", () => {
     }
   });
 
-  test.each(teamTableLegalPages)(
-    "date %s in every locale by its latest Team Table revision",
+  test.each(revisedLegalPages)(
+    "date %s in every locale by its latest pass terms revision",
     (pathname, effectiveDate) => {
       for (const locale of locales) {
         expect(

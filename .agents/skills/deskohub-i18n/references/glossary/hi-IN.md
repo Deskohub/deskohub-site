@@ -61,6 +61,8 @@ Gender: m./f.; pl. = plural form. “Forbidden” lists wrong or competing forms
 | P32 | Workspace (brand) | Workspace | **Workspace** | Short brand: “Workspace में बुकिंग”. Lowercase generic “workspace” = P13. |
 | P34 | Neomezené členství | Unlimited membership | **असीमित सदस्यता** | Use the name alone in titles. Put the 30-day period in the price cadence or validity and access details. |
 | P35 | Členství | Membership | **सदस्यता** | Short label in purchase comparisons. |
+| P36 | Balíček vstupů | Entry pack | **प्रवेश पैक** | |
+| P37 | držitel | holder | **धारक**; “पैक धारक” | Named holder: “नामित धारक”. |
 
 ### R · Reservation
 
@@ -247,6 +249,8 @@ Gender: m./f.; pl. = plural form. “Forbidden” lists wrong or competing forms
 | L21 | obchodní rejstřík | Commercial Register | **वाणिज्यिक रजिस्टर** (m.) | “Městský soud v Praze (प्राग नगर न्यायालय) द्वारा रखे गए वाणिज्यिक रजिस्टर में पंजीकृत, oddíl C, vložka 442830”. Forbidden: “ROC”, “कंपनी रजिस्ट्रार”. |
 | L23 | Správce osobních údajů | Controller | **व्यक्तिगत डेटा नियंत्रक** (m.) | GDPR term. Forbidden: “डेटा फ़िड्यूशियरी” (Indian DPDP Act term). |
 | L25, L26, L27 | právní základ; doba uchování; předávání mimo EU | legal basis; retention period; transfers outside the EU | **कानूनी आधार**; **संग्रहण अवधि**; **EU के बाहर हस्तांतरण** | Privacy §4/§5/§7 headings. Forbidden: “ट्रांसफ़र”. |
+| L31 | Balíček | Pass | **पैक** | Defined term in §2.8. Not “पास”, which also means “near”. |
+| L32 | varianta | tier | **विकल्प** | |
 
 ## Grammar and typography notes
 

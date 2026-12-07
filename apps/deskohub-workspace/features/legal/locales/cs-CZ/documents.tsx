@@ -6,8 +6,6 @@ import type {
 import { companyAddress, companyName, contactEmail } from "../operator-details";
 import { unlimitedAutoRenewalSection } from "./unlimited-auto-renewal-section";
 
-const revisedDocumentDate = "1. prosince 2026";
-
 const commercialRegisterDisclosure =
   "Údaje o zápisu v obchodním rejstříku jsou k dispozici v odkazovaném oficiálním výpisu společnosti.";
 
@@ -26,9 +24,7 @@ const termsAndConditionsSections = (
         Městským soudem v Praze (dále jen „Poskytovatel“), a klientem (dále jen
         „Klient“).
       </>,
-      includesUnlimitedAutoRenewal
-        ? "1.2 Tyto VOP se vztahují na coworkingové vstupy, balíčky vstupů, neomezené členství, online rezervace zasedací místnosti, soukromé kanceláře a Týmového stolu a na krátkodobé užívání prostor pro individuálně sjednané akce."
-        : "1.2 Tyto VOP se vztahují na coworkingové vstupy, online rezervace zasedací místnosti, soukromé kanceláře a Týmového stolu a na krátkodobé užívání prostor pro akce sjednané individuálně.",
+      "1.2 Tyto VOP se vztahují na coworkingové vstupy, balíčky vstupů, neomezené členství, online rezervace zasedací místnosti, soukromé kanceláře a Týmového stolu a na krátkodobé užívání prostor pro individuálně sjednané akce.",
       "1.3 Ustanovení těchto VOP jsou nedílnou součástí každé smlouvy uzavřené mezi Poskytovatelem a Klientem.",
       "1.4 Právní vztahy neupravené těmito VOP se řídí právním řádem České republiky, zejména zákonem č. 89/2012 Sb., občanský zákoník.",
       "1.5 Je-li Klient spotřebitelem, nejsou těmito VOP omezena práva, kterých se podle kogentních právních předpisů nemůže vzdát.",
@@ -37,23 +33,18 @@ const termsAndConditionsSections = (
   {
     heading: "2. Vymezení pojmů",
     body: [
-      includesUnlimitedAutoRenewal
-        ? "2.1 Klientem se rozumí fyzická nebo právnická osoba, která si objednává nebo využívá Služby Poskytovatele."
-        : "2.1 Klientem se rozumí fyzická nebo právnická osoba, která využívá služby Poskytovatele.",
+      "2.1 Klientem se rozumí fyzická nebo právnická osoba, která si objednává nebo využívá Služby Poskytovatele.",
       "2.2 Spotřebitelem se rozumí fyzická osoba, která mimo rámec své podnikatelské činnosti nebo mimo rámec samostatného výkonu svého povolání uzavírá smlouvu s Poskytovatelem nebo s ním jinak jedná.",
       "2.3 Prostory jsou coworkingové prostory, zasedací místnost, soukromá kancelář a eventové prostory provozované Poskytovatelem. Mezi coworkingové prostory patří také Open Space s Týmovými stoly.",
       "2.4 Službami se rozumí časově omezené umožnění užívání zvolených Prostor a související služby uvedené v objednávce.",
       "2.5 Tarifem se rozumí konkrétní rozsah coworkingových služeb a podmínek jejich čerpání dle aktuálního Ceníku Poskytovatele.",
       "2.6 Přístupovým PIN kódem se rozumí aktuální kód umožňující vstup do prostor Poskytovatele.",
+      "2.7 Rezervací se rozumí objednávka konkrétního coworkingového vstupu, termínu zasedací místnosti, termínu, počtu dnů a počtu míst v soukromé kanceláři nebo termínu a velikosti Týmového stolu. Coworkingový vstup lze rezervovat samostatně nebo využít vstup z balíčku.",
+      "2.8 Balíčkem se rozumí balíček vstupů nebo neomezené členství. Balíček vstupů opravňuje určeného držitele k využití stanoveného počtu coworkingových vstupů. Neomezené členství opravňuje určeného držitele k přístupu v každém zaplaceném období 30 kalendářních dnů v časech a rozsahu podle zvolené varianty.",
       includesUnlimitedAutoRenewal
-        ? "2.7 Rezervací se rozumí objednávka konkrétního coworkingového vstupu, termínu zasedací místnosti, termínu, počtu dnů a počtu míst v soukromé kanceláři nebo termínu a velikosti Týmového stolu. Coworkingový vstup lze rezervovat samostatně nebo využít vstup z balíčku."
-        : "2.7 Rezervací se rozumí objednávka konkrétního coworkingového vstupu, termínu zasedací místnosti, termínu, počtu dnů a počtu míst v soukromé kanceláři nebo termínu a velikosti Týmového stolu.",
-      ...(includesUnlimitedAutoRenewal
-        ? [
-            "2.8 Balíčkem se rozumí balíček vstupů nebo neomezené členství. Balíček vstupů opravňuje určeného držitele k využití stanoveného počtu coworkingových vstupů. Neomezené členství opravňuje určeného držitele k přístupu v každém zaplaceném období 30 kalendářních dnů v časech a rozsahu podle zvolené varianty.",
-            "2.9 Balíčky vstupů a neomezené členství bez automatického obnovování mají omezenou dobu platnosti. Neomezené členství s automatickým obnovováním trvá na dobu neurčitou podle článku 16. Balíček slouží k osobnímu užívání určeným držitelem. Rezervace může v potvrzené kapacitě zahrnovat oprávněné hosty.",
-          ]
-        : []),
+        ? "2.9 Balíčky vstupů a neomezené členství bez automatického obnovování mají omezenou dobu platnosti. Neomezené členství s automatickým obnovováním trvá na dobu neurčitou podle článku 16. Balíček slouží k osobnímu užívání určeným držitelem. Klientem je kupující, který Balíček objednal; náležejí mu práva ze smlouvy včetně práva od ní odstoupit a případného vrácení ceny. Držitele Klient určí při objednávce, jinak je držitelem sám Klient. Jiný držitel získá Balíček přihlášením s ověřenou e-mailovou adresou, kterou Klient uvedl. Klient ani držitel nemohou Balíček převést na jinou osobu. Před prvním využitím Balíčku může Poskytovatel držitele změnit. Rezervace může v potvrzené kapacitě zahrnovat oprávněné hosty."
+        : "2.9 Balíčky vstupů a neomezené členství mají omezenou dobu platnosti. Balíček slouží k osobnímu užívání určeným držitelem. Klientem je kupující, který Balíček objednal; náležejí mu práva ze smlouvy včetně práva od ní odstoupit a případného vrácení ceny. Držitele Klient určí při objednávce, jinak je držitelem sám Klient. Jiný držitel získá Balíček přihlášením s ověřenou e-mailovou adresou, kterou Klient uvedl. Klient ani držitel nemohou Balíček převést na jinou osobu. Před prvním využitím Balíčku může Poskytovatel držitele změnit. Rezervace může v potvrzené kapacitě zahrnovat oprávněné hosty.",
+      "2.10 Balíček vstupů platí od pražského data nákupu: 2 kalendářní měsíce pro 5 vstupů, 3 kalendářní měsíce pro 10 vstupů. Vstup lze využít jen na Rezervaci ve variantě balíčku. Každá návštěva musí začít v době platnosti a na jeden den lze využít jeden vstup. Vstupy nevyužité do konce platnosti zanikají bez náhrady a nevyužité dny neomezeného členství se nenahrazují. Tím nejsou dotčena zákonná práva Klienta ani články 6.4 a 9.",
     ],
   },
   {
@@ -64,9 +55,7 @@ const termsAndConditionsSections = (
       "3.3 Rezervace soukromé kanceláře opravňuje Klienta k výhradnímu užívání kanceláře v potvrzeném počtu míst po celé zvolené kalendářní dny. Každý den trvá od půlnoci do následující půlnoci v časovém pásmu Europe/Prague a poslední den uvedený v potvrzení je do Rezervace zahrnut.",
       "3.4 Konkrétní kapacita, vybavení, cena, termín a rozsah Rezervace jsou uvedeny na rezervační stránce a v souhrnu objednávky. Klient nesmí překročit potvrzenou kapacitu a odpovídá za své hosty a další osoby, kterým umožní vstup. Kapacita Rezervace Týmového stolu odpovídá počtu míst u stolu zvolené velikosti.",
       "3.5 Poskytovatel dále umožňuje Klientovi krátkodobé užívání prostor pro účely pořádání akcí, a to vždy na základě individuální dohody.",
-      includesUnlimitedAutoRenewal
-        ? "3.6 Služby opravňují Klienta k užívání určených Prostor a souvisejících služeb ve sjednaném rozsahu. Nezakládají nájemní právo, sídlo, provozovnu ani jiné věcné právo k Prostorám. Klient nesmí bez samostatné písemné dohody používat adresu Prostor jako sídlo, místo podnikání, provozovnu nebo doručovací adresu."
-        : "3.6 Služby představují krátkodobé oprávnění užívat určené Prostory a související služby; nezakládají nájemní právo, sídlo, provozovnu ani jiné věcné právo k Prostorám. Klient nesmí bez samostatné písemné dohody používat adresu Prostor jako sídlo, místo podnikání, provozovnu nebo doručovací adresu.",
+      "3.6 Služby opravňují Klienta k užívání určených Prostor a souvisejících služeb ve sjednaném rozsahu. Nezakládají nájemní právo, sídlo, provozovnu ani jiné věcné právo k Prostorám. Klient nesmí bez samostatné písemné dohody používat adresu Prostor jako sídlo, místo podnikání, provozovnu nebo doručovací adresu.",
       "3.7 Rezervace Týmového stolu opravňuje Klienta k výhradnímu užívání konkrétního přiděleného stolu ve sdíleném prostoru Open Space po potvrzenou dobu. Začátek i konec Rezervace připadá na hranici čtvrthodiny. Rezervace trvá nejméně 15 minut a nejvýše 24 hodin a musí se celá vejít do doby, kdy lze Open Space využívat.",
     ],
   },
@@ -74,7 +63,7 @@ const termsAndConditionsSections = (
     heading: "4. Uzavření smlouvy",
     body: [
       "4.1 Údaje o Službách na webu představují výzvu k podání objednávky. Klient před odesláním objednávky zkontroluje vybranou Službu, termín, rozsah, konečnou cenu a kontaktní nebo fakturační údaje a aktivně přijme tyto VOP a Provozní řád.",
-      "4.2 Kliknutím na tlačítko „Objednat a zaplatit“ Klient odesílá závaznou objednávku s povinností zaplatit uvedenou konečnou cenu. Smlouva je uzavřena doručením potvrzení Poskytovatele po úspěšné platbě, nebo u objednávky s nulovou konečnou cenou doručením potvrzení jejího dokončení. Potvrzení obsahuje sjednané údaje Rezervace a bezpečný odkaz na její stav a přístupové informace.",
+      "4.2 Kliknutím na tlačítko „Objednat a zaplatit“ Klient odesílá závaznou objednávku s povinností zaplatit uvedenou konečnou cenu. Smlouva je uzavřena doručením potvrzení Poskytovatele po úspěšné platbě, nebo u objednávky s nulovou konečnou cenou doručením potvrzení jejího dokončení. Potvrzení obsahuje sjednané údaje objednávky, bezpečný odkaz na její stav a případně přístupové informace.",
       "4.3 Do uzavření smlouvy jde pouze o dočasné držení kapacity. Poskytovatel může objednávku odmítnout zejména při nedostupnosti, zjevné chybě v ceně, podezření na podvod nebo nesplnění podmínek Rezervace; přijatou platbu v takovém případě vrátí bez zbytečného odkladu.",
       "4.4 Požadavky na kávu, konkrétní pracovní místo, monitor, vybavení nebo jiné doplňky podléhají dostupnosti a jsou závazné pouze tehdy, jsou-li uvedeny v potvrzení.",
       "4.5 Smlouva o prostoru pro individuálně sjednanou akci je uzavřena přijetím konkrétní nabídky Poskytovatele Klientem.",
@@ -89,13 +78,14 @@ const termsAndConditionsSections = (
       "5.4 Slevy se uplatní pouze tehdy, jsou-li uvedeny v souhrnu objednávky. Změní-li se před zahájením platby cena nebo použitelná sleva, Poskytovatel zobrazí nový souhrn a vyžádá nové potvrzení Klienta.",
       "5.5 Cena prostoru pro individuálně sjednanou akci je stanovena v nabídce podle charakteru akce.",
       "5.6 Cena Týmového stolu se účtuje jednou za rezervaci podle počtu míst u stolu. Za dobu rezervace se nic nepřiplácí. Cena nezahrnuje kávu.",
+      "5.7 Cena Balíčku závisí na zvolené variantě, u balíčku vstupů na počtu vstupů a u neomezeného členství na zvolených doplňcích. Hradí se celá při objednávce. Rezervace uhrazená vstupem z balíčku vstupů nevyžaduje další platbu za místo ani za doplňky zahrnuté ve variantě balíčku. Ostatní doplňky, které Klient k Rezervaci zvolí, uhradí při jejím objednání. Varianty neomezeného členství s vyhrazeným místem mají kávu v ceně. K neomezenému členství pro Open Space lze kávu na celé období přikoupit při objednávce.",
     ],
   },
   {
     heading: "6. Dostupnost a změny Rezervace",
     body: [
       "6.1 Dostupnost je potvrzena pouze pro termín, rozsah, kapacitu a produkt uvedený v potvrzení. Změna data, času, délky, počtu dnů, počtu míst nebo produktu vyžaduje novou Rezervaci nebo výslovné potvrzení Poskytovatele.",
-      "6.2 Rezervaci nelze převést ani dále prodávat bez předchozího souhlasu Poskytovatele.",
+      "6.2 Rezervaci ani Balíček nelze převést ani dále prodávat bez předchozího souhlasu Poskytovatele. Pro Balíček platí také článek 2.9.",
       "6.3 Nabídku, ceny a obsah Služeb může Poskytovatel měnit pro budoucí objednávky. Změna nemá vliv na již uzavřenou smlouvu.",
       "6.4 Nemůže-li Poskytovatel potvrzenou Službu poskytnout, nabídne Klientovi podle okolností srovnatelný náhradní termín nebo prostor, přiměřenou slevu, anebo vrátí cenu za neposkytnutou část Služby. Tím nejsou dotčena další zákonná práva Klienta.",
     ],
@@ -103,15 +93,9 @@ const termsAndConditionsSections = (
   {
     heading: "7. Přístup a užívání služeb",
     body: [
-      includesUnlimitedAutoRenewal
-        ? "7.1 Potvrzovací e-mail obsahuje bezpečný odkaz na přístupovou stránku Rezervace. Jakmile Poskytovatel vydá PIN k potvrzené Rezervaci, stránka zobrazí aktuální kód a dobu jeho platnosti. Držitel neomezeného členství najde v zaplaceném období aktuální PIN ve svém účtu. Přístupový PIN k členství se mění každý den. Sdílené místo (Open Space) i vyhrazené místo (Reserved Desk) jsou dostupné nepřetržitě. U Týmového stolu se zobrazené časové údaje řídí článkem 7.5."
-        : "7.1 Potvrzovací e-mail obsahuje bezpečný odkaz na přístupovou stránku Rezervace. Jakmile Poskytovatel vydá PIN k potvrzené Rezervaci, stránka zobrazí aktuální kód a dobu jeho platnosti. PIN není obsažen v potvrzovacím e-mailu. U Týmového stolu se zobrazené časové údaje řídí článkem 7.5.",
-      includesUnlimitedAutoRenewal
-        ? "7.2 Poskytovatel může přístupový PIN změnit. Klient použije aktuální kód zobrazený na přístupové stránce Rezervace nebo ve svém účtu podle objednané Služby. Klient smí vstoupit do Prostor a užívat je pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného Balíčku."
-        : "7.2 Poskytovatel může přístupový PIN změnit; Klient použije kód aktuálně zobrazený na přístupové stránce Rezervace. Zobrazení PIN kódu neprodlužuje potvrzenou dobu užívání Prostor a nezakládá právo na přístup mimo tuto dobu nebo do jiných prostor. Používání Prostor je možné pouze v potvrzené době Rezervace.",
-      includesUnlimitedAutoRenewal
-        ? "7.3 Držitel Balíčku nesmí nikomu sdělit svůj osobní PIN. Klient smí sdělit PIN k Rezervaci pouze osobám oprávněným účastnit se této Rezervace a odpovídá za jeho použití těmito hosty. Podezření na zneužití neprodleně oznámí Poskytovateli."
-        : "7.3 Klient smí PIN kód sdělit pouze osobám oprávněným účastnit se jeho Rezervace, musí jej chránit před dalšími osobami a odpovídá za jeho použití svými hosty. Podezření na zneužití neprodleně oznámí Poskytovateli.",
+      "7.1 Potvrzovací e-mail obsahuje bezpečný odkaz na přístupovou stránku Rezervace. Jakmile Poskytovatel vydá PIN k potvrzené Rezervaci, stránka zobrazí aktuální kód a dobu jeho platnosti. Držitel neomezeného členství najde v zaplaceném období aktuální PIN na přístupové stránce členství, kterou otevře ze svého účtu. Přístupový PIN k členství se mění každý den. Sdílené místo (Open Space) i vyhrazené místo (Reserved Desk) jsou dostupné nepřetržitě. U Týmového stolu se zobrazené časové údaje řídí článkem 7.5.",
+      "7.2 Poskytovatel může přístupový PIN změnit. Klient použije aktuální kód zobrazený na přístupové stránce Rezervace nebo ve svém účtu podle objednané Služby. Klient smí vstoupit do Prostor a užívat je pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného neomezeného členství.",
+      "7.3 Držitel Balíčku nesmí nikomu sdělit svůj osobní PIN. Klient smí sdělit PIN k Rezervaci pouze osobám oprávněným účastnit se této Rezervace a odpovídá za jeho použití těmito hosty. Podezření na zneužití neprodleně oznámí Poskytovateli.",
       "7.4 Klient a jeho hosté jsou povinni dodržovat kapacitu, účel Rezervace, potvrzený čas a Provozní řád. Klient zajistí, aby hosté Prostory opustili nejpozději na konci Rezervace.",
       "7.5 U Týmového stolu používá Klient a jeho hosté společný přístupový PIN kód. Přístupová stránka zobrazuje přesný začátek a konec Rezervace. Zamykací systém může platnost PIN kódu zaokrouhlit tak, že začátek platnosti posune dolů a konec nahoru na celé hodiny. Potvrzená doba užívání se nemění.",
       "7.6 Po zaplacení a potvrzení Rezervace Týmového stolu může Klient na stránce jejího stavu přidávat pozvané osoby až do konce Rezervace. Celkový počet účastníků včetně Klienta, pokud se účastní, nesmí překročit kapacitu stolu. Pozvané osoby mohou přes pozvánku otevřít přístupovou stránku. Po zaplacení a potvrzení Rezervace nelze pozvané osoby odebrat, protože mají přístup ke společnému PIN kódu.",
@@ -160,13 +144,11 @@ const termsAndConditionsSections = (
         prohlášení a data a času jeho odeslání.
       </>,
       "9.4 Po platném odstoupení vrátí Poskytovatel přijaté peněžní prostředky bez zbytečného odkladu, nejpozději do 14 dnů, stejným způsobem, kterým byly přijaty, nedohodnou-li se strany jinak bez vzniku dalších nákladů Spotřebitele.",
-      includesUnlimitedAutoRenewal
-        ? "9.5 Vzor oznámení (nepovinný). „Oznamuji, že odstupuji od smlouvy na tuto Službu [popis a číslo objednávky], objednanou dne [datum]. Jméno a příjmení Spotřebitele [doplnit]. Adresa Spotřebitele [doplnit]. Datum [doplnit]. Podpis pouze při listinném podání.“"
-        : "9.5 Vzor oznámení: „Oznamuji, že odstupuji od smlouvy na tuto Službu: [popis a číslo Rezervace], objednanou dne [datum]. Jméno a příjmení Spotřebitele: [doplnit]. Adresa Spotřebitele: [doplnit]. Datum: [doplnit]. Podpis pouze při listinném podání.“ Použití vzoru není povinné.",
+      "9.5 Vzor oznámení: „Oznamuji, že odstupuji od smlouvy na tuto Službu: [popis a číslo objednávky], objednanou dne [datum]. Jméno a příjmení Spotřebitele: [doplnit]. Adresa Spotřebitele: [doplnit]. Datum: [doplnit]. Podpis pouze při listinném podání.“ Použití vzoru není povinné.",
       "9.6 Práva podle tohoto článku náleží pouze Spotřebiteli a platí vedle případných výhodnějších storno podmínek uvedených v souhrnu objednávky nebo individuální nabídce.",
       includesUnlimitedAutoRenewal
-        ? "9.7 Spotřebitel, který platně odstoupí po výslovné žádosti o zahájení plnění před uplynutím lhůty pro odstoupení, uhradí poměrnou část ceny jen při splnění zákonných podmínek. U balíčku vstupů Poskytovatel vrátí skutečně zaplacenou cenu vynásobenou počtem nevyužitých vstupů a vydělenou celkovým počtem vstupů v balíčku. Za využité se počítají předchozí návštěvy a vstup rezervovaný na den odstoupení. Pozdější Rezervace se zruší a tyto vstupy se počítají jako nevyužité. U neomezeného členství Poskytovatel vrátí skutečně zaplacenou cenu za období vynásobenou počtem nevyužitých kalendářních dnů podle pražského času a vydělenou 30. Pokud už poskytování služby začalo, Spotřebitel má přístup ještě do konce dne odstoupení. Tento den se počítá jako využitý. V obou případech se vracená částka zaokrouhlí dolů na celé koruny. Platným odstoupením podle zákona se také ukončí automatické obnovování."
-        : "9.7 Odstoupí-li Spotřebitel platně od smlouvy o nákupu balíčku vstupů poté, co požádal o jeho okamžité využití, a jsou-li splněny zákonné podmínky pro úhradu poměrné části ceny, vrátí Poskytovatel skutečně zaplacenou cenu vynásobenou počtem nevyužitých vstupů a vydělenou celkovým počtem vstupů v balíčku, zaokrouhlenou dolů na celé koruny. Za využité se považují vstupy za předchozí návštěvy a vstup rezervovaný na den odstoupení. Rezervace na pozdější dny se zruší a tyto vstupy se považují za nevyužité.",
+        ? "9.7 Spotřebitel, který platně odstoupí po výslovné žádosti o zahájení plnění před uplynutím lhůty pro odstoupení, uhradí poměrnou část ceny jen při splnění zákonných podmínek. Bez takové žádosti, nebo odstoupí-li Spotřebitel před začátkem plnění, vrátí Poskytovatel celou zaplacenou cenu. U balíčku vstupů Poskytovatel vrátí skutečně zaplacenou cenu vynásobenou počtem nevyužitých vstupů a vydělenou celkovým počtem vstupů v balíčku. Za využité se počítají předchozí návštěvy a vstup rezervovaný na den odstoupení. Pozdější Rezervace se zruší a tyto vstupy se počítají jako nevyužité. U neomezeného členství Poskytovatel vrátí skutečně zaplacenou cenu za období vynásobenou počtem nevyužitých kalendářních dnů podle pražského času a vydělenou 30. Pokud už poskytování služby začalo, Spotřebitel má přístup ještě do konce dne odstoupení. Tento den se počítá jako využitý. V obou případech se vracená částka zaokrouhlí dolů na celé koruny. Platným odstoupením podle zákona se také ukončí automatické obnovování."
+        : "9.7 Spotřebitel, který platně odstoupí po výslovné žádosti o zahájení plnění před uplynutím lhůty pro odstoupení, uhradí poměrnou část ceny jen při splnění zákonných podmínek. Bez takové žádosti, nebo odstoupí-li Spotřebitel před začátkem plnění, vrátí Poskytovatel celou zaplacenou cenu. U balíčku vstupů Poskytovatel vrátí skutečně zaplacenou cenu vynásobenou počtem nevyužitých vstupů a vydělenou celkovým počtem vstupů v balíčku. Za využité se počítají předchozí návštěvy a vstup rezervovaný na den odstoupení. Pozdější Rezervace se zruší a tyto vstupy se počítají jako nevyužité. U neomezeného členství Poskytovatel vrátí skutečně zaplacenou cenu za období vynásobenou počtem nevyužitých kalendářních dnů podle pražského času a vydělenou 30. Pokud už poskytování služby začalo, Spotřebitel má přístup ještě do konce dne odstoupení. Tento den se počítá jako využitý. V obou případech se vracená částka zaokrouhlí dolů na celé koruny.",
       "9.8 Pro účely odstoupení tvoří Rezervace Týmového stolu jeden celek. Spotřebitel může ve 14denní lhůtě podle článku 9.1 odstoupit od celé Rezervace pouze před jejím potvrzeným začátkem. Poskytovatel v takovém případě vrátí celou zaplacenou cenu. Od potvrzeného začátku Rezervace již nelze odstoupit ani od její zbývající části.",
     ],
   },
@@ -183,9 +165,7 @@ const termsAndConditionsSections = (
     heading: "11. Odpovědnost Poskytovatele",
     body: [
       "11.1 Poskytovatel odpovídá za řádné poskytnutí potvrzené Služby a za újmu v rozsahu stanoveném právními předpisy. Nic v těchto VOP nevylučuje ani neomezuje odpovědnost, kterou nelze platně vyloučit, ani zákonná práva Spotřebitele.",
-      includesUnlimitedAutoRenewal
-        ? "11.2 Klient odpovídá za svou podnikatelskou činnost a vlastní data a přiměřeně zabezpečí věci, které do Prostor přinese. Kdy může věci ponechat na přiděleném vyhrazeném místě, stanoví bod 16.8 a Provozní řád. Poskytovatel odpovídá za ztrátu nebo poškození věcí v rozsahu stanoveném právními předpisy."
-        : "11.2 Klient odpovídá za svou podnikatelskou činnost, vlastní data a věci vnesené do Prostor. Poskytovatel odpovídá za ztrátu nebo poškození věci pouze v rozsahu stanoveném právními předpisy; Klient proto nenechává věci bez dozoru a přiměřeně je zabezpečí.",
+      "11.2 Klient odpovídá za svou podnikatelskou činnost a vlastní data a přiměřeně zabezpečí věci, které do Prostor přinese. Kdy může věci ponechat na přiděleném vyhrazeném místě, stanoví Provozní řád. Poskytovatel odpovídá za ztrátu nebo poškození věcí v rozsahu stanoveném právními předpisy.",
       "11.3 Poskytovatel neodpovídá za překážku vzniklou nezávisle na jeho vůli, kterou nemohl rozumně předvídat ani odvrátit. Trvá-li taková překážka nebo dočasná nedostupnost tak, že podstatná část potvrzené Služby nemůže být poskytnuta, postupuje se podle článku 6.4.",
       "11.4 Vůči Klientovi, který není Spotřebitelem, Poskytovatel v maximálním rozsahu dovoleném zákonem neodpovídá za nepřímou újmu, ušlý zisk nebo ztrátu dat, pokud je nezpůsobil úmyslně nebo z hrubé nedbalosti.",
     ],
@@ -238,13 +218,11 @@ const termsAndConditionsSections = (
   {
     heading: "15. Závěrečná ustanovení",
     body: [
-      includesUnlimitedAutoRenewal
-        ? "15.1 Poskytovatel může tyto VOP měnit pro smlouvy uzavřené po účinnosti nového znění. Pro již uzavřenou smlouvu platí znění přijaté při objednávce, ledaže je pozdější změna pro Klienta výhodnější nebo ji Klient výslovně přijme."
-        : "15.1 Poskytovatel může tyto VOP měnit pro smlouvy uzavřené po účinnosti nového znění. Na již uzavřenou Rezervaci se použije znění přijaté Klientem při objednávce, není-li pozdější změna pro Klienta výhodnější nebo ji výslovně nepřijme.",
+      "15.1 Poskytovatel může tyto VOP měnit pro smlouvy uzavřené po účinnosti nového znění. Pro již uzavřenou smlouvu platí znění přijaté při objednávce, ledaže je pozdější změna pro Klienta výhodnější nebo ji Klient výslovně přijme.",
       "15.2 Odchylné individuální ujednání má přednost před těmito VOP. Neplatnost nebo neúčinnost jednoho ustanovení nemá vliv na ostatní ustanovení.",
       includesUnlimitedAutoRenewal
         ? "15.3 Toto znění se použije na smlouvy uzavřené ode dne jeho účinnosti. Ustanovení článku 16 o automatickém obnovování platí, pokud je obnovování nabízeno a Klient k němu udělí samostatný souhlas."
-        : "15.3 Tyto VOP nabývají účinnosti dne 2. 12. 2026.",
+        : "15.3 Tyto VOP nabývají účinnosti dne 7. 12. 2026.",
     ],
   },
   ...(includesUnlimitedAutoRenewal ? [unlimitedAutoRenewalSection] : []),
@@ -286,7 +264,7 @@ const operatingRulesSections = (
       "d) vykonávat činnosti v rozporu s právními předpisy,",
       "e) poškozovat vybavení nebo zařízení prostor,",
       "f) obtěžovat ostatní uživatele nevhodným nebo agresivním chováním,",
-      "g) překročit potvrzenou kapacitu, přenechat nebo dále prodat rezervaci neoprávněné osobě,",
+      "g) překročit potvrzenou kapacitu, přenechat nebo dále prodat rezervaci nebo Balíček neoprávněné osobě,",
       "h) bez písemné dohody používat adresu prostor jako sídlo, místo podnikání, provozovnu nebo doručovací adresu.",
     ],
   },
@@ -298,27 +276,22 @@ const operatingRulesSections = (
       "4.3 Uživatel je povinen udržovat pořádek a čistotu a po skončení užívání uvést využívané místo a společné vybavení do odpovídajícího stavu.",
       "4.4 Uživatel nesmí bez souhlasu Provozovatele přemisťovat vybavení, provádět úpravy, instalovat zařízení nebo zasahovat do technických rozvodů.",
       "4.5 Uživatel používá audiovizuální, konferenční a jiné vybavení podle pokynů a bez zbytečného odkladu oznámí závadu. Po skončení rezervace zařízení bezpečně vypne, vyžaduje-li to jeho povaha.",
-      ...(includesUnlimitedAutoRenewal
-        ? [
-            <>
-              4.6 Uživatel může na přiděleném vyhrazeném místě (Reserved Desk)
-              ponechat své věci přes noc, dokud trvá jeho zaplacený přístup.
-              Věci musí odnést nejpozději při skončení zaplaceného přístupu, i
-              když se obnovení nezdařilo. Vyzvednutí věcí ponechaných v
-              prostorách si může domluvit s Provozovatelem na adrese{" "}
-              <a
-                className="text-burned-orange underline underline-offset-4"
-                href={`mailto:${contactEmail}`}
-              >
-                {contactEmail}
-              </a>
-              . Tím není dotčena povinnost Provozovatele pečovat o věci s
-              náležitou péčí v rozsahu stanoveném právními předpisy ani
-              odpovědnost, kterou podle českého práva nelze vyloučit nebo
-              omezit.
-            </>,
-          ]
-        : []),
+      <>
+        4.6 Uživatel s placeným přístupem k vyhrazenému místu (Reserved Desk)
+        může na přiděleném místě ponechat věci přes noc, jen pokud má totéž
+        místo zaplacené i na následující den. Jinak je odnese nejpozději na
+        konci zaplaceného přístupu. Vyzvednutí věcí ponechaných v prostorách si
+        může domluvit s Provozovatelem na adrese{" "}
+        <a
+          className="text-burned-orange underline underline-offset-4"
+          href={`mailto:${contactEmail}`}
+        >
+          {contactEmail}
+        </a>
+        . Tím není dotčena povinnost Provozovatele pečovat o věci s náležitou
+        péčí v rozsahu stanoveném právními předpisy ani odpovědnost, kterou
+        podle českého práva nelze vyloučit nebo omezit.
+      </>,
     ],
   },
   {
@@ -334,12 +307,8 @@ const operatingRulesSections = (
       "6.1 Uživatel je povinen dbát na bezpečnost svou i ostatních osob.",
       "6.2 Uživatel nesmí blokovat únikové cesty ani jinak ohrožovat bezpečný provoz prostor.",
       "6.3 Uživatel je povinen bez zbytečného odkladu upozornit Provozovatele na vznik nebezpečné situace nebo závady.",
-      includesUnlimitedAutoRenewal
-        ? "6.4 Uživatelé nesmějí osobní PIN k Balíčku sdělit jiné osobě. PIN k Rezervaci smí Klient sdělit pouze osobám oprávněným účastnit se této Rezervace. Uživatelé dbají na to, aby kód nezjistila ani neodpozorovala neoprávněná osoba."
-        : "6.4 Přístupový PIN kód smí Klient sdělit pouze osobám oprávněným účastnit se jeho rezervace. Uživatelé jej chrání před zpřístupněním nebo odpozorováním neoprávněnou osobou a při zadávání dbají zvýšené opatrnosti.",
-      includesUnlimitedAutoRenewal
-        ? "6.5 Uživatelé použijí aktuální přístupový PIN. Vstoupit do prostor a pobývat v nich mohou pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného Balíčku. Členství pro sdílené místo (Open Space) i pro vyhrazené místo (Reserved Desk) umožňuje během zaplaceného období nepřetržitý přístup."
-        : "6.5 Zobrazení PIN kódu na přístupové stránce Rezervace nijak neomezuje ani neprodlužuje dobu oprávněného užívání prostor; o přijímání kódu rozhoduje výhradně zamykací systém. Uživatelé smějí vstoupit a pobývat v prostorách pouze v potvrzené době Rezervace.",
+      "6.4 Uživatelé nesmějí osobní PIN k Balíčku sdělit jiné osobě. PIN k Rezervaci smí Klient sdělit pouze osobám oprávněným účastnit se této Rezervace. Uživatelé dbají na to, aby kód nezjistila ani neodpozorovala neoprávněná osoba.",
+      "6.5 Uživatelé použijí aktuální přístupový PIN. Vstoupit do prostor a pobývat v nich mohou pouze v době a rozsahu potvrzené Rezervace nebo zaplaceného neomezeného členství. Členství pro sdílené místo (Open Space) i pro vyhrazené místo (Reserved Desk) umožňuje během zaplaceného období nepřetržitý přístup.",
       "6.6 Dveře ani jiné zabezpečené vstupy nesmějí být ponechány otevřené. Podezření na zneužití kódu nebo vstup neoprávněné osoby Uživatel neprodleně oznámí Provozovateli.",
       "6.7 Klient zajistí bezpečný příchod a odchod svých hostů a nesmí jim umožnit přístup mimo potvrzenou dobu nebo do jiných než oprávněně užívaných prostor.",
       "6.8 Provozovatel nebo jím pověřená osoba může vstoupit do rezervovaného prostoru, je-li to nutné kvůli mimořádné události, bezpečnosti, odvrácení škody nebo nezbytné údržbě; pokud to okolnosti dovolují, Klienta předem informuje.",
@@ -364,12 +333,10 @@ const operatingRulesSections = (
   {
     heading: "9. Závěrečná ustanovení",
     body: [
-      includesUnlimitedAutoRenewal
-        ? "9.1 Provozovatel může tento Provozní řád měnit pro budoucí objednávky. Pro již uzavřenou objednávku platí znění přijaté při objednávce, ledaže jsou bezodkladná opatření nutná kvůli bezpečnosti nebo kogentnímu právnímu předpisu."
-        : "9.1 Provozovatel může tento Provozní řád měnit pro budoucí rezervace. Pro již potvrzenou rezervaci je rozhodné znění přijaté při objednávce, nejsou-li bezodkladná opatření nutná z důvodu bezpečnosti nebo kogentního právního předpisu.",
+      "9.1 Provozovatel může tento Provozní řád měnit pro budoucí objednávky. Pro již uzavřenou objednávku platí znění přijaté při objednávce, ledaže jsou bezodkladná opatření nutná kvůli bezpečnosti nebo kogentnímu právnímu předpisu.",
       includesUnlimitedAutoRenewal
         ? "9.2 Toto znění se použije na objednávky zadané ode dne jeho účinnosti."
-        : "9.2 Tento Provozní řád nabývá účinnosti dne 1. 12. 2026.",
+        : "9.2 Tento Provozní řád nabývá účinnosti dne 7. 12. 2026.",
     ],
   },
 ];
@@ -813,11 +780,11 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "2. prosince 2026",
+    updatedAt: "7. prosince 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {
-    updatedAt: revisedDocumentDate,
+    updatedAt: "7. prosince 2026",
     sections: operatingRulesSections(includesUnlimitedAutoRenewal),
   },
 });

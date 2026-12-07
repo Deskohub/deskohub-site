@@ -42,6 +42,8 @@ Columns: **ID(s)** = master ids; **German** gives article and plural (Pl.) for n
 | P31, P32, P33 | Deskohub Workspace; Workspace (brand); Deskohub | brands | Deskohub Workspace; Workspace; Deskohub | Never translate, inflect or add a genitive -s. Attach grammar to a preposition or noun: „bei Deskohub Workspace“, „im Workspace“ (dative, fine for either gender), „das Team von Deskohub“. Avoid accusative/genitive with the bare brand. Compound only one-word brands with a hyphen (Deskohub-Team); for the two-word brand rephrase („dein Konto bei Deskohub Workspace“, not Deskohub-Workspace-Konto). |
 | P34 | Neomezené členství | Unlimited membership | **Unbegrenzte Mitgliedschaft** | Use the name alone in titles. Put the 30-day period in the price cadence or validity and access details. |
 | P35 | Členství | Membership | **Mitgliedschaft** | Short label in purchase comparisons. |
+| P36 | Balíček vstupů | Entry pack | **Eintrittspaket** | Counted pack entries are „Eintritte“ („5 Eintritte“); this is the one exception to X05. |
+| P37 | držitel | holder | **der Inhaber**; „Paketinhaber“ in compounds | Named holder: „benannter Inhaber“. |
 
 ## R: reservation
 
@@ -122,7 +124,7 @@ Columns: **ID(s)** = master ids; **German** gives article and plural (Pl.) for n
 | X01, A01 | přístupový kód | access code | der Zugangscode (Pl. -s) | The door code for a reservation, customer and admin. Button `checkoutEmailCustomerAccessButton` „Zugangscode anzeigen“. not: Passkey, Zugangsschlüssel, Türcode, Zutrittscode. |
 | X02, L12 | PIN, PIN kód; Přístupový PIN kód (legal) | PIN, PIN code; Access PIN Code | die PIN (Pl. -s); legal defined term „Zugangs-PIN“ | `accountReservationShowPinCode` „PIN anzeigen“. not: PIN-Code, PIN-Nummer, Geheimzahl. |
 | X03, X04 | dveře; klávesnice | door; keypad | die Tür (Pl. -en), die Eingangstür; das Tastenfeld | „hlavní dveře“ = Haupteingang. `landingAccessStepKeypad` „Gib die PIN am Tastenfeld an der Eingangstür ein.“ not: Pforte, Tor; Tastatur (computer keyboard), Keypad, Codeschloss. |
-| X05 | vstup | entry / entrance | der Zutritt (getting in); der Eingang (the place) | Legal „coworkingové vstupy“ = „Coworking-Zutritt“. not: Eintritt (sounds like a ticketed event), Einlass. |
+| X05 | vstup | entry / entrance | der Zutritt (getting in); der Eingang (the place) | Legal „coworkingové vstupy“ = „Coworking-Zutritt“. not: Eintritt (sounds like a ticketed event), Einlass. Exception: counted Entry pack entries (P36). |
 | X06, A15 | přístup; přístup ke dveřím | access; door access | der Zugang (Pl. Zugänge); der Türzugang | Generic access to data, door or account. not: Zugriff for the door; „Zugriff“ only for data access if Czech is about permissions. |
 | X07, X08 | otevírací doba; otevřeno nonstop | opening hours; open 24/7 | die Öffnungszeiten (Pl.); „rund um die Uhr geöffnet“ | Badge may use „24/7 geöffnet“. not: Geschäftszeiten, nonstop. |
 | X10, X12 | Palmovka; Libeň | Palmovka; Libeň | Palmovka; Libeň | Never translate or inflect. „in Palmovka“, „in Libeň“, „Metrostation Palmovka“. not: an der Palmovka, Palmovkas. |
@@ -231,6 +233,8 @@ Defined terms: German capitalises every noun, so capitals can't mark a defined t
 | L23 | Správce osobních údajů | Controller | der Verantwortliche | GDPR Art. 4(7) German term. not: Verwalter, Datenverwalter, Controller. |
 | L25, L26, L27 | právní základ; doba uchování; předávání mimo EU | legal basis; retention period; transfers outside the EU | die Rechtsgrundlage; die Speicherdauer; die Übermittlung in Länder außerhalb der EU | Privacy §4, §5, §7 headings, GDPR German wording. not: Rechtsbasis, Aufbewahrungszeit, Transfer. |
 | L28, L29 | Souhlas s marketingovou komunikací; odvolání souhlasu | Marketing Communications Consent; withdrawal of consent | „Einwilligung in Marketingkommunikation“; der Widerruf der Einwilligung | Uses G01 Einwilligung. not: Zustimmung, Rücknahme, Abmeldung (as the legal act). |
+| L31 | Balíček | Pass | **das Paket** | Defined term in AGB §2.8, covers Eintrittspakete and Unbegrenzte Mitgliedschaften. P20's „not: Paket“ concerns Tarif only. |
+| L32 | varianta | tier | **die Variante** | Attach tier names to it: „Variante Open Space“, „Variante Reservierter Platz“. |
 
 ## Grammar and typography notes
 

@@ -58,6 +58,8 @@ Gender: m./f./n., pl. = plural-only. "Forbidden" lists wrong or competing forms,
 | P32 | Workspace (brand) | Workspace | **Workspace** | Short brand. «бронювання у Workspace» is acceptable in short labels. In sentences prefer «у коворкінгу Workspace». Lowercase generic "workspace" = P13. |
 | P34 | Neomezené členství | Unlimited membership | **Необмежене членство** | Use the name alone in titles. Put the 30-day period in the price cadence or validity and access details. |
 | P35 | Členství | Membership | **Членство** | Short label in purchase comparisons. |
+| P36 | Balíček vstupů | Entry pack | **пакет відвідувань** | A counted entry is «відвідування». |
+| P37 | držitel | holder | **власник**; named holder: «власник, на якого його оформлено» | |
 
 ### R · Reservation
 
@@ -244,6 +246,8 @@ Gender: m./f./n., pl. = plural-only. "Forbidden" lists wrong or competing forms,
 | L21 | obchodní rejstřík | Commercial Register | **торговий реєстр** (m.) | «вписана до торгового реєстру, який веде Městský soud v Praze (Міський суд у Празі), oddíl C, vložka 442830». Forbidden: «ЄДР», «Єдиний державний реєстр». |
 | L23 | Správce osobních údajů | Controller | **Контролер персональних даних** (m.) | GDPR uk term. Forbidden: «Розпорядник», «Володілець» (Ukrainian-law terms). |
 | L25, L26, L27 | právní základ; doba uchování; předávání mimo EU | legal basis; retention period; transfers outside the EU | **правова підстава**; **строк зберігання**; **передавання за межі ЄС** | Privacy §4/§5/§7 headings. Forbidden: «юридична основа», «термін зберігання», «трансфер». |
+| L31 | Balíček | Pass | **Абонемент** (gen. Абонемента) | Defined term in §2.8. Not «Пакет», which would clash with «пакет відвідувань». |
+| L32 | varianta | tier | **варіант** | Keep it apart from the defined term Тариф (L10). |
 
 ## Grammar and typography notes
 

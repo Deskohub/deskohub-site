@@ -59,6 +59,8 @@ Columns: concept ID(s) | Czech | English | Slovak (gender: m./f./n., pl.) | Note
 | P31, P32, P33 | Deskohub Workspace, Workspace, Deskohub | same | **Deskohub Workspace**, **Workspace** (uninflected), **Deskohub** (inflected) | See the brand inflection rule above. `accountReferralsDiscountInfo` "ve Workspace" → *vo Workspace*. ✗ *ve Workspace*, ✗ *v Workspace*. |
 | P34 | Neomezené členství | Unlimited membership | **Neobmedzené členstvo** | Use the name alone in titles. Put the 30-day period in the price cadence or validity and access details. |
 | P35 | Členství | Membership | **Členstvo** | Short label in purchase comparisons. |
+| P36 | Balíček vstupů | Entry pack | **Balík vstupov** | A counted entry is *vstup*. |
+| P37 | držitel | holder | **držiteľ** | |
 
 ### R: reservation and time
 
@@ -230,6 +232,8 @@ Defined terms are capitalised in every inflected form, exactly like the Czech (*
 | L22, L30 | Zásady ochrany osobních údajů; Zásady používání cookies | Privacy Policy; Cookie Policy | **Zásady ochrany osobných údajov**; **Zásady používania cookies** | `footerPrivacyLink`. `footerCookiePolicyLink`. |
 | L25, L26, L27 | právní základ; doba uchování; předávání mimo EU | legal basis; retention period; transfers outside the EU | **právny základ**; **doba uchovávania**; **prenos mimo EÚ** | ✗ *právní*, ✗ *doba uchování*. Slovak abbreviation is *EÚ*. ✗ *EU*, ✗ *predávanie* (Slovak *predávať* = to sell). |
 | L28, L29 | Souhlas s marketingovou komunikací; odvolání souhlasu | Marketing Communications Consent; withdrawal of consent | **Súhlas s marketingovou komunikáciou**; **odvolanie súhlasu** | |
+| L31 | Balíček | Pass | **Balík** (Balíka, Balíku…) | Defined term in VOP §2.8, capitalised as in Czech. |
+| L32 | varianta | tier | **variant** (m.) | Keep it apart from the defined term Tarifa (L10). |
 
 ## Grammar and typography: Slovak differences a Czech-speaking reviewer would miss
 
