@@ -546,6 +546,7 @@
   "administrationReservationAccessReconcile": "Reconcile access",
   "administrationReservationAccessReconcileInstructions": "At the lock, connect the Igloohome app over Bluetooth and find “{accessName}”. Remove it, or verify that it does not exist. Do not continue if that cannot be confirmed; the possible credential must expire instead.",
   "administrationReservationAccessRecoveryFailed": "Reservation access recovery could not be completed.",
+  "administrationReservationAccessRefresh": "Refresh access",
   "administrationReservationAccessRetry": "Retry access",
   "administrationReservationAccessRetrying": "Retrying…",
   "administrationReservationAccessStateExpired": "Expired",

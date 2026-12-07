@@ -3,6 +3,7 @@ import {
   isReservationAccessProvisioningStale,
   type ReservationAccessGrant,
 } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Data, Effect, Layer, Match } from "effect";
 import { servicePerOperation } from "../../shared/backend/service-per-operation";
 import { ReservationFulfillment } from "../checkout/backend/fulfillment/reservation-fulfillment.service";
@@ -18,6 +19,10 @@ import {
 type ReservationAccessAdministrationMutation =
   | {
       readonly kind: "retry-failed";
+      readonly reservationId: WorkspaceReservationId;
+    }
+  | {
+      readonly kind: "reissue";
       readonly reservationId: WorkspaceReservationId;
     }
   | {
@@ -46,7 +51,8 @@ interface IReservationAccessAdministration {
     ReservationAccessAdministrationError
   >;
   readonly resumeInterruptedMutation: (
-    reservationId: WorkspaceReservationId
+    reservationId: WorkspaceReservationId,
+    kind?: ReservationAccessAdministrationMutation["kind"]
   ) => Effect.Effect<
     ReservationAccessGrant,
     ReservationAccessAdministrationError
@@ -64,11 +70,17 @@ export class ReservationAccessAdministration extends Context.Service<
       const fulfillment = yield* ReservationFulfillment;
       const reservations = yield* WorkspaceReservationService;
 
+      const loadTarget = (reservationId: WorkspaceReservationId) =>
+        reservations
+          .getAccessTarget(reservationId)
+          .pipe(mapAccessTargetFailure);
+
       const recover = Effect.fn("ReservationAccessAdministration.recover")(
-        function* (reservationId: WorkspaceReservationId) {
-          const target = yield* reservations
-            .getAccessTarget(reservationId)
-            .pipe(mapAccessTargetFailure);
+        function* (
+          reservationId: WorkspaceReservationId,
+          currentTarget?: Effect.Success<ReturnType<typeof loadTarget>>
+        ) {
+          const target = currentTarget ?? (yield* loadTarget(reservationId));
           yield* access
             .issueForReservation({
               reservationId,
@@ -100,6 +112,36 @@ export class ReservationAccessAdministration extends Context.Service<
         }
       );
 
+      const recoverAfterProviderRemoval = Effect.fn(
+        "ReservationAccessAdministration.recoverAfterProviderRemoval"
+      )(function* (
+        reservationId: WorkspaceReservationId,
+        removalRecorded: boolean
+      ) {
+        const target = yield* loadTarget(reservationId).pipe(
+          Effect.catch((cause) =>
+            cause.reason === "invalid_state"
+              ? Effect.succeed(null)
+              : Effect.fail(cause)
+          )
+        );
+        const now = yield* currentInstant;
+        if (
+          !target ||
+          Temporal.Instant.compare(target.reservedUntil, now) <= 0
+        ) {
+          return yield* access
+            .confirmProviderCredentialRemoved(reservationId, "expired")
+            .pipe(mapRecoveryFailure);
+        }
+        if (!removalRecorded) {
+          yield* access
+            .confirmProviderCredentialRemoved(reservationId)
+            .pipe(mapRecoveryFailure);
+        }
+        return yield* recover(reservationId, target);
+      });
+
       return ReservationAccessAdministration.of({
         mutate: Effect.fn("ReservationAccessAdministration.mutate")(
           function* (mutation) {
@@ -113,7 +155,22 @@ export class ReservationAccessAdministration extends Context.Service<
               });
             }
 
+            if (mutation.kind === "reissue") {
+              if (grant.state !== "issued") {
+                return yield* invalidState(
+                  "Only issued access can be refreshed."
+                );
+              }
+              return yield* recover(mutation.reservationId);
+            }
             if (grant.state === "issued") return grant;
+
+            if (
+              grant.state === "expired" &&
+              mutation.kind === "confirm-provider-credential-removed"
+            ) {
+              return grant;
+            }
 
             yield* Match.value(mutation).pipe(
               Match.discriminatorsExhaustive("kind")({
@@ -127,6 +184,7 @@ export class ReservationAccessAdministration extends Context.Service<
                       ),
                 "confirm-provider-credential-removed": () =>
                   grant.state === "uncertain" ||
+                  hasRecordedProviderRemoval(grant) ||
                   isReservationAccessProvisioningStale(grant)
                     ? Effect.void
                     : invalidState(
@@ -136,16 +194,17 @@ export class ReservationAccessAdministration extends Context.Service<
             );
 
             if (mutation.kind === "confirm-provider-credential-removed") {
-              yield* access
-                .confirmProviderCredentialRemoved(mutation.reservationId)
-                .pipe(Effect.asVoid, mapRecoveryFailure);
+              return yield* recoverAfterProviderRemoval(
+                mutation.reservationId,
+                hasRecordedProviderRemoval(grant)
+              );
             }
             return yield* recover(mutation.reservationId);
           }
         ),
         resumeInterruptedMutation: Effect.fn(
           "ReservationAccessAdministration.resumeInterruptedMutation"
-        )(function* (reservationId) {
+        )(function* (reservationId, kind) {
           const grant = yield* access
             .loadGrant(reservationId)
             .pipe(mapRetryableFailure);
@@ -155,11 +214,24 @@ export class ReservationAccessAdministration extends Context.Service<
               message: "The reservation access grant was not found.",
             });
           }
-          if (grant.state === "issued") return grant;
+          if (grant.state === "issued") {
+            return kind === "reissue" ? yield* recover(reservationId) : grant;
+          }
+          if (
+            grant.state === "expired" &&
+            kind === "confirm-provider-credential-removed"
+          )
+            return grant;
           if (grant.state !== "failed" && grant.state !== "pending") {
             return yield* invalidState(
               "Interrupted access recovery requires operator reconciliation."
             );
+          }
+          if (
+            kind === "confirm-provider-credential-removed" &&
+            hasRecordedProviderRemoval(grant)
+          ) {
+            return yield* recoverAfterProviderRemoval(reservationId, true);
           }
           return yield* recover(reservationId);
         }),
@@ -182,12 +254,18 @@ export class ReservationAccessAdministration extends Context.Service<
       this,
       (run) => ({
         mutate: (mutation) => run((instance) => instance.mutate(mutation)),
-        resumeInterruptedMutation: (reservationId) =>
-          run((instance) => instance.resumeInterruptedMutation(reservationId)),
+        resumeInterruptedMutation: (reservationId, kind) =>
+          run((instance) =>
+            instance.resumeInterruptedMutation(reservationId, kind)
+          ),
       }),
       implementation
     );
 }
+
+const hasRecordedProviderRemoval = (grant: ReservationAccessGrant) =>
+  grant.state === "failed" &&
+  grant.failureCode === "provider_credential_removed";
 
 const invalidState = (message: string) =>
   Effect.fail(

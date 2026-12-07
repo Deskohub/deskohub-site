@@ -6349,6 +6349,16 @@
                   ]
                 }
               },
+              "reissue": {
+                "kind": "destructive",
+                "idempotent": true,
+                "preview": {
+                  "_tag": "Read",
+                  "operations": [
+                    "administration.getReservation"
+                  ]
+                }
+              },
               "confirm-provider-credential-removed": {
                 "kind": "destructive",
                 "idempotent": true,
@@ -6582,6 +6592,21 @@
                               "type": "string",
                               "enum": [
                                 "retry-failed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "reissue"
                               ]
                             }
                           },

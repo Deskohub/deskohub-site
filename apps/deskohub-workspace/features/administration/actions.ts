@@ -181,7 +181,7 @@ const reservationAccessMutationSchema = Schema.toStandardSchemaV1(
   Schema.Union([
     Schema.Struct({
       reservationId: AdministrationWorkspaceReservationId,
-      kind: Schema.Literal("retry-failed"),
+      kind: Schema.Literals(["retry-failed", "reissue"]),
     }),
     Schema.Struct({
       reservationId: AdministrationWorkspaceReservationId,

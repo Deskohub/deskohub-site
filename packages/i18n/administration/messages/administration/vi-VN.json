@@ -534,6 +534,7 @@
   "administrationReservationAccessReconcile": "Đối chiếu quyền ra vào",
   "administrationReservationAccessReconcileInstructions": "Tại khóa, vui lòng kết nối ứng dụng Igloohome qua Bluetooth và tìm “{accessName}”. Xóa mục đó hoặc xác minh rằng mục đó không tồn tại. Nếu không thể xác nhận, vui lòng không tiếp tục; khi đó cần để thông tin ra vào có thể còn tồn tại tự hết hạn.",
   "administrationReservationAccessRecoveryFailed": "Không thể hoàn tất khôi phục quyền ra vào cho đặt chỗ.",
+  "administrationReservationAccessRefresh": "Cập nhật quyền truy cập",
   "administrationReservationAccessRetry": "Cấp lại quyền ra vào",
   "administrationReservationAccessRetrying": "Đang thử lại…",
   "administrationReservationAccessStateExpired": "Đã hết hạn",

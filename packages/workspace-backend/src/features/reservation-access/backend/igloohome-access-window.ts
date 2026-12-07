@@ -5,7 +5,7 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Option } from "effect";
 
-const maximumHourlyAlgoPinDurationHours = 672;
+export const maximumHourlyAlgoPinDurationHours = 672;
 
 /** An access span in Workspace's own precision. */
 type AccessSpan = {
@@ -29,10 +29,14 @@ const toPragueTime = (instant: Temporal.Instant) =>
 const toProviderTime = (value: Temporal.ZonedDateTime) =>
   value.toString({ smallestUnit: "second", timeZoneName: "never" });
 
+/** The last boundary programmed into an AlgoPIN for this access end. */
+export const getIgloohomeAccessEnd = (endsAt: Temporal.Instant) =>
+  ceilToWholeHour(toPragueTime(endsAt));
+
 /** Hourly AlgoPINs run between whole Prague hours around the span. */
 const getHourlySpan = ({ startsAt, endsAt }: AccessSpan) => ({
   startsAt: floorToWholeHour(toPragueTime(startsAt)),
-  endsAt: ceilToWholeHour(toPragueTime(endsAt)),
+  endsAt: getIgloohomeAccessEnd(endsAt),
 });
 
 /**
